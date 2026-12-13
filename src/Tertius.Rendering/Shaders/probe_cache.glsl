@@ -57,22 +57,22 @@ const float CacheCellPerMeter = 1.0 / 16.0;
 const float CacheMinCell = 1.0 / 8.0;
 // The most samples that a cell's light averages; each later update blends in at 1 / CacheMaxSamples. A cell updates
 // every other frame (screen_probe_cache.comp), so its light follows a change over about 2 * CacheMaxSamples frames.
+// A cell near the eye differs (THE NEAR CELLS' UPDATES).
 // With the guide and 1 update ray, 8 gave the orbit ceiling a slow boil of 0.74 of main's, and the airlock darkened
 // in 163 frames, against 119 on main with 4. A mean of 16 kept a closed room's light for 261 frames (#243, README
 // "The cache's noise").
 const float CacheMaxSamples = 8.0;
-// THE NEAR CELLS' RAYS (#307). A cell near the eye is small, and many probe rays read it, so the noise of its light
+// THE NEAR CELLS' UPDATES (#307). A cell near the eye is small, and many probe rays read it, so the noise of its light
 // shows on the screen as a patch that rises and fades. In the orbit cabin, the floor at a wall's foot by the windows
 // boiled: an update ray that passes a window brings many times the cell's mean, so a mean of 8 updates of one ray
-// swung. A cell within CacheNearReach m of the eye traces CacheNearRays rays in each update, and a farther cell 1. In
-// the turned view of the orbit cabin, the strip at the wall's foot boiled at 7.8 levels on main, at 2.9 with 2 rays
-// in every cell and at 1.7 with 2 rays in the near cells. At 2/3 render scale on aleph, 2 rays in every cell cost the
-// deck 0.33 ms, and 2 rays in the near cells 0.05 ms. The orbit cabin's frame took 0.009 ms more. A view whose
-// surfaces all lie within CacheNearReach m pays about what 2 rays in every cell cost. The sweep lists the near cells
-// from the list's start and the far cells from its end (CacheHeader.near), so that each wave of the update traces one
-// count of rays.
+// swung. A cell within CacheNearReach m of the eye updates in every frame, and its light averages at most
+// CacheNearSamples updates. So it averages twice the rays of a farther cell over the same 2 * CacheMaxSamples frames,
+// and follows a change as fast. In the turned view of the orbit cabin, the strip at the wall's foot boiled at 7.8
+// levels on main and at 1.8 with these updates. At 2/3 render scale on aleph, they cost the deck's cache update
+// 0.016 ms. Two rays in each update of the near cells quieted the strip as much, but cost 0.047 ms: the second ray's
+// code slowed the update of every cell, even with no cell near. Two rays in every cell cost 0.33 ms.
 const float CacheNearReach = 8.0;
-const uint CacheNearRays = 2u;
+const float CacheNearSamples = 2.0 * CacheMaxSamples;
 // How far a read's guard ray runs above the two surfaces, as a share of the cell's side. A ray that grazes a floor
 // walks the boxes of all its triangles; this one passes over them, and a wall still blocks it.
 const float CacheGuardLift = 0.25;
@@ -97,10 +97,9 @@ struct CacheCell
 
 // The table: the header (x y z the arguments of the update's indirect dispatch, w the active cells; then xyz the eye's
 // place in the cache, w unused; then a quaternion that turns a direction in the camera frame's axes into the cache's
-// axes; then the counts of the listed near and far cells in x and y, THE NEAR CELLS' RAYS, and 8 bytes unused), the
-// cells' keys (0 for a free cell), the list of active cells, then the cells. The keys of a bucket fill one line of 64
-// bytes, so a scan of a bucket reads one line.
-layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheHeader { uvec4 dispatch; vec4 offset; vec4 axes; uvec4 near; };
+// axes; then 16 bytes unused), the cells' keys (0 for a free cell), the list of active cells, then the cells. The keys
+// of a bucket fill one line of 64 bytes, so a scan of a bucket reads one line.
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheHeader { uvec4 dispatch; vec4 offset; vec4 axes; vec4 unused; };
 layout(buffer_reference, std430, buffer_reference_align = 4) buffer CacheWords { uint words[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheCells_ { CacheCell cells[]; };
 const uint CacheHeaderBytes = 64u;
@@ -127,13 +126,6 @@ CacheWords cacheKeys()
 CacheWords cacheList()
 {
     return CacheWords(cacheAt(CacheHeaderBytes + CacheWordsBytes));
-}
-
-// The slot in the list of active cells of the k-th listed near cell, or of the k-th listed far cell. The near cells
-// fill the list from its start, and the far cells from its end (THE NEAR CELLS' RAYS).
-uint cacheListSlot(bool near, uint k)
-{
-    return near ? k : CacheCells - 1u - k;
 }
 
 CacheCells_ cacheCells()

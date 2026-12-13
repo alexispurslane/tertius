@@ -126,10 +126,6 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private const ulong CacheWordsBytes = 4 * (ulong)CacheCells;
     private const ulong CacheCellBytes = 64 + (32 * (ulong)GuideLobes);
 
-    // Where the counts of the listed near and far cells lie in the cache's header, in bytes (probe_cache.glsl's
-    // CacheHeader.near).
-    private const ulong CacheNearCountsOffset = 48;
-
     /// <summary>
     /// The distance from the eye, in m, within which a cache cell counts as near (probe_cache.glsl's CacheNearReach).
     /// </summary>
@@ -448,10 +444,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         }
     }
 
-    /// <summary>
-    /// Writes an empty list of active cells into the cache's header, with no near or far cells (probe_cache.glsl's
-    /// CacheHeader), for the next sweep.
-    /// </summary>
+    /// <summary>Writes an empty list of active cells into the cache's header, for the next sweep.</summary>
     private void EmptyCacheList(FrameContext context)
     {
         uint* dispatch = stackalloc uint[4] { 0, 1, 1, 0 };
@@ -462,14 +455,6 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             dstOffset: 0,
             dataSize: 4 * sizeof(uint),
             pData: dispatch
-        );
-        uint* near = stackalloc uint[4] { 0, 0, 0, 0 };
-        context.Vk.CmdUpdateBuffer(
-            commandBuffer: context.CommandBuffer,
-            dstBuffer: CacheTable.Handle,
-            dstOffset: CacheNearCountsOffset,
-            dataSize: 4 * sizeof(uint),
-            pData: near
         );
         TransferBarrier(context);
     }
@@ -642,7 +627,6 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         ((float*)header)[9] = axes.Y;
         ((float*)header)[10] = axes.Z;
         ((float*)header)[11] = axes.W;
-        // No near or far cells listed yet, then 8 bytes unused.
         header[12] = header[13] = header[14] = header[15] = 0;
         context.Vk.CmdUpdateBuffer(
             commandBuffer: context.CommandBuffer,

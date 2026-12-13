@@ -1,12 +1,11 @@
 #version 460
 // The hash grid cache's update (issue #227, probe_cache.glsl): one invocation per active cell, by the indirect dispatch
-// that the sweep counted. Each cell traces 1 ray from its anchor, or CacheNearRays near the eye (THE NEAR CELLS' RAYS
-// in probe_cache.glsl), spread by the cosine around the anchor's normal or aimed by the cell's guide (probe_guide.glsl),
-// and lights each hit as the probes' rays do (ray_hit.glsl): its direct light, its glow, and the cache's own light at
-// the hit from the last frame. A ray that misses reads the distant environment, as a probe's ray does. So the
+// that the sweep counted. Each cell traces CacheRays rays from its anchor, spread by the cosine around the anchor's
+// normal or aimed by the cell's guide (probe_guide.glsl), and lights each hit as the probes' rays do (ray_hit.glsl): its
+// direct light, its glow, and the cache's own light at the hit from the last frame. A ray that misses reads the distant environment, as a probe's ray does. So the
 // irradiance that the rays carry back holds one bounce more than the cache held before, and the frames add the bounces
-// one by one. The cell blends the new irradiance into its last one, at 1 / the samples, up to CacheMaxSamples, and
-// writes it to this frame's parity.
+// one by one. The cell blends the new irradiance into its last one, at 1 / the samples, up to CacheMaxSamples, or
+// CacheNearSamples near the eye (THE NEAR CELLS' UPDATES in probe_cache.glsl), and writes it to this frame's parity.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -19,13 +18,14 @@
 layout(local_size_x = 64) in;
 
 // True in the update of a frame of a cut's warm-up (ScreenProbePass.WarmCache, ShaderConstants.CacheWarmUp): every listed
-// cell traces CacheWarmUpRays rays and replaces its light with their mean, so that each such frame adds one whole bounce.
+// cell traces 4 rays and replaces its light with their mean, so that each such frame adds one whole bounce. A constant,
+// so that the update of every frame keeps its one ray unrolled.
 layout(constant_id = 15) const bool cacheWarmUp = false;
-// The rays of each cell in a frame of a warm-up. Out of a warm-up, a cell traces 1 ray, or CacheNearRays near the eye. In
-// the orbit cabin, 63% of the ceiling's light passes through the cache, and the cache's noise limits the guide's gain
-// (#243, README "The cache's noise"). Four rays in the cells that the probes read quieted the ceiling most, but cost
-// 0.97 ms on the deck.
-const uint CacheWarmUpRays = 4u;
+// The rays of each updated cell. In the orbit cabin, 63% of the ceiling's light passes through the cache, and the
+// cache's noise limits the guide's gain (#243, README "The cache's noise"). Four rays in the cells that the probes read
+// quieted the ceiling most, but cost 0.97 ms on the deck. The cache keeps one ray, and its running mean of 8 updates
+// (CacheMaxSamples) quiets it nearly as much for 0.04 ms.
+const uint CacheRays = cacheWarmUp ? 4u : 1u;
 // The cone of one update ray, in rad, which picks the texture's level at the hit.
 const float CacheRaySpread = 0.8;
 // Mixes the frame into the hash of each ray's choice to aim, apart from the rays' places.
@@ -45,10 +45,7 @@ void main()
     uint i = gl_GlobalInvocationID.x;
     if (i >= header.dispatch.w)
         return;
-    // The first header.near.x invocations update the near cells, and the rest the far cells.
-    uint nears = header.near.x;
-    bool near = i < nears;
-    uint at = cacheList().words[cacheListSlot(near, near ? i : i - nears)];
+    uint at = cacheList().words[i];
     CacheCells_ cells = cacheCells();
     // Every cell folds its guide's lesson in each frame, so the guide follows the probes' rays of every frame.
     bool guiding = (probe.flags & ProbeGuiding) != 0u;
@@ -56,8 +53,9 @@ void main()
         foldGuide(at);
     // Half of the cells update in each frame, by the parity of their key; the others carry their light over. The key, not
     // the index: the index of a cell in its bucket depends on the order in which the GPU ran the inserts. A frame of a
-    // cut's warm-up updates every cell.
-    if (!cacheWarmUp && ((cacheKeys().words[at] ^ probe.frameIndex) & 1u) != 0u)
+    // cut's warm-up updates every cell, and so does every frame a cell near the eye (THE NEAR CELLS' UPDATES).
+    bool near = length(placeOfCache(cells.cells[at].anchor.xyz)) < CacheNearReach;
+    if (!cacheWarmUp && !near && ((cacheKeys().words[at] ^ probe.frameIndex) & 1u) != 0u)
     {
         cells.cells[at].light[cacheWriteParity()] = cells.cells[at].light[1u - cacheWriteParity()];
         return;
@@ -85,11 +83,11 @@ void main()
     for (uint k = 0u; k < GuideLobes; k++)
         lobes[k] = guiding ? cells.cells[at].guide[k] : vec4(0.0);
     Guide guide = guideOf(lobes);
-    // The first point of the R2 sequence for this update. A cell updates every other frame, except in a warm-up, so
-    // frameIndex / 2 counts its updates, and each update takes the next points, one per ray.
-    uint rays = cacheWarmUp ? CacheWarmUpRays : near ? CacheNearRays : 1u;
-    uint first = cacheWarmUp ? probe.frameIndex * CacheWarmUpRays : (probe.frameIndex >> 1u) * rays;
-    for (uint k = 0u; k < rays; k++)
+    // The first point of the R2 sequence for this update. A cell updates every other frame, so frameIndex / 2 counts
+    // its updates. In a warm-up and near the eye, it updates in every frame, so frameIndex counts them. Each update
+    // takes the next CacheRays points.
+    uint first = (cacheWarmUp || near ? probe.frameIndex : probe.frameIndex >> 1u) * CacheRays;
+    for (uint k = 0u; k < CacheRays; k++)
     {
         uint index = first + k;
         vec2 u = fract(shift + float(index % 65536u) * vec2(0.7548776662466927, 0.5698402909980532));
@@ -109,8 +107,8 @@ void main()
             + (guide.share > 0.0 ? guide.share * guideDensity(guide, direction) : 0.0);
         sum += density > 0.0 ? light * cosine / density : vec3(0.0);
     }
-    vec3 irradiance = sum / float(rays);
+    vec3 irradiance = sum / float(CacheRays);
     vec4 last = cells.cells[at].light[1u - cacheWriteParity()];
-    float samples = cacheWarmUp ? CacheMaxSamples : min(last.a + 1.0, CacheMaxSamples);
+    float samples = cacheWarmUp ? CacheMaxSamples : min(last.a + 1.0, near ? CacheNearSamples : CacheMaxSamples);
     cells.cells[at].light[cacheWriteParity()] = vec4(cacheWarmUp ? irradiance : mix(last.rgb, irradiance, 1.0 / samples), samples);
 }

@@ -1492,65 +1492,6 @@ public sealed unsafe class VulkanRenderer : IRenderer
         return [.. guides];
     }
 
-    /// <summary>
-    /// The broken invariants of the hash grid cache's list of active cells, as the last drawn frame's sweep left it (THE
-    /// NEAR CELLS' RAYS in probe_cache.glsl), or none. The invariants:
-    /// <list type="number">
-    /// <item>The counts of the near and far cells add up to the update's count of invocations.</item>
-    /// <item>The list's first words hold the near cells, and its last words the far cells.</item>
-    /// <item>The two ranges hold each live cell with an anchor exactly once, and nothing else.</item>
-    /// <item>A near cell's anchor lies within <see cref="ScreenProbePass.CacheNearReach"/> m of the eye, and a far
-    /// cell's anchor farther.</item>
-    /// </list>
-    /// A test hook: it waits for the device to be idle and submits its own copy.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
-    internal List<string> ScreenProbeCacheListFaults()
-    {
-        ScreenProbePass pass = screenProbes ?? throw new InvalidOperationException("The screen probes are off.");
-        uint[] table = ReadBufferWords(pass.CacheTable);
-        const int Cells = ScreenProbePass.CacheCells;
-        // The header: the dispatch's x, y, z and count, the eye's place in the cache, the axes, then the near and far
-        // counts (probe_cache.glsl's CacheHeader). The keys follow it, then the list, then the cells.
-        (int count, int near, int far) = ((int)table[3], (int)table[12], (int)table[13]);
-        System.Numerics.Vector3 eye = new(
-            table.AsSpan(4, 3).ToArray().Select(BitConverter.UInt32BitsToSingle).ToArray()
-        );
-        List<string> faults = [];
-        if (near + far != count)
-            faults.Add($"{near} near and {far} far cells, but the update runs {count} invocations");
-        int[] nearCells = [.. table.AsSpan(16 + Cells, near).ToArray().Select(w => (int)w)];
-        int[] farCells = [.. table.AsSpan(16 + (2 * Cells) - far, far).ToArray().Select(w => (int)w)];
-        HashSet<int> live =
-        [
-            .. Enumerable
-                .Range(0, Cells)
-                .Where(at => table[16 + at] != 0 && (table[CacheCellWord(at, word: 3)] & 1u) != 0),
-        ];
-        int[] listed = [.. nearCells, .. farCells];
-        if (listed.Distinct().Count() != listed.Length || !live.SetEquals(listed))
-            faults.Add(
-                $"the list holds {listed.Length} cells, {listed.Distinct().Count()} distinct, of {live.Count} live"
-            );
-        float Reach(int at) =>
-            (
-                new System.Numerics.Vector3(
-                    BitConverter.UInt32BitsToSingle(table[CacheCellWord(at, word: 4)]),
-                    BitConverter.UInt32BitsToSingle(table[CacheCellWord(at, word: 5)]),
-                    BitConverter.UInt32BitsToSingle(table[CacheCellWord(at, word: 6)])
-                ) - eye
-            ).Length();
-        if (nearCells.Any(at => at >= Cells || Reach(at) >= ScreenProbePass.CacheNearReach))
-            faults.Add("a near cell lies beyond the near reach");
-        if (farCells.Any(at => at >= Cells || Reach(at) < ScreenProbePass.CacheNearReach))
-            faults.Add("a far cell lies within the near reach");
-        return faults;
-    }
-
-    /// <summary>The index in the cache's table, in words, of word <paramref name="word"/> of cell <paramref name="at"/>.</summary>
-    private static int CacheCellWord(int at, int word) =>
-        (int)(ScreenProbePass.CacheCellsOffset / 4) + (at * ScreenProbePass.CacheCellWords) + word;
-
     /// <summary>The spatial filter's passes of the screen probes (<see cref="ScreenProbePass.FilterPasses"/>).</summary>
     /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
     internal int ScreenProbeFilterPasses
