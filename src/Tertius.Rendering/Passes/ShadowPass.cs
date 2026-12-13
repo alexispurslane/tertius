@@ -56,7 +56,7 @@ internal sealed unsafe class ShadowPass : RenderPass
                 DepthClamp = true,
                 CullMode = CullModeFlags.None,
                 // Reversed depth: a negative bias moves casters away from the light.
-                DepthBiasSlope = -ShadowBias.CascadeSlopeBias,
+                DepthBiasSlope = -ShadowBias.SlopeBias,
             }
         );
     }
