@@ -6,7 +6,7 @@
 
 stdenv.mkDerivation {
   pname = "stbn-mask";
-  version = "1";
+  version = "2";
 
   src = lib.fileset.toSource {
     root = ./.;

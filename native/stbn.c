@@ -14,6 +14,11 @@
 //  3. Greedy swaps of two frames' values at one cell lower an energy with two terms: pairs of cells in one frame, by
 //     their distance in space, and pairs of frames at one cell, by their distance in time. A swap keeps each cell's
 //     set, so step 1 holds at the end.
+// The value term of a pair (pairEnergy) is exp(-|dv|). |dv| joins the two bytes' distances, each first normalized to
+// its own range: the radial bytes' plain difference over 255, and the angle bytes' difference around the circle over
+// 128. So each distance runs from 0 to 1, and the swaps make both bytes blue. Each user of the mask reads one byte
+// alone, so each byte must be blue alone. With both raw distances on one scale, the radial byte's (up to 255)
+// outweighed the angle byte's (up to 128), and the angle byte came out close to white noise (issue #311).
 // The energy is integer arithmetic over tables, and the random numbers come from a fixed seed, so every machine writes
 // the same bytes. The tables round libm's exp and sqrt to 2^-20, which no last-bit difference of libm can move.
 #include <math.h>
@@ -36,7 +41,8 @@ static const double SigmaSpace = 2.1, SigmaTime = 1.9;
 
 static uint8_t radial[Frames][Side][Side], angle[Frames][Side][Side];
 static int64_t spaceWeight[2 * Reach + 1][2 * Reach + 1], timeWeight[TimeReach + 1];
-// exp(-|dv|) of two values whose radial bytes differ by dr and whose angle bytes lie da apart around the circle.
+// exp(-|dv|) of two values whose radial bytes differ by dr and whose angle bytes lie da apart around the circle, each
+// distance over its own range (255 plain, 128 around the circle), so that the two bytes weigh the same.
 static int64_t valueWeight[256][129];
 
 static uint64_t state = 0x9E3779B97F4A7C15ull;
@@ -133,7 +139,7 @@ static void makeTables(void)
         timeWeight[dt] = llround(1024.0 * exp(-(dt * dt) / (SigmaTime * SigmaTime)));
     for (int dr = 0; dr < 256; dr++)
         for (int da = 0; da <= 128; da++)
-            valueWeight[dr][da] = llround(1048576.0 * exp(-sqrt((double)(dr * dr + da * da)) / 256.0));
+            valueWeight[dr][da] = llround(1048576.0 * exp(-sqrt((dr / 255.0) * (dr / 255.0) + (da / 128.0) * (da / 128.0))));
 }
 
 static void seed(void)

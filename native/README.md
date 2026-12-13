@@ -43,7 +43,7 @@ nix build .#moltenvk
 
 ## The blue-noise mask
 
-The file `stbn-mask.nix` builds the reflection rays' blue-noise mask. It compiles `stbn.c` and runs it once, which takes about a minute. The program writes the same 2 MiB on every machine. The mask is a build output, so git does not keep it (https://github.com/alexispurslane/tertius/wiki/asset-pipeline, decision 21). The dev shell names it in `TERTIUS_STBN_MASK`, and `Tertius.Rendering` embeds it. ARCHITECTURE.md, "Randomness and determinism", describes the mask. Build it alone with this command:
+The file `stbn-mask.nix` builds the reflection rays' blue-noise mask. It compiles `stbn.c` and runs it once, which takes about a minute. The program writes the same 2 MiB on every machine. The mask is a build output, so git does not keep it (https://github.com/alexispurslane/tertius/wiki/asset-pipeline, decision 21). The dev shell names it in `TERTIUS_STBN_MASK`, and `Tertius.Rendering` embeds it. Each texel holds two bytes, a radial number and an angle, and each byte alone is uniform over [0, 1) and blue noise, because each user of the mask reads one byte on its own. So the generator normalizes each byte's distance to its own range before the energy (issue #311), and `BlueNoiseMaskTests` checks both bytes. Build it alone with this command:
 
 ```sh
 nix build .#stbn-mask
