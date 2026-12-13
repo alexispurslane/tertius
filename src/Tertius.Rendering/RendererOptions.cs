@@ -157,7 +157,8 @@ public sealed class RendererOptions
     /// reset takes the noise of draw <c>i</c> + NoiseSeed. The resets, the catch-up draws and the histories do not see it.
     /// The default 0 draws the noise of the draw index. The tests' cross-phase gate renders at several seeds.
     /// </summary>
-    public uint NoiseSeed { get; set; }
+    public uint NoiseSeed { get; set; } =
+        uint.TryParse(Environment.GetEnvironmentVariable("TERTIUS_NOISE_SEED"), out uint seed) ? seed : 0u;
 
     /// <summary>
     /// Whether skin scatters its diffuse light under the surface, or <see cref="NoSubsurface"/>. On by default. The scatter

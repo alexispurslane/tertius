@@ -77,6 +77,7 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 holds;       // the same for this frame
     uvec2 coverage;    // a float per cell: its rays' coverage of this frame (THE CELL'S COVERAGE)
     uint noiseSeed;    // the renderer's noise seed (RendererOptions.NoiseSeed), which moves the probes' random draws
+    uvec2 borrowStats; // research #289: the borrowing's counts (screen_probe_trace.comp)
 } probe;
 #define RAY_SCENE_PUSH probe
 
@@ -94,6 +95,12 @@ uint probeNoiseIndex()
 const uint ProbeSteering = 1u;
 const uint ProbeGuiding = 2u;
 const uint ProbeBounces = 4u;
+// Research #289 (ScreenProbePass): the borrowing of the tracer's block rays.
+const uint ProbeBorrowCount = 8u;
+const uint ProbeBorrowOracle = 16u;
+const uint ProbeBorrowPooled = 32u;
+const uint ProbeBorrowSkip = 64u;
+const uint ProbeBorrowLog = 128u;
 #define RAY_SCENE_BOUNCES ((probe.flags & ProbeBounces) != 0u)
 
 // A probe's record: its surface point, camera-relative in world axes, with its view distance (0: no probe), and its

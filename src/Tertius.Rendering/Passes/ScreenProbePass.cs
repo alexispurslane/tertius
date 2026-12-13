@@ -34,6 +34,7 @@ internal struct ScreenProbePush
     public ulong Holds;
     public ulong Coverage;
     public uint NoiseSeed;
+    public ulong BorrowStats;
 }
 
 /// <summary>
@@ -171,6 +172,44 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private const uint FlagGuiding = 2;
     private const uint FlagBounces = 4;
 
+    // Research #289 (docs/research/issue-289/README.md): TERTIUS_PROBE_BORROW chooses the borrowing of the tracer's block
+    // rays. 0 off; 1 count the cells that they reach; 2 the bound of the gain, 8 more own rays in each reached cell; 3 the
+    // pooled borrowing by the balance heuristic; 4 count and skip the own rays that end in reached cells; 5 the pooled
+    // borrowing and the skip. TERTIUS_PROBE_BORROW_LOG=1 writes the counts of each frame to stderr (run with
+    // --in-flight 1).
+    private const uint FlagBorrowCount = 8;
+    private const uint FlagBorrowOracle = 16;
+    private const uint FlagBorrowPooled = 32;
+    private const uint FlagBorrowSkip = 64;
+    private const uint FlagBorrowLog = 128;
+
+    internal static readonly uint BorrowMode = uint.TryParse(
+        Environment.GetEnvironmentVariable("TERTIUS_PROBE_BORROW"),
+        out uint borrow
+    )
+        ? borrow
+        : 0u;
+
+    private static readonly bool BorrowLog = Environment.GetEnvironmentVariable("TERTIUS_PROBE_BORROW_LOG") == "1";
+
+    private static uint BorrowFlags =>
+        BorrowMode switch
+        {
+            1 => FlagBorrowCount,
+            2 => FlagBorrowCount | FlagBorrowOracle,
+            3 => FlagBorrowCount | FlagBorrowPooled,
+            4 => FlagBorrowCount | FlagBorrowSkip,
+            5 => FlagBorrowCount | FlagBorrowPooled | FlagBorrowSkip,
+            _ => 0,
+        } | (BorrowMode != 0 && BorrowLog ? FlagBorrowLog : 0);
+
+    // The words of the borrowing's counts (screen_probe_trace.comp, RESEARCH 289).
+    private const int BorrowStatWords = 32;
+    private readonly GpuBuffer borrowStats;
+    private readonly GpuImage emptyBlockLight;
+    private readonly GpuImage emptyBlockRay;
+    private ScreenTraceImages? lender;
+
     /// <summary>
     /// The frames of the cache that a cold frame runs inside itself before its own probes' rays (THE CUT'S WARM-UP in
     /// <see cref="WarmCache"/>). Each adds one bounce, and the light of a closed room of albedo 0.8 has 0.8^33 of it left
@@ -283,6 +322,27 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             format: ContactOcclusionPass.AlbedoFormat,
             name: "probes' unused blockers' albedo"
         );
+        emptyBlockLight = CompositePass.CreateEmpty(
+            device: device,
+            allocator: allocator,
+            format: ScreenTraceImages.LightFormat,
+            name: "probes' unused block light"
+        );
+        emptyBlockRay = CompositePass.CreateEmpty(
+            device: device,
+            allocator: allocator,
+            format: ScreenTraceImages.RayFormat,
+            name: "probes' unused block rays"
+        );
+        borrowStats = GpuBuffer.Create(
+            device: device,
+            allocator: allocator,
+            size: BorrowStatWords * 4,
+            usage: BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit,
+            memoryUsage: MemoryUsage.Readback,
+            name: "probe borrow stats"
+        );
+        new Span<byte>(borrowStats.Mapped, BorrowStatWords * 4).Clear();
         Pipeline Kernel(string name, string shader, bool cacheWarmUp = false) =>
             new ComputePipelineDesc
             {
@@ -358,6 +418,16 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         ScreenTraceKernel.DeclareEnvironment(context);
         barriers.Image(surfaces.Test, ImageUse.StorageCompute);
         barriers.Image(targets.Motion, ImageUse.StorageCompute);
+        if (lender is not null)
+        {
+            barriers.Image(lender.BlockLight, ImageUse.StorageCompute);
+            barriers.Image(lender.BlockRay, ImageUse.StorageCompute);
+        }
+        else
+        {
+            CompositePass.PrepareEmpty(context: context, image: emptyBlockLight, use: ImageUse.StorageCompute);
+            CompositePass.PrepareEmpty(context: context, image: emptyBlockRay, use: ImageUse.StorageCompute);
+        }
         // After the contact occlusion pass's write.
         if (contact is null)
         {
@@ -409,6 +479,11 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             probesY: probesY,
             noiseSeed: context.History.NoiseSeed
         );
+        // Research #289: the first draws after a reset have no block records of a last frame.
+        if (context.History.DrawIndex < 2)
+            push.Flags &= ~(FlagBorrowCount | FlagBorrowOracle | FlagBorrowPooled | FlagBorrowSkip | FlagBorrowLog);
+        if (BorrowLog && BorrowMode != 0)
+            LogBorrowStats();
         Dispatch(context: context, pipeline: place, push: ref push, x: (probesX + 7) / 8, y: (probesY + 7) / 8);
         context.TimeStep("placement");
 
@@ -466,7 +541,11 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             ProbesY = probesY,
             FrameIndex = frameIndex,
             Cache = UsesCache ? CacheTable.Address : 0,
-            Flags = (Steering ? FlagSteering : 0) | (Guiding ? FlagGuiding : 0) | (CacheBounces ? FlagBounces : 0),
+            Flags = (Steering ? FlagSteering : 0)
+                | (Guiding ? FlagGuiding : 0)
+                | (CacheBounces ? FlagBounces : 0)
+                | (lender is null ? 0 : BorrowFlags),
+            BorrowStats = borrowStats.Address,
             Claims = claims.Address,
             NoiseSeed = noiseSeed,
         };
@@ -939,6 +1018,36 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             binding: DescriptorLayouts.ScreenProbeSetKeptSharesBinding,
             image: keptShares
         );
+        layouts.WriteStorageImage(
+            set: set,
+            binding: DescriptorLayouts.ScreenProbeSetBlockLightBinding,
+            image: lender?.BlockLight ?? emptyBlockLight
+        );
+        layouts.WriteStorageImage(
+            set: set,
+            binding: DescriptorLayouts.ScreenProbeSetBlockRayBinding,
+            image: lender?.BlockRay ?? emptyBlockRay
+        );
+    }
+
+    /// <summary>
+    /// Research #289: binds the tracer's block records, which the probes borrow under TERTIUS_PROBE_BORROW. The tracer
+    /// resizes its images before the probes (VulkanRenderer), so the probes' resize binds the new ones.
+    /// </summary>
+    internal void LendBlockRecords(ScreenTraceImages images)
+    {
+        lender = images;
+        BindImages();
+    }
+
+    // Research #289: writes the last frame's counts of the borrowing to stderr and clears them. With one frame in flight,
+    // the last frame has ended when this frame records.
+    private void LogBorrowStats()
+    {
+        Span<uint> words = new(borrowStats.Mapped, BorrowStatWords);
+        if (words[0] != 0)
+            Console.Error.WriteLine($"borrow-stats {frameIndex} {string.Join(' ', words.ToArray())}");
+        words.Clear();
     }
 
     /// <summary>Checks the invariant in the class remarks.</summary>
@@ -979,5 +1088,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         CacheTable.Dispose();
         emptyShare.Dispose();
         emptyAlbedo.Dispose();
+        emptyBlockLight.Dispose();
+        emptyBlockRay.Dispose();
+        borrowStats.Dispose();
     }
 }

@@ -19,6 +19,12 @@
 #include "sky.glsl"
 #include "ray_hit.glsl"
 #include "probe_guide.glsl"
+#include "temporal.glsl"
+
+// RESEARCH 289 (docs/research/issue-289/README.md): the tracer's block records of the last frame, which the probes
+// borrow under the ProbeBorrow flags.
+layout(set = 3, binding = 5, rgba32f) uniform readonly image2D lentBlockLight;
+layout(set = 3, binding = 6, rgba16ui) uniform readonly uimage2D lentBlockRay;
 
 layout(local_size_x = 64) in;
 
@@ -75,6 +81,41 @@ shared vec4 probeGuide[GuideLobes];
 // step back (THE MOVED HITS), those of a still instance where the ray scene does not hold it.
 shared vec4 probeHemisphere;
 shared vec4 probeBack[3];
+// RESEARCH 289: the cells that the borrowed rays reach and the cells above the probe's surface, as masks; the count of
+// borrowed rays; the probe's own lobe (normal, alpha) for the pooled density; each borrowed ray's direction and 1 / Q,
+// and its light / Q, Q the balance heuristic's density of all the rays at its direction.
+shared uint reachedWords[2];
+shared uint aboveWords[2];
+shared uint lentCount;
+shared vec4 probeLobe;
+shared vec4 lentRays[CellCount];
+shared vec4 lentLights[CellCount];
+
+// The block ray records' direction code (screen_trace.glsl directionOfCode) and density code (densityOfCode).
+vec3 lentDirectionOf(uvec2 code)
+{
+    return octDecode(vec2(code) * (2.0 / 65535.0) - 1.0);
+}
+
+float lentDensityOf(uint code)
+{
+    return code == 0xFBFFu ? 0.0 : exp2(unpackHalf2x16(code).x);
+}
+
+bool reachedCell(uint c)
+{
+    return (reachedWords[c >> 5u] & (1u << (c & 31u))) != 0u;
+}
+
+// The pooled density of the borrowed rays at `direction`: their count times the density of the probe's own lobe, as if
+// every sender of the tile drew from it. 0 for a matte probe, which takes no borrowed ray.
+float pooledDensity(vec3 direction, vec3 position)
+{
+    if (probeLobe.w <= 0.0 || lentCount == 0u)
+        return 0.0;
+    vec3 V = -normalize(position);
+    return float(lentCount) * coreDensity(reflectionCoreOf(probeLobe.xyz, V, probeLobe.w), V, direction);
+}
 
 uvec2 cellPlace(uint cell)
 {
@@ -317,10 +358,21 @@ void main()
     {
         movedWords[cell] = 0u;
         fastWords[cell] = 0u;
+        reachedWords[cell] = 0u;
+        aboveWords[cell] = 0u;
     }
     if (cell == 0u)
     {
         bandChange = 0u;
+        lentCount = 0u;
+        probeLobe = vec4(0.0);
+        if ((probe.flags & ProbeBorrowCount) != 0u)
+        {
+            ShadingInput s = materialAt(r.pixel);
+            float rough = flooredRoughness(s.roughness);
+            if (s.roughness < maxTraceRoughness)
+                probeLobe = vec4(s.normal, rough * rough);
+        }
         // The probe's own slot in the claims follows the slots of all the probes' rays.
         uint claimSlot = probe.probes.x * probe.probes.y * CellCount + index;
         readInstanceUnder(r.position, claimSlot);
@@ -332,11 +384,59 @@ void main()
     float facing = max(dot(equalAreaDirection(center), r.normal), 0.0);
     importance[cell] = facing * dot(last, vec3(0.2126, 0.7152, 0.0722));
     barrier();
+    // RESEARCH 289: this invocation reads the last frame's record of block `cell` of the tile, and keeps it where its
+    // sender lies on the probe's plane (the harmonics' plane test) and its ray leaves above the probe's surface.
+    bool borrowing = (probe.flags & ProbeBorrowCount) != 0u && frame.previousTurn.xyz == vec3(0.0);
+    bool lent = false;
+    vec3 lentDirection = vec3(0.0, 0.0, 1.0);
+    float lentDensity = 0.0;
+    if (borrowing)
+    {
+        ivec2 block = ivec2(gl_WorkGroupID.xy) * int(ProbeTile / 2u) + ivec2(cell % 8u, cell / 8u);
+        ivec2 pixel = block * 2;
+        if (all(lessThan(vec2(pixel), frame.viewport.xy)))
+        {
+            uvec4 code = imageLoad(lentBlockRay, block);
+            float eye = texelFetch(gbufferDistance, pixel, 0).r;
+            if ((code.w & 1u) != 0u && eye > 0.0)
+            {
+                vec3 sender = normalize(viewRayThrough(vec2(pixel) + 0.5)) * eye;
+                float plane = dot(sender - r.position, r.normal) / (0.02 * r.distance);
+                lentDirection = lentDirectionOf(code.xy);
+                lentDensity = lentDensityOf(code.z);
+                lent = abs(plane) < 2.0 && dot(lentDirection, r.normal) > 0.0 && lentDensity > 0.0;
+                if (lent)
+                {
+                    uint c = cellOf(lentDirection);
+                    atomicOr(reachedWords[c >> 5u], 1u << (c & 31u));
+                    atomicAdd(lentCount, 1u);
+                }
+            }
+        }
+        if (facing > 0.0)
+            atomicOr(aboveWords[cell >> 5u], 1u << (cell & 31u));
+    }
     float mean = 0.0;
     for (uint c = 0u; c < CellCount; c++)
         mean += importance[c];
     mean = max(mean / float(CellCount), LeastMeanImportance);
     barrier();
+    // RESEARCH 289: the counts of the borrowing, for the log.
+    if (cell == 0u && (probe.flags & ProbeBorrowLog) != 0u)
+    {
+        ProbeUints stats = ProbeUints(probe.borrowStats);
+        uint above = bitCount(aboveWords[0]) + bitCount(aboveWords[1]);
+        uint reached = bitCount(reachedWords[0] & aboveWords[0]) + bitCount(reachedWords[1] & aboveWords[1]);
+        atomicAdd(stats.u[0], 1u);
+        atomicAdd(stats.u[1], above);
+        atomicAdd(stats.u[2], reached);
+        atomicAdd(stats.u[3], reached > 0u ? 1u : 0u);
+        atomicAdd(stats.u[4], lentCount);
+        atomicAdd(stats.u[5], probeLobe.w > 0.0 ? 1u : 0u);
+        atomicAdd(stats.u[6u + min(reached, 8u)], 1u);
+        atomicAdd(stats.u[15], probeLobe.w > 0.0 ? reached : 0u);
+        atomicAdd(stats.u[16], probeLobe.w > 0.0 ? above : 0u);
+    }
     importance[cell] += facing * ImportanceFloor * mean;
     barrier();
     if ((probe.flags & ProbeSteering) != 0u)
@@ -353,6 +453,24 @@ void main()
     // guide.share, by a number independent of the rays' places. Every ray then counts by the density of all the rays at
     // its direction (balance heuristic): q = (1 - share) D + 64 share p, where D is the plan's rays per sr there.
     Guide guide = guideOf(probeGuide);
+    // RESEARCH 289, the pooled borrowing: each borrowed ray counts by the balance heuristic over the probe's own rays
+    // and the borrowed rays, light / Q with Q = q + N p, where q is the own rays' density at its direction and N p the
+    // pooled density, approximated by N times its own sender's density. A borrowed ray that ends in a merged block's
+    // cell is dropped, as the block spreads its own ray over its cells.
+    lentRays[cell] = vec4(0.0);
+    lentLights[cell] = vec4(0.0);
+    bool pooled = (probe.flags & ProbeBorrowPooled) != 0u && probeLobe.w > 0.0;
+    if (pooled && lent && kinds[cellOf(lentDirection)] != 2u)
+    {
+        ivec2 block = ivec2(gl_WorkGroupID.xy) * int(ProbeTile / 2u) + ivec2(cell % 8u, cell / 8u);
+        vec3 lentLight = imageLoad(lentBlockLight, block).rgb;
+        lentLight = any(isnan(lentLight)) || any(isinf(lentLight)) ? vec3(0.0) : lentLight;
+        float own = (1.0 - guide.share) * planDensity(kinds[cellOf(lentDirection)])
+            + (guide.share > 0.0 ? float(CellCount) * guide.share * guideDensity(guide, lentDirection) : 0.0);
+        float q = own + float(lentCount) * lentDensity;
+        lentRays[cell] = vec4(lentDirection, 1.0 / q);
+        lentLights[cell] = vec4(lentLight / q, 0.0);
+    }
     uint aimHash = probeHash((index * CellCount + cell) ^ probeHash(probeNoiseIndex() ^ AimSalt));
     bool aimed = float(aimHash >> 8) / 16777216.0 < guide.share;
     uint sampleHash = probeHash(aimHash);
@@ -370,13 +488,15 @@ void main()
     // neighbor's hit lies then weighed the dark samples apart from the lit ones, and a floor turned 20° under a uniform
     // sky read 0.958 of the sky at roughness 0.25, against 0.985 without the trace.
     bool above = dot(direction, r.normal) > 0.0;
+    // RESEARCH 289: under ProbeBorrowSkip, a ray that ends in a cell that the borrowed rays reach is not traced.
+    bool skipped = (probe.flags & ProbeBorrowSkip) != 0u && reachedCell(cellOf(direction)) && kinds[cellOf(direction)] != 2u;
     RayHit h;
     h.hit = false;
     h.t = MissDistance;
     h.instance = 0u;
     h.primitive = 0u;
     h.barycentrics = vec2(0.0);
-    if (above)
+    if (above && !skipped)
         h = traceRay(origin, direction, MissDistance);
     uint ends = cellOf(direction);
     // A ray whose light changes fast marks the cell where it ends (MOVED CELLS in screen_probe.glsl).
@@ -389,7 +509,7 @@ void main()
         else
             atomicMax(bandChange, floatBitsToUint(change));
     }
-    vec3 light = !above ? vec3(0.0)
+    vec3 light = !above || skipped ? vec3(0.0)
         : h.hit ? hitRadiance(h, origin, direction, CellSpread, index * CellCount + cell)
         : missRadiance(direction, probeHemisphere, r.position);
     // A NaN from a broken mesh would spread through the filters: it counts as black.
@@ -397,12 +517,36 @@ void main()
     float plan = planDensity(kinds[ends]);
     float density = (1.0 - guide.share) * plan
         + (guide.share > 0.0 ? float(CellCount) * guide.share * guideDensity(guide, direction) : 0.0);
+    // RESEARCH 289: an own ray in a reached cell counts by the density of all the rays, the borrowed ones too.
+    if (pooled && reachedCell(ends) && kinds[ends] != 2u)
+        density += pooledDensity(direction, r.position);
     results[cell] = vec4(light / density, h.t);
     rayCells[cell] = ends;
     rayDirections[cell] = vec4(direction, 1.0 / density);
     // THE SAMPLES' WEIGHTS (probe_guide.glsl): f² / (D q), with f the light's luminance times its cosine.
     float f = dot(light, vec3(0.2126, 0.7152, 0.0722)) * max(dot(direction, r.normal), 0.0);
     teachWeights[cell] = f * f / (plan * density);
+    // RESEARCH 289, the bound of the gain: a reached cell outside a merged block traces OracleRays more rays, uniform
+    // over the cell, and takes the mean of their light at the weight of OracleRays own rays (THE BOUND below).
+    const uint OracleRays = 8u;
+    vec3 oracleMean = vec3(0.0);
+    bool oracle = (probe.flags & ProbeBorrowOracle) != 0u && reachedCell(cell) && kinds[cell] != 2u;
+    if (oracle)
+    {
+        for (uint k = 0u; k < OracleRays; k++)
+        {
+            uint hk = probeHash((index * CellCount + cell) ^ probeHash(probeNoiseIndex() ^ (0x2f6b13u + k)));
+            vec2 u = vec2(float(hk & 0xffffu) / 65536.0, float(hk >> 16) / 65536.0);
+            vec3 d = equalAreaDirection((vec2(cellPlace(cell)) + u) / float(ProbeCells));
+            if (dot(d, r.normal) <= 0.0)
+                continue;
+            RayHit hk2 = traceRay(origin, d, MissDistance);
+            vec3 l = hk2.hit ? hitRadiance(hk2, origin, d, CellSpread, index * CellCount + cell)
+                : missRadiance(d, probeHemisphere, r.position);
+            oracleMean += any(isnan(l)) || any(isinf(l)) ? vec3(0.0) : l;
+        }
+        oracleMean /= float(OracleRays);
+    }
     barrier();
     if (cell < 2u)
     {
@@ -452,6 +596,15 @@ void main()
         covered += share * rayDirections[j].w;
         total += share * dot(results[j].rgb, vec3(0.2126, 0.7152, 0.0722));
     }
+    // RESEARCH 289: the pooled borrowing adds the borrowed rays that end in this cell.
+    if (pooled && kinds[cell] != 2u)
+        for (uint b = 0u; b < CellCount; b++)
+            if (lentRays[b].w > 0.0 && cellOf(lentRays[b].xyz) == cell)
+            {
+                sum += lentLights[b].rgb;
+                covered += lentRays[b].w;
+                total += dot(lentLights[b].rgb, vec3(0.2126, 0.7152, 0.0722));
+            }
     // A number from 0 to 1 of this cell in this frame, independent of the rays' places (cellJitter).
     float pick = float(probeHash((index * CellCount + cell) ^ probeHash(probeNoiseIndex() ^ PickSalt)) >> 8) / 16777216.0;
     uint chosen = None;
@@ -469,6 +622,13 @@ void main()
             chosen = j;
             break;
         }
+    }
+    // RESEARCH 289, THE BOUND: the cell's light, sum / CellSolidAngle, and the extra rays' mean are two unbiased
+    // estimates of the cell's mean light, mixed at 1 to OracleRays. So is the coverage, whose mean is 1.
+    if (oracle)
+    {
+        sum = (sum + float(OracleRays) * CellSolidAngle * oracleMean) / float(OracleRays + 1u);
+        covered = (covered + float(OracleRays) * CellSolidAngle) / float(OracleRays + 1u);
     }
     cells.v[index * CellCount + cell] = vec4(sum / CellSolidAngle, chosen == None ? MissDistance : results[chosen].a);
     ProbeUints(probe.coverage).u[index * CellCount + cell] = floatBitsToUint(covered / CellSolidAngle);

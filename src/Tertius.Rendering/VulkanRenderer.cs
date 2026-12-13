@@ -2634,6 +2634,9 @@ public sealed unsafe class VulkanRenderer : IRenderer
             setting: options.ScreenTrace,
             hardwareReflections: options.HardwareReflections
         );
+        // Research #289: the probes borrow the last frame's block rays under TERTIUS_PROBE_BORROW.
+        if (trace is not null && screenProbes is not null && ScreenProbePass.BorrowMode != 0)
+            screenProbes.LendBlockRecords(trace);
         // After the depth pyramid, which the tracer's passes add in the same stage.
         if (contact is not null)
             Graph.Add(FrameGraph.Stage.DepthPyramid, contact);
