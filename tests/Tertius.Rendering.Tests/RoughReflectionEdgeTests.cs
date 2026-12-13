@@ -12,7 +12,7 @@ namespace Tertius.Rendering.Tests;
 /// (#281's research record on branch research-281-D2, docs/research/issue-281/round2/results.txt). The rays' core corrects the probes' read.
 /// </summary>
 [Collection(GpuCollection.Name)]
-public sealed class RoughReflectionEdgeTests(ITestOutputHelper output)
+public sealed class RoughReflectionEdgeTests
 {
     /// <summary>The eye pitched 15° down, as a walker looks at the floor ahead.</summary>
     private static readonly Quaternion Look = Gpu.PitchDown(15 * MathF.PI / 180);
@@ -29,40 +29,83 @@ public sealed class RoughReflectionEdgeTests(ITestOutputHelper output)
         ProfileStep = 0.25f;
 
     /// <summary>
+    /// The widest contact edge at roughness 0.25 (#314): main c62b19407 reads 5.87, 7.16, 8.73, 7.10 and 5.83 px at seeds
+    /// 0, 37, 101, 211 and 503, and its worst plus one deviation (1.06 px) gives 9.79 px. The old bound was #281's
+    /// Expected 2, 5.94 px (round 2's design B plus 10 %), whose evidence of 5.64 to 5.89 px came from noise phases 0 to 4,
+    /// one lucky window of draws.
+    /// </summary>
+    private static readonly float Contact25 = NoisePhases.BoundFromMain(
+        locked: 5.4f * 1.1f,
+        mainAtSeeds: [5.87f, 7.16f, 8.73f, 7.10f, 5.83f]
+    );
+
+    /// <summary>
+    /// The widest far and contact edges at roughness 0.5 (#314): main c62b19407 reads 92.10, 94.69, 97.19, 93.58 and
+    /// 92.74 px far and 29.45, 34.96, 29.38, 33.90 and 30.81 px at the contact, at seeds 0, 37, 101, 211 and 503. Its
+    /// worst plus one deviation gives 98.98 px far (deviation 1.79 px) and 37.27 px at the contact (deviation 2.31 px).
+    /// The old bounds were main 58eee5bde's 92.89 and 31.73 px at noise phase 0, plus 0.05 px.
+    /// </summary>
+    private static readonly float Far50 = NoisePhases.BoundFromMain(
+            locked: 92.94f,
+            mainAtSeeds: [92.10f, 94.69f, 97.19f, 93.58f, 92.74f]
+        ),
+        Contact50 = NoisePhases.BoundFromMain(locked: 31.78f, mainAtSeeds: [29.45f, 34.96f, 29.38f, 33.90f, 30.81f]);
+
+    /// <summary>
     /// The panel at each roughness: the far edge's and the contact's widths may reach #281's Expected 2 (revised
-    /// 2026-12-12). At 0.25 and 0.38 that is round 2's design B plus 10 % (25.8 and 5.4 px, 65.1 and 24.4 px); at 0.5,
-    /// the probes' read alone, which main 58eee5bde gives as 92.89 and 31.73 px, plus 0.05 px.
+    /// 2026-12-12), or main c62b19407's worst over the gate's five seeds plus one deviation where that lies wider (#314,
+    /// <see cref="NoisePhases.BoundFromMain"/>). At 0.25 and 0.38 Expected 2 is round 2's design B plus 10 % (25.8 and
+    /// 5.4 px, 65.1 and 24.4 px); at 0.5, the probes' read alone, which main 58eee5bde gives as 92.89 and 31.73 px, plus
+    /// 0.05 px. Three bounds move under main (<see cref="Contact25"/>, <see cref="Far50"/>, <see cref="Contact50"/>).
     ///
     /// At 0.25 the contact read 6.09 px from 2026-12-12 until #281's review. A bisect had found the cause in main's #292:
     /// its known share in the probes' filter, harmonics and integrate took the contact from 5.86 px to 6.30 px. Since a
-    /// ray outside a pixel's core weighs 0 where a ray in the core weighs above 0, the contact reads 5.64 to 5.89 px over
-    /// five noise phases, so the bound is round 2's B plus 10 % again. Main has no rays at 0.25, and its probes' fan
+    /// ray outside a pixel's core weighs 0 where a ray in the core weighs above 0, the contact read 5.64 to 5.89 px over
+    /// noise phases 0 to 4, so the bound became round 2's B plus 10 % again. Main has no rays at 0.25, and its probes' fan
     /// reads 26 px there (#281's research
     /// record on branch research-281-D2, docs/research/issue-281/design-d2).
     /// </summary>
     [Theory]
-    [InlineData(64, 25.8f * 1.1f, 5.4f * 1.1f)]
-    [InlineData(97, 65.1f * 1.1f, 24.4f * 1.1f)]
-    [InlineData(128, 92.94f, 31.78f)]
-    public void ARoughFloorsReflectedEdgeIsNoWiderThanExpectedTwoAllows(
-        int roughness255,
-        float farBound,
-        float contactBound
-    )
+    [InlineData(64)]
+    [InlineData(97)]
+    [InlineData(128)]
+    public void ARoughFloorsReflectedEdgeIsNoWiderThanExpectedTwoAllows(int roughness255)
     {
-        float[,] image = StillPanel(roughness255 / 255f);
-        float far = WidthOf(image, lowest: 1.2f, highest: 2.0f);
-        float contact = WidthOf(image, lowest: 0.02f, highest: 0.20f);
-        string line =
-            $"roughness {roughness255 / 255f:F2}: far edge {far:F2} px (at most {farBound:F2}), contact {contact:F2} px (at most {contactBound:F2})";
-        output.WriteLine(line);
-        TestReport.Write(line);
-        far.Should().BeLessThanOrEqualTo(farBound, line);
-        contact.Should().BeLessThanOrEqualTo(contactBound, line);
+        (float farBound, float contactBound) = roughness255 switch
+        {
+            64 => (25.8f * 1.1f, Contact25),
+            97 => (65.1f * 1.1f, 24.4f * 1.1f),
+            128 => (Far50, Contact50),
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(roughness255),
+                roughness255,
+                "No edge bound at this roughness."
+            ),
+        };
+        IReadOnlyList<(int Seed, (float Far, float Contact) Value)> readings = NoisePhases.Read(seed =>
+        {
+            float[,] image = StillPanel(roughness255 / 255f, seed);
+            return (
+                Far: WidthOf(image, lowest: 1.2f, highest: 2.0f),
+                Contact: WidthOf(image, lowest: 0.02f, highest: 0.20f)
+            );
+        });
+        string LineOf(int seed, float far, float contact) =>
+            $"roughness {roughness255 / 255f:F2}: far edge {far:F2} px (at most {farBound:F2}), contact {contact:F2} px (at most {contactBound:F2}), seed {seed}";
+        foreach ((int seed, (float far, float contact)) in readings)
+            TestReport.Write(LineOf(seed, far, contact));
+        foreach ((int seed, (float far, float contact)) in readings)
+        {
+            far.Should().BeLessThanOrEqualTo(farBound, LineOf(seed, far, contact));
+            contact.Should().BeLessThanOrEqualTo(contactBound, LineOf(seed, far, contact));
+        }
     }
 
-    /// <summary>The luminance of the panel over a floor of <paramref name="roughness"/> after <see cref="StillFrames"/> still frames.</summary>
-    private static float[,] StillPanel(float roughness)
+    /// <summary>
+    /// The luminance of the panel over a floor of <paramref name="roughness"/> after <see cref="StillFrames"/> still frames at
+    /// noise seed <paramref name="seed"/> (<see cref="NoisePhases"/>).
+    /// </summary>
+    private static float[,] StillPanel(float roughness, int seed)
     {
         VulkanRenderer renderer = Gpu.Headless(
             width: Width,
@@ -70,7 +113,8 @@ public sealed class RoughReflectionEdgeTests(ITestOutputHelper output)
             exposure: new FixedExposure(0),
             screenTrace: ScreenTrace.Default,
             screenProbes: true,
-            upscaling: new NoUpscaling()
+            upscaling: new NoUpscaling(),
+            noiseSeed: (uint)seed
         );
         try
         {

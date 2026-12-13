@@ -13,16 +13,17 @@ namespace Tertius.Rendering.Tests;
 /// and the lag also reads 0.6.
 /// </summary>
 [Collection(GpuCollection.Name)]
-public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
+public sealed class GlossyFloorRenderTests
 {
-    private static VulkanRenderer Demo(bool upscaling = false) =>
+    private static VulkanRenderer Demo(int seed, bool upscaling = false) =>
         Gpu.Headless(
             width: Width,
             height: Height,
             exposure: new FixedExposure(0),
             screenTrace: ScreenTrace.Default,
             screenProbes: true,
-            upscaling: upscaling ? new Fsr3Upscaling(new FixedRenderScale(1), 0) : new NoUpscaling()
+            upscaling: upscaling ? new Fsr3Upscaling(new FixedRenderScale(1), 0) : new NoUpscaling(),
+            noiseSeed: (uint)seed
         );
 
     private static float Luminance(float[] rgba, int x, int y)
@@ -133,9 +134,9 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     }
 
     /// <summary>The grain and the mottle of the walk over the floor of <paramref name="roughness"/>, as shares of its mean light.</summary>
-    private static (float Grain, float Mottle) WalkNoise(float roughness)
+    private static (float Grain, float Mottle) WalkNoise(float roughness, int seed)
     {
-        WalkFrames frames = Walk(roughness, readsReflection: false);
+        WalkFrames frames = Walk(roughness: roughness, readsReflection: false, seed: seed);
         return NoiseOf(frames.Walked, frames.Settled);
     }
 
@@ -159,13 +160,14 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     private const int TruthFrom = 4;
 
     /// <summary>
-    /// The walk over the floor of <paramref name="roughness"/>, and the settled poses (<see cref="WalkFrames"/>) of the
-    /// <paramref name="measured"/> frames, by default <see cref="MeasuredFrames"/>.
+    /// The walk over the floor of <paramref name="roughness"/> at noise seed <paramref name="seed"/>, and the
+    /// settled poses (<see cref="WalkFrames"/>) of the <paramref name="measured"/> frames, by default
+    /// <see cref="MeasuredFrames"/>.
     /// </summary>
-    private static WalkFrames Walk(float roughness, bool readsReflection, int[]? measured = null)
+    private static WalkFrames Walk(float roughness, bool readsReflection, int seed, int[]? measured = null)
     {
         measured ??= MeasuredFrames;
-        VulkanRenderer renderer = Demo();
+        VulkanRenderer renderer = Demo(seed);
         try
         {
             RenderSnapshot scene = DoorwayOverAFloor(renderer, roughness);
@@ -507,10 +509,15 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [InlineData(97)]
     public void AGlossyFloorUnderAWalkingEyeShowsLittleGrain(int roughness255)
     {
-        float grain = GrainOffEdgesOf(Walk(roughness255 / 255f, readsReflection: false));
-        TestReport.Write($"grain off the edges {grain:F4} at roughness {roughness255 / 255f:F2}");
-        output.WriteLine($"grain off the edges {grain:F4} at roughness {roughness255 / 255f:F2}");
-        grain.Should().BeLessThanOrEqualTo(WalkGrainBound, "the reflection holds no sparkle of its own");
+        IReadOnlyList<(int Seed, float Value)> grains = NoisePhases.Read(seed =>
+            GrainOffEdgesOf(Walk(roughness: roughness255 / 255f, readsReflection: false, seed: seed))
+        );
+        foreach ((int seed, float grain) in grains)
+            TestReport.Write($"grain off the edges {grain:F4} at roughness {roughness255 / 255f:F2}, seed {seed}");
+        foreach ((int seed, float grain) in grains)
+            grain
+                .Should()
+                .BeLessThanOrEqualTo(WalkGrainBound, $"the reflection holds no sparkle of its own (seed {seed})");
     }
 
     /// <summary>
@@ -531,11 +538,23 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [Fact]
     public void ASmoothFloorUnderAWalkingEyeShowsNoMoreGrainOffItsEdgesThanTheProbesReflection()
     {
-        float grain = GrainOffEdgesOf(Walk(26 / 255f, readsReflection: false));
-        float probes = GrainOffEdgesOf(Walk(ProbesRoughness255 / 255f, readsReflection: false));
-        TestReport.Write($"grain off the edges {grain:F4} at roughness 0.10; the probes at 0.38: {probes:F4}");
-        output.WriteLine($"grain off the edges {grain:F4} at roughness 0.10, {probes:F4} at 0.38");
-        grain.Should().BeLessThanOrEqualTo(probes, $"the probes' grain off the edges at roughness 0.38 is {probes:F4}");
+        IReadOnlyList<(int Seed, (float Rays, float Probes) Value)> grains = NoisePhases.Read(seed =>
+            (
+                Rays: GrainOffEdgesOf(Walk(roughness: 26 / 255f, readsReflection: false, seed: seed)),
+                Probes: GrainOffEdgesOf(Walk(roughness: ProbesRoughness255 / 255f, readsReflection: false, seed: seed))
+            )
+        );
+        foreach ((int seed, (float grain, float probes)) in grains)
+            TestReport.Write(
+                $"grain off the edges {grain:F4} at roughness 0.10; the probes at 0.38: {probes:F4}, seed {seed}"
+            );
+        foreach ((int seed, (float grain, float probes)) in grains)
+            grain
+                .Should()
+                .BeLessThanOrEqualTo(
+                    probes,
+                    $"the probes' grain off the edges at roughness 0.38 is {probes:F4} (seed {seed})"
+                );
     }
 
     /// <summary>
@@ -548,14 +567,20 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [Fact]
     public void AGlossyFloorOfRoughness02UnderAWalkingEyeShowsAtMostHalfOfMainsGrainOffItsEdges()
     {
-        float grain = GrainOffEdgesOf(Walk(51 / 255f, readsReflection: false));
-        TestReport.Write(
-            $"grain off the edges {grain:F4} at roughness 0.20; half of main's: {MainGrainOffEdges20 / 2:F4}"
+        IReadOnlyList<(int Seed, float Value)> grains = NoisePhases.Read(seed =>
+            GrainOffEdgesOf(Walk(roughness: 51 / 255f, readsReflection: false, seed: seed))
         );
-        output.WriteLine($"grain off the edges {grain:F4} at roughness 0.20, main {MainGrainOffEdges20:F4}");
-        grain
-            .Should()
-            .BeLessThanOrEqualTo(MainGrainOffEdges20 / 2, $"main's grain off the edges was {MainGrainOffEdges20:F4}");
+        foreach ((int seed, float grain) in grains)
+            TestReport.Write(
+                $"grain off the edges {grain:F4} at roughness 0.20; half of main's: {MainGrainOffEdges20 / 2:F4}, seed {seed}"
+            );
+        foreach ((int seed, float grain) in grains)
+            grain
+                .Should()
+                .BeLessThanOrEqualTo(
+                    MainGrainOffEdges20 / 2,
+                    $"main's grain off the edges was {MainGrainOffEdges20:F4} (seed {seed})"
+                );
     }
 
     /// <summary>
@@ -569,14 +594,20 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [InlineData(51, MainEdgeError20)]
     public void ASmoothFloorsWalkedReflectionStaysAsNearTheTruthOnItsEdgesAsMainsDid(int roughness255, float main)
     {
-        float error = EdgeErrorOf(Walk(roughness255 / 255f, readsReflection: true));
-        TestReport.Write(
-            $"edge error against the truth {error:F4} at roughness {roughness255 / 255f:F2}; main {main:F4}"
+        IReadOnlyList<(int Seed, float Value)> errors = NoisePhases.Read(seed =>
+            EdgeErrorOf(Walk(roughness: roughness255 / 255f, readsReflection: true, seed: seed))
         );
-        output.WriteLine(
-            $"edge error against the truth {error:F4} at roughness {roughness255 / 255f:F2}, main {main:F4}"
-        );
-        error.Should().BeLessThanOrEqualTo(main, $"main's error on the edges was {main:F4} of the true mean light");
+        foreach ((int seed, float error) in errors)
+            TestReport.Write(
+                $"edge error against the truth {error:F4} at roughness {roughness255 / 255f:F2}; main {main:F4}, seed {seed}"
+            );
+        foreach ((int seed, float error) in errors)
+            error
+                .Should()
+                .BeLessThanOrEqualTo(
+                    main,
+                    $"main's error on the edges was {main:F4} of the true mean light (seed {seed})"
+                );
     }
 
     /// <summary>
@@ -591,10 +622,17 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [InlineData(77, MainFringeMottle20)]
     public void ASmoothFloorsSoftFringeMottlesNoMoreThanMainsDid(int roughness255, float main)
     {
-        float mottle = FringeMottleOf(Walk(roughness255 / 255f, readsReflection: false));
-        TestReport.Write($"fringe mottle {mottle:F4} at roughness {roughness255 / 255f:F2}; main {main:F4}");
-        output.WriteLine($"fringe mottle {mottle:F4} at roughness {roughness255 / 255f:F2}, main {main:F4}");
-        mottle.Should().BeLessThanOrEqualTo(main, $"main's fringe mottled at {main:F4} of the mean light");
+        IReadOnlyList<(int Seed, float Value)> mottles = NoisePhases.Read(seed =>
+            FringeMottleOf(Walk(roughness: roughness255 / 255f, readsReflection: false, seed: seed))
+        );
+        foreach ((int seed, float mottle) in mottles)
+            TestReport.Write(
+                $"fringe mottle {mottle:F4} at roughness {roughness255 / 255f:F2}; main {main:F4}, seed {seed}"
+            );
+        foreach ((int seed, float mottle) in mottles)
+            mottle
+                .Should()
+                .BeLessThanOrEqualTo(main, $"main's fringe mottled at {main:F4} of the mean light (seed {seed})");
     }
 
     /// <summary>
@@ -604,6 +642,13 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     /// the surface's and the reflection's history place left in the lamps' tails held half of main's count or more.
     /// <paramref name="main"/> is main's count at d5d57e2e3.
     /// </summary>
+    /// <remarks>
+    /// The bound holds the mean over the five seeds (<see cref="NoisePhases.ReadMean"/>), not the worst seed (#314). A
+    /// quarter of old main's count speaks of the typical frame. The count scatters from seed to seed: main c62b19407 reads
+    /// 15, 6, 12, 8 and 19 pixels at 0.2 (mean 12, deviation 4.7) and 10, 6, 14, 7 and 16 at 0.3 (mean 10.6, deviation
+    /// 3.9) at seeds 0, 37, 101, 211 and 503. A worst of five would measure the luckiest window of draws, not the change,
+    /// and a bound of main's worst plus one deviation, 24 at 0.2, would let the typical count double at one seed.
+    /// </remarks>
     [Theory]
     [InlineData(26, MainDarkShards10)]
     [InlineData(51, MainDarkShards20)]
@@ -611,10 +656,22 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [InlineData(77, MainDarkShards20)]
     public void ASmoothFloorsWalkedReflectionHoldsNoDarkShards(int roughness255, int main)
     {
-        int shards = DarkShardsOf(Walk(roughness255 / 255f, readsReflection: false));
-        TestReport.Write($"dark shard pixels {shards} at roughness {roughness255 / 255f:F2}; main {main}");
-        output.WriteLine($"dark shard pixels {shards} at roughness {roughness255 / 255f:F2}, main {main}");
-        shards.Should().BeLessThanOrEqualTo(main / 4, $"main held {main} dark shard pixels, on its sparkles' rims");
+        (IReadOnlyList<(int Seed, float Value)> Readings, float Mean) counts = NoisePhases.ReadMean(seed =>
+            DarkShardsOf(Walk(roughness: roughness255 / 255f, readsReflection: false, seed: seed))
+        );
+        foreach ((int seed, float shards) in counts.Readings)
+            TestReport.Write(
+                $"dark shard pixels {shards:F0} at roughness {roughness255 / 255f:F2}; main {main}, seed {seed}"
+            );
+        TestReport.Write(
+            $"dark shard pixels {counts.Mean:F1} on average over the five seeds at roughness {roughness255 / 255f:F2}; at most {main / 4}"
+        );
+        counts
+            .Mean.Should()
+            .BeLessThanOrEqualTo(
+                main / 4,
+                $"main held {main} dark shard pixels, on its sparkles' rims, and the typical frame holds at most a quarter"
+            );
     }
 
     /// <summary>
@@ -630,12 +687,20 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [InlineData(77, MainDarkShards20)]
     public void ASmoothFloorsStillReflectionHoldsNoDarkShards(int roughness255, int main)
     {
-        int shards = DarkShardsOf(StillFrames(roughness255 / 255f));
-        TestReport.Write($"still dark shard pixels {shards} at roughness {roughness255 / 255f:F2}; main's walk {main}");
-        output.WriteLine($"still dark shard pixels {shards} at roughness {roughness255 / 255f:F2}, main's walk {main}");
-        shards
-            .Should()
-            .BeLessThanOrEqualTo(main / 4, $"main's walk held {main} dark shard pixels, on its sparkles' rims");
+        IReadOnlyList<(int Seed, int Value)> counts = NoisePhases.Read(seed =>
+            DarkShardsOf(StillFrames(roughness255 / 255f, seed))
+        );
+        foreach ((int seed, int shards) in counts)
+            TestReport.Write(
+                $"still dark shard pixels {shards} at roughness {roughness255 / 255f:F2}; main's walk {main}, seed {seed}"
+            );
+        foreach ((int seed, int shards) in counts)
+            shards
+                .Should()
+                .BeLessThanOrEqualTo(
+                    main / 4,
+                    $"main's walk held {main} dark shard pixels, on its sparkles' rims (seed {seed})"
+                );
     }
 
     /// <summary>The still frames after which <see cref="StillFrames"/> reads a pose's still frame, and over which it then averages.</summary>
@@ -643,13 +708,13 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         StillMean = 64;
 
     /// <summary>
-    /// The walk over the floor of <paramref name="roughness"/> to the last measured frame, then at each measured pose the
-    /// still frame after <see cref="StillSettling"/> still frames as the walked frame, and the mean of the next
-    /// <see cref="StillMean"/> frames as its settled light.
+    /// The walk over the floor of <paramref name="roughness"/> at noise seed <paramref name="seed"/> to the last
+    /// measured frame, then at each measured pose the still frame after <see cref="StillSettling"/> still frames as the
+    /// walked frame, and the mean of the next <see cref="StillMean"/> frames as its settled light.
     /// </summary>
-    private static WalkFrames StillFrames(float roughness)
+    private static WalkFrames StillFrames(float roughness, int seed)
     {
-        VulkanRenderer renderer = Demo();
+        VulkanRenderer renderer = Demo(seed);
         try
         {
             RenderSnapshot scene = DoorwayOverAFloor(renderer, roughness);
@@ -708,12 +773,20 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [Fact]
     public void ASmoothFloorsWalkedReflectionLeavesNoTrailsOnTheDarkFloor()
     {
-        float trail = TrailOf(Walk(26 / 255f, readsReflection: true, measured: LateFrames));
-        TestReport.Write($"trail on the dark floor {trail:F4} at roughness 0.10; at most {TrailMost:F4}");
-        output.WriteLine($"trail on the dark floor {trail:F4} at roughness 0.10, at most {TrailMost:F4}");
-        trail
-            .Should()
-            .BeLessThanOrEqualTo(TrailMost, "a history that the box keeps after its light moved on is a trail");
+        IReadOnlyList<(int Seed, float Value)> trails = NoisePhases.Read(seed =>
+            TrailOf(Walk(roughness: 26 / 255f, readsReflection: true, seed: seed, measured: LateFrames))
+        );
+        foreach ((int seed, float trail) in trails)
+            TestReport.Write(
+                $"trail on the dark floor {trail:F4} at roughness 0.10; at most {TrailMost:F4}, seed {seed}"
+            );
+        foreach ((int seed, float trail) in trails)
+            trail
+                .Should()
+                .BeLessThanOrEqualTo(
+                    TrailMost,
+                    $"a history that the box keeps after its light moved on is a trail (seed {seed})"
+                );
     }
 
     /// <summary>The most light that the walked dark floor may hold above the truth, as a share of the floor's true mean light.</summary>
@@ -754,10 +827,17 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [Fact]
     public void ASmoothFloorsDoorwayEdgesTrailTheWalkNoMoreThanMainsDid()
     {
-        float lag = DoorEdgeLagOf(Walk(51 / 255f, readsReflection: true));
-        TestReport.Write($"doorway edge lag {lag:F4} at roughness 0.20; main {MainDoorEdgeLag20:F4}");
-        output.WriteLine($"doorway edge lag {lag:F4} at roughness 0.20, main {MainDoorEdgeLag20:F4}");
-        lag.Should().BeLessThanOrEqualTo(MainDoorEdgeLag20, $"main's doorway edges lagged {MainDoorEdgeLag20:F4}");
+        IReadOnlyList<(int Seed, float Value)> lags = NoisePhases.Read(seed =>
+            DoorEdgeLagOf(Walk(roughness: 51 / 255f, readsReflection: true, seed: seed))
+        );
+        foreach ((int seed, float lag) in lags)
+            TestReport.Write($"doorway edge lag {lag:F4} at roughness 0.20; main {MainDoorEdgeLag20:F4}, seed {seed}");
+        foreach ((int seed, float lag) in lags)
+            lag.Should()
+                .BeLessThanOrEqualTo(
+                    MainDoorEdgeLag20,
+                    $"main's doorway edges lagged {MainDoorEdgeLag20:F4} (seed {seed})"
+                );
     }
 
     /// <summary>
@@ -783,11 +863,22 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [InlineData(77, FootGrainLock30)]
     public void AGlossyFloorsDoorwayFootGrainsNoMoreThanItsLockUnderAWalkingEye(int roughness255, float foot)
     {
-        WalkFrames frames = Walk(roughness255 / 255f, readsReflection: false);
-        float grain = MeasuredFrames.Average(frame => FootGrainOf(frames, frame));
-        TestReport.Write($"doorway foot grain {grain:F4} at roughness {roughness255 / 255f:F2}; lock {foot:F4}");
-        output.WriteLine($"doorway foot grain {grain:F4} at roughness {roughness255 / 255f:F2}, lock {foot:F4}");
-        grain.Should().BeLessThanOrEqualTo(foot, $"#281's doorway foot grained at most {foot:F4} at this roughness");
+        IReadOnlyList<(int Seed, float Value)> grains = NoisePhases.Read(seed =>
+        {
+            WalkFrames frames = Walk(roughness: roughness255 / 255f, readsReflection: false, seed: seed);
+            return MeasuredFrames.Average(frame => FootGrainOf(frames, frame));
+        });
+        foreach ((int seed, float grain) in grains)
+            TestReport.Write(
+                $"doorway foot grain {grain:F4} at roughness {roughness255 / 255f:F2}; lock {foot:F4}, seed {seed}"
+            );
+        foreach ((int seed, float grain) in grains)
+            grain
+                .Should()
+                .BeLessThanOrEqualTo(
+                    foot,
+                    $"#281's doorway foot grained at most {foot:F4} at this roughness (seed {seed})"
+                );
     }
 
     /// <summary>
@@ -807,7 +898,26 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [InlineData(97)]
     public void AGlossyFloorsReflectionKeepsItsLightAlongTheDoorwaysFootUnderAWalkingEye(int roughness255)
     {
-        VulkanRenderer renderer = Demo();
+        IReadOnlyList<(int Seed, float Value)> readings = NoisePhases.Read(seed =>
+            DarkContactPixelsPerFrame(roughness255, seed)
+        );
+        foreach ((int seed, float perFrame) in readings)
+            perFrame
+                .Should()
+                .BeLessThanOrEqualTo(
+                    MostDarkContactPixelsPerFrame,
+                    $"the doorway's reflection keeps its light along its foot (seed {seed})"
+                );
+    }
+
+    /// <summary>
+    /// The mean dark pixels per frame along the doorway's foot (<see cref="DarkContactPixelsOf"/>) over the walk's
+    /// frames from <see cref="ContactFirstFrame"/> to <see cref="ContactLastFrame"/>, at noise seed
+    /// <paramref name="seed"/>. It reports the mean and the worst frame.
+    /// </summary>
+    private static float DarkContactPixelsPerFrame(int roughness255, int seed)
+    {
+        VulkanRenderer renderer = Demo(seed);
         int total = 0;
         int worst = 0;
         int worstFrame = -1;
@@ -834,16 +944,10 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
             Gpu.DisposeAndAssertClean(renderer);
         }
         float perFrame = total / (float)(ContactLastFrame - ContactFirstFrame + 1);
-        string reading =
-            $"dark pixels along the doorway's foot at roughness {roughness255 / 255f:F2}: {perFrame:F2} per frame, at most {worst} (frame {worstFrame})";
-        TestReport.Write(reading);
-        output.WriteLine(reading);
-        perFrame
-            .Should()
-            .BeLessThanOrEqualTo(
-                MostDarkContactPixelsPerFrame,
-                "the doorway's reflection keeps its light along its foot"
-            );
+        TestReport.Write(
+            $"dark pixels along the doorway's foot at roughness {roughness255 / 255f:F2}: {perFrame:F2} per frame, at most {worst} (frame {worstFrame}), seed {seed}"
+        );
+        return perFrame;
     }
 
     /// <summary>The first and the last frame of the walk that <see cref="AGlossyFloorsReflectionKeepsItsLightAlongTheDoorwaysFootUnderAWalkingEye"/> reads.</summary>
@@ -912,11 +1016,19 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [InlineData(64)]
     public void TheRaysReflectionOfAMovingBlockLetsGoOfItsOldPlacesWithinTheHold(int roughness255)
     {
-        float lag = Lags(roughness: roughness255 / 255f, upscaling: false).Reflection;
-        TestReport.Write($"held lag {lag:F2} frames at roughness {roughness255 / 255f:F2}; at most {HeldLagBound:F2}");
-        output.WriteLine($"lag {lag:F2} frames at roughness {roughness255 / 255f:F2} with the hold");
-        lag.Should()
-            .BeLessThanOrEqualTo(HeldLagBound, "the hold lets the trailing edge follow as fast as the leading one");
+        IReadOnlyList<(int Seed, float Value)> lags = NoisePhases.Read(seed =>
+            Lags(roughness: roughness255 / 255f, upscaling: false, seed: seed).Reflection
+        );
+        foreach ((int seed, float lag) in lags)
+            TestReport.Write(
+                $"held lag {lag:F2} frames at roughness {roughness255 / 255f:F2}; at most {HeldLagBound:F2}, seed {seed}"
+            );
+        foreach ((int seed, float lag) in lags)
+            lag.Should()
+                .BeLessThanOrEqualTo(
+                    HeldLagBound,
+                    $"the hold lets the trailing edge follow as fast as the leading one (seed {seed})"
+                );
     }
 
     /// <summary>Main's doorway edge lag (<see cref="DoorEdgeLagOf"/>) at e0cf1a686, before #284, at roughness 0.2.</summary>
@@ -1057,10 +1169,18 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [InlineData(97)]
     public void AGlossyFloorUnderAWalkingEyeMottlesLittle(int roughness255)
     {
-        (_, float mottle) = WalkNoise(roughness255 / 255f);
-        output.WriteLine($"mottle {mottle:F4} at roughness {roughness255 / 255f:F2}");
-        TestReport.Write($"mottle {mottle:F4} at roughness {roughness255 / 255f:F2}");
-        mottle.Should().BeLessThanOrEqualTo(WalkMottleBound, "the probes' reflection holds no slow boil of its own");
+        IReadOnlyList<(int Seed, float Value)> mottles = NoisePhases.Read(seed =>
+            WalkNoise(roughness255 / 255f, seed).Mottle
+        );
+        foreach ((int seed, float mottle) in mottles)
+            TestReport.Write($"mottle {mottle:F4} at roughness {roughness255 / 255f:F2}, seed {seed}");
+        foreach ((int seed, float mottle) in mottles)
+            mottle
+                .Should()
+                .BeLessThanOrEqualTo(
+                    WalkMottleBound,
+                    $"the probes' reflection holds no slow boil of its own (seed {seed})"
+                );
     }
 
     /// <summary>
@@ -1135,6 +1255,39 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     /// <see cref="SideEdgeSharpness"/>.
     /// </summary>
     private const float WalkedSideEdgeSharpness25 = 1.55f;
+
+    /// <summary>
+    /// The widest side edge, in px, of the still reflection at roughness 0.1 (#314, <see cref="NoisePhases.BoundFromMain"/>):
+    /// main c62b19407 reads 4.90, 4.95, 4.91, 5.07 and 4.95 px at seeds 0, 37, 101, 211 and 503, and its worst plus one
+    /// deviation (0.061 px) gives 5.13 px. The old bound was <see cref="WidestSideEdge10"/>, 5.0 px, from noise phases 0
+    /// to 4, one window of draws. The walk keeps 5.0 px: its worst plus one deviation reads 4.86 px.
+    /// </summary>
+    private static readonly float StillWidestSideEdge10 = NoisePhases.BoundFromMain(
+        locked: WidestSideEdge10,
+        mainAtSeeds: [4.90f, 4.95f, 4.91f, 5.07f, 4.95f]
+    );
+
+    /// <summary>
+    /// The widest side edge, in px, of the still reflection at roughness 0.2 (#314, <see cref="NoisePhases.BoundFromMain"/>):
+    /// main c62b19407 reads 11.16, 11.53, 11.63, 11.59 and 11.43 px at seeds 0, 37, 101, 211 and 503, and its worst plus
+    /// one deviation (0.168 px) gives 11.80 px. The old bound was the path trace's 11.6 px, no wider than the path trace
+    /// (#281, criterion 2, design D). The walk keeps 11.6 px: its worst plus one deviation reads 11.24 px.
+    /// </summary>
+    private static readonly float StillWidestSideEdge20 = NoisePhases.BoundFromMain(
+        locked: PathTraceSideEdge20,
+        mainAtSeeds: [11.16f, 11.53f, 11.63f, 11.59f, 11.43f]
+    );
+
+    /// <summary>
+    /// The narrowest walked side edge, in px, in the lit image at roughness 0.25 (#314,
+    /// <see cref="NoisePhases.LowerBoundFromMain"/>): main c62b19407 reads 13.87, 13.78, 14.32, 14.02 and 14.24 px at seeds
+    /// 0, 37, 101, 211 and 503, and its best less one deviation (0.207 px) gives 13.57 px. The old bound was the path
+    /// trace's 15.3 px less <see cref="WalkedSideEdgeSharpness25"/>, 13.75 px (#281, criterion 2, amended 2026-12-13).
+    /// </summary>
+    private static readonly float WalkedNarrowestSideEdge25 = NoisePhases.LowerBoundFromMain(
+        locked: PathTraceSideEdge25 - WalkedSideEdgeSharpness25,
+        mainAtSeeds: [13.87f, 13.78f, 14.32f, 14.02f, 14.24f]
+    );
 
     /// <summary>The share of the path trace's halo by which the reflection's halo may differ from it (#284, criterion 1).</summary>
     private const float HaloSlack = 0.15f;
@@ -1267,10 +1420,10 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         float[,] StillImage
     );
 
-    /// <summary>The <see cref="SharpnessImages"/> of the floor of <paramref name="roughness"/>.</summary>
-    private static SharpnessImages SharpnessImagesAt(float roughness)
+    /// <summary>The <see cref="SharpnessImages"/> of the floor of <paramref name="roughness"/> at noise seed <paramref name="seed"/>.</summary>
+    private static SharpnessImages SharpnessImagesAt(float roughness, int seed)
     {
-        VulkanRenderer renderer = Demo();
+        VulkanRenderer renderer = Demo(seed);
         try
         {
             RenderSnapshot scene = DoorwayOverAFloor(renderer, roughness);
@@ -1317,97 +1470,140 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         MainWalkedHalo50 = 5251,
         MainStillHalo50 = 7355;
 
+    /// <summary>
+    /// The largest walked and still halo at roughness 0.5 (#314, <see cref="NoisePhases.BoundFromMain"/>). Main c62b19407
+    /// reads 4315, 6723, 6324, 7872 and 6615 pixels walked, and 7355, 5003, 6451, 4436 and 1465 still, at seeds 0, 37, 101,
+    /// 211 and 503. Its worst plus one deviation gives 9027 walked (deviation 1155) and 9377 still (deviation 2022). The old
+    /// bounds were <see cref="MainWalkedHalo50"/> and <see cref="MainStillHalo50"/>, main 5aa68b372's worst over noise
+    /// phases 0 to 4, one window of draws. At 0.5 the core share c is 0, so the halo is the probes' alone.
+    /// </summary>
+    private static readonly float WalkedHaloBound50 = NoisePhases.BoundFromMain(
+            locked: MainWalkedHalo50,
+            mainAtSeeds: [4315, 6723, 6324, 7872, 6615]
+        ),
+        StillHaloBound50 = NoisePhases.BoundFromMain(
+            locked: MainStillHalo50,
+            mainAtSeeds: [7355, 5003, 6451, 4436, 1465]
+        );
+
     /// <summary>The floor's reflection against the path trace, on the walk and the still pose (tests/STYLE.md, "Long tests").</summary>
     [Collection(GpuCollection.Name)]
-    public sealed class SharpnessAgainstThePathTrace(ITestOutputHelper output)
+    public sealed class SharpnessAgainstThePathTrace
     {
         /// <summary>
         /// The eye walks toward the glowing doorway over a floor of roughness 0.1 or 0.2, then stands still. On the walk
-        /// and on the still pose, the reflection's side edge is at most <paramref name="sharper"/> or
-        /// <paramref name="stillSharper"/> px sharper than the path trace's and at most <paramref name="widest"/> px wide,
-        /// and the lamps' 10 % halo lies within <see cref="HaloSlack"/> of the path trace's pixels (#284, criterion 1, and
-        /// #281, criterion 2). A pixel that took its neighbors' rays without its own lobe's weight blurred the edge by
-        /// 2.4 px and spread each lamp into a round halo of 45 % more pixels. The rays' history is the rays' light alone,
-        /// and at 0.1 and 0.2 the rays carry 99 % and 91 % of the reflection.
+        /// and on the still pose, the reflection's side edge is at most a slack sharper than the path trace's and at most
+        /// a widest edge wide (<see cref="EdgeRulesOf"/>), and the lamps' 10 % halo lies within <see cref="HaloSlack"/> of
+        /// the path trace's pixels (#284, criterion 1, and #281, criterion 2). A pixel that took its neighbors' rays
+        /// without its own lobe's weight blurred the edge by 2.4 px and spread each lamp into a round halo of 45 % more
+        /// pixels. The rays' history is the rays' light alone, and at 0.1 and 0.2 the rays carry 99 % and 91 % of the
+        /// reflection.
         /// </summary>
         [Theory]
-        [InlineData(26, PathTraceSideEdge10, PathTraceHalo10, SideEdgeSlack, StillSideEdgeSlack10, WidestSideEdge10)]
-        [InlineData(
-            51,
-            PathTraceSideEdge20,
-            PathTraceHalo20,
-            SideEdgeSharpness,
-            SideEdgeSharpness,
-            PathTraceSideEdge20
-        )]
-        public void ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(
-            int roughness255,
-            float sideEdge,
-            int halo,
-            float sharper,
-            float stillSharper,
-            float widest
-        )
+        [InlineData(26)]
+        [InlineData(51)]
+        public void ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(int roughness255)
         {
-            SharpnessImages images = SharpnessImagesAt(roughness255 / 255f);
-            (string Pose, float[,] Image, float Sharper)[] poses =
-            [
-                ("walk", images.WalkedHistory, sharper),
-                ("still", images.StillHistory, stillSharper),
-            ];
-            foreach ((string pose, float[,] image, float slack) in poses)
+            (float sideEdge, int halo, EdgeRule walk, EdgeRule still) = EdgeRulesOf(roughness255);
+            IReadOnlyList<(int Seed, (string Pose, float Edge, int Halo, EdgeRule Rule)[] Value)> readings =
+                NoisePhases.Read(seed =>
+                {
+                    SharpnessImages images = SharpnessImagesAt(roughness255 / 255f, seed);
+                    return new (string Pose, float Edge, int Halo, EdgeRule Rule)[]
+                    {
+                        ("walk", SideEdgeOf(images.WalkedHistory), LampHaloOf(images.WalkedHistory), walk),
+                        ("still", SideEdgeOf(images.StillHistory), LampHaloOf(images.StillHistory), still),
+                    };
+                });
+            foreach ((int seed, (string Pose, float Edge, int Halo, EdgeRule Rule)[]? poses) in readings)
+            foreach ((string pose, float edge, int lit, _) in poses)
+                TestReport.Write(
+                    $"{pose} at roughness {roughness255 / 255f:F2}: side edge {edge:F2} px, path trace {sideEdge:F1}; lamps' halo {lit}, path trace {halo}, seed {seed}"
+                );
+            foreach ((int seed, (string Pose, float Edge, int Halo, EdgeRule Rule)[]? poses) in readings)
+            foreach ((string pose, float edge, int lit, EdgeRule rule) in poses)
             {
-                float edge = SideEdgeOf(image);
-                int lit = LampHaloOf(image);
-                string measured =
-                    $"{pose} at roughness {roughness255 / 255f:F2}: side edge {edge:F2} px, path trace {sideEdge:F1}; lamps' halo {lit}, path trace {halo}";
-                TestReport.Write(measured);
-                output.WriteLine(measured);
                 edge.Should()
-                    .BeInRange(sideEdge - slack, widest, $"the path trace's side edge is {sideEdge} px ({pose})");
+                    .BeInRange(
+                        sideEdge - rule.Sharper,
+                        rule.Widest,
+                        $"the path trace's side edge is {sideEdge} px ({pose}, seed {seed})"
+                    );
                 ((float)lit)
                     .Should()
                     .BeInRange(
                         halo * (1 - HaloSlack),
                         halo * (1 + HaloSlack),
-                        $"the path trace's halo holds {halo} pixels ({pose})"
+                        $"the path trace's halo holds {halo} pixels ({pose}, seed {seed})"
                     );
             }
         }
 
+        /// <summary>How many px sharper than the path trace's a pose's side edge may be, and how wide it may be at most.</summary>
+        private readonly record struct EdgeRule(float Sharper, float Widest);
+
+        /// <summary>
+        /// The path trace's side edge and halo at <paramref name="roughness255"/>, and the edge rules of the walk and of the
+        /// still pose. At 0.1 the walk may be <see cref="SideEdgeSlack"/> and the still pose
+        /// <see cref="StillSideEdgeSlack10"/> sharper. At 0.2 both may be <see cref="SideEdgeSharpness"/> sharper, and the walk
+        /// no wider than the path trace. The still pose's widest edges come from main (<see cref="StillWidestSideEdge10"/>,
+        /// <see cref="StillWidestSideEdge20"/>).
+        /// </summary>
+        private static (float SideEdge, int Halo, EdgeRule Walk, EdgeRule Still) EdgeRulesOf(int roughness255) =>
+            roughness255 switch
+            {
+                26 => (
+                    PathTraceSideEdge10,
+                    PathTraceHalo10,
+                    new(Sharper: SideEdgeSlack, Widest: WidestSideEdge10),
+                    new(Sharper: StillSideEdgeSlack10, Widest: StillWidestSideEdge10)
+                ),
+                51 => (
+                    PathTraceSideEdge20,
+                    PathTraceHalo20,
+                    new(Sharper: SideEdgeSharpness, Widest: PathTraceSideEdge20),
+                    new(Sharper: SideEdgeSharpness, Widest: StillWidestSideEdge20)
+                ),
+                _ => throw new ArgumentOutOfRangeException(
+                    nameof(roughness255),
+                    roughness255,
+                    "No path trace at this roughness."
+                ),
+            };
+
         /// <summary>
         /// The eye walks toward the glowing doorway over a floor of roughness 0.25, then stands still. On the walk and on
         /// the still pose, the reflection's side edge in the lit image is no wider than the path trace's and at most
-        /// <see cref="WalkedSideEdgeSharpness25"/> px (walk) or <see cref="SideEdgeSharpness"/> px (still) sharper (#281,
-        /// criterion 2). The test reads the lit image, not the rays'
+        /// <see cref="SideEdgeSharpness"/> px sharper on the still pose, and on the walk no narrower than
+        /// <see cref="WalkedNarrowestSideEdge25"/> (#281, criterion 2, and #314). The test reads the lit image, not the rays'
         /// history: at 0.25 the rays carry the core's 80 % of the reflection, and the probes the rest. Main's probes
         /// alone blurred the edge far past the path trace's.
         /// </summary>
         [Fact]
         public void AQuarterRoughFloorsReflectionKeepsThePathTracesSideEdge()
         {
-            SharpnessImages images = SharpnessImagesAt(64 / 255f);
-            (string Pose, float Edge)[] edges =
-            [
-                ("walk", SideEdgeOf(images.WalkedImage)),
-                ("still", SideEdgeOf(images.StillImage)),
-            ];
-            foreach ((string pose, float edge) in edges)
+            IReadOnlyList<(int Seed, (string Pose, float Edge)[] Value)> readings = NoisePhases.Read(seed =>
             {
-                string measured =
-                    $"{pose} image at roughness 0.25: side edge {edge:F2} px, path trace {PathTraceSideEdge25:F1}";
-                TestReport.Write(measured);
-                output.WriteLine(measured);
-            }
+                SharpnessImages images = SharpnessImagesAt(64 / 255f, seed);
+                return new (string Pose, float Edge)[]
+                {
+                    ("walk", SideEdgeOf(images.WalkedImage)),
+                    ("still", SideEdgeOf(images.StillImage)),
+                };
+            });
+            foreach ((int seed, (string Pose, float Edge)[]? edges) in readings)
             foreach ((string pose, float edge) in edges)
-            {
+                TestReport.Write(
+                    $"{pose} image at roughness 0.25: side edge {edge:F2} px, path trace {PathTraceSideEdge25:F1}, seed {seed}"
+                );
+            foreach ((int seed, (string Pose, float Edge)[]? edges) in readings)
+            foreach ((string pose, float edge) in edges)
                 edge.Should()
                     .BeInRange(
-                        PathTraceSideEdge25 - (pose == "walk" ? WalkedSideEdgeSharpness25 : SideEdgeSharpness),
+                        pose == "walk" ? WalkedNarrowestSideEdge25 : PathTraceSideEdge25 - SideEdgeSharpness,
                         PathTraceSideEdge25,
-                        $"the path trace's side edge is {PathTraceSideEdge25} px ({pose})"
+                        $"the path trace's side edge is {PathTraceSideEdge25} px ({pose}, seed {seed})"
                     );
-            }
         }
 
         /// <summary>
@@ -1416,32 +1612,44 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         /// probes' read alone (#281, criterion 2).
         /// </summary>
         [Theory]
-        [InlineData(64, MainWalkedHalo25, MainStillHalo25)]
-        [InlineData(97, MainWalkedHalo38, MainStillHalo38)]
-        [InlineData(128, MainWalkedHalo50, MainStillHalo50)]
-        public void ARoughFloorsLampHalosAreNoLargerThanTheProbesAloneGave(
-            int roughness255,
-            int walkedHalo,
-            int stillHalo
-        )
+        [InlineData(64)]
+        [InlineData(97)]
+        [InlineData(128)]
+        public void ARoughFloorsLampHalosAreNoLargerThanTheProbesAloneGave(int roughness255)
         {
-            SharpnessImages images = SharpnessImagesAt(roughness255 / 255f);
-            (string Pose, int Halo, int Main)[] halos =
-            [
-                ("walk", LampHaloOf(images.WalkedImage), walkedHalo),
-                ("still", LampHaloOf(images.StillImage), stillHalo),
-            ];
-            foreach ((string pose, int halo, int main) in halos)
+            (float walkedHalo, float stillHalo) = roughness255 switch
             {
-                string measured =
-                    $"{pose} image at roughness {roughness255 / 255f:F2}: lamps' halo {halo}, main {main}";
-                TestReport.Write(measured);
-                output.WriteLine(measured);
-            }
-            foreach ((string pose, int halo, int main) in halos)
+                64 => (MainWalkedHalo25, MainStillHalo25),
+                97 => (MainWalkedHalo38, MainStillHalo38),
+                128 => (WalkedHaloBound50, StillHaloBound50),
+                _ => throw new ArgumentOutOfRangeException(
+                    nameof(roughness255),
+                    roughness255,
+                    "No halo bound at this roughness."
+                ),
+            };
+            IReadOnlyList<(int Seed, (string Pose, int Halo, float Main)[] Value)> readings = NoisePhases.Read(seed =>
             {
-                halo.Should().BeLessThanOrEqualTo(main, $"main's lamps' halo held {main} pixels ({pose})");
-            }
+                SharpnessImages images = SharpnessImagesAt(roughness255 / 255f, seed);
+                return new (string Pose, int Halo, float Main)[]
+                {
+                    ("walk", LampHaloOf(images.WalkedImage), walkedHalo),
+                    ("still", LampHaloOf(images.StillImage), stillHalo),
+                };
+            });
+            foreach ((int seed, (string Pose, int Halo, float Main)[]? halos) in readings)
+            foreach ((string pose, int halo, float main) in halos)
+                TestReport.Write(
+                    $"{pose} image at roughness {roughness255 / 255f:F2}: lamps' halo {halo}, at most {main:F0}, seed {seed}"
+                );
+            foreach ((int seed, (string Pose, int Halo, float Main)[]? halos) in readings)
+            foreach ((string pose, int halo, float main) in halos)
+                ((float)halo)
+                    .Should()
+                    .BeLessThanOrEqualTo(
+                        main,
+                        $"main's lamps' halo held at most {main:F0} pixels ({pose}, seed {seed})"
+                    );
         }
     }
 
@@ -1481,10 +1689,15 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [InlineData(97, true)]
     public void TheReflectionOfAMovingBlockOnAGlossyFloorLagsItByAtMostTwoFrames(int roughness255, bool upscaling)
     {
-        float lag = Lags(roughness255 / 255f, upscaling).Reflection;
-        output.WriteLine($"lag {lag:F2} frames at roughness {roughness255 / 255f:F2}");
-        TestReport.Write($"lag {lag:F2} frames at roughness {roughness255 / 255f:F2}, upscaling {upscaling}");
-        lag.Should().BeLessThanOrEqualTo(2, "the reflection follows the block within 2 frames");
+        IReadOnlyList<(int Seed, float Value)> lags = NoisePhases.Read(seed =>
+            Lags(roughness255 / 255f, upscaling, seed).Reflection
+        );
+        foreach ((int seed, float lag) in lags)
+            TestReport.Write(
+                $"lag {lag:F2} frames at roughness {roughness255 / 255f:F2}, upscaling {upscaling}, seed {seed}"
+            );
+        foreach ((int seed, float lag) in lags)
+            lag.Should().BeLessThanOrEqualTo(2, $"the reflection follows the block within 2 frames (seed {seed})");
     }
 
     private const int SmoothRoughness255 = 153;
@@ -1499,10 +1712,17 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [Fact]
     public void AHeldReflectionLetsGoOfTheMovingBlocksOldPlacesWithinItsHold()
     {
-        float lag = Lags(roughness: 97 / 255f, upscaling: false).Reflection;
-        output.WriteLine($"lag {lag:F2} frames at roughness 0.38 with the hold");
-        lag.Should()
-            .BeLessThanOrEqualTo(HeldLagBound, "the hold lets the trailing edge follow as fast as the leading one");
+        IReadOnlyList<(int Seed, float Value)> lags = NoisePhases.Read(seed =>
+            Lags(roughness: 97 / 255f, upscaling: false, seed: seed).Reflection
+        );
+        foreach ((int seed, float lag) in lags)
+            TestReport.Write($"lag {lag:F2} frames at roughness 0.38 with the hold, seed {seed}");
+        foreach ((int seed, float lag) in lags)
+            lag.Should()
+                .BeLessThanOrEqualTo(
+                    HeldLagBound,
+                    $"the hold lets the trailing edge follow as fast as the leading one (seed {seed})"
+                );
     }
 
     /// <summary>
@@ -1524,9 +1744,17 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [Fact]
     public void AGlowingBlockSlidingOverAGlossyFloorDrawsItsOwnImageWithoutATrail()
     {
-        float lag = Lags(roughness: 97 / 255f, upscaling: false).Block;
-        output.WriteLine($"the block's own image lags {lag:F2} frames at roughness 0.38");
-        lag.Should().BeLessThanOrEqualTo(OwnImageLagBound, "a probe does not feed its own surface's glow back to it");
+        IReadOnlyList<(int Seed, float Value)> lags = NoisePhases.Read(seed =>
+            Lags(roughness: 97 / 255f, upscaling: false, seed: seed).Block
+        );
+        foreach ((int seed, float lag) in lags)
+            TestReport.Write($"the block's own image lags {lag:F2} frames at roughness 0.38, seed {seed}");
+        foreach ((int seed, float lag) in lags)
+            lag.Should()
+                .BeLessThanOrEqualTo(
+                    OwnImageLagBound,
+                    $"a probe does not feed its own surface's glow back to it (seed {seed})"
+                );
     }
 
     /// <summary>
@@ -1540,10 +1768,11 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     /// image behind the block's true middle. The block moves at one depth, so its true middle on the screen moves by the
     /// same columns in each frame, and the mean of its true middles over the measured frames is the middle of the still
     /// block at the middle of the path, once its light settles. The reflection's true middle follows in the same way.
+    /// The renderer draws at noise seed <paramref name="seed"/> (<see cref="NoisePhases"/>).
     /// </summary>
-    private static (float Reflection, float Block) Lags(float roughness, bool upscaling)
+    private static (float Reflection, float Block) Lags(float roughness, bool upscaling, int seed)
     {
-        VulkanRenderer renderer = Demo(upscaling);
+        VulkanRenderer renderer = Demo(seed: seed, upscaling: upscaling);
         try
         {
             RenderSnapshot scene = Dark();
@@ -1618,11 +1847,17 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     [InlineData(97)]
     public void TheReflectionOfABlockThatAppearsOverAGlossyFloorComesWithinTwoFrames(int roughness255)
     {
-        float[] shares = AppearedReflectionShares(roughness255 / 255f);
-        output.WriteLine(
-            $"the first frames hold {string.Join(", ", shares.Select(s => s.ToString("F3")))} of the settled reflection at roughness {roughness255 / 255f:F2}"
+        IReadOnlyList<(int Seed, float[] Value)> readings = NoisePhases.Read(seed =>
+            AppearedReflectionShares(roughness255 / 255f, seed)
         );
-        shares[2].Should().BeGreaterThanOrEqualTo(AppearedShare, "a new instance's light is new to the probes");
+        foreach ((int seed, float[] shares) in readings)
+            TestReport.Write(
+                $"the first frames hold {string.Join(", ", shares.Select(s => s.ToString("F3")))} of the settled reflection at roughness {roughness255 / 255f:F2}, seed {seed}"
+            );
+        foreach ((int seed, float[] shares) in readings)
+            shares[2]
+                .Should()
+                .BeGreaterThanOrEqualTo(AppearedShare, $"a new instance's light is new to the probes (seed {seed})");
     }
 
     /// <summary>
@@ -1634,11 +1869,12 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
 
     /// <summary>
     /// The shares of the settled light of the floor's reflection on the first 6 frames after the glowing block appears,
-    /// above the dark floor's light before it.
+    /// above the dark floor's light before it. The renderer draws at noise
+    /// seed <paramref name="seed"/> (<see cref="NoisePhases"/>).
     /// </summary>
-    private static float[] AppearedReflectionShares(float roughness)
+    private static float[] AppearedReflectionShares(float roughness, int seed)
     {
-        VulkanRenderer renderer = Demo();
+        VulkanRenderer renderer = Demo(seed);
         try
         {
             RenderSnapshot scene = Dark();
