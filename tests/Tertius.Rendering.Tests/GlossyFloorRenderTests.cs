@@ -1226,7 +1226,14 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
         /// </summary>
         [Theory]
         [InlineData(26, PathTraceSideEdge10, PathTraceHalo10, SideEdgeSlack, StillSideEdgeSlack10, WidestSideEdge10)]
-        [InlineData(51, PathTraceSideEdge20, PathTraceHalo20, SideEdgeSharpness, SideEdgeSharpness, PathTraceSideEdge20)]
+        [InlineData(
+            51,
+            PathTraceSideEdge20,
+            PathTraceHalo20,
+            SideEdgeSharpness,
+            SideEdgeSharpness,
+            PathTraceSideEdge20
+        )]
         public void ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(
             int roughness255,
             float sideEdge,
