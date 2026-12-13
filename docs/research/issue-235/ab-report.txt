@@ -1,0 +1,11 @@
+GPU frame span without the capture pass, ms, per run:
+  fix: median 8.568, runs 8.545, 8.558, 8.595, 8.576, 8.617, 8.599, 8.559, 8.553, spread 0.072
+  main: median 8.592, runs 8.588, 8.609, 8.604, 8.561, 8.547, 8.596, 8.573, 8.625, spread 0.078
+
+fix against main: -0.024 ms (-0.3%), the runs overlap: within the noise.
+  screen probes: rays: 2.353 -> 2.346 ms (-0.006)
+  screen probes: cache update: 0.348 -> 0.346 ms (-0.002)
+  direct light: 0.432 -> 0.431 ms (-0.002)
+  screen probes: integration: 0.612 -> 0.610 ms (-0.002)
+  FSR 3.1: 0.545 -> 0.545 ms (-0.001)
+  screen probes: 0.285 -> 0.284 ms (-0.001)
