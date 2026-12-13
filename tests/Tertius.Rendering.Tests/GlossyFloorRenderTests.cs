@@ -797,6 +797,7 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
     [Theory]
     [InlineData(26)]
     [InlineData(51)]
+    [InlineData(64)]
     public void TheRaysReflectionOfAMovingBlockLetsGoOfItsOldPlacesWithinTheHold(int roughness255)
     {
         float lag = Lags(roughness: roughness255 / 255f, upscaling: false).Reflection;

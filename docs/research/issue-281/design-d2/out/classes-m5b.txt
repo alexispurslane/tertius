@@ -1,0 +1,5 @@
+failed Tertius.Rendering.Tests.GlossyFloorRenderTests.Research281XCheck(roughness255: 0)
+failed Tertius.Rendering.Tests.GlossyFloorRenderTests.Research281XCheck(roughness255: 13)
+failed Tertius.Rendering.Tests.GlossyFloorRenderTests.Research281XCheck(roughness255: 26)
+failed Tertius.Rendering.Tests.GlossyFloorRenderTests.Research281XCheck(roughness255: 51)
+  total: 389

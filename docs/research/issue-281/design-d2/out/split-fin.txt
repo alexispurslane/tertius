@@ -1,0 +1,7 @@
+m1b         walk 0.606  still (bias) 0.213  walk - still (noise) 0.523  (32557 edge px)
+../../281D2/en/m5b-p0 walk 0.423  still (bias) 0.177  walk - still (noise) 0.339  (33338 edge px)
+../../281D2/en/m5b-p1 walk 0.419  still (bias) 0.177  walk - still (noise) 0.335  (33503 edge px)
+../../281D2/en/m5b-p2 walk 0.428  still (bias) 0.178  walk - still (noise) 0.342  (33512 edge px)
+../../281D2/en/fin-p0 walk 0.499  still (bias) 0.303  walk - still (noise) 0.305  (33759 edge px)
+../../281D2/en/fin-p1 walk 0.497  still (bias) 0.302  walk - still (noise) 0.305  (33770 edge px)
+../../281D2/en/fin-p2 walk 0.496  still (bias) 0.303  walk - still (noise) 0.302  (33790 edge px)

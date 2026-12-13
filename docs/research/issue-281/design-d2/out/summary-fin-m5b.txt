@@ -1,0 +1,6 @@
+fin                    p0 walk 4/5 still 1/0 mottle 0.0710/0.0477 foot 0.0123/0.0072 side 10.70 lag 0.3396 held  edgeerr 0.5306
+fin                    p1 walk 8/5 still 2/2 mottle 0.0570/0.0411 foot 0.0124/0.0072 side 10.70 lag 0.3414 held  edgeerr 0.5303
+fin                    p2 walk 3/3 still 2/0 mottle 0.0601/0.0445 foot 0.0131/0.0077 side 10.70 lag 0.3381 held  edgeerr 0.5270
+m5b                    p0 walk 11/0 still 1/2 mottle 0.0343/0.0477 foot 0.0072/0.0007 side 10.77 lag 0.3960 held  edgeerr 0.5919
+m5b                    p1 walk 12/3 still 2/1 mottle 0.0379/0.0545 foot 0.0078/0.0007 side 10.77 lag 0.3942 held  edgeerr 0.5885
+m5b                    p2 walk 18/14 still 2/3 mottle 0.0376/0.0548 foot 0.0078/0.0007 side 10.77 lag 0.3972 held  edgeerr 0.5937

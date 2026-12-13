@@ -1,0 +1,220 @@
+# Design D2: design D with the core's rays taken from its screen footprint (#281, research)
+
+No Unreal Engine source was read for this work.
+
+Design D draws only the lobe's 7.2° core at every roughness, with c = tan²θc / (α² + tan²θc) (0.91 at roughness 0.2,
+0.80 at 0.25, 0.66 at 0.3). Its record is `../design-d/`. D2 keeps c and changes only the rays' estimator: the resolve
+takes up to 32 more block rays from the screen footprint of the pixel's core (`screen_trace_resolve.comp`).
+
+## The heads
+
+| Tag | Head | What it is |
+|---|---|---|
+| main | 5b8c739aa | main with #300's history and #304's stored unit, plus this branch's `GlossyFloorRenderTests.cs` and the research dump patch, in the tree `r281D2-m5b` |
+| D2 base | febabc2ff | research-281-D (e1a96c125) with the 0.25 and 0.3 cases, the plateau foot test and #300's two commits as cherry-picks |
+| D2 fix | 042e68342 | the base merged with main 7528ef7e9 (633576ce1), main's foot bounds (125c71643), the footprint reuse (30672db42) and the merge of main 5b8c739aa (042e68342) |
+
+The screening runs (`out/rep-x-*.txt`) ran on febabc2ff plus one shader edit of `scripts/xp.py` each. The final numbers
+come from 042e68342 with the 0.25 held lag case, which this record's commit adds. The deck timing ran before the merge
+of 5b8c739aa was committed (section 6).
+
+## 1. Roughness 0.25 and 0.3 on design D
+
+The shard, mottle and foot grain tests have cases at 0.25 (byte 64) and 0.3 (byte 77). On design D with #300's hold fix
+(8ac38848d for the shards, c7d871525 for the foot grain, both before f837ee12d) the core's variance shows plainly at both:
+walk shards 30 to 47, and the foot grain 0.0145 at 0.25 and 0.0105 at 0.3. On febabc2ff the 0.25 foot reads 0.0149. Main reads 0.0007 there
+(its probes alone reflect above 0.2). `media/r25-video-frames-40-100.png` shows the 0.25 walk: D's foot is a ragged
+grainy fade, main's a smooth wide fan.
+
+## 2. The foot grain test against the eye
+
+The eye was right. The test of research-281-DA (fbd3a15ef) failed D + A at 0.0238 against 0.0200 for two reasons:
+
+1. Its bound was main e0cf1a686's 0.0200, and main 1b6a83776 itself read 0.033 to 0.036.
+2. It divided the grain by the band's own mean light. D's band is 15 % brighter than the path trace's, and main's 11 %
+   darker, so a brighter foot read as less grainy.
+
+The test now divides by the plateau: the mean brightest settled light of the band's columns. The band comes from the
+settled mean of the pose's HDR, so it works where main has no rays. A first try against the settled mean was wrong: a
+long history keeps its noise into the settled frames, and the difference cancelled it. On main 1b6a83776 the plateau
+test read 0.0124 to 0.0134, D 0.019 and D + A 0.008: the eye's order. The path trace's own fade reads 0.4 of main's.
+`media/foot-test-region-main-D-DA-r20.png` and `media/foot-test-region-main-DA-r20-band.png` crop the test's frames and
+band: D's walk shows vertical streaks, main's coarse blotches, and D + A is the smoothest.
+
+## 3. The 0.25 contact edge (6.29 px against 5.94)
+
+The cause is main's #292 "known share" in the probes' filter, harmonics and integrate. #300 is not the cause.
+
+| Tree | Contact edge at 0.25 (px) |
+|---|---|
+| research-281-correction 2ca07802f | 5.86 |
+| correction + #300 | 5.84 |
+| correction + main, no #300 | 6.30 |
+| research-281-with-300 ef6b627b0 | 6.29 |
+| correction + main, KnownSharePower 0 | 6.01 |
+| correction + main, the correction's integrate | 5.37 |
+| correction + main, filter and harmonics known shares reverted | 5.04 |
+| correction + main, all known shares reverted | 4.66 |
+| correction + main, rays below the plane traced again | 7.98 |
+
+#292's trace change alone narrows the contact. At 0.25 the composite's 1 / (1 − c) has no effect, because the probes'
+`wide` is 0 below CellLobeAlpha 0.2. The path trace's contact is 3 px. D2 fix and main 5b8c739aa both read 6.08 px.
+
+## 4. The fix: the core's footprint
+
+On a plane, a half vector off the normal by δ turns the reflection by 2δ in the plane of incidence and by 2δ cos θi
+across it. A turn of the reflection by an angle moves the reflected image on the screen by that angle times h / (d + h),
+with h the hit distance and d the view depth. So the pixels whose reflections the core blurs together lie in an ellipse:
+long axis along the screen's image of the plane of incidence, half widths 2δ h / (d + h) and that times cos θi, over the
+pixel's angle. The resolve takes 32 block rays on a Vogel disk over half of that ellipse, turned per pixel and frame, with
+the existing gate (`fits`) and weights (`borrowedRayWeight`). h is the nearest hit of the pixel's own and nearest blocks'
+rays.
+
+The screening (phase 0, roughness 0.2 / 0.25 where two values are given):
+
+| Variant | Walk shards | Fringe mottle | Foot grain | Side edge (px) | Lamp halo (px) | Door edge lag | Held lag |
+|---|---|---|---|---|---|---|---|
+| D2 base | 26/32 | 0.0569/0.0558 | 0.0193/0.0149 | 9.97 | 233 | 0.460 | 0.83 |
+| 16 blocks | 10/5 | 0.0663/0.0417 | 0.0123/0.0075 | 10.29 | 337 | 0.464 | 0.57 |
+| 24 blocks | 9/1 | 0.0700/0.0419 | 0.0116/0.0071 | 10.31 | 324 | 0.408 | 0.51 |
+| 32 blocks | 11/0 | 0.0701/0.0440 | 0.0113/0.0069 | 10.36 | 344 | 0.362 | 0.48 |
+| 32 blocks, receiver's core gate | 13/1 | 0.0693/0.0434 | 0.0114/0.0071 | 10.31 | 331 | 0.362 | 0.50 |
+| 32 blocks, h / (d + h) (the fix) | 4/5 | 0.0712/0.0482 | 0.0123/0.0072 | 10.70 | 242 | 0.340 | 0.54 |
+| 32 blocks at share 1.0, h / (d + h) | 3/15 | 0.0650/0.0503 | 0.0116/0.0077 | 10.19 | 236 | 0.401 | 0.49 |
+
+Without h / (d + h) the footprint reached about 43 px along at 0.2, and the lamps' 10 % halo grew to 324 to 344 px
+against the path trace's 266. A gate on the receiver's own core changed it by 2 % only. The grain falls little from 16 to
+32 blocks: at grazing angles the ellipse's short axis holds few distinct blocks.
+
+Earlier screens on a base before #300's pull fix: a square of 7 × 7 blocks cut the shards to 3/1 but raised the mottle
+to 0.088 and cost 0.68 ms. A temporal filter radius of 2 failed the doorway lag (0.595) and the held lag (1.10). A
+clamp pull of 0 and a clamp width of 2.5 spreads traded mottle against lag.
+
+## 5. The bar for D2 fix 042e68342 (noise phases 0, 1, 2)
+
+At roughness 0.2:
+
+| Bar point | Bound | D2 fix | Main 5b8c739aa | Result |
+|---|---|---|---|---|
+| 1. walk shards | at most 16 | 4/8/3 | 11/12/18 | pass (main fails phase 2) |
+| 1. still shards | at most 16 | 1/2/2 | 1/2/2 | pass |
+| 1. fringe mottle | at most 0.0742 | 0.0710/0.0570/0.0601 | 0.0343/0.0379/0.0376 | pass |
+| 2. foot grain (test) | main, 0.0078 | 0.0123/0.0124/0.0131 | 0.0072/0.0078/0.0078 | fail |
+| 3. side edge, rays' history, walk (test) | 10.1 to 11.6 px | 10.70 | 10.77 | pass |
+| 3. left edge, composite, frame 100 (measure.py) walk / still | 10.1 to 11.6 px | 11.0 / 11.7 | 14.2 / 14.9 | walk pass, still 0.1 px wider |
+| 3. lamps' 10 % halo, rays' history, walk | 266 ± 15 % | 242 | | pass |
+| 4. r20 rest (split.py walk − still) | at most 0.393 | 0.305/0.305/0.302 | 0.339/0.335/0.342 | pass |
+| doorway edge lag | main e0cf1a686, 0.4068 | 0.3396/0.3414/0.3381 | 0.3960/0.3942/0.3972 | pass |
+| held lag of the moving block | at most 1.0 | 0.54 | 0.89 | pass |
+
+At roughness 0.25:
+
+| Bar point | Bound | D2 fix | Main 5b8c739aa | Result |
+|---|---|---|---|---|
+| 1. walk shards | at most 16 | 5/5/3 | 0/3/14 | pass |
+| 1. still shards | at most 16 | 0/2/0 | 2/1/3 | pass |
+| 1. fringe mottle | at most 0.0742 | 0.0477/0.0411/0.0445 | 0.0477/0.0545/0.0548 | pass |
+| 2. foot grain (test) | main, 0.0008 | 0.0072/0.0072/0.0077 | 0.0007 | fail |
+| far edge | at most 28.38 px | 28.19 | 28.19 | pass |
+| contact edge | at most 5.94 px | 6.08 | 6.08 | fail on both (section 3) |
+| held lag of the moving block | at most 1.0 | 0.57 | 0.84 | pass |
+
+The held lag scene takes no noise phase, so its three phases read the same. At roughness 0.38: far edge 62.56 px (at
+most 71.61), contact 19.29 px (at most 26.84), grain off the edges 0.0029 (main 0.0017, bound 0.0069), mottle 0.0178
+(main 0.0302), moving block lag 0.69 frames (main 0.87).
+
+What the pictures show (`media/r20-crop3x-pt-main5b8c-D2fix.png`, `media/r20-f070-main5b8c-D2fix.png`,
+`media/r20-f100-main5b8c-D2fix.png`, `media/r25-f070-main5b8c-D2fix.png`, and the two videos):
+
+- At 0.2 the fixed D's still matches the path trace closest. The lamp is a vertical streak, the dark floor is clean and
+  the door's edge is smooth.
+- Main 5b8c739aa shows a grey fan under each lamp, with specks, on the walk and in the still. The path trace has no fan.
+- On the 0.2 walk the fixed D shows no specks and no fans. Its foot keeps a fine grain. Main's foot shows coarser
+  blotches, which look no weaker to the eye. The test reads the fixed D's foot at 1.6 times main's: its 5 × 5 high-pass
+  keeps fine grain and drops blotches wider than 5 px.
+- At 0.25 the fixed D's foot keeps a visible fine grain where main shows a smooth wide fan. The core's variance still
+  shows there.
+
+## 6. GPU cost
+
+`out/ab2-report.txt` holds the interleaved deck A/B, 6 runs each:
+
+| Tree | Deck median (ms) | Screen trace resolve (ms) |
+|---|---|---|
+| research-281-D e1a96c125 | 8.648 | 0.085 |
+| D2 base febabc2ff | 8.658 (within noise) | 0.085 |
+| D2 fix | 8.839 (+0.191, every run differs) | 0.265 |
+
+The memory clock was 1258 MHz in all busy samples but three (`out/ab2-clocks.csv`): one each at 1124 MHz (D), 772 and 96
+MHz (D2 base). D already exceeds the 8.6 ms budget. The D2 fix tree was published while the merge of main 5b8c739aa lay
+uncommitted in it, so its timing holds 30672db42's resolve and may hold #304's probe changes. The screen probes read
+3.827 and 3.828 ms in D and the fix, so #304 moved nothing that the report shows.
+
+## 7. The stored read X, and why it stays
+
+The orchestrator asked to store the tail T = max(L_lobe − c·L_core, 0) in place of X = (L_lobe − c·L_core) / (1 − c),
+because X looked like 166 times the tail at 0.1 and a division by 0 at roughness 0. Two readers need X itself, and in this
+code X has neither fault. So X stays.
+
+The integrate computes X without the division (`screen_probe_integrate.comp`):
+
+```glsl
+float core = screenTraceOn ? rayCoreWeightOf(s.roughness) : 0.0;
+vec3 reflection = mix(g.reflection / known.y, harmonicIrradiance(g.c, dominant) / known.z,
+    min(wide / max(1.0 - core, 1e-6), 1.0));
+...
+out_.v[at] = withFollowWeights(vec4(storedLight(irradiance), uintBitsToFloat(packSharedExponent(storedLight(reflection)))),
+```
+
+where
+
+- `core` = c, the core's weight (1 at roughness 0, 0.91 at 0.2).
+- `g.reflection / known.y` = the cells' read around the dominant direction. It is L_core, and also the cells' part of
+  L_lobe.
+- `harmonicIrradiance(g.c, dominant) / known.z` = the harmonics' read, the wide part of L_lobe.
+- `wide` = the harmonics' share of L_lobe. It is 0 below roughness 0.447 (CellLobeAlpha 0.2).
+- `reflection` = X. With L_lobe = mix(cells, harmonics, wide) and L_core = cells, (L_lobe − c·cells) / (1 − c) is
+  mix(cells, harmonics, wide / (1 − c)). Wherever c is near 1, wide is 0, so X is the cells' read itself: no
+  amplification, and 0 / 1e-6 = 0 at roughness 0.
+- `storedLight` = main's stored unit (THE STORED UNIT in `screen_probe.glsl`). The only reader of the record,
+  `screenProbeLightAt`, divides by the exposure scale.
+
+The readers that need X:
+
+- `missLightOf` (`screen_trace.glsl`): on a ray's miss, the light along the core is the probes' reflection at the pixel.
+  X is that light. T is (1 − c) of it, 0.09 at 0.2, so a miss would turn nearly black.
+- `leavingLightOf` (`screen_trace.glsl`): where the rays have no history, the light that leaves a glossy hit is the
+  stored read alone. X is a whole reflection there, and T only the tail.
+
+The composite needs no fallback: it always mixes in the rays' history.
+
+The check (`scripts/R281X.cs`, `scripts/cnt.py` with #304's counter, `out/xcheck-summary.txt`): the doorway walk to frame
+100 and 256 still frames, at roughness 0, 0.05, 0.1 and 0.2, phases 0 and 1, on 042e68342 and main 5b8c739aa.
+
+- No packed word reached the top in any frame, in the fresh reflection, the history's reflection or the two short
+  histories. The fix and main both read 0.
+- No probe float (fresh light and history, lanes x, y, z) and no HDR value was NaN or infinite.
+- At roughness 0 and 0.05 the floor's mean light in the still is main's to four places (ratio 1.0000). The mean
+  absolute difference per pixel is 0.21 % and 0.27 % of the floor's mean light, against 0.01 % between two noise phases.
+  It lies on the outline of the door's mirror image and in specks just below it
+  (`media/r00-still-main-fix-diff50x.png`, the difference times 50 on the right). At c = 1 the composite gives X the
+  weight 0 in both trees, so the difference is the rays' estimate: D's core draw and resolve, not X.
+
+## Test classes on D2 fix
+
+`scripts/classes.sh` ran GlossyFloorRenderTests, RoughReflectionEdgeTests, ScreenProbeRenderTests, ScreenTrace*,
+Reflection*, UniformSkyReflectionTests and BrightOpeningReflectionTests: 369 tests, 5 failures
+(`out/classes-fix-failures.txt`). Main 5b8c739aa passed all 385 of its own tests in those classes. Its only failures
+were the four cases of this record's research test `Research281XCheck`, which needs its output folder.
+
+- `AGlossyFloorsDoorwayFootGrainsNoMoreThanMainsDidUnderAWalkingEye` at 0.2, 0.25 and 0.3.
+- `ARoughFloorsReflectedEdgeIsNoWiderThanExpectedTwoAllows(64)`: contact 6.08 px against 5.94.
+- `ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(26)`: side edge 4.80 px against 3.7 ± 1. Design D read
+  4.76 there too.
+
+## Scripts
+
+`scripts/` holds the screening (`xp.py`, `xrun.sh`, `xsum.sh`, `rep.sh`), the bar (`bar.sh`, `classes.sh`), the media
+(`vid.sh`, `framecrop.py`) and the foot grain studies (`footcrop.py`, `footplat.py`, `footpt.py`). They write under the
+session scratchpad `281D2/`. The pose and walk dumps go through `pt268/dump.sh` and the research dump patch of
+`docs/research/issue-268-path-trace/scripts/`.

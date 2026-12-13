@@ -1,0 +1,24 @@
+GPU frame span without the capture pass, ms, per run:
+  D: median 8.648, runs 8.645, 8.663, 8.643, 8.654, 8.635, 8.651, spread 0.028
+  D2base: median 8.658, runs 8.633, 8.675, 8.642, 8.867, 8.625, 8.676, spread 0.241
+  D2fix: median 8.839, runs 8.827, 8.862, 8.822, 8.852, 8.808, 8.855, spread 0.054
+
+D2base against D: +0.010 ms (+0.1%), the runs overlap: within the noise.
+  composite: 0.174 -> 0.193 ms (+0.018)
+  screen probes: 3.827 -> 3.825 ms (-0.002)
+  shadow maps: 0.607 -> 0.608 ms (+0.001)
+  reflection rays: 0.273 -> 0.273 ms (-0.001)
+  direct light: 0.379 -> 0.380 ms (+0.001)
+  contact occlusion: 0.286 -> 0.287 ms (+0.001)
+  FSR 3.1: 0.546 -> 0.546 ms (-0.000)
+  key and fill: 0.094 -> 0.094 ms (+0.000)
+
+D2fix against D: +0.191 ms (+2.2%), every run differs.
+  screen trace resolve: 0.085 -> 0.265 ms (+0.180)
+  composite: 0.174 -> 0.184 ms (+0.010)
+  accumulate indirect specular: 0.135 -> 0.139 ms (+0.003)
+  screen probes: 3.827 -> 3.828 ms (+0.002)
+  contact occlusion: 0.286 -> 0.287 ms (+0.001)
+  leaving light: 0.253 -> 0.252 ms (-0.001)
+  shadow maps: 0.607 -> 0.608 ms (+0.001)
+  FSR 3.1: 0.546 -> 0.546 ms (-0.001)

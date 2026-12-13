@@ -1,0 +1,6 @@
+image                         bottom    rows 90/10%    left       t 90/10%  lamps  lamp w*h levels
+path trace                      32.2  279.9/ 312.1    11.6    5.3/  -6.3    176 11.5* 9.5  bottom hi 2.550 lo 0.212, left hi 2.666 lo 0.079, lamp peaks 39.2 39.2
+main 5b8c739aa walk             35.3  279.3/ 314.6    14.2    5.9/  -8.3    115 10.0* 8.0  bottom hi 2.077 lo 0.486, left hi 2.133 lo 0.420, lamp peaks 20.1 19.1
+main 5b8c739aa still            35.8  277.0/ 312.9    14.9    7.0/  -7.9    118  9.5* 8.0  bottom hi 1.947 lo 0.384, left hi 2.059 lo 0.371, lamp peaks 20.0 19.6
+D2 fix walk                     31.0  282.6/ 313.6    11.0    4.2/  -6.8    117 10.0* 8.0  bottom hi 2.631 lo 0.236, left hi 2.691 lo 0.098, lamp peaks 35.5 35.2
+D2 fix still                    32.0  279.6/ 311.5    11.7    5.2/  -6.4    119 10.0* 8.0  bottom hi 2.550 lo 0.185, left hi 2.670 lo 0.085, lamp peaks 36.4 36.4

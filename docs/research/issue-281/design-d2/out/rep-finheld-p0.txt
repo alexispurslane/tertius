@@ -1,0 +1,4 @@
+held lag 0.65 frames at roughness 0.10; at most 1.00
+held lag 0.54 frames at roughness 0.20; at most 1.00
+held lag 0.57 frames at roughness 0.25; at most 1.00
+   Tertius.Rendering.Tests  Total: 3, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 3.546s

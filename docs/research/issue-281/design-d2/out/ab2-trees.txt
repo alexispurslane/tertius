@@ -1,0 +1,3 @@
+D /home/alexis/.t3/worktrees/tertius/r281D2-D e1a96c1250c2f357b9cb32acafaed19f78382831
+D2base /home/alexis/.t3/worktrees/tertius/r281D2-x-n febabc2ffec63d035740f8bc4130da2bd5224c3b
+D2fix /home/alexis/.t3/worktrees/tertius/t3-61cd857c-3c0c51334e9d7f0e 30672db423cfff07f3440d2b75a0b2aea78f304c

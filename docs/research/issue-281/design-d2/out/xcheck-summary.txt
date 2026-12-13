@@ -1,0 +1,20 @@
+fix r00 p0: most top words 0 0 0 0; non-finite fresh 0 history 0 hdr 0; frames 357
+fix r00 p1: most top words 0 0 0 0; non-finite fresh 0 history 0 hdr 0; frames 357
+fix r13 p0: most top words 0 0 0 0; non-finite fresh 0 history 0 hdr 0; frames 357
+fix r13 p1: most top words 0 0 0 0; non-finite fresh 0 history 0 hdr 0; frames 357
+fix r26 p0: most top words 0 0 0 0; non-finite fresh 0 history 0 hdr 0; frames 357
+fix r26 p1: most top words 0 0 0 0; non-finite fresh 0 history 0 hdr 0; frames 357
+fix r51 p0: most top words 0 0 0 0; non-finite fresh 0 history 0 hdr 0; frames 357
+fix r51 p1: most top words 0 0 0 0; non-finite fresh 0 history 0 hdr 0; frames 357
+m5b r00 p0: most top words 0 0 0 0; non-finite fresh 0 history 0 hdr 0; frames 357
+m5b r00 p1: most top words 0 0 0 0; non-finite fresh 0 history 0 hdr 0; frames 357
+m5b r13 p0: most top words 0 0 0 0; non-finite fresh 0 history 0 hdr 0; frames 357
+m5b r13 p1: most top words 0 0 0 0; non-finite fresh 0 history 0 hdr 0; frames 357
+m5b r26 p0: most top words 0 0 0 0; non-finite fresh 0 history 0 hdr 0; frames 357
+m5b r26 p1: most top words 0 0 0 0; non-finite fresh 0 history 0 hdr 0; frames 357
+m5b r51 p0: most top words 0 0 0 0; non-finite fresh 0 history 0 hdr 0; frames 357
+m5b r51 p1: most top words 0 0 0 0; non-finite fresh 0 history 0 hdr 0; frames 357
+r00 still floor: fix-main 0.0021 / 0.0021; main noise (p0-p1) 0.0001; fix noise 0.0001; mean ratio fix/main 1.0000
+r13 still floor: fix-main 0.0026 / 0.0027; main noise (p0-p1) 0.0001; fix noise 0.0001; mean ratio fix/main 1.0000
+r26 still floor: fix-main 0.0077 / 0.0076; main noise (p0-p1) 0.0008; fix noise 0.0007; mean ratio fix/main 1.0018
+r51 still floor: fix-main 0.3066 / 0.3073; main noise (p0-p1) 0.0029; fix noise 0.0010; mean ratio fix/main 1.0276
