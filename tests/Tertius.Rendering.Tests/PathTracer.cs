@@ -49,12 +49,17 @@ internal static class PathTracer
 
     /// <summary>The image of the mode <c>cam</c>: RGBA floats per pixel, row by row from the top.</summary>
     public static float[] RunCamera(string dump, int samples, string window = "-") =>
-        MemoryMarshal.Cast<byte, float>(Run(dump: dump, mode: "cam", input: null, samples: samples, window: window)).ToArray();
+        MemoryMarshal
+            .Cast<byte, float>(Run(dump: dump, mode: "cam", input: null, samples: samples, window: window))
+            .ToArray();
 
     private static string Build()
     {
         string folder = Directory.CreateTempSubdirectory("tertius-pt-build-").FullName;
-        Execute("bash", [Path.Combine(path1: Gpu.RepositoryRoot, path2: "tools", path3: "pathtrace", path4: "build.sh"), folder]);
+        Execute(
+            "bash",
+            [Path.Combine(path1: Gpu.RepositoryRoot, path2: "tools", path3: "pathtrace", path4: "build.sh"), folder]
+        );
         return Path.Combine(folder, "pt");
     }
 
@@ -68,7 +73,8 @@ internal static class PathTracer
         };
         foreach (string argument in arguments)
             start.ArgumentList.Add(argument);
-        using Process process = Process.Start(start) ?? throw new InvalidOperationException($"{program} did not start.");
+        using Process process =
+            Process.Start(start) ?? throw new InvalidOperationException($"{program} did not start.");
         Task<string> error = process.StandardError.ReadToEndAsync();
         Task<string> output = process.StandardOutput.ReadToEndAsync();
         process.WaitForExit();

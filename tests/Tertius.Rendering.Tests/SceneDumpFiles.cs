@@ -36,8 +36,10 @@ internal sealed record SceneDumpFiles(
     /// <summary>Reads the dump in <paramref name="folder"/>, one frame's folder.</summary>
     public static SceneDumpFiles Read(string folder)
     {
-        float[] Floats(string name) => MemoryMarshal.Cast<byte, float>(File.ReadAllBytes(Path.Combine(folder, name))).ToArray();
-        uint[] Words(string name) => MemoryMarshal.Cast<byte, uint>(File.ReadAllBytes(Path.Combine(folder, name))).ToArray();
+        float[] Floats(string name) =>
+            MemoryMarshal.Cast<byte, float>(File.ReadAllBytes(Path.Combine(folder, name))).ToArray();
+        uint[] Words(string name) =>
+            MemoryMarshal.Cast<byte, uint>(File.ReadAllBytes(Path.Combine(folder, name))).ToArray();
         float[] triangles = Floats("triangles.f32");
         uint[] materials = Words("materials.f32");
         uint[] lights = Words("lights.f32");
@@ -50,10 +52,16 @@ internal sealed record SceneDumpFiles(
             Folder: folder,
             Width: width,
             Height: height,
-            Triangles: [.. Enumerable.Range(0, triangles.Length / TriangleFloats).Select(i => TriangleAt(triangles, i))],
+            Triangles:
+            [
+                .. Enumerable.Range(0, triangles.Length / TriangleFloats).Select(i => TriangleAt(triangles, i)),
+            ],
             Materials: [.. Enumerable.Range(0, materials.Length / MaterialWords).Select(i => MaterialAt(materials, i))],
             Lights: [.. Enumerable.Range(0, lights.Length / LightWords).Select(i => LightAt(lights, i))],
-            Instances: [.. Enumerable.Range(0, instances.Length / InstanceFloats).Select(i => InstanceAt(instances, i))],
+            Instances:
+            [
+                .. Enumerable.Range(0, instances.Length / InstanceFloats).Select(i => InstanceAt(instances, i)),
+            ],
             Camera: camera,
             Sky: Floats("sky.f32"),
             Hdr: Floats("hdr.f32")

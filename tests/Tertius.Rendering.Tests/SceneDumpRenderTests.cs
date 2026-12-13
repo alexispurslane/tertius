@@ -36,7 +36,11 @@ public sealed class SceneDumpRenderTests
         Model: new StandardShading(Metallic: 0.25f)
     );
 
-    private static readonly MaterialDesc Plain = new(BaseColor: new(x: 0.1f, y: 0.2f, z: 0.3f, w: 1), Roughness: 0.9f, Reflectance: 0.4f);
+    private static readonly MaterialDesc Plain = new(
+        BaseColor: new(x: 0.1f, y: 0.2f, z: 0.3f, w: 1),
+        Roughness: 0.9f,
+        Reflectance: 0.4f
+    );
 
     /// <summary>
     /// The renderer draws two boxes, each of 12 triangles, and dumps the frame. The dump holds each box's triangles in
@@ -131,7 +135,7 @@ public sealed class SceneDumpRenderTests
             RenderSnapshot scene = TwoBoxesAndThreeLights(renderer);
             renderer.Render(scene, 1f);
             renderer.Render(scene, 1f);
-            SceneDumpFiles dump = SceneDumpFiles.Read(SceneDump.FolderOf(root: root, renderer: 0, frame: 1));
+            var dump = SceneDumpFiles.Read(SceneDump.FolderOf(root: root, renderer: 0, frame: 1));
             (dump.Width, dump.Height).Should().Be((Width, Height));
             dump.Hdr.Should().Equal(renderer.ReadHdr(), "the dump's image is the frame's");
             AssertNear(
@@ -286,7 +290,7 @@ public sealed class SceneDumpRenderTests
                 chainDepth: TestChains.CamerasFrame
             )
         );
-        Quaternion facingDown = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2);
+        var facingDown = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2);
         scene.Lights.Add(
             new RectRenderLight(
                 EntityIndex: Gpu.LampEntity + 1,
@@ -309,12 +313,17 @@ public sealed class SceneDumpRenderTests
     /// <summary>The HDR images of eight frames of the read-back scene, drawn by a renderer of its own with <paramref name="dump"/>.</summary>
     private static float[][] EightFrames(SceneDump? dump)
     {
-        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height, exposure: new FixedExposure(0), screenProbes: true);
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            screenProbes: true
+        );
         try
         {
             renderer.SceneDump = dump;
             RenderSnapshot scene = TwoBoxesAndThreeLights(renderer);
-            var frames = new float[8][];
+            float[][] frames = new float[8][];
             for (int frame = 0; frame < frames.Length; frame++)
             {
                 scene.Time += FrameHistoryTesting.FilmStep;

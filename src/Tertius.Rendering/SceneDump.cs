@@ -90,5 +90,6 @@ internal sealed class SceneDump
     }
 
     private static bool IsFrame(string text) =>
-        int.TryParse(s: text, style: NumberStyles.None, provider: CultureInfo.InvariantCulture, result: out int frame) && frame >= 0;
+        int.TryParse(s: text, style: NumberStyles.None, provider: CultureInfo.InvariantCulture, result: out int frame)
+        && frame >= 0;
 }

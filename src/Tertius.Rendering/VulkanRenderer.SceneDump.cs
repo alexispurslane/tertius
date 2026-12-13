@@ -6,7 +6,7 @@ using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-public sealed unsafe partial class VulkanRenderer
+public sealed partial class VulkanRenderer
 {
     /// <summary>The longest side, in texels, of the mip of each texture that the scene dump writes.</summary>
     private const int DumpedTextureSide = 512;
@@ -48,7 +48,7 @@ public sealed unsafe partial class VulkanRenderer
         WriteDumpFile(folder, "materials.f32", ReadBufferWords(materials.Buffer, offset: 0, bytes: materialBytes));
 
         ReadOnlySpan<PreparedLight> placedLights = scene.LightSpan;
-        GpuLight[] lights = new GpuLight[placedLights.Length];
+        var lights = new GpuLight[placedLights.Length];
         for (int i = 0; i < lights.Length; i++)
             lights[i] = GpuLight.From(placedLights[i]);
         WriteDumpFile(folder, "lights.f32", lights.AsSpan());
@@ -91,7 +91,10 @@ public sealed unsafe partial class VulkanRenderer
         [
             constants.AmbientSky,
             constants.AmbientGround,
-            constants.Atmosphere.Sky with { W = 0 },
+            constants.Atmosphere.Sky with
+            {
+                W = 0,
+            },
             new(x: scene.Ambient is MapAmbient ? 1 : 0, y: 0, z: 0, w: 0),
         ];
         WriteDumpFile(folder, "sky.f32", sky.AsSpan());
@@ -140,7 +143,7 @@ public sealed unsafe partial class VulkanRenderer
             MeshInfo mesh = meshes[instance.Mesh];
             for (uint t = 0; t + 2 < mesh.IndexCount; t += 3)
             {
-                GpuVertex[] corners = new GpuVertex[3];
+                var corners = new GpuVertex[3];
                 for (uint c = 0; c < 3; c++)
                     corners[c] = vertices[(int)(mesh.VertexOffset + indices[mesh.FirstIndex + t + c])];
                 foreach (GpuVertex corner in corners)
@@ -151,7 +154,7 @@ public sealed unsafe partial class VulkanRenderer
                 }
                 foreach (GpuVertex corner in corners)
                 {
-                    Vector3 normal = Vector3.Transform(corner.Normal / instance.Scale, instance.Rotation);
+                    var normal = Vector3.Transform(corner.Normal / instance.Scale, instance.Rotation);
                     output.AddRange([normal.X, normal.Y, normal.Z, corner.TexCoord.X, corner.TexCoord.Y]);
                 }
                 output.AddRange([i, instance.Material, mesh.Deform is null ? 0 : 1]);
@@ -233,7 +236,10 @@ public sealed unsafe partial class VulkanRenderer
         var json = new StringBuilder();
         json.Append(CultureInfo.InvariantCulture, $"{{\n  \"format\": {SceneDump.FormatVersion},\n");
         json.Append(CultureInfo.InvariantCulture, $"  \"frame\": {frame},\n  \"renderer\": {rendererNumber},\n");
-        json.Append(CultureInfo.InvariantCulture, $"  \"width\": {(int)viewport.X},\n  \"height\": {(int)viewport.Y},\n");
+        json.Append(
+            CultureInfo.InvariantCulture,
+            $"  \"width\": {(int)viewport.X},\n  \"height\": {(int)viewport.Y},\n"
+        );
         json.Append(
             CultureInfo.InvariantCulture,
             $"  \"counts\": {{ {string.Join(", ", counts.Select(c => $"\"{c.Name}\": {c.Count}"))} }}\n}}\n"

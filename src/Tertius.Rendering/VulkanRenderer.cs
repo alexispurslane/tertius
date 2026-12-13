@@ -299,9 +299,9 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
 
     /// <summary>
     /// The scene dump that writes chosen shown frames for the path tracer of tools/pathtrace, or null for none: the one that
-    /// <see cref="Rendering.SceneDump.Variable"/> asks for, or a test's.
+    /// <see cref="SceneDump.Variable"/> asks for, or a test's.
     /// </summary>
-    internal SceneDump? SceneDump { get; set; } = Rendering.SceneDump.FromEnvironment();
+    internal SceneDump? SceneDump { get; set; } = SceneDump.FromEnvironment();
 
     /// <summary>Textures from <see cref="CreateTexture"/> on the GPU, not counting the built-in defaults.</summary>
     internal int TextureCount => textures.UserCount;
