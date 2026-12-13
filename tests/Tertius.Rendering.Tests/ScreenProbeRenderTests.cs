@@ -88,7 +88,10 @@ public sealed class ScreenProbeRenderTests
             var lit = Enumerable.Range(0, Width * Height).Where(i => Luminance(hdr, 4 * i) > 0).ToList();
             TestContext.Current.TestOutputHelper!.WriteLine(
                 $"{lit.Count} lit pixels: "
-                    + string.Join(' ', lit.Take(40).Select(i => $"({i % Width},{i / Width}) {Luminance(hdr, 4 * i):G3}"))
+                    + string.Join(
+                        ' ',
+                        lit.Take(40).Select(i => $"({i % Width},{i / Width}) {Luminance(hdr, 4 * i):G3}")
+                    )
             );
             lit.Should().BeEmpty("the closed box keeps the star's light out");
         }

@@ -647,10 +647,7 @@ public sealed class HairRenderTests
             sine = MathF.Sqrt(1 - cosine * cosine);
         var light = LightBasis.FromDirection(toSun);
         float across = MathF.Abs(Vector3.Dot(towardSun, light.X)) + MathF.Abs(Vector3.Dot(towardSun, light.Y));
-        float need =
-            1.5f * across / cosine
-            + across / cosine
-            + ShadowBias.ConstantBiasTexels;
+        float need = 1.5f * across / cosine + across / cosine + ShadowBias.ConstantBiasTexels;
         need.Should().BeLessThan(GapTexels - SpareTexels, "every tap sees the caster");
         CardCenter.Z.Should().BeGreaterThan(-ShadowCascades.BlendStart(0), "the card lies in the first cascade alone");
 
