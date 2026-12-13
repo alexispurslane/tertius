@@ -1,9 +1,10 @@
-// The reflection rays' spatiotemporal blue-noise (STBN) mask (ARCHITECTURE.md, "Randomness and determinism").
+// The renderer's spatiotemporal blue-noise (STBN) mask (ARCHITECTURE.md, "The blue-noise mask").
 // native/stbn-mask.nix builds and runs it; nothing else does.
 //
 //   cc -O2 -o stbn stbn.c -lm && ./stbn <out.bin>
 //
-// The mask holds 128 x 128 cells over 64 frames. Each texel holds two bytes: a radial number and an angle, which wraps.
+// The mask holds 128 x 128 cells over 64 frames. Each texel holds two bytes, x and y, each a number in [0, 1). A user
+// reads one byte alone, as a number or as a turn, so each byte alone is uniform and blue (#311).
 // The file is a 1024 x 1024 image of two bytes per texel, frame t in tile (t % 8, t / 8), rows top first.
 //
 // The method (Georgiev and Fajardo 2016, with the cross-shaped energy of the STBN paper, Wolfe et al. 2022):
@@ -14,6 +15,12 @@
 //  3. Greedy swaps of two frames' values at one cell lower an energy with two terms: pairs of cells in one frame, by
 //     their distance in space, and pairs of frames at one cell, by their distance in time. A swap keeps each cell's
 //     set, so step 1 holds at the end.
+// The value term of a pair (pairEnergy) is exp(-|dv|), with |dv| the length of the two bytes' plain differences over
+// 256. Both bytes weigh the same, so the swaps make each byte blue alone. Until #311 the y byte's difference was taken
+// around the circle, at most 128, against the x byte's 255. The x byte's distance then outweighed the y byte's, and the
+// y byte came out close to white noise: it varied over patches of more than 8 cells and put a cell's neighbors near
+// the opposite turn 2.6 times as often as white noise. A plain difference also treats both bytes as the same kind of
+// number, so any user may read either byte.
 // The energy is integer arithmetic over tables, and the random numbers come from a fixed seed, so every machine writes
 // the same bytes. The tables round libm's exp and sqrt to 2^-20, which no last-bit difference of libm can move.
 #include <math.h>
@@ -34,10 +41,10 @@ enum
 static const long Swaps = 100000000L;
 static const double SigmaSpace = 2.1, SigmaTime = 1.9;
 
-static uint8_t radial[Frames][Side][Side], angle[Frames][Side][Side];
+static uint8_t xs[Frames][Side][Side], ys[Frames][Side][Side];
 static int64_t spaceWeight[2 * Reach + 1][2 * Reach + 1], timeWeight[TimeReach + 1];
-// exp(-|dv|) of two values whose radial bytes differ by dr and whose angle bytes lie da apart around the circle.
-static int64_t valueWeight[256][129];
+// exp(-|dv|) of two values whose x bytes differ by [a] and whose y bytes differ by [b].
+static int64_t valueWeight[256][256];
 
 static uint64_t state = 0x9E3779B97F4A7C15ull;
 
@@ -54,16 +61,15 @@ static uint32_t below(uint32_t n)
     return (uint32_t)((next() >> 32) * (uint64_t)n >> 32);
 }
 
-static int64_t pairEnergy(int r0, int a0, int r1, int a1)
+static int64_t pairEnergy(int x0, int y0, int x1, int y1)
 {
-    int da = abs(a0 - a1);
-    return valueWeight[abs(r0 - r1)][da < 256 - da ? da : 256 - da];
+    return valueWeight[abs(x0 - x1)][abs(y0 - y1)];
 }
 
 // The energy of every pair that holds the value at (x, y, t), apart from the pair with frame `skip` at the same cell.
 static int64_t texelEnergy(int x, int y, int t, int skip)
 {
-    int r = radial[t][y][x], a = angle[t][y][x];
+    int vx = xs[t][y][x], vy = ys[t][y][x];
     int64_t e = 0;
     for (int dy = -Reach; dy <= Reach; dy++)
         for (int dx = -Reach; dx <= Reach; dx++)
@@ -71,14 +77,14 @@ static int64_t texelEnergy(int x, int y, int t, int skip)
             if (dx == 0 && dy == 0)
                 continue;
             int nx = (x + dx + Side) % Side, ny = (y + dy + Side) % Side;
-            e += spaceWeight[dy + Reach][dx + Reach] * pairEnergy(r, a, radial[t][ny][nx], angle[t][ny][nx]);
+            e += spaceWeight[dy + Reach][dx + Reach] * pairEnergy(vx, vy, xs[t][ny][nx], ys[t][ny][nx]);
         }
     for (int dt = -TimeReach; dt <= TimeReach; dt++)
     {
         int nt = (t + dt + Frames) % Frames;
         if (dt == 0 || nt == skip)
             continue;
-        e += timeWeight[abs(dt)] * pairEnergy(r, a, radial[nt][y][x], angle[nt][y][x]);
+        e += timeWeight[abs(dt)] * pairEnergy(vx, vy, xs[nt][y][x], ys[nt][y][x]);
     }
     return e;
 }
@@ -131,9 +137,9 @@ static void makeTables(void)
             spaceWeight[dy + Reach][dx + Reach] = llround(1024.0 * exp(-(dx * dx + dy * dy) / (SigmaSpace * SigmaSpace)));
     for (int dt = 0; dt <= TimeReach; dt++)
         timeWeight[dt] = llround(1024.0 * exp(-(dt * dt) / (SigmaTime * SigmaTime)));
-    for (int dr = 0; dr < 256; dr++)
-        for (int da = 0; da <= 128; da++)
-            valueWeight[dr][da] = llround(1048576.0 * exp(-sqrt((double)(dr * dr + da * da)) / 256.0));
+    for (int a = 0; a < 256; a++)
+        for (int b = 0; b < 256; b++)
+            valueWeight[a][b] = llround(1048576.0 * exp(-sqrt((double)(a * a + b * b)) / 256.0));
 }
 
 static void seed(void)
@@ -153,21 +159,21 @@ static void seed(void)
             }
             for (int i = 0; i < Frames; i++)
             {
-                uint32_t r6 = owen6(reverse6((uint32_t)i), cellSeed);
-                uint32_t a6 = owen6(sobol2((uint32_t)i) >> 26, hash32(cellSeed));
-                radial[order[i]][y][x] = (uint8_t)((r6 << 2) | below(4));
-                angle[order[i]][y][x] = (uint8_t)((a6 << 2) | below(4));
+                uint32_t x6 = owen6(reverse6((uint32_t)i), cellSeed);
+                uint32_t y6 = owen6(sobol2((uint32_t)i) >> 26, hash32(cellSeed));
+                xs[order[i]][y][x] = (uint8_t)((x6 << 2) | below(4));
+                ys[order[i]][y][x] = (uint8_t)((y6 << 2) | below(4));
             }
         }
 }
 
 static void swapValues(int x, int y, int a, int b)
 {
-    uint8_t r = radial[a][y][x], an = angle[a][y][x];
-    radial[a][y][x] = radial[b][y][x];
-    angle[a][y][x] = angle[b][y][x];
-    radial[b][y][x] = r;
-    angle[b][y][x] = an;
+    uint8_t vx = xs[a][y][x], vy = ys[a][y][x];
+    xs[a][y][x] = xs[b][y][x];
+    ys[a][y][x] = ys[b][y][x];
+    xs[b][y][x] = vx;
+    ys[b][y][x] = vy;
 }
 
 int main(int argc, char **argv)
@@ -197,7 +203,7 @@ int main(int argc, char **argv)
         for (int col = 0; col < 8 * Side; col++)
         {
             int t = (row / Side) * 8 + col / Side, y = row % Side, x = col % Side;
-            uint8_t texel[2] = {radial[t][y][x], angle[t][y][x]};
+            uint8_t texel[2] = {xs[t][y][x], ys[t][y][x]};
             if (fwrite(texel, 1, 2, out) != 2)
                 return 1;
         }

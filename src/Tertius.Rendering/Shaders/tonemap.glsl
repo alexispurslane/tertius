@@ -71,7 +71,7 @@ vec3 hable(vec3 color)
 // offset is as likely as its negative, so a region's mean code is the unrounded value (ARCHITECTURE.md, "Tone mapping").
 vec3 dithered(vec3 encoded, ivec2 pixel, uint drawIndex, float code)
 {
-    // The mask's radial byte as a number in (0, 1), uniform over the pixels of a frame.
+    // The mask's x byte as a number in (0, 1), uniform over the pixels of a frame.
     float u = (float(blueNoiseBytesOf(pixel, drawIndex).x) + 0.5) * (1.0 / 256.0);
     // The inverse of the triangular distribution on [-1, 1]: the sum of two uniform numbers, from one.
     float offset = u < 0.5 ? sqrt(2.0 * u) - 1.0 : 1.0 - sqrt(2.0 - 2.0 * u);
