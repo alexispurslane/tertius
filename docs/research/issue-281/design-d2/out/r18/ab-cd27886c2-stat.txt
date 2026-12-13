@@ -1,0 +1,3 @@
+main mean 8.765 sd 0.012 min 8.750 max 8.780 over main +0.000
+D2 mean 9.082 sd 0.014 min 9.057 max 9.105 over main +0.317
+b3 mean 9.082 sd 0.026 min 9.046 max 9.115 over main +0.317

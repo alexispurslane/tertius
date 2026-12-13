@@ -926,6 +926,45 @@ The classes: 370 tests, 1 failure, `ABlocksReflectionRayReadsTheMaskAtTheBlockAn
 checks the base source's numbers, so it would change with the source. The 0.1 side edge test passes at its default
 phase 0 (4.69), and the held lag and turning-light tests pass. The second mask read costs one texel fetch per block ray.
 
+### Pictures and cost of the candidate
+
+All against main cd27886c2. The candidate is 363cc0251 with `scripts/dd/block.pl b3`.
+
+Videos, main left and the candidate right, game speed (`scripts/dd/vids2.sh`):
+
+- `media/walk-r26-p2-main-left-b3-right.mp4`: roughness 0.1, phase 2, where the candidate's walk edge reads 4.95 px.
+- `media/walk-r51-p0-main-left-b3-right.mp4` and `media/walk-r64-p0-main-left-b3-right.mp4`: roughness 0.2 and 0.25,
+  phase 0.
+- `media/walk-r26-p2-d2-left-b3-right.mp4` and `media/walk-r26-p2-main-left-d2-right.mp4`: D2 against each, to tell D2's
+  own look from the candidate's. The grey haze around the lamps at 0.1 is D2's, and the candidate does not add to it.
+
+`scripts/dd/edgecrop.py` reads the 10 to 90 % width of the door reflection's two side edges in every walk frame, over
+the 80 rows above the reflection's foot (`out/r18/edge-r26-p2-widths.txt`). Over frames 20 to 119 the mean is 4.45 px
+on main, 4.49 px on D2 and 4.55 px on the candidate. The candidate's largest excess over main is at frame 79: 4.87 px
+against 4.44 px. `media/edge-r26-p2-f079-main-left-b3-right.png` is that frame's left side edge, 80 × 110 pixels at 3 ×
+nearest neighbour, main left.
+
+The interleaved A/B (`scripts/dd/ab4.sh`): `tools/ab-timing/ab_run.sh`, the deck at the default 2/3 render scale, 10
+rounds after one warm-up, the exclusive GPU lock. Per-run frame medians:
+
+| Arm | Mean (ms) | Standard deviation (ms) | Range (ms) | Over main (ms) |
+|---|---|---|---|---|
+| main cd27886c2 | 8.765 | 0.012 | 8.750 to 8.780 | 0 |
+| D2 363cc0251 | 9.082 | 0.014 | 9.057 to 9.105 | +0.317 |
+| Candidate | 9.082 | 0.026 | 9.046 to 9.115 | +0.317 |
+
+The pass medians (`out/r18/ab-cd27886c2-passes.txt`): resolve +0.213 ms, reflection rays +0.088 ms, accumulation
++0.017 ms and screen probes −0.013 ms over main, the same on both D2 arms. Section 15 read D2 +0.273 ms over a5278e5ef.
+The resolve and the rays read the same now, and the screen probes' saving reads 0.013 ms against 0.035 ms then.
+
+### What a spread for stratified rays would need
+
+The box should read the standard deviation of the resolve's estimate Σ ω ℓ / Σ ω over the draws. Today it reads
+√(Σ ω² (ℓ − m)²) / Σ ω, which equals that only for independent rays and overstates it for draws that the mask
+stratifies. The inputs would come from the resolve's own sums split by the draw's strata, for example the spread
+between the sub-means of the own ray, the four nearest blocks and the footprint. Through the box's half width it could
+move the 0.1 and 0.2 walk edges, the door lag, the held lag, the trails and the 0.2 mottle. Not built.
+
 ## Test classes
 
 On 24d51c716, `scripts/classes.sh` ran GlossyFloorRenderTests, RoughReflectionEdgeTests, ScreenProbeRenderTests,
