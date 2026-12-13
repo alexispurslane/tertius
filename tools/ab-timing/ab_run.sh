@@ -14,6 +14,7 @@
 #   <name>/run-<round>.log               demo stdout and stderr for each run
 #   warm-up.log                          stdout and stderr of the discarded warm-up run
 #   clocks.csv                           GPU clocks, temperatures, power and load sampled every 500 ms (AMD sysfs or nvidia-smi)
+#   loads.csv                            the CPU threads and the 1-minute load average before and after each run (#82)
 #   trees.txt                            name, absolute path and git commit of each timed tree
 #   publish-<name>.log                   the output of each tree's publish
 #
@@ -25,6 +26,7 @@
 #   AB_SKIP_BUILD  set to 1 to skip the publish and run each tree's last published demo
 #   AB_NO_LOCK     set to 1 to skip tools/gpu-lock.sh (also skipped when TERTIUS_GPU_LOCK_HELD is set)
 #   AB_NO_CLOCKS   set to 1 to skip clocks.csv sampling
+#   AB_LOADAVG     the file that the 1-minute load average is read from (default /proc/loadavg), for the tests
 set -euo pipefail
 
 usage="usage: tools/ab-timing/ab_run.sh <out-dir> <script> <runs> <tree>..."
@@ -212,6 +214,13 @@ trap cleanup EXIT
 
 start_clock_logger
 
+# The 1-minute load average: on aleph, a load above 2 per CPU thread made every run slow (#82, ab_report.py).
+load_now() {
+    awk '{print $1}' "${AB_LOADAVG:-/proc/loadavg}"
+}
+threads=$(nproc)
+echo "tree,run,threads,start_load,end_load" > "$out_dir/out/loads.csv"
+
 echo "warming up with ${names[0]}"
 echo "warm-up" > "$out_dir/out/.phase"
 # shellcheck disable=SC2086 # DEMO_ARGS holds several options.
@@ -235,6 +244,7 @@ for ((round = 1; round <= runs; round++)); do
         mkdir -p "$out_dir/out/$name"
         log="$out_dir/out/$name/run-$round.log"
         echo "${name}-run-${round}" > "$out_dir/out/.phase"
+        start_load=$(load_now)
         # shellcheck disable=SC2086 # DEMO_ARGS holds several options.
         if ! (cd "$path" && "$demo_binary" --script "$script" --headless \
             --out "$out_dir/out/$name/run-$round" $demo_args) > "$log" 2>&1; then
@@ -242,6 +252,9 @@ for ((round = 1; round <= runs; round++)); do
             tail -20 "$log" >&2
             exit 1
         fi
-        echo "$name run $round: $(grep -h 'GPU frame span' "$log" || echo 'no frame span')"
+        end_load=$(load_now)
+        echo "$name,$round,$threads,$start_load,$end_load" >> "$out_dir/out/loads.csv"
+        span=$(grep -h 'GPU frame span' "$log" || echo 'no frame span')
+        echo "$name run $round: $span, load $start_load to $end_load"
     done
 done

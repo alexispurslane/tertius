@@ -41,6 +41,65 @@ class Report(unittest.TestCase):
         folder.mkdir(parents=True)
         (folder / "gpu-timings.json").write_text(json.dumps(timings(span, {"direct light": light, "capture": capture})))
 
+    def loads(self, rows: list):
+        """out/loads.csv as ab_run.sh writes it: one row per run, (tree, run, CPU threads, load at start, at end)."""
+        lines = ["tree,run,threads,start_load,end_load"] + [",".join(str(cell) for cell in row) for row in rows]
+        (self.root / "out" / "loads.csv").write_text("\n".join(lines) + "\n")
+
+    def test_a_run_under_a_load_above_the_bar_is_left_out_of_the_comparison(self):
+        # Session 4 of #82 on aleph: at loads of 88 to 116 on 32 threads, 8 of 10 runs of main took 11.9 to
+        # 12.8 ms, against 8.80 to 9.19 ms at loads of 4 to 46.
+        for run, (base, variant) in enumerate([(8.8, 8.8), (12.5, 8.9), (12.6, 8.7)], 1):
+            self.run_of("main", run, base + 2.0, 2.0)
+            self.run_of("cut", run, variant + 2.0, 2.0)
+        self.loads([("main", 1, 32, 10.0, 12.0), ("main", 2, 32, 88.0, 116.0), ("main", 3, 32, 30.0, 70.0),
+                    ("cut", 1, 32, 10.0, 12.0), ("cut", 2, 32, 40.0, 46.0), ("cut", 3, 32, 12.0, 9.0)])
+        runs = ab_report.read(self.root)
+        self.assertEqual([run.loaded for run in runs["main"]], [False, True, True],
+                         "a run is loaded when its higher 1-minute load passes 2 per CPU thread")
+        result = ab_report.compare(runs, base="main")["cut"]
+        self.assertAlmostEqual(result.base_ms, 8.8)
+        self.assertAlmostEqual(result.delta_ms, 0.0, msg="the plain medians would give -3.7 ms from the load alone")
+        self.assertEqual((result.base_runs, result.variant_runs), (1, 3))
+        self.assertFalse(result.loaded)
+
+    def test_the_report_marks_each_loaded_run_and_says_which_runs_it_compares(self):
+        for run, (base, variant) in enumerate([(8.8, 8.8), (12.5, 8.9), (8.9, 8.7)], 1):
+            self.run_of("main", run, base + 2.0, 2.0)
+            self.run_of("cut", run, variant + 2.0, 2.0)
+        self.loads([("main", 1, 32, 10.0, 12.0), ("main", 2, 32, 88.0, 116.0), ("main", 3, 32, 30.0, 40.0),
+                    ("cut", 1, 32, 10.0, 12.0), ("cut", 2, 32, 40.0, 46.0), ("cut", 3, 32, 12.0, 9.0)])
+        report = io.StringIO()
+        with contextlib.redirect_stdout(report):
+            self.assertEqual(ab_report.main([str(self.root)]), 0)
+        text = report.getvalue()
+        self.assertIn("main: median 8.900, runs 8.800, 12.500*, 8.900", text)
+        self.assertIn("1 of 3 runs above the load bar", text)
+        self.assertIn("cut against main: -0.050 ms", text)
+        self.assertIn("2 runs of main and 3 of cut under the load bar", text)
+
+    def test_a_tree_without_a_run_under_the_bar_is_compared_on_all_runs_with_a_warning(self):
+        for run, (base, variant) in enumerate([(12.4, 8.8), (12.5, 8.9)], 1):
+            self.run_of("main", run, base + 2.0, 2.0)
+            self.run_of("cut", run, variant + 2.0, 2.0)
+        self.loads([("main", 1, 32, 90.0, 100.0), ("main", 2, 32, 88.0, 116.0),
+                    ("cut", 1, 32, 10.0, 12.0), ("cut", 2, 32, 40.0, 46.0)])
+        result = ab_report.compare(ab_report.read(self.root), base="main")["cut"]
+        self.assertTrue(result.loaded)
+        self.assertEqual((result.base_runs, result.variant_runs), (2, 2))
+        report = io.StringIO()
+        with contextlib.redirect_stdout(report):
+            self.assertEqual(ab_report.main([str(self.root)]), 0)
+        self.assertIn("main has no run under the load bar", report.getvalue())
+
+    def test_runs_without_a_load_record_count_as_under_the_bar(self):
+        for run in (1, 2):
+            self.run_of("main", run, 12.0, 2.0)
+            self.run_of("cut", run, 11.0, 1.0)
+        runs = ab_report.read(self.root)
+        self.assertEqual([run.loaded for run in runs["main"]], [False, False], "a folder from before #82 has no loads")
+        self.assertEqual(ab_report.compare(runs, base="main")["cut"].base_runs, 2)
+
     def test_each_tree_holds_the_frame_span_of_each_run_without_the_capture(self):
         self.run_of("main", 1, 11.0, 2.0, capture=2.5)
         self.run_of("main", 2, 11.2, 2.1, capture=2.3)
@@ -156,6 +215,34 @@ class Runner(unittest.TestCase):
             change = ab_report.compare(ab_report.read(out_dir), base="main")["cut"]
             self.assertAlmostEqual(change.delta_ms, -1.0)
             self.assertTrue(change.separated)
+
+    def test_each_run_records_the_load_before_and_after_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            order_log = root / "order.txt"
+            base = self.make_tree(root, "base-dir", 5.0, order_log)
+            variant = self.make_tree(root, "var-dir", 4.0, order_log)
+            loadavg = root / "loadavg"
+            loadavg.write_text("9999.00 50.00 40.00 3/2000 12345\n")
+            out_dir = root / "results"
+            env = {**os.environ, "AB_SKIP_BUILD": "1", "AB_NO_LOCK": "1", "AB_NO_CLOCKS": "1",
+                   "AB_LOADAVG": str(loadavg)}
+            result = subprocess.run(
+                ["bash", str(AB_DIR / "ab_run.sh"), str(out_dir), "scripts/fake.json", "2", f"main={base}",
+                 f"cut={variant}"],
+                env=env, capture_output=True, text=True, check=False, timeout=30,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            rows = (out_dir / "out" / "loads.csv").read_text().splitlines()
+            self.assertEqual(rows[0], "tree,run,threads,start_load,end_load")
+            self.assertEqual([row.split(",")[:2] for row in rows[1:]],
+                             [["main", "1"], ["cut", "1"], ["cut", "2"], ["main", "2"]])
+            self.assertTrue(all(row.split(",")[3:] == ["9999.00", "9999.00"] for row in rows[1:]))
+            self.assertTrue(all(int(row.split(",")[2]) >= 1 for row in rows[1:]))
+            self.assertIn("load 9999.00", result.stdout, "the line of each run shows its load")
+            runs = ab_report.read(out_dir)
+            self.assertTrue(all(run.loaded for tree in runs.values() for run in tree))
 
     def test_each_tree_runs_the_demo_of_its_own_ready_to_run_publish(self):
         with tempfile.TemporaryDirectory() as folder:
