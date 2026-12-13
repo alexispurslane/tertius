@@ -254,6 +254,7 @@ const float LeastRayCosine = 0.00006103515625;
 // The constants of pcg3d's third value, one per use: a direction takes two dimensions from one draw, its x and y.
 const uint DirectionDraw = 0x5245u;   // "RE"
 const uint TurnDraw = 0x5254u;        // the block's turn
+const uint FootprintDraw = 0x4650u;   // "FP", the turn of a pixel's footprint blocks (screen_trace_resolve.comp)
 
 // The reflection rays' blue-noise mask (BlueNoiseMask), which blue_noise.glsl reads.
 layout(set = 0, binding = 20) uniform utexture2D blueNoiseMask;
