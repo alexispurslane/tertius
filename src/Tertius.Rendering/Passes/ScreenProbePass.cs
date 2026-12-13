@@ -4,7 +4,7 @@ using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 176 bytes.</summary>
+/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 184 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ScreenProbePush
 {
@@ -33,6 +33,7 @@ internal struct ScreenProbePush
     public ulong LastHolds;
     public ulong Holds;
     public ulong Coverage;
+    public ulong KeptShares;
 }
 
 /// <summary>
@@ -241,6 +242,10 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     // screen_probe.glsl): 5 uints per probe, which the trace writes and the integration reads.
     private GpuBuffer movedCells;
     private GpuBuffer pixelLight;
+
+    // Each probe's kept share under contact occlusion, which the placement writes and the integration reads (THE
+    // BLOCKERS THAT THE PROBES SEE in screen_probe_integrate.comp): a float per probe.
+    private GpuBuffer keptShares;
     private RenderTargets targets;
     private SurfaceHistory surfaces;
     private uint frameIndex;
@@ -406,6 +411,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             Harmonics = harmonicsBuffer.Address,
             Points = points.Address,
             Coverage = coverage.Address,
+            KeptShares = keptShares.Address,
             Moved = movedCells.Address,
             PixelLight = pixelLight.Address,
             History = histories[parity].Address,
@@ -858,6 +864,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         nameof(coverage),
         nameof(movedCells),
         nameof(pixelLight),
+        nameof(keptShares),
         nameof(claims),
         nameof(boundShare),
         nameof(boundAlbedo)
@@ -881,6 +888,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         points = Buffer(probes * Cells * 4, "probe cell points");
         coverage = Buffer(probes * Cells * 4, "probe cell coverage");
         movedCells = Buffer(probes * 20, "probe moved cells");
+        keptShares = Buffer(probes * 4, "probe kept shares");
         // A claim per probe ray, then one per probe for the cell of its guide (probe_guide.glsl's guideCell).
         claims = Buffer(probes * (Cells + 1) * 16, "probe cache claims");
         pixelLight = Buffer(pixels * 16, "probe light per pixel");
@@ -928,6 +936,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         points.Dispose();
         coverage.Dispose();
         movedCells.Dispose();
+        keptShares.Dispose();
         pixelLight.Dispose();
         claims.Dispose();
     }
