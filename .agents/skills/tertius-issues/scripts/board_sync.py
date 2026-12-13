@@ -42,24 +42,22 @@ def plan(items, pull_requests):
 
 
 def assemble(items, issues, pull_requests):
-    """The project items from gh, each with the url, state and sub-issues that plan reads."""
-    issues_by_number = {issue["number"]: issue for issue in issues}
-    pull_requests_by_number = {pr["number"]: pr for pr in pull_requests}
+    """The project items of this repository's issues and pull requests, each with the url, state and sub-issues that plan
+    reads. The project can hold items of other repositories, which the lists of this repository do not hold, so the
+    audit leaves them out. A url names one issue or pull request in every repository, and a number does not."""
+    issues_by_url = {issue["url"]: issue for issue in issues}
+    pull_requests_by_url = {pr["url"]: pr for pr in pull_requests}
+    status_by_url = {item.get("content", {}).get("url"): item.get("status") for item in items}
+    assembled = []
     for item in items:
-        content = item.get("content", {})
-        item["url"] = content["url"]
-        if content.get("type") == "PullRequest":
-            item["state"] = pull_requests_by_number[content["number"]]["state"]
-        if content.get("type") == "Issue":
-            issue = issues_by_number[content["number"]]
-            item["state"] = issue["state"]
-            children = []
-            for child in issue.get("subIssues", {}).get("nodes", []):
-                child_issue = issues_by_number[child["number"]]
-                child_item = next((candidate for candidate in items if candidate.get("content", {}).get("number") == child["number"] and candidate.get("content", {}).get("type") == "Issue"), {})
-                children.append({"state": child_issue["state"], "status": child_item.get("status")})
-            item["children"] = children
-    return items
+        url = item.get("content", {}).get("url")
+        if url in pull_requests_by_url:
+            assembled.append(item | {"url": url, "state": pull_requests_by_url[url]["state"]})
+        elif url in issues_by_url:
+            issue = issues_by_url[url]
+            children = [{"state": child["state"], "status": status_by_url.get(child["url"])} for child in issue.get("subIssues", {}).get("nodes", [])]
+            assembled.append(item | {"url": url, "state": issue["state"], "children": children})
+    return assembled
 
 
 def expected_status(item, pull_request):
@@ -84,10 +82,10 @@ def run(*args):
     return subprocess.run(args, check=True, capture_output=True, text=True).stdout
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="Apply the changes. The default only prints them.")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     limit = str(LIMIT)
     items = complete(json.loads(run("gh", "project", "item-list", str(PROJECT), "--owner", OWNER, "--limit", limit, "--format", "json"))["items"], "project items")
     issues = complete(json.loads(run("gh", "issue", "list", "--repo", REPO, "--state", "all", "--limit", limit, "--json", "number,state,parent,subIssues,url")), "issues")
