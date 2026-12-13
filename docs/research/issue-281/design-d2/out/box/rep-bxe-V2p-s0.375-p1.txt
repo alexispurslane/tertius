@@ -1,0 +1,5 @@
+walk at roughness 0.10: side edge 4.55 px, path trace 3.7; lamps' halo 214, path trace 201
+still at roughness 0.10: side edge 4.62 px, path trace 3.7; lamps' halo 204, path trace 201
+walk at roughness 0.20: side edge 11.91 px, path trace 11.6; lamps' halo 275, path trace 266
+still at roughness 0.20: side edge 10.72 px, path trace 11.6; lamps' halo 251, path trace 266
+   Tertius.Rendering.Tests  Total: 2, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 4.597s

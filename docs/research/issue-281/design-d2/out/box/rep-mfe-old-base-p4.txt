@@ -1,0 +1,5 @@
+walk at roughness 0.10: side edge 4.51 px, path trace 3.7; lamps' halo 218, path trace 201
+still at roughness 0.10: side edge 4.85 px, path trace 3.7; lamps' halo 200, path trace 201
+walk at roughness 0.20: side edge 10.56 px, path trace 11.6; lamps' halo 237, path trace 266
+    Tertius.Rendering.Tests.GlossyFloorRenderTests+SharpnessAgainstThePathTrace.ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(roughness255: 51, sideEdge: 11.6000004, halo: 266) [FAIL]
+   Tertius.Rendering.Tests  Total: 2, Errors: 0, Failed: 1, Skipped: 0, Not Run: 0, Time: 3.808s

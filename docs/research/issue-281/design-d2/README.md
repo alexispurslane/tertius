@@ -732,6 +732,114 @@ becomes one parameter, `spreadSigmas`, set by measure. This is a proposal: it is
 The walk shards at 0.3 read 15 / 18 / 13 on the base against a bound of 16, and 8 / 11 / 10 on the balanced mask. Their
 cause is the next step after the mask work.
 
+## 17. A box sized from measured noise (#312): no spreadSigmas passes
+
+This section builds section 16's proposal and measures it. The result is negative on every tree and both masks, so no
+bound moved and the branch's code does not change. The patch stays in `scripts/box/patch.py` and runs only in research
+trees.
+
+### The form
+
+The patch keeps two running moments of the filtered sample's luminance in the noise history image (now rgba32f: r the
+claimed-spread history, g the frames since motion, b and a the moments). The moments go through the same reprojection as
+the noise history. So they hold only where the reprojection holds, and the exposure ratio rescales them as it rescales
+the slow history.
+
+```glsl
+moments = mix(lastMoments, vec2(sampledLuminance, sampledLuminance * sampledLuminance),
+    1.0 / clamp(sinceMotion + 1.0, 1.0, MomentFrames));
+...
+float measured = sqrt(max(moments.y - moments.x * moments.x, 0.0));
+float deviations = held ? max(filtered.spread, noise.r) : measured;
+```
+
+where
+
+- `moments` = the running mean of the filtered sample's luminance (x) and of its square (y).
+- `sinceMotion` = the frames since #300's hold last restarted the history (a new history or a hit on a moved surface).
+- `MomentFrames` = the longest window of the running mean, in frames.
+- `measured` = the measured frame-to-frame standard deviation of the filtered sample's luminance.
+- `held` = true inside #300's hold, where the moments have just restarted and hold too few frames.
+- `deviations` = the box's half width in standard deviations, before `spreadSigmas` and the misregistration term.
+
+The moments restart where #300's hold restarts the history, so a moved hit leaves no stale variance. In the hold the box
+falls back to the claimed spread. Out of it, no per-frame decision feeds the moments: the clamp reads them but does not
+write them.
+
+Two windows were tried. V1 (`MomentFrames` = `NoiseFrames`, 32) let the 0.1 halo reach 400 at `spreadSigmas` 1.5 on
+phase 0, against 211 on main. Its long window keeps the variance of the walk's last position after the reflection moves,
+so the box stays wide on the moving edge. V2 (`MomentFrames` 4) follows the edge and is the form measured below.
+
+### The curve on #281's tree
+
+On da2121767 with the balanced mask. Mottle and shards at phases 0 to 2, the walk edges at phases 0 to 4.
+
+| spreadSigmas | 0.1 walk edge (≤ 4.7) | 0.2 walk edge (10.6 to 12.6) | Walk shards 0.2 / 0.25 / 0.3 (≤ 16) | Mottle 0.2 (≤ 0.0742) | Foot 0.2 (≤ 0.0132) |
+|---|---|---|---|---|---|
+| 0.375 | 4.43 to 4.75 | 11.28 to 12.30 | 25 to 37 / 20 to 32 / 21 to 29 | 0.171 to 0.196 | 0.0152 to 0.0154 |
+| 0.75 | 4.77 to 5.05 | | 35 to 38 | 0.142 to 0.159 | |
+| 1.5 | 5.42 to 5.61 | 11.1 to 11.5 | 30 to 36 / 22 to 27 / 13 to 24 | 0.084 to 0.096 | 0.0098 to 0.0100 |
+| 3 | 5.61 to 5.74 | 9.85 to 9.98 | 6 to 9 / 0 to 1 / 1 to 6 | 0.080 to 0.087 | 0.0075 |
+
+The 0.1 edge needs a narrow box and the mottle needs a wide one. They do not meet: the edge passes only at 0.375, where
+the mottle is 2.3 times its bound. The binary search stopped there.
+
+### Main's tree on both masks (#312's gate)
+
+On main a5278e5ef's tree. `old` is main's current mask, `bal` is #311's balanced mask, `fix` is the V2 box. `off` sets
+`spreadSigmas` to 1e9, which turns the clamp off. Phases 0 / 1 / 2, and five phases for the 0.1 walk edge. The 0.1 edge
+column is the worst phase.
+
+| Tree | spreadSigmas | Trail (≤ 0.0015) | Door lag (≤ 0.4068) | Still shards 0.2 (≤ 16) | Walk shards 0.2 (≤ 16) | 0.1 walk edge (≤ 4.7) | Mottle 0.2 |
+|---|---|---|---|---|---|---|---|
+| old | | 0.0014 / 0.0014 / 0.0014 | 0.396 / 0.394 / 0.397 | 1 / 1 / 1 | 11 / 12 / 18 | 4.71 | 0.034 to 0.038 |
+| old fix | 0.375 | 0.0020 / 0.0028 / 0.0026 | 0.715 / 0.723 / 0.737 | 115 | 90 / 108 / 99 | 4.89 | 0.098 to 0.103 |
+| old fix | 1.5 | 0.0055 / 0.0056 / 0.0057 | 0.374 / 0.373 / 0.373 | 153 | 76 / 87 / 83 | 5.55 | 0.063 to 0.068 |
+| old fix | 3 | 0.0078 / 0.0077 / 0.0080 | 0.627 / 0.626 / 0.632 | 38 | 12 / 13 / 9 | 5.71 | 0.048 to 0.056 |
+| old fix | off | 0.0277 / 0.0286 / 0.0291 | 0.574 / 0.572 / 0.575 | 0 | 2 / 14 / 15 | 5.72 | 0.046 to 0.053 |
+| bal | | 0.0017 / 0.0016 / 0.0017 | 0.417 / 0.422 / 0.421 | 17 / 17 / 17 | 17 / 16 / 20 | 4.72 | 0.029 to 0.031 |
+| bal fix | 0.375 | 0.0025 / 0.0021 / 0.0039 | 0.680 / 0.661 / 0.674 | 100 | 139 / 112 / 116 | 4.62 | 0.088 to 0.094 |
+| bal fix | 1.5 | 0.0063 / 0.0061 / 0.0067 | 0.378 / 0.382 / 0.376 | 152 | 104 / 112 / 130 | 5.76 | 0.056 to 0.058 |
+| bal fix | 3 | 0.0090 / 0.0090 / 0.0093 | 0.618 / 0.622 / 0.624 | 32 | 7 / 12 / 12 | 5.76 | 0.048 to 0.055 |
+| bal fix | off | 0.0297 / 0.0304 / 0.0307 | 0.574 / 0.572 / 0.576 | 0 | 9 / 5 / 11 | 5.78 | 0.046 to 0.053 |
+
+The still shards do not change with the phase, so one number stands for all three. `scripts/box/msum.md` holds every
+column, the foot grain and the failed test names.
+
+Every fixed row fails the gate on both masks. The failures:
+
+- 0.375: trails, door lag, still and walked shards, and the mottle test. On the old mask also the 0.1 edge.
+- 1.5: trails, still and walked shards, and the 0.1 edge.
+- 3: trails, door lag, still shards, the 0.1 edge, the mottle test and the walked edge-error test.
+
+Main's own tree fails some of its own bounds off the default phase: the foot grain at phases 1 and 2 (0.0211 and 0.0213
+against 0.0200), the walked shards at 0.2 in phase 2 (18), and the 0.1 side edge in phase 3 (4.71).
+
+### What causes the still shards at 0.2
+
+A still has no lag, so the box's clamp is the remaining suspect. The `off` rows confirm it: with the clamp off, the still
+shards are 0 on both masks. With main's claimed-spread box they are 1 on the old mask and 17 on the balanced one.
+So the balanced mask's still shards come from the clamp, through the claimed spread that the mask changes. The
+measured-moment box makes them much worse: 32 to 153. A likely reason, not traced: on a still, sparse sparkles leave
+little variance in the moments, so the box closes and clamps the pixels darker than the truth.
+
+The clamp is still needed: with it off, the trails reach 0.028 (19 times the bound) and the 0.1 walk edge reaches 5.7 px.
+
+### Videos
+
+`media/walk-r26-main-left-boxfix15-right.mp4` and `media/walk-r51-main-left-boxfix15-right.mp4`: the walk at
+roughness 0.1 and 0.2, phase 0, on main a5278e5ef's tree with main's mask. Main is on the left, the box fix at
+`spreadSigmas` 1.5 on the right. `media/walk-r26-main-left-boxfix0375-right.mp4` and
+`media/walk-r51-main-left-boxfix0375-right.mp4` show the fix at 0.375. In each fixed video, bright sparkles stay on the
+floor around the lamps and the door's reflection.
+
+### Conclusion
+
+A box sized from the measured noise is not the fix. Main's claimed-spread box is closer to the gate on both masks. The
+balanced mask's still shards come from that box's clamp, so a fix for #311 must change what the clamp does to a single
+bright frame. A change to the box's width does not fix them. The 0.3 walk shards pass on the balanced mask (8 / 11 / 10,
+section 16), so their cause was not chased.
+
 ## Test classes
 
 On 24d51c716, `scripts/classes.sh` ran GlossyFloorRenderTests, RoughReflectionEdgeTests, ScreenProbeRenderTests,
@@ -755,4 +863,6 @@ Round 3 added `maskstats.py` and `maps.py` (the mask's bytes and the fringe stan
 and `xrun5.sh` and `xrun6.sh` (their runs).
 Round 4 added `stbn_balanced.c` (the balanced generator), `pack.py` and `which.py` (the core-only mask and its check),
 `yrun.sh`, `users.sh` and `outs.py` (the measures and the users' tests), `R281T.cs` and `trace-run.sh` (the clamp trace)
-and `vidbal.sh` (the videos).
+and `vidbal.sh` (the videos).Round 5 added `scripts/box/`: `patch.py` (the measured-moment box, applied to a research tree), `sweep.sh` and `sum.sh`
+(the curve on #281's tree), `msweep.sh`, `m2.sh` and `msum.py` (main's tree on both masks, summary in `msum.md`) and
+`vids.sh` (the videos). Their reports are in `out/box/`.

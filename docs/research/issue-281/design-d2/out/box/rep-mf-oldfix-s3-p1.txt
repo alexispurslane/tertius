@@ -1,0 +1,25 @@
+trail on the dark floor 0.0077 at roughness 0.10; at most 0.0015
+edge error against the truth 0.8640 at roughness 0.10; main 0.5827
+edge error against the truth 1.0537 at roughness 0.20; main 0.7811
+fringe mottle 0.3422 at roughness 0.10; main 0.2118
+fringe mottle 0.0557 at roughness 0.20; main 0.0742
+doorway foot grain 0.0073 at roughness 0.20; main 0.0200
+doorway edge lag 0.6257 at roughness 0.20; main 0.4068
+grain off the edges 0.0012 at roughness 0.10; the probes at 0.38: 0.0016
+grain off the edges 0.0048 at roughness 0.20; half of main's: 0.0069
+still dark shard pixels 25 at roughness 0.10; main's walk 335
+still dark shard pixels 38 at roughness 0.20; main's walk 64
+dark shard pixels 5 at roughness 0.10; main 335
+dark shard pixels 13 at roughness 0.20; main 64
+walk at roughness 0.10: side edge 5.71 px, path trace 3.7; lamps' halo 257, path trace 201
+walk at roughness 0.20: side edge 10.98 px, path trace 11.6; lamps' halo 261, path trace 266
+still at roughness 0.20: side edge 11.56 px, path trace 11.6; lamps' halo 219, path trace 266
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsWalkedReflectionLeavesNoTrailsOnTheDarkFloor [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsWalkedReflectionStaysAsNearTheTruthOnItsEdgesAsMainsDid(roughness255: 26, main: 0.582700014) [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsWalkedReflectionStaysAsNearTheTruthOnItsEdgesAsMainsDid(roughness255: 51, main: 0.781099975) [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsSoftFringeMottlesNoMoreThanMainsDid(roughness255: 26, main: 0.211799994) [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsDoorwayEdgesTrailTheWalkNoMoreThanMainsDid [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsStillReflectionHoldsNoDarkShards(roughness255: 51, main: 64) [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests+SharpnessAgainstThePathTrace.ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(roughness255: 26, sideEdge: 3.70000005, halo: 201) [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests+SharpnessAgainstThePathTrace.ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(roughness255: 51, sideEdge: 11.6000004, halo: 266) [FAIL]
+   Tertius.Rendering.Tests  Total: 15, Errors: 0, Failed: 8, Skipped: 0, Not Run: 0, Time: 18.294s

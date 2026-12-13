@@ -1,0 +1,18 @@
+walk at roughness 0.10: side edge 4.46 px, path trace 3.7; lamps' halo 211, path trace 201
+still at roughness 0.10: side edge 4.82 px, path trace 3.7; lamps' halo 199, path trace 201
+walk at roughness 0.20: side edge 10.77 px, path trace 11.6; lamps' halo 230, path trace 266
+still at roughness 0.20: side edge 11.88 px, path trace 11.6; lamps' halo 251, path trace 266
+doorway foot grain 0.0196 at roughness 0.20; main 0.0200
+still dark shard pixels 3 at roughness 0.10; main's walk 335
+still dark shard pixels 1 at roughness 0.20; main's walk 64
+dark shard pixels 6 at roughness 0.10; main 335
+dark shard pixels 11 at roughness 0.20; main 64
+grain off the edges 0.0037 at roughness 0.20; half of main's: 0.0069
+trail on the dark floor 0.0014 at roughness 0.10; at most 0.0015
+fringe mottle 0.1247 at roughness 0.10; main 0.2118
+fringe mottle 0.0343 at roughness 0.20; main 0.0742
+edge error against the truth 0.3946 at roughness 0.10; main 0.5827
+edge error against the truth 0.5919 at roughness 0.20; main 0.7811
+doorway edge lag 0.3960 at roughness 0.20; main 0.4068
+grain off the edges 0.0009 at roughness 0.10; the probes at 0.38: 0.0017
+   Tertius.Rendering.Tests  Total: 15, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 15.876s

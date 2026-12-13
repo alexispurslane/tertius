@@ -1,0 +1,30 @@
+grain off the edges 0.0051 at roughness 0.10; the probes at 0.38: 0.0017
+still dark shard pixels 471 at roughness 0.10; main's walk 335
+still dark shard pixels 100 at roughness 0.20; main's walk 64
+doorway foot grain 0.0452 at roughness 0.20; main 0.0200
+dark shard pixels 134 at roughness 0.10; main 335
+dark shard pixels 139 at roughness 0.20; main 64
+trail on the dark floor 0.0025 at roughness 0.10; at most 0.0015
+edge error against the truth 0.3385 at roughness 0.10; main 0.5827
+edge error against the truth 0.5912 at roughness 0.20; main 0.7811
+grain off the edges 0.0186 at roughness 0.20; half of main's: 0.0069
+fringe mottle 0.2237 at roughness 0.10; main 0.2118
+fringe mottle 0.0928 at roughness 0.20; main 0.0742
+doorway edge lag 0.6802 at roughness 0.20; main 0.4068
+walk at roughness 0.10: side edge 4.62 px, path trace 3.7; lamps' halo 212, path trace 201
+still at roughness 0.10: side edge 4.95 px, path trace 3.7; lamps' halo 202, path trace 201
+walk at roughness 0.20: side edge 12.02 px, path trace 11.6; lamps' halo 253, path trace 266
+still at roughness 0.20: side edge 11.58 px, path trace 11.6; lamps' halo 241, path trace 266
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorUnderAWalkingEyeShowsNoMoreGrainOffItsEdgesThanTheProbesReflection [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsStillReflectionHoldsNoDarkShards(roughness255: 26, main: 335) [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsStillReflectionHoldsNoDarkShards(roughness255: 51, main: 64) [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.AGlossyFloorsDoorwayFootGrainsNoMoreThanMainsDidUnderAWalkingEye [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsWalkedReflectionHoldsNoDarkShards(roughness255: 26, main: 335) [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsWalkedReflectionHoldsNoDarkShards(roughness255: 51, main: 64) [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsWalkedReflectionLeavesNoTrailsOnTheDarkFloor [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.AGlossyFloorOfRoughness02UnderAWalkingEyeShowsAtMostHalfOfMainsGrainOffItsEdges [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsSoftFringeMottlesNoMoreThanMainsDid(roughness255: 26, main: 0.211799994) [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsSoftFringeMottlesNoMoreThanMainsDid(roughness255: 51, main: 0.0741999969) [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsDoorwayEdgesTrailTheWalkNoMoreThanMainsDid [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests+SharpnessAgainstThePathTrace.ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(roughness255: 26, sideEdge: 3.70000005, halo: 201) [FAIL]
+   Tertius.Rendering.Tests  Total: 15, Errors: 0, Failed: 12, Skipped: 0, Not Run: 0, Time: 17.089s

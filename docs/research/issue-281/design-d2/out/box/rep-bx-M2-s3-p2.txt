@@ -1,0 +1,7 @@
+doorway foot grain 0.0071 at roughness 0.20; main 0.0200
+dark shard pixels 2 at roughness 0.10; main 335
+dark shard pixels 7 at roughness 0.20; main 64
+fringe mottle 0.3480 at roughness 0.10; main 0.2118
+fringe mottle 0.0484 at roughness 0.20; main 0.0742
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsSoftFringeMottlesNoMoreThanMainsDid(roughness255: 26, main: 0.211799994) [FAIL]
+   Tertius.Rendering.Tests  Total: 5, Errors: 0, Failed: 1, Skipped: 0, Not Run: 0, Time: 9.624s
