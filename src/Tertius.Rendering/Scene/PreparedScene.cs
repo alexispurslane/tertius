@@ -604,9 +604,9 @@ internal sealed class PreparedScene
 
     /// <summary>
     /// Caster commands per set and cascade, at set × <see cref="ShadowCascades.Count"/> + cascade, appended after batching
-    /// by the shadow pass: the one-sided casters' solid and cutout runs, then the two-sided casters'.
+    /// by the shadow pass: the solid run, then the cutout run.
     /// </summary>
-    public readonly SidedRuns[] ShadowCommands = new SidedRuns[ShadowCascades.MaxSets * ShadowCascades.Count];
+    public readonly OpaqueRuns[] ShadowCommands = new OpaqueRuns[ShadowCascades.MaxSets * ShadowCascades.Count];
 
     /// <summary>Distinct instances selected as shadow casters, those that only a held cascade takes among them.</summary>
     public int ShadowCasters;
