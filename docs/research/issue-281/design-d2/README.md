@@ -13,6 +13,9 @@ takes up to 32 more block rays from the screen footprint of the pixel's core (`s
 | main | 5b8c739aa | main with #300's history and #304's stored unit, plus this branch's `GlossyFloorRenderTests.cs` and the research dump patch, in the tree `r281D2-m5b` |
 | D2 base | febabc2ff | research-281-D (e1a96c125) with the 0.25 and 0.3 cases, the plateau foot test and #300's two commits as cherry-picks |
 | D2 fix | 042e68342 | the base merged with main 7528ef7e9 (633576ce1), main's foot bounds (125c71643), the footprint reuse (30672db42) and the merge of main 5b8c739aa (042e68342) |
+| byte order | d27d2dbe5 | the core draw takes its angle from the mask's angle byte (section 8) |
+| count | 85bfadb61 | the footprint ray count as a setting, and the 2.5 px reach skip (section 9) |
+| register fix | 24d51c716 | the integrate carries one value of the core correction across its loops (section 11); the final numbers of sections 11 and 12 |
 
 The screening runs (`out/rep-x-*.txt`) ran on febabc2ff plus one shader edit of `scripts/xp.py` each. The final numbers
 come from 042e68342 with the 0.25 held lag case, which this record's commit adds. The deck timing ran before the merge
@@ -352,7 +355,7 @@ the two builds in one shader only, the integrate. It has 3972 instructions with 
 it, the compiler allocates 144 VGPRs and the GPU runs 10 waves per SIMD. Without it, 120 VGPRs and 12 waves. So the
 cost is lost occupancy, not the added arithmetic.
 
-### The fix: one value across the loops
+## 11. The register fix: one value across the loops
 
 The correction read `s.roughness` and `wide` at the end of `main`, so both stayed live across the two probe loops. The
 fix computes the harmonics' share `min(wide / max(1 − c, 1e-6), 1)` right after `wide`, before the loops, and carries
@@ -373,17 +376,63 @@ The output is identical to the bit. `scripts/v-R281V.cs` hashed the HDR image of
 (101 frames) and the still (256 frames) at roughness 0.2 and 0.38, in both builds. All 714 hashes match, and the
 357 hashes of each run all differ from each other.
 
-## Test classes on D2 fix
+## 12. The count by looks, and the final overrun
 
-`scripts/classes.sh` ran GlossyFloorRenderTests, RoughReflectionEdgeTests, ScreenProbeRenderTests, ScreenTrace*,
-Reflection*, UniformSkyReflectionTests and BrightOpeningReflectionTests: 369 tests, 5 failures
-(`out/classes-fix-failures.txt`). Main 5b8c739aa passed all 385 of its own tests in those classes. Its only failures
-were the four cases of this record's research test `Research281XCheck`, which needs its output folder.
+The cost bar changed for D2: it may go over the 8.6 ms deck budget this once, and the dynamic render scale absorbs the
+rest. The rule for the count: the smallest count at which the walk shards, the fringe mottle and the foot grain at 0.2
+and 0.25 stay at D2-32's level, within the spread of the 3 noise phases. Head 24d51c716 (fixed byte order, register
+fix), phases 0/1/2 (`scripts/curve2.sh`, `scripts/curvesum2.sh`, `out/curve2-table.md`):
 
-- `AGlossyFloorsDoorwayFootGrainsNoMoreThanMainsDidUnderAWalkingEye` at 0.2, 0.25 and 0.3.
-- `ARoughFloorsReflectedEdgeIsNoWiderThanExpectedTwoAllows(64)`: contact 6.08 px against 5.94. The bound is now 6.22 px (section 3).
-- `ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(26)`: side edge 4.80 px against 3.7 ± 1. Design D read
-  4.76 there too.
+| Rays | Shards 0.2 | Shards 0.25 | Mottle 0.2 | Mottle 0.25 | Foot 0.2 | Foot 0.25 |
+|---|---|---|---|---|---|---|
+| 32 | 4/4/7 | 10/13/5 | 0.0988/0.0986/0.0979 | 0.0531/0.0552/0.0519 | 0.0124/0.0132/0.0128 | 0.0072/0.0076/0.0077 |
+| 28 | 4/3/5 | 11/11/2 | 0.0954/0.0938/0.0955 | 0.0528/0.0546/0.0519 | 0.0122/0.0129/0.0128 | 0.0074/0.0080/0.0079 |
+| 24 | 3/3/2 | 10/8/2 | 0.0904/0.0885/0.0885 | 0.0503/0.0534/0.0503 | 0.0123/0.0129/0.0127 | 0.0077/0.0083/0.0083 |
+| 20 | 6/6/8 | 11/10/3 | 0.0839/0.0824/0.0829 | 0.0500/0.0520/0.0505 | 0.0127/0.0132/0.0129 | 0.0079/0.0083/0.0085 |
+| 16 | 5/5/5 | 10/8/4 | 0.0785/0.0776/0.0795 | 0.0498/0.0535/0.0501 | 0.0126/0.0136/0.0130 | 0.0085/0.0087/0.0091 |
+| 8 | 8/6/8 | 10/10/6 | 0.0765/0.0749/0.0763 | 0.0498/0.0511/0.0502 | 0.0136/0.0150/0.0145 | 0.0087/0.0094/0.0096 |
+| 4 | 27/17/16 | 18/18/12 | 0.0747/0.0732/0.0739 | 0.0525/0.0511/0.0510 | 0.0151/0.0161/0.0160 | 0.0100/0.0103/0.0108 |
+
+The foot grain at 0.25 decides the count. Fewer rays lower the mottle, so the mottle never limits it. "Within the
+spread" has two readings:
+
+- The mean of the 3 phases moves from D2-32's mean by no more than D2-32's spread (its largest phase minus its
+  smallest). D2-32's foot grain at 0.25 has mean 0.00750 and spread 0.0005. 28 reads mean 0.00777 (+0.0003) and
+  passes. 24 reads 0.00810 (+0.0006) and fails. Under this reading the count is 28.
+- Every phase stays at or below D2-32's worst phase, 0.0077. At 28 two phases read 0.0080 and 0.0079. Under this
+  reading no count below 32 passes.
+
+The plain walk videos put D2-32 on the left and 28 on the right, at roughness 0.2 and 0.25, phase 0
+(`media/walk-r51-c32-left-c28-right.mp4`, `media/walk-r64-c32-left-c28-right.mp4`). Frame 100 and a 3× crop of the
+doorway's foot show no visible change (`media/walk-r*-c32-c28-f100*.png`).
+
+The final A/B: `tools/ab-timing/ab_run.sh` of main, 10 interleaved rounds after one warm-up, the exclusive GPU lock,
+1920 × 1080, the deck. The memory clock read 1258 MHz in every timed sample (`out/ab3-final-clocks.csv`). D is
+125c71643 with the register fix of section 11 (120 VGPRs, 12 waves per SIMD). The D2 arms are 24d51c716 with the
+skip. The 28-ray arm's tree sets the count's fallback to 28 (`ab-281d2-c28`), so no arm reads an override.
+
+| Arm | Deck median (ms) | Over main (ms) | Resolve (ms) | Reflection rays (ms) | Screen probes (ms) |
+|---|---|---|---|---|---|
+| main 5b8c739aa | 8.762 | 0 | 0.052 | 0.187 | 3.784 |
+| D with the register fix | 8.889 | +0.127 | 0.085 | 0.273 | 3.773 |
+| D2 at 28 rays | 9.056 | +0.294 | 0.242 | 0.274 | 3.776 |
+| D2 at 32 rays | 9.068 | +0.306 | 0.264 | 0.274 | 3.770 |
+
+After the register fix the screen probes no longer cost more than main's. Main itself read 8.73 to 8.80 ms in this
+session, so the overrun over main is the number to use (section 9).
+
+## Test classes
+
+On 24d51c716, `scripts/classes.sh` ran GlossyFloorRenderTests, RoughReflectionEdgeTests, ScreenProbeRenderTests,
+ScreenTrace*, Reflection*, UniformSkyReflectionTests and BrightOpeningReflectionTests: 370 tests, 2 failures. Both are
+the 0.2 cost of the byte order (section 8):
+
+- `ASmoothFloorsSoftFringeMottlesNoMoreThanMainsDid(51)`: mottle 0.0988 against 0.0742.
+- `ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(51)`: walk side edge 10.32 px against 11.6 ± 1.
+
+On D2 fix 042e68342 the same classes had 369 tests and 5 failures: the foot test at 0.2, 0.25 and 0.3 (since locked at
+0.0131, section 2), the 0.25 contact (since bounded at 6.22 px, section 3) and the 0.1 side edge (since fixed, section
+8). Main 5b8c739aa passed all 385 of its own tests in those classes.
 
 ## Scripts
 

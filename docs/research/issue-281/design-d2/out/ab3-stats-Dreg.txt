@@ -1,0 +1,35 @@
+*** SHADER STATS ***
+Driver pipeline hash: 3251300827997281898
+SGPRs: 108
+VGPRs: 120
+Spilled SGPRs: 0
+Spilled VGPRs: 0
+Code size: 20988
+LDS size: 0
+Scratch size: 0
+Subgroups per SIMD: 12
+Combined inputs: 0
+Combined outputs: 0
+Hash: 1723472344
+Instructions: 3954
+Copies: 212
+Branches: 73
+Latency: 113454
+Inverse Throughput: 28020
+VMEM Clause: 90
+SMEM Clause: 6
+Pre-Sched SGPRs: 34
+Pre-Sched VGPRs: 119
+VALU: 2525
+SALU: 280
+VMEM: 102
+SMEM: 9
+VOPD: 0
+********************
+
+
+
+Compute Shader:
+*** SHADER STATS ***
+Driver pipeline hash: 2879978916529550463
+SGPRs: 108
