@@ -214,7 +214,7 @@ public sealed class AccumulationTraceTests(ITestOutputHelper output)
         );
 
     [Fact]
-    public void TheClampedHistoryLiesInsideTheTracedBox() =>
+    public void TheClampMovesTheHistoryHalfWayIntoTheTracedBox() =>
         WithRenderer(
             Jittered,
             (renderer, scene) =>
@@ -222,6 +222,7 @@ public sealed class AccumulationTraceTests(ITestOutputHelper output)
                 Draw(renderer, scene, 40);
 
                 float[] slow = Slow(renderer);
+                float[] unclamped = TraceLayer(renderer, Unclamped);
                 float[] mean = TraceLayer(renderer, Mean);
                 float[] deviation = TraceLayer(renderer, Deviation);
                 int[] clamped = ClampedPixels(renderer);
@@ -230,9 +231,20 @@ public sealed class AccumulationTraceTests(ITestOutputHelper output)
                     .Should()
                     .OnlyContain(
                         pixel =>
-                            MathF.Abs(Luminance(slow, pixel) - Luminance(mean, pixel))
-                            <= Luminance(deviation, pixel) + 1e-4f * (1 + Luminance(mean, pixel)),
-                        "the box is the mean plus and minus its half width in every channel"
+                            Enumerable
+                                .Range(0, 3)
+                                .All(channel =>
+                                    MathF.Abs(slow[4 * pixel + channel] - mean[4 * pixel + channel])
+                                    <= deviation[4 * pixel + channel]
+                                        + ClampPull
+                                            * MathF.Max(
+                                                0,
+                                                MathF.Abs(unclamped[4 * pixel + channel] - mean[4 * pixel + channel])
+                                                    - deviation[4 * pixel + channel]
+                                            )
+                                        + 1e-4f * (1 + MathF.Abs(mean[4 * pixel + channel]))
+                                ),
+                        "the clamp halves the history's distance past the box, and the blend steps toward its centre"
                     );
             }
         );
@@ -264,7 +276,7 @@ public sealed class AccumulationTraceTests(ITestOutputHelper output)
                                     Close(
                                         slow[4 * pixel + channel],
                                         Blended(
-                                            Math.Clamp(
+                                            Pulled(
                                                 unclamped[4 * pixel + channel],
                                                 mean[4 * pixel + channel] - deviation[4 * pixel + channel],
                                                 mean[4 * pixel + channel] + deviation[4 * pixel + channel]
@@ -274,10 +286,21 @@ public sealed class AccumulationTraceTests(ITestOutputHelper output)
                                         )
                                     )
                                 ),
-                        "the slow history is the clamped history stepped toward the box's centre"
+                        "the slow history is the history pulled half way into the box, then stepped toward the box's centre"
                     );
             }
         );
+
+    /// <summary>
+    /// The share of the way into the box that the clamp moves a history outside the hold (accumulate_temporal.comp's
+    /// ClampPull). The pixels of a still scene take no hold.
+    /// </summary>
+    private const float ClampPull = 0.5f;
+
+    /// <summary>The history moved <see cref="ClampPull"/> of the way into the box from <paramref name="low"/> to
+    /// <paramref name="high"/>.</summary>
+    private static double Pulled(double history, double low, double high) =>
+        history + ClampPull * (Math.Clamp(history, low, high) - history);
 
     /// <summary>The blend of <paramref name="sample"/> into <paramref name="history"/> at the length after it.</summary>
     private static double Blended(double history, double sample, float length) =>

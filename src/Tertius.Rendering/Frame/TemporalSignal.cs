@@ -67,8 +67,9 @@ internal sealed unsafe class TemporalSignal : IDisposable
 
     /// <summary>
     /// The format of the spread box's noise history, which the temporal dispatch reprojects and writes in each frame: r the
-    /// filtered sample's standard deviation, smoothed over time; g the frames since a ray of the pixel's sample last hit a
-    /// moved surface, up to 255.
+    /// filtered sample's standard deviation, smoothed over time; g the frames since the pixel's run of frames since motion
+    /// started, up to 255. A ray of the pixel's sample that hit a moved surface starts a run, and so does a new history. In
+    /// the first 4 frames of a run that a hit started, g holds −1 − frames.
     /// </summary>
     public const Format NoiseFormat = Format.R32G32Sfloat;
 
