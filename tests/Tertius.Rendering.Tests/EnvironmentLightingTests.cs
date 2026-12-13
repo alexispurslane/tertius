@@ -1499,20 +1499,24 @@ public sealed class EnvironmentLightingTests
         }
 
         /// <summary>
-        /// The most that the stars' reflection under the probes may swing from frame to frame, as the standard deviation of
-        /// the center's light over frames 17 to 96 in M, and the most that one of those frames may fall below their mean,
-        /// as a share of it (#296). On main 1b6a83776 the center swung by 3.2 % of M and fell to 0.872 of M: the probes'
-        /// shared-exponent words held the reflection at star level, about 6 · 10⁻⁷, in steps of about 5 %, and the 48-frame
-        /// history's blend, smaller than half a step, let the guided rays' noise move it a whole step at a time.
+        /// The most that the stars' reflection under the probes may swing from frame to frame, as the standard
+        /// deviation of the center's light over frames 17 to 96 in M, and the most that one of those frames may fall
+        /// below their mean, as a share of it (#296). On main 1b6a83776 the center swung by 3.2 % of M and fell to
+        /// 0.872 of M: the probes' shared-exponent words held the reflection at star level, about 6 · 10⁻⁷, in steps of
+        /// about 10 %. A history moves toward new light by 1 / its frames, so each still's 33-frame history froze,
+        /// under the rounding, at the step that its first noisy draws gave.
         /// </summary>
         private const float StarSwing = 0.01f,
             StarDip = 0.03f;
 
         /// <summary>
         /// Under the probes, the stars' reflection on a still rough sphere holds still from frame to frame (#296): over
-        /// frames 17 to 96 its center's light swings by at most <see cref="StarSwing"/> of the stars' mean M, no frame falls
-        /// more than <see cref="StarDip"/> below their mean, and their mean lies within 10 % of M. The view is that of
-        /// <see cref="UnderTheProbesARoughSurfaceReflectsTheStarsMean"/>.
+        /// frames 17 to 96 its center's light swings by at most <see cref="StarSwing"/> of the stars' mean M, no frame
+        /// falls more than <see cref="StarDip"/> below their mean, and their mean lies within 10 % of M. The view is
+        /// that of <see cref="UnderTheProbesARoughSurfaceReflectsTheStarsMean"/>. The snapshot's clock does not move,
+        /// so each frame is a headless still: the renderer resets its histories and draws 32 warm-up frames before the
+        /// shown one. The test so reads the spread from one still to the next, as #296 measured it. In a running view,
+        /// main's rounding froze the history for good: the center read 0.971 of M on all 96 frames.
         /// </summary>
         [Fact]
         public void UnderTheProbesTheStarsReflectionHoldsStillFromFrameToFrame()

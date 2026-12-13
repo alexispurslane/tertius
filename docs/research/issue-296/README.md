@@ -4,9 +4,9 @@ Under the screen probes, a still rough sphere that reflects the stars swung by 3
 
 ## The diagnosis
 
-The probes' temporal filter keeps each pixel's reflection in an RGB9E5 word (`shared_exponent.glsl`): 9 bits of mantissa per channel and one 5-bit exponent. The smallest exponent is 2⁻¹⁶. Below about 1.5 · 10⁻⁵ the word's step is a fixed 3 · 10⁻⁸. The stars' reflection lies near 6 · 10⁻⁷, so it moves in steps of about 5 %. Four words held it: the integration's fresh reflection (`pixelLight.a`), the long history (`history.a`) and the two short histories in the counts record (`counts.z` and `counts.w`).
+The probes' temporal filter keeps each pixel's reflection in an RGB9E5 word (`shared_exponent.glsl`): 9 bits of mantissa per channel and one 5-bit exponent. The smallest exponent gives a fixed step of 2⁻²⁴, about 6 · 10⁻⁸, to every word whose largest channel lies below 2⁻¹⁵, about 3 · 10⁻⁵. The stars' reflection lies near 6 · 10⁻⁷, so it moves in steps of about 10 %. Four words held it: the integration's fresh reflection (`pixelLight.a`), the long history (`history.a`) and the two short histories in the counts record (`counts.z` and `counts.w`).
 
-The long history moves toward the fresh light by 1/48 of their difference per frame. That is less than half a step, so the stored value rests until one noisy frame rounds it a whole step. The guided rays' noise so turns it into a random walk in 5 % steps. The center's light was white from frame to frame: its lag-1 autocorrelation was 0.05, and the same values came back exactly.
+The test's snapshot keeps one clock time, so each frame is a headless still: the renderer resets its histories, draws 32 warm-up frames and then the shown frame. A history moves toward the fresh light by 1 / its frames. Once that share of the noise is less than half a step, the rounding holds the stored value. So each still's history froze at the step that its first noisy draws gave, and the center's light differed from one still to the next. Its lag-1 autocorrelation was 0.05, as independent stills give, and the same values came back exactly. In a running view of the same scene (the clock advanced by one film step per frame), main's rounding froze the history for good: the center read 0.971 of M on all 96 frames. #304 reads 0.932 of M there, with a standard deviation of 0.0017 of M and a lowest frame at 0.995 of the mean. The test keeps the stills, because the running view does not fail on main.
 
 The scratch test filmed the center's 21 × 21 pixels for 96 frames. The table gives the standard deviation over frames 17 to 96 as a share of M. Each row changed one thing on main 1b6a83776.
 
@@ -86,6 +86,31 @@ Every change lies within its standard error. The deck's lights lie far above the
 | Composite | 0.191 | 0.172 |
 
 The frame span differs by −0.017 ms, and the runs of the two trees overlap, so the change costs nothing that the A/B can see. The new work is a few multiplies per pixel. A first A/B of 6 runs, while other work loaded aleph, gave two of main's runs at 11.7 ms and was set aside.
+
+## The top of the window
+
+A shared-exponent word holds at most `SharedExponentMax`, 65408. Pre-exposed, that top lies at 65408 in display units, 16 stops over a display level of 1, and it moves with the exposure in physical units: at 10 stops, the most that `AutoExposure.Default` allows, it lies at 64. On main it lay at 65408 in physical units at every exposure. The check counted the packed words at the top, on main 1b6a83776 and on #304 31a38a4ae, in research copies (`scripts/`). `counter.py` adds a readback that counts, after each frame, the words with a channel at 65408 in four kinds: the fresh reflection (`pixelLight.a`), the history's reflection (`history.a`) and the two short histories (`counts.z` and `counts.w`). `host.py` calls it after each shown frame of a demo script, and `R304.cs` from the tests. All runs used the scene's own auto exposure.
+
+| Place | Frames | Exposure, stops | Brightest pixel, display units | Words at the top, main | Words at the top, #304 |
+|---|---:|---|---:|---:|---:|
+| Doorway walk with its lamps, roughness 0.1, 0.2 and 0.38, walk and 256 still frames | 1071 | −1.43 to 0.53 | | 0 | 0 |
+| Orbit cabin, 16 times over one orbit, 36 views each (`mk_orbit2.py`) | 11520 | −4.91 to 3.38 | 1225 | 0 | 0 |
+| Stars test, stills and running view | 192 | 17 | | 0 | 0 |
+
+The sun stands in the cabin's end window at the 12th of the 16 times (`pictures/orbit-sun-in-view-304.png`). There the brightest pixel reads 2.0 · 10⁴ in physical units at −4.05 stops, 1225 in display units, 5.7 stops under the top. In the umbra the exposure rises to 3.4 stops, and the brightest pixel reads 2.0 in physical units. A positive control ran the doorway walk at a fixed 16 stops: #304 put up to 15216 fresh words and 6030 history words at the top in a frame, and main none. So the counter sees the clip, and at the scenes' own exposures nothing clips. The stored unit keeps no shift.
+
+The lamps' 10 % halo in the doorway walk (`halo.py`), as #281 and #290 measure it: per lamp, the floor pixels of its window above 10 % of the window's peak. The light is the HDR luminance in physical units, the mean of still frames 4 to 255. The exposure was the same on both to 0.01 stop.
+
+| Roughness | Lamp | Main, pixels | Main, light | #304, light in main's halo | Change |
+|---|---|---:|---:|---:|---:|
+| 0.10 | left | 103 | 2562.74 | 2562.73 | −0.00 % |
+| 0.10 | right | 101 | 2521.02 | 2521.03 | +0.00 % |
+| 0.20 | left | 135 | 1348.80 | 1354.11 | +0.39 % |
+| 0.20 | right | 134 | 1316.87 | 1316.49 | −0.03 % |
+| 0.38 | left | 1489 | 686.29 | 667.45 | −2.75 % |
+| 0.38 | right | 3052 | 854.69 | 859.99 | +0.62 % |
+
+At 0.1 the halo is the rays' alone, so the two match. At 0.38 the halo holds the probes' reflection, and the two lamps move by −2.75 % and +0.62 %. Their sum moves by −0.9 %. No word reached the top in these runs, so no lamp loses light to a clip. The change comes from the probes' noise, whose draws part between the two codes once their stored values differ. `results/clip-check.txt` holds every count, the control, the sweep per time and the walked frame's halo.
 
 ## The suites
 

@@ -51,12 +51,12 @@ public sealed class ProbeExposureTests(ITestOutputHelper output)
 
     /// <summary>
     /// A floor lit near black and lifted into view by the exposure shows, at every pixel, the probes' light of the same
-    /// floor lit at the display level (#276). The probes' shared-exponent words step by 3 · 10⁻⁸ below 1.5 · 10⁻⁵, about
-    /// 3 % of the near-black floor's light. On main 1b6a83776, which stored them in physical units, the metal floor's
-    /// reflection differed by 1.9 % at the median pixel and by 21 % at the worst. The matte floor's diffuse light, whose
-    /// long history keeps full floats, differed by at most 0.26 %. With the stored light pre-exposed, the reflection still
-    /// differed by up to 3.7 %, because the probes' steering floored their mean importance at 10⁻⁶ in physical units.
-    /// Both floors now match within 10⁻⁵.
+    /// floor lit at the display level (#276). The probes' shared-exponent words step by 2^-24, about 6 · 10⁻⁸, below
+    /// 2^-15, about 6 % of the near-black floor's light. On main 1b6a83776, which stored them in physical units, the
+    /// metal floor's reflection differed by 1.9 % at the median pixel and by 21 % at the worst. The matte floor's
+    /// diffuse light, whose long history keeps full floats, differed by at most 0.26 %. With the stored light
+    /// pre-exposed, the reflection still differed by up to 3.7 %, because the probes' steering floored their mean
+    /// importance at 10⁻⁶ in physical units. Both floors now match within 10⁻⁵.
     /// </summary>
     [Theory]
     [InlineData("matte")]
