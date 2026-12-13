@@ -162,6 +162,14 @@ public sealed class ReflectionBlueNoiseTests
         }
     }
 
+    /// <summary>
+    /// Each reflection ray carries the direction code that the mask's numbers give, and almost none carries the code of
+    /// pcg3d's numbers alone. A ray takes a direction where it carries that direction's code, so the probe compares codes,
+    /// not decoded vectors, and allows one step of the code in each component. The probe and the tracer compute the
+    /// direction in two compiled shaders, and their floats may differ in the last bits. Under the balanced mask (#311),
+    /// pixel 4111's encoded y was 57198.4961, one float step (1/256) below the rounding boundary at 57198.5, and the two
+    /// shaders rounded it to codes one step apart. pcg3d's direction differs from the mask's by far more than one step.
+    /// </summary>
     [Fact]
     public void AReflectionRayTakesItsDirectionFromTheMaskAndNotFromPcg3d()
     {

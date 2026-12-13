@@ -278,15 +278,19 @@ public sealed class SphereLightRenderTests
             // radiance by less than 0.3 %.
             int inside = (int)(0.6 * Math.Tan(disc.ImageAngularRadius) * disc.FocalLength);
 
-            RedsOutside(image: image, radius: inside, low: shown[0].X, high: shown[1].X)
+            // The output's dither (RendererOptions.OutputDither, tonemap.glsl) moves each pixel by up to one 8-bit code
+            // up or down, by the blue-noise mask at that pixel. Displayed reads each end of the window at one pixel with
+            // that pixel's own offset, so the window widens by the dither's one code on each side (#311).
+            const float ditherCode = 1f / 255;
+            RedsOutside(image: image, radius: inside, low: shown[0].X - ditherCode, high: shown[1].X + ditherCode)
                 .Should()
                 .BeEmpty(
-                    "the inside of the {0}'s disc shows the C# radiance {1} within 1 %, shown from {2} to {3}, at "
-                        + "every one of its pixels",
+                    "the inside of the {0}'s disc shows the C# radiance {1} within 1 %, shown from {2} to {3} with the "
+                        + "dither's code, at every one of its pixels",
                     light,
                     plateau.X,
-                    shown[0].X,
-                    shown[1].X
+                    shown[0].X - ditherCode,
+                    shown[1].X + ditherCode
                 );
         }
         finally

@@ -24,6 +24,9 @@ public sealed class ReflectionShareRenderTests
         TilesWide = (BlocksWide + ScreenTraceImages.TileBlocks - 1) / ScreenTraceImages.TileBlocks,
         TilesHigh = (BlocksHigh + ScreenTraceImages.TileBlocks - 1) / ScreenTraceImages.TileBlocks;
 
+    /// <summary>The tiles below the horizon, which lies in the render's middle row: on the sunlit floor they hold only floor.</summary>
+    private const int FloorTiles = TilesWide * (TilesHigh - (TilesHigh / 2 + 1));
+
     /// <summary>The step of each frame after the first: one tick, which continues the last frame.</summary>
     private const double Tick = 1.0 / 60.0;
 
@@ -126,13 +129,20 @@ public sealed class ReflectionShareRenderTests
         }
     }
 
+    /// <summary>
+    /// After the first draw each tile's share is one step from the ceiling by its blocks' evidence, and every tile below
+    /// the horizon moves. The sunlit floor's guided draws aim at its own plane, so every floor tile's evidence pushes its
+    /// share down from the ceiling. In the panel scene, every tile's evidence pushed its share up against the ceiling, and
+    /// one tile's sign alone made "moved" pass on main's mask: a blue-noise mask that drew other directions moved none.
+    /// That is #314's kind of fragility, a pass that rests on one draw's noise (#311).
+    /// </summary>
     [Fact]
     public void AfterTheFirstDrawEachTilesShareIsOneStepFromTheCeilingByItsBlocksEvidence() =>
         WithSwitch(
             null,
             () =>
             {
-                (VulkanRenderer renderer, RenderSnapshot scene) = PanelOverFloor(Glossy);
+                (VulkanRenderer renderer, RenderSnapshot scene) = SunlitFloorAlone();
                 try
                 {
                     scene.Time += Tick;
@@ -140,7 +150,7 @@ public sealed class ReflectionShareRenderTests
 
                     (int moved, List<string> mismatched) = CompareShares(renderer, last: null);
                     mismatched.Should().BeEmpty();
-                    moved.Should().BePositive("the glossy floor's rays bring evidence to its tiles");
+                    moved.Should().BeGreaterThanOrEqualTo(FloorTiles, "every floor tile's evidence moves its share down");
                 }
                 finally
                 {
@@ -149,13 +159,18 @@ public sealed class ReflectionShareRenderTests
             }
         );
 
+    /// <summary>
+    /// Each later draw moves every tile's share one step from its last share, and every tile below the horizon moves
+    /// again. The sunlit floor keeps each floor tile's evidence below the ceiling, so the step does not rest on one
+    /// tile's sign, as it did in the panel scene (#314's kind of fragility, #311).
+    /// </summary>
     [Fact]
     public void EachLaterDrawMovesEveryTilesShareOneStepFromItsLastShare() =>
         WithSwitch(
             null,
             () =>
             {
-                (VulkanRenderer renderer, RenderSnapshot scene) = PanelOverFloor(Glossy);
+                (VulkanRenderer renderer, RenderSnapshot scene) = SunlitFloorAlone();
                 try
                 {
                     scene.Time += Tick;
@@ -166,7 +181,7 @@ public sealed class ReflectionShareRenderTests
 
                     (int moved, List<string> mismatched) = CompareShares(renderer, last);
                     mismatched.Should().BeEmpty();
-                    moved.Should().BePositive();
+                    moved.Should().BeGreaterThanOrEqualTo(FloorTiles, "every floor tile's evidence moves its share down again");
                 }
                 finally
                 {
