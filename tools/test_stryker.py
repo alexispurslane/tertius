@@ -769,6 +769,40 @@ class TheLock(unittest.TestCase):
         thread.start()
         return outcome
 
+    def test_a_lock_that_changes_while_the_run_judges_a_dead_takers_claim_is_not_reported(self):
+        # A dead run's claim is next to a lock without a record. While the waiting run judges the claim, a live run
+        # ends its take and its record comes into the lock, or the lock goes (issue #127).
+        holder = self.sleeper()
+        changes = {"a record comes": lambda: (self.path / "holder").write_text(
+                       f"pid={holder.pid}\nstart={start_time(holder.pid)}\ntoken=T\nlabel=a live run\n"),
+                   "the lock goes": lambda: self.path.rmdir()}
+        for change, act in changes.items():
+            with self.subTest(change=change):
+                self.path.mkdir()
+                dead = self.dead_pid()
+                claim = self.path.with_name(f"{self.path.name}.take.0000000000000000-{dead}")
+                claim.write_text(f"pid={dead}\nstart=Thu Jan 1 00:00:00 1970\ntoken=T\nlabel=a dead run\n")
+                judge = run.writer_gone
+                changed = []
+
+                def changing(path):
+                    verdict = judge(path)
+                    if not changed:
+                        act()
+                        changed.append(True)
+                    return verdict
+
+                with mock.patch.object(run, "writer_gone", changing):
+                    outcome = self.waiting_run()
+                    time.sleep(SETTLE)
+                self.assertNotIn("rm -r", " ".join(outcome))
+                if change == "a record comes":
+                    self.assertEqual(outcome, [])
+                    (self.path / "holder").unlink()
+                    self.path.rmdir()
+                self.assertTrue(wait_for(lambda: outcome == ["took"]))
+                claim.unlink(missing_ok=True)
+
     def test_inside_the_block_the_lock_folder_holds_the_record_of_this_process_and_after_it_the_folder_is_gone(self):
         with run.Lock(self.path, poll=0.01):
             record = read_record(self.path)
