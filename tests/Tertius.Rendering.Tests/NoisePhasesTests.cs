@@ -70,27 +70,69 @@ public sealed class NoisePhasesTests
             .WithMessage("*0, 37, 101, 211, 503*");
     }
 
-    [Fact]
-    public void ABoundFromMainIsMainsWorstPhasePlusItsMargin()
-    {
-        float bound = NoisePhases.BoundFromMain(
-            mainAtSeeds: [0.0200f, 0.0211f, 0.0213f, 0.0190f, 0.0205f],
-            margin: 0.0005f
-        );
+    // Main reads 1 to 5 over the five seeds: worst 5, best 1, population standard deviation √2.
+    private static readonly float[] MainOneToFive = [1, 2, 3, 4, 5];
 
-        bound.Should().BeApproximately(0.0218f, 1e-7f, "main's worst phase reads 0.0213");
+    [Fact]
+    public void ABoundFromMainKeepsTheLockedValueWhereMainsWorstPlusOneDeviationLiesUnderIt()
+    {
+        float bound = NoisePhases.BoundFromMain(locked: 7, mainAtSeeds: MainOneToFive);
+
+        bound.Should().Be(7, "main's worst plus one deviation, 6.41, passes the locked 7");
+    }
+
+    [Fact]
+    public void ABoundFromMainMovesToMainsWorstPlusOneDeviationWhereThatPassesTheLockedValue()
+    {
+        float bound = NoisePhases.BoundFromMain(locked: 6, mainAtSeeds: MainOneToFive);
+
+        bound.Should().BeApproximately(5 + MathF.Sqrt(2), 1e-5f, "main's worst seed reads 5, one deviation further 6.41");
+    }
+
+    [Fact]
+    public void ALowerBoundFromMainKeepsTheLockedValueWhereMainsBestLessOneDeviationLiesOverIt()
+    {
+        float bound = NoisePhases.LowerBoundFromMain(locked: -1, mainAtSeeds: MainOneToFive);
+
+        bound.Should().Be(-1, "main's best less one deviation, −0.41, lies over the locked −1");
+    }
+
+    [Fact]
+    public void ALowerBoundFromMainMovesToMainsBestLessOneDeviationWhereThatLiesUnderTheLockedValue()
+    {
+        float bound = NoisePhases.LowerBoundFromMain(locked: 0, mainAtSeeds: MainOneToFive);
+
+        bound.Should().BeApproximately(1 - MathF.Sqrt(2), 1e-5f, "main's best seed reads 1, one deviation lower −0.41");
     }
 
     [Theory]
     [InlineData(1)]
     [InlineData(4)]
     [InlineData(6)]
-    public void ABoundFromMainNeedsMainsValueAtEachOfTheFivePhases(int count)
+    public void ABoundFromMainNeedsMainsValueAtEachOfTheFiveSeeds(int count)
     {
         float[] main = [.. Enumerable.Repeat(0.02f, count)];
 
-        Action bound = () => NoisePhases.BoundFromMain(mainAtSeeds: main, margin: 0);
+        Action upper = () => NoisePhases.BoundFromMain(locked: 0.03f, mainAtSeeds: main);
+        Action lower = () => NoisePhases.LowerBoundFromMain(locked: 0.01f, mainAtSeeds: main);
 
-        bound.Should().Throw<ArgumentException>("a bound from fewer phases reads one window of draws");
+        upper.Should().Throw<ArgumentException>("a bound from fewer seeds reads fewer windows of draws");
+        lower.Should().Throw<ArgumentException>("a bound from fewer seeds reads fewer windows of draws");
+    }
+
+    [Fact]
+    public void AMeanGateMeasuresAllFiveSeedsInOrderAndGivesTheirMean()
+    {
+        List<int> ran = [];
+
+        (IReadOnlyList<(int Seed, float Value)> Readings, float Mean) gate = NoisePhases.ReadMean(seed =>
+        {
+            ran.Add(seed);
+            return seed;
+        });
+
+        ran.Should().Equal([0, 37, 101, 211, 503], "a mean over the five seeds needs every one in each run");
+        gate.Readings.Should().Equal([(Seed: 0, Value: 0f), (Seed: 37, Value: 37f), (Seed: 101, Value: 101f), (Seed: 211, Value: 211f), (Seed: 503, Value: 503f)]);
+        gate.Mean.Should().BeApproximately(170.4f, 1e-4f);
     }
 }

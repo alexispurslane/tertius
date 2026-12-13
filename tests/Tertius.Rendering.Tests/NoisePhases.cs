@@ -34,18 +34,45 @@ internal static class NoisePhases
         [.. SeedsOf(setting).Select(seed => (Seed: seed, Value: measure(seed)))];
 
     /// <summary>
-    /// The bound of a measure that may be no more than main's: main's worst over the five phases plus
-    /// <paramref name="margin"/>. <paramref name="mainAtSeeds"/> holds main's value at each of <see cref="Seeds"/>,
-    /// so that no bound comes from one phase.
+    /// The upper bound of a measure that compares with main (#314): <paramref name="locked"/>, or main c62b19407's worst
+    /// over the five seeds plus one population standard deviation of those five values where that lies higher.
+    /// <paramref name="mainAtSeeds"/> holds main's value at each of <see cref="Seeds"/>, so that no bound comes from one
+    /// seed, and the deviation keeps the next window of draws from failing a change that moved nothing.
     /// </summary>
-    public static float BoundFromMain(IReadOnlyList<float> mainAtSeeds, float margin)
+    public static float BoundFromMain(float locked, IReadOnlyList<float> mainAtSeeds) =>
+        Math.Max(locked, WorstOf(mainAtSeeds, sign: 1));
+
+    /// <summary>
+    /// The lower bound of a measure that compares with main: the mirror of <see cref="BoundFromMain"/>.
+    /// <paramref name="locked"/>, or main's best over the five seeds less one population standard deviation where that
+    /// lies lower.
+    /// </summary>
+    public static float LowerBoundFromMain(float locked, IReadOnlyList<float> mainAtSeeds) =>
+        Math.Min(locked, WorstOf(mainAtSeeds, sign: -1));
+
+    /// <summary>
+    /// Runs <paramref name="measure"/> at all five <see cref="Seeds"/>, whatever <see cref="Variable"/> chooses, and gives
+    /// the readings and their mean: the gate of a measure whose bound speaks of the typical frame, not of the luckiest
+    /// window of draws. A mean of fewer seeds would not be the mean that the bound holds, so every run reads all five.
+    /// </summary>
+    public static (IReadOnlyList<(int Seed, float Value)> Readings, float Mean) ReadMean(Func<int, float> measure)
+    {
+        IReadOnlyList<(int Seed, float Value)> readings = Read(measure, setting: "all");
+        return (readings, readings.Average(reading => reading.Value));
+    }
+
+    /// <summary>Main's worst value in the direction of <paramref name="sign"/> (+1 the largest, −1 the smallest), one population standard deviation further.</summary>
+    private static float WorstOf(IReadOnlyList<float> mainAtSeeds, int sign)
     {
         if (mainAtSeeds.Count != Seeds.Count)
             throw new ArgumentException(
-                $"A bound needs main's value at each of the {Seeds.Count} phases ({string.Join(", ", Seeds)}), not {mainAtSeeds.Count}.",
+                $"A bound needs main's value at each of the {Seeds.Count} seeds ({string.Join(", ", Seeds)}), not {mainAtSeeds.Count}.",
                 nameof(mainAtSeeds)
             );
-        return mainAtSeeds.Max() + margin;
+        double mean = mainAtSeeds.Average(value => (double)value);
+        double deviation = Math.Sqrt(mainAtSeeds.Average(value => (value - mean) * (value - mean)));
+        double worst = sign > 0 ? mainAtSeeds.Max() : mainAtSeeds.Min();
+        return (float)(worst + sign * deviation);
     }
 
     private static IReadOnlyList<int> SeedsOf(string? setting)

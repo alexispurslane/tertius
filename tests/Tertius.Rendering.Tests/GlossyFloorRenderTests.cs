@@ -642,6 +642,13 @@ public sealed class GlossyFloorRenderTests
     /// the surface's and the reflection's history place left in the lamps' tails held half of main's count or more.
     /// <paramref name="main"/> is main's count at d5d57e2e3.
     /// </summary>
+    /// <remarks>
+    /// The bound holds the mean over the five seeds (<see cref="NoisePhases.ReadMean"/>), not the worst seed (#314). A
+    /// quarter of old main's count speaks of the typical frame. The count scatters from seed to seed: main c62b19407 reads
+    /// 15, 6, 12, 8 and 19 pixels at 0.2 (mean 12, deviation 4.7) and 10, 6, 14, 7 and 16 at 0.3 (mean 10.6, deviation
+    /// 3.9) at seeds 0, 37, 101, 211 and 503. A worst of five would measure the luckiest window of draws, not the change,
+    /// and a bound of main's worst plus one deviation, 24 at 0.2, would let the typical count double at one seed.
+    /// </remarks>
     [Theory]
     [InlineData(26, MainDarkShards10)]
     [InlineData(51, MainDarkShards20)]
@@ -649,20 +656,22 @@ public sealed class GlossyFloorRenderTests
     [InlineData(77, MainDarkShards20)]
     public void ASmoothFloorsWalkedReflectionHoldsNoDarkShards(int roughness255, int main)
     {
-        IReadOnlyList<(int Seed, int Value)> counts = NoisePhases.Read(seed =>
+        (IReadOnlyList<(int Seed, float Value)> Readings, float Mean) counts = NoisePhases.ReadMean(seed =>
             DarkShardsOf(Walk(roughness: roughness255 / 255f, readsReflection: false, seed: seed))
         );
-        foreach ((int seed, int shards) in counts)
+        foreach ((int seed, float shards) in counts.Readings)
             TestReport.Write(
-                $"dark shard pixels {shards} at roughness {roughness255 / 255f:F2}; main {main}, seed {seed}"
+                $"dark shard pixels {shards:F0} at roughness {roughness255 / 255f:F2}; main {main}, seed {seed}"
             );
-        foreach ((int seed, int shards) in counts)
-            shards
-                .Should()
-                .BeLessThanOrEqualTo(
-                    main / 4,
-                    $"main held {main} dark shard pixels, on its sparkles' rims (seed {seed})"
-                );
+        TestReport.Write(
+            $"dark shard pixels {counts.Mean:F1} on average over the five seeds at roughness {roughness255 / 255f:F2}; at most {main / 4}"
+        );
+        counts
+            .Mean.Should()
+            .BeLessThanOrEqualTo(
+                main / 4,
+                $"main held {main} dark shard pixels, on its sparkles' rims, and the typical frame holds at most a quarter"
+            );
     }
 
     /// <summary>
@@ -1247,6 +1256,39 @@ public sealed class GlossyFloorRenderTests
     /// </summary>
     private const float WalkedSideEdgeSharpness25 = 1.55f;
 
+    /// <summary>
+    /// The widest side edge, in px, of the still reflection at roughness 0.1 (#314, <see cref="NoisePhases.BoundFromMain"/>):
+    /// main c62b19407 reads 4.90, 4.95, 4.91, 5.07 and 4.95 px at seeds 0, 37, 101, 211 and 503, and its worst plus one
+    /// deviation (0.061 px) gives 5.13 px. The old bound was <see cref="WidestSideEdge10"/>, 5.0 px, from noise phases 0
+    /// to 4, one window of draws. The walk keeps 5.0 px: its worst plus one deviation reads 4.86 px.
+    /// </summary>
+    private static readonly float StillWidestSideEdge10 = NoisePhases.BoundFromMain(
+        locked: WidestSideEdge10,
+        mainAtSeeds: [4.90f, 4.95f, 4.91f, 5.07f, 4.95f]
+    );
+
+    /// <summary>
+    /// The widest side edge, in px, of the still reflection at roughness 0.2 (#314, <see cref="NoisePhases.BoundFromMain"/>):
+    /// main c62b19407 reads 11.16, 11.53, 11.63, 11.59 and 11.43 px at seeds 0, 37, 101, 211 and 503, and its worst plus
+    /// one deviation (0.168 px) gives 11.80 px. The old bound was the path trace's 11.6 px, no wider than the path trace
+    /// (#281, criterion 2, design D). The walk keeps 11.6 px: its worst plus one deviation reads 11.24 px.
+    /// </summary>
+    private static readonly float StillWidestSideEdge20 = NoisePhases.BoundFromMain(
+        locked: PathTraceSideEdge20,
+        mainAtSeeds: [11.16f, 11.53f, 11.63f, 11.59f, 11.43f]
+    );
+
+    /// <summary>
+    /// The narrowest walked side edge, in px, in the lit image at roughness 0.25 (#314,
+    /// <see cref="NoisePhases.LowerBoundFromMain"/>): main c62b19407 reads 13.87, 13.78, 14.32, 14.02 and 14.24 px at seeds
+    /// 0, 37, 101, 211 and 503, and its best less one deviation (0.207 px) gives 13.57 px. The old bound was the path
+    /// trace's 15.3 px less <see cref="WalkedSideEdgeSharpness25"/>, 13.75 px (#281, criterion 2, amended 2026-12-13).
+    /// </summary>
+    private static readonly float WalkedNarrowestSideEdge25 = NoisePhases.LowerBoundFromMain(
+        locked: PathTraceSideEdge25 - WalkedSideEdgeSharpness25,
+        mainAtSeeds: [13.87f, 13.78f, 14.32f, 14.02f, 14.24f]
+    );
+
     /// <summary>The share of the path trace's halo by which the reflection's halo may differ from it (#284, criterion 1).</summary>
     private const float HaloSlack = 0.15f;
 
@@ -1428,60 +1470,63 @@ public sealed class GlossyFloorRenderTests
         MainWalkedHalo50 = 5251,
         MainStillHalo50 = 7355;
 
+    /// <summary>
+    /// The largest walked and still halo at roughness 0.5 (#314, <see cref="NoisePhases.BoundFromMain"/>). Main c62b19407
+    /// reads 4315, 6723, 6324, 7872 and 6615 pixels walked, and 7355, 5003, 6451, 4436 and 1465 still, at seeds 0, 37, 101,
+    /// 211 and 503. Its worst plus one deviation gives 9027 walked (deviation 1155) and 9377 still (deviation 2022). The old
+    /// bounds were <see cref="MainWalkedHalo50"/> and <see cref="MainStillHalo50"/>, main 5aa68b372's worst over noise
+    /// phases 0 to 4, one window of draws. At 0.5 the core share c is 0, so the halo is the probes' alone.
+    /// </summary>
+    private static readonly float WalkedHaloBound50 = NoisePhases.BoundFromMain(
+            locked: MainWalkedHalo50,
+            mainAtSeeds: [4315, 6723, 6324, 7872, 6615]
+        ),
+        StillHaloBound50 = NoisePhases.BoundFromMain(
+            locked: MainStillHalo50,
+            mainAtSeeds: [7355, 5003, 6451, 4436, 1465]
+        );
+
     /// <summary>The floor's reflection against the path trace, on the walk and the still pose (tests/STYLE.md, "Long tests").</summary>
     [Collection(GpuCollection.Name)]
     public sealed class SharpnessAgainstThePathTrace
     {
         /// <summary>
         /// The eye walks toward the glowing doorway over a floor of roughness 0.1 or 0.2, then stands still. On the walk
-        /// and on the still pose, the reflection's side edge is at most <paramref name="sharper"/> or
-        /// <paramref name="stillSharper"/> px sharper than the path trace's and at most <paramref name="widest"/> px wide,
-        /// and the lamps' 10 % halo lies within <see cref="HaloSlack"/> of the path trace's pixels (#284, criterion 1, and
-        /// #281, criterion 2). A pixel that took its neighbors' rays without its own lobe's weight blurred the edge by
-        /// 2.4 px and spread each lamp into a round halo of 45 % more pixels. The rays' history is the rays' light alone,
-        /// and at 0.1 and 0.2 the rays carry 99 % and 91 % of the reflection.
+        /// and on the still pose, the reflection's side edge is at most a slack sharper than the path trace's and at most
+        /// a widest edge wide (<see cref="EdgeRulesOf"/>), and the lamps' 10 % halo lies within <see cref="HaloSlack"/> of
+        /// the path trace's pixels (#284, criterion 1, and #281, criterion 2). A pixel that took its neighbors' rays
+        /// without its own lobe's weight blurred the edge by 2.4 px and spread each lamp into a round halo of 45 % more
+        /// pixels. The rays' history is the rays' light alone, and at 0.1 and 0.2 the rays carry 99 % and 91 % of the
+        /// reflection.
         /// </summary>
         [Theory]
-        [InlineData(26, PathTraceSideEdge10, PathTraceHalo10, SideEdgeSlack, StillSideEdgeSlack10, WidestSideEdge10)]
-        [InlineData(
-            51,
-            PathTraceSideEdge20,
-            PathTraceHalo20,
-            SideEdgeSharpness,
-            SideEdgeSharpness,
-            PathTraceSideEdge20
-        )]
-        public void ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(
-            int roughness255,
-            float sideEdge,
-            int halo,
-            float sharper,
-            float stillSharper,
-            float widest
-        )
+        [InlineData(26)]
+        [InlineData(51)]
+        public void ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(int roughness255)
         {
-            IReadOnlyList<(int Seed, (string Pose, float Edge, int Halo, float Sharper)[] Value)> readings =
+            (float sideEdge, int halo, EdgeRule walk, EdgeRule still) = EdgeRulesOf(roughness255);
+            IReadOnlyList<(int Seed, (string Pose, float Edge, int Halo, EdgeRule Rule)[] Value)> readings =
                 NoisePhases.Read(seed =>
                 {
                     SharpnessImages images = SharpnessImagesAt(roughness255 / 255f, seed);
-                    return new (string Pose, float Edge, int Halo, float Sharper)[]
+                    return new (string Pose, float Edge, int Halo, EdgeRule Rule)[]
                     {
-                        ("walk", SideEdgeOf(images.WalkedHistory), LampHaloOf(images.WalkedHistory), sharper),
-                        ("still", SideEdgeOf(images.StillHistory), LampHaloOf(images.StillHistory), stillSharper),
+                        ("walk", SideEdgeOf(images.WalkedHistory), LampHaloOf(images.WalkedHistory), walk),
+                        ("still", SideEdgeOf(images.StillHistory), LampHaloOf(images.StillHistory), still),
                     };
                 });
-            foreach ((int seed, (string Pose, float Edge, int Halo, float Sharper)[]? poses) in readings)
+            foreach ((int seed, (string Pose, float Edge, int Halo, EdgeRule Rule)[]? poses) in readings)
             foreach ((string pose, float edge, int lit, _) in poses)
                 TestReport.Write(
                     $"{pose} at roughness {roughness255 / 255f:F2}: side edge {edge:F2} px, path trace {sideEdge:F1}; lamps' halo {lit}, path trace {halo}, seed {seed}"
                 );
-            foreach ((int seed, (string Pose, float Edge, int Halo, float Sharper)[]? poses) in readings)
-            foreach ((string pose, float edge, int lit, float slack) in poses)
+            foreach ((int seed, (string Pose, float Edge, int Halo, EdgeRule Rule)[]? poses) in readings)
+            foreach ((string pose, float edge, int lit, EdgeRule rule) in poses)
             {
                 edge.Should()
                     .BeInRange(
-                        sideEdge - slack,
-                        widest,
+                        sideEdge - rule.Sharper,
+                        rule.Widest,
                         $"the path trace's side edge is {sideEdge} px ({pose}, seed {seed})"
                     );
                 ((float)lit)
@@ -1494,11 +1539,39 @@ public sealed class GlossyFloorRenderTests
             }
         }
 
+        /// <summary>How many px sharper than the path trace's a pose's side edge may be, and how wide it may be at most.</summary>
+        private readonly record struct EdgeRule(float Sharper, float Widest);
+
+        /// <summary>
+        /// The path trace's side edge and halo at <paramref name="roughness255"/>, and the edge rules of the walk and of the
+        /// still pose. At 0.1 the walk may be <see cref="SideEdgeSlack"/> and the still pose
+        /// <see cref="StillSideEdgeSlack10"/> sharper. At 0.2 both may be <see cref="SideEdgeSharpness"/> sharper, and the walk
+        /// no wider than the path trace. The still pose's widest edges come from main (<see cref="StillWidestSideEdge10"/>,
+        /// <see cref="StillWidestSideEdge20"/>).
+        /// </summary>
+        private static (float SideEdge, int Halo, EdgeRule Walk, EdgeRule Still) EdgeRulesOf(int roughness255) =>
+            roughness255 switch
+            {
+                26 => (
+                    PathTraceSideEdge10,
+                    PathTraceHalo10,
+                    new(Sharper: SideEdgeSlack, Widest: WidestSideEdge10),
+                    new(Sharper: StillSideEdgeSlack10, Widest: StillWidestSideEdge10)
+                ),
+                51 => (
+                    PathTraceSideEdge20,
+                    PathTraceHalo20,
+                    new(Sharper: SideEdgeSharpness, Widest: PathTraceSideEdge20),
+                    new(Sharper: SideEdgeSharpness, Widest: StillWidestSideEdge20)
+                ),
+                _ => throw new ArgumentOutOfRangeException(nameof(roughness255), roughness255, "No path trace at this roughness."),
+            };
+
         /// <summary>
         /// The eye walks toward the glowing doorway over a floor of roughness 0.25, then stands still. On the walk and on
         /// the still pose, the reflection's side edge in the lit image is no wider than the path trace's and at most
-        /// <see cref="WalkedSideEdgeSharpness25"/> px (walk) or <see cref="SideEdgeSharpness"/> px (still) sharper (#281,
-        /// criterion 2). The test reads the lit image, not the rays'
+        /// <see cref="SideEdgeSharpness"/> px sharper on the still pose, and on the walk no narrower than
+        /// <see cref="WalkedNarrowestSideEdge25"/> (#281, criterion 2, and #314). The test reads the lit image, not the rays'
         /// history: at 0.25 the rays carry the core's 80 % of the reflection, and the probes the rest. Main's probes
         /// alone blurred the edge far past the path trace's.
         /// </summary>
@@ -1523,7 +1596,7 @@ public sealed class GlossyFloorRenderTests
             foreach ((string pose, float edge) in edges)
                 edge.Should()
                     .BeInRange(
-                        PathTraceSideEdge25 - (pose == "walk" ? WalkedSideEdgeSharpness25 : SideEdgeSharpness),
+                        pose == "walk" ? WalkedNarrowestSideEdge25 : PathTraceSideEdge25 - SideEdgeSharpness,
                         PathTraceSideEdge25,
                         $"the path trace's side edge is {PathTraceSideEdge25} px ({pose}, seed {seed})"
                     );
@@ -1535,32 +1608,37 @@ public sealed class GlossyFloorRenderTests
         /// probes' read alone (#281, criterion 2).
         /// </summary>
         [Theory]
-        [InlineData(64, MainWalkedHalo25, MainStillHalo25)]
-        [InlineData(97, MainWalkedHalo38, MainStillHalo38)]
-        [InlineData(128, MainWalkedHalo50, MainStillHalo50)]
-        public void ARoughFloorsLampHalosAreNoLargerThanTheProbesAloneGave(
-            int roughness255,
-            int walkedHalo,
-            int stillHalo
-        )
+        [InlineData(64)]
+        [InlineData(97)]
+        [InlineData(128)]
+        public void ARoughFloorsLampHalosAreNoLargerThanTheProbesAloneGave(int roughness255)
         {
-            IReadOnlyList<(int Seed, (string Pose, int Halo, int Main)[] Value)> readings = NoisePhases.Read(seed =>
+            (float walkedHalo, float stillHalo) = roughness255 switch
+            {
+                64 => (MainWalkedHalo25, MainStillHalo25),
+                97 => (MainWalkedHalo38, MainStillHalo38),
+                128 => (WalkedHaloBound50, StillHaloBound50),
+                _ => throw new ArgumentOutOfRangeException(nameof(roughness255), roughness255, "No halo bound at this roughness."),
+            };
+            IReadOnlyList<(int Seed, (string Pose, int Halo, float Main)[] Value)> readings = NoisePhases.Read(seed =>
             {
                 SharpnessImages images = SharpnessImagesAt(roughness255 / 255f, seed);
-                return new (string Pose, int Halo, int Main)[]
+                return new (string Pose, int Halo, float Main)[]
                 {
                     ("walk", LampHaloOf(images.WalkedImage), walkedHalo),
                     ("still", LampHaloOf(images.StillImage), stillHalo),
                 };
             });
-            foreach ((int seed, (string Pose, int Halo, int Main)[]? halos) in readings)
-            foreach ((string pose, int halo, int main) in halos)
+            foreach ((int seed, (string Pose, int Halo, float Main)[]? halos) in readings)
+            foreach ((string pose, int halo, float main) in halos)
                 TestReport.Write(
-                    $"{pose} image at roughness {roughness255 / 255f:F2}: lamps' halo {halo}, main {main}, seed {seed}"
+                    $"{pose} image at roughness {roughness255 / 255f:F2}: lamps' halo {halo}, at most {main:F0}, seed {seed}"
                 );
-            foreach ((int seed, (string Pose, int Halo, int Main)[]? halos) in readings)
-            foreach ((string pose, int halo, int main) in halos)
-                halo.Should().BeLessThanOrEqualTo(main, $"main's lamps' halo held {main} pixels ({pose}, seed {seed})");
+            foreach ((int seed, (string Pose, int Halo, float Main)[]? halos) in readings)
+            foreach ((string pose, int halo, float main) in halos)
+                ((float)halo)
+                    .Should()
+                    .BeLessThanOrEqualTo(main, $"main's lamps' halo held at most {main:F0} pixels ({pose}, seed {seed})");
         }
     }
 
