@@ -130,6 +130,11 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     // CacheHeader.near).
     private const ulong CacheNearCountsOffset = 48;
 
+    /// <summary>
+    /// The distance from the eye, in m, within which a cache cell counts as near (probe_cache.glsl's CacheNearReach).
+    /// </summary>
+    internal const float CacheNearReach = 8;
+
     /// <summary>The lobes of a cache cell's guide (probe_cache.glsl's GuideLobes).</summary>
     internal const int GuideLobes = 4;
 

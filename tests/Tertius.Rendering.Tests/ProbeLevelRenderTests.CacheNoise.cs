@@ -146,26 +146,7 @@ public sealed partial class ProbeLevelRenderTests
     {
         (double near, double far) = WithRenderer(renderer =>
         {
-            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
-            MaterialId glow = renderer.CreateMaterial(
-                new(BaseColor: new(value: 0.5f) { W = 1 }, Roughness: 1, Reflectance: 0, Emissive: new(value: 0.5f))
-            );
-            RenderSnapshot scene = Gpu.DarkSnapshot();
-            Vector3 inner0 = new(-1.25f, 0, -24),
-                inner1 = new(1.25f, 2.5f, 24);
-            Vector3 outer0 = inner0 - new Vector3(Wall),
-                outer1 = inner1 + new Vector3(Wall);
-            uint entity = 1;
-            void Add(Vector3 min, Vector3 max) =>
-                scene.Instances.Add(Slab(box: box, material: glow, min: min, max: max, entity: entity++));
-            Add(outer0, outer1 with { X = inner0.X });
-            Add(outer0 with { X = inner1.X }, outer1);
-            Add(outer0, outer1 with { Y = inner0.Y });
-            Add(outer0 with { Y = inner1.Y }, outer1);
-            Add(outer0, outer1 with { Z = inner0.Z });
-            Add(outer0 with { Z = inner1.Z }, outer1);
-            Look(scene: scene, position: new(0, 1.25f, 0), yaw: 0, pitchUp: 0);
-            Advance(renderer: renderer, scene: scene, frames: 60);
+            Advance(renderer: renderer, scene: GlowingHall(renderer), frames: 60);
             (Vector3 Place, Vector4[] Lobes, Vector3 Light)[] cells = renderer.ReadScreenProbeCacheCells();
             double[] nearLights = [.. cells.Where(c => c.Place.Length() < HallNearTo).Select(c => Luminance(c.Light))];
             double[] farLights = [.. cells.Where(c => c.Place.Length() > HallFarFrom).Select(c => Luminance(c.Light))];
@@ -176,6 +157,50 @@ public sealed partial class ProbeLevelRenderTests
         (far / near)
             .Should()
             .BeApproximately(1, HallFarShare, $"the far cells hold {far:F3} and the near cells {near:F3}");
+    }
+
+    /// <summary>
+    /// In the glowing hall, after 60 frames, the cache's list of active cells keeps its invariants: the near cells at its
+    /// start and the far cells at its end, each live cell with an anchor once, on its side of 8 m (THE NEAR CELLS' RAYS
+    /// in probe_cache.glsl, <see cref="VulkanRenderer.ScreenProbeCacheListFaults"/>).
+    /// </summary>
+    [Fact]
+    public void InALongGlowingHallTheCacheListsEachLiveCellOnceNearCellsFirst()
+    {
+        List<string> faults = WithRenderer(renderer =>
+        {
+            Advance(renderer: renderer, scene: GlowingHall(renderer), frames: 60);
+            return renderer.ScreenProbeCacheListFaults();
+        });
+        faults.Should().BeEmpty("the sweep lists every live cell once, the near ones from the start");
+    }
+
+    /// <summary>
+    /// A closed hall 48 m long whose inner faces all glow with one radiance and have an albedo of 0.5, with the camera in
+    /// its middle, looking along it.
+    /// </summary>
+    private static RenderSnapshot GlowingHall(VulkanRenderer renderer)
+    {
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        MaterialId glow = renderer.CreateMaterial(
+            new(BaseColor: new(value: 0.5f) { W = 1 }, Roughness: 1, Reflectance: 0, Emissive: new(value: 0.5f))
+        );
+        RenderSnapshot scene = Gpu.DarkSnapshot();
+        Vector3 inner0 = new(-1.25f, 0, -24),
+            inner1 = new(1.25f, 2.5f, 24);
+        Vector3 outer0 = inner0 - new Vector3(Wall),
+            outer1 = inner1 + new Vector3(Wall);
+        uint entity = 1;
+        void Add(Vector3 min, Vector3 max) =>
+            scene.Instances.Add(Slab(box: box, material: glow, min: min, max: max, entity: entity++));
+        Add(outer0, outer1 with { X = inner0.X });
+        Add(outer0 with { X = inner1.X }, outer1);
+        Add(outer0, outer1 with { Y = inner0.Y });
+        Add(outer0 with { Y = inner1.Y }, outer1);
+        Add(outer0, outer1 with { Z = inner0.Z });
+        Add(outer0 with { Z = inner1.Z }, outer1);
+        Look(scene: scene, position: new(0, 1.25f, 0), yaw: 0, pitchUp: 0);
+        return scene;
     }
 
     /// <summary>The farthest place from the eye, in m, of the cells that count as near in the hall.</summary>
