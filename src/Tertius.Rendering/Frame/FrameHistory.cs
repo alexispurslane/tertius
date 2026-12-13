@@ -265,6 +265,9 @@ internal sealed class FrameHistory
             exposureStep = float.PositiveInfinity;
         long drawIndex = DrawIndexOf(snapshot: snapshot, step: step, draw: draw, outputSize: outputSize);
         DQuaternion? turn = TurnSinceTheLastFrame(snapshot);
+        // RESEARCH of #102, never for merge: log each change of the camera's frame.
+        if (drawn is { } logged && logged.Camera.FrameId != snapshot.OriginFrameId)
+            Console.Error.WriteLine($"HANDOFF drawn={DrawnFrames} from={logged.Camera.FrameId} to={snapshot.OriginFrameId} index={drawIndex} turned={turn is null}");
         derived = new(
             // Only a reset gives the index 0: a continued draw's index is at least 1.
             Reset: drawIndex == 0,
