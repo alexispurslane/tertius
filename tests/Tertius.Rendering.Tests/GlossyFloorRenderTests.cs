@@ -527,9 +527,13 @@ public sealed class GlossyFloorRenderTests
             GrainOffEdgesOf(Walk(roughness: roughness255 / 255f, readsReflection: false, preroll: preroll))
         );
         foreach ((int preroll, float grain) in grains)
-            TestReport.Write($"grain off the edges {grain:F4} at roughness {roughness255 / 255f:F2}, preroll {preroll}");
+            TestReport.Write(
+                $"grain off the edges {grain:F4} at roughness {roughness255 / 255f:F2}, preroll {preroll}"
+            );
         foreach ((int preroll, float grain) in grains)
-            grain.Should().BeLessThanOrEqualTo(WalkGrainBound, $"the reflection holds no sparkle of its own (preroll {preroll})");
+            grain
+                .Should()
+                .BeLessThanOrEqualTo(WalkGrainBound, $"the reflection holds no sparkle of its own (preroll {preroll})");
     }
 
     /// <summary>
@@ -553,7 +557,9 @@ public sealed class GlossyFloorRenderTests
         IReadOnlyList<(int Preroll, (float Rays, float Probes) Value)> grains = NoisePhases.Read(preroll =>
             (
                 Rays: GrainOffEdgesOf(Walk(roughness: 26 / 255f, readsReflection: false, preroll: preroll)),
-                Probes: GrainOffEdgesOf(Walk(roughness: ProbesRoughness255 / 255f, readsReflection: false, preroll: preroll))
+                Probes: GrainOffEdgesOf(
+                    Walk(roughness: ProbesRoughness255 / 255f, readsReflection: false, preroll: preroll)
+                )
             )
         );
         foreach ((int preroll, (float grain, float probes)) in grains)
@@ -1487,12 +1493,12 @@ public sealed class GlossyFloorRenderTests
                         ("still", SideEdgeOf(images.StillHistory), LampHaloOf(images.StillHistory), stillSharper),
                     };
                 });
-            foreach ((int preroll, var poses) in readings)
+            foreach ((int preroll, (string Pose, float Edge, int Halo, float Sharper)[]? poses) in readings)
             foreach ((string pose, float edge, int lit, _) in poses)
                 TestReport.Write(
                     $"{pose} at roughness {roughness255 / 255f:F2}: side edge {edge:F2} px, path trace {sideEdge:F1}; lamps' halo {lit}, path trace {halo}, preroll {preroll}"
                 );
-            foreach ((int preroll, var poses) in readings)
+            foreach ((int preroll, (string Pose, float Edge, int Halo, float Sharper)[]? poses) in readings)
             foreach ((string pose, float edge, int lit, float slack) in poses)
             {
                 edge.Should()
@@ -1531,12 +1537,12 @@ public sealed class GlossyFloorRenderTests
                     ("still", SideEdgeOf(images.StillImage)),
                 };
             });
-            foreach ((int preroll, var edges) in readings)
+            foreach ((int preroll, (string Pose, float Edge)[]? edges) in readings)
             foreach ((string pose, float edge) in edges)
                 TestReport.Write(
                     $"{pose} image at roughness 0.25: side edge {edge:F2} px, path trace {PathTraceSideEdge25:F1}, preroll {preroll}"
                 );
-            foreach ((int preroll, var edges) in readings)
+            foreach ((int preroll, (string Pose, float Edge)[]? edges) in readings)
             foreach ((string pose, float edge) in edges)
                 edge.Should()
                     .BeInRange(
@@ -1561,21 +1567,23 @@ public sealed class GlossyFloorRenderTests
             int stillHalo
         )
         {
-            IReadOnlyList<(int Preroll, (string Pose, int Halo, int Main)[] Value)> readings = NoisePhases.Read(preroll =>
-            {
-                SharpnessImages images = SharpnessImagesAt(roughness255 / 255f, preroll);
-                return new (string Pose, int Halo, int Main)[]
+            IReadOnlyList<(int Preroll, (string Pose, int Halo, int Main)[] Value)> readings = NoisePhases.Read(
+                preroll =>
                 {
-                    ("walk", LampHaloOf(images.WalkedImage), walkedHalo),
-                    ("still", LampHaloOf(images.StillImage), stillHalo),
-                };
-            });
-            foreach ((int preroll, var halos) in readings)
+                    SharpnessImages images = SharpnessImagesAt(roughness255 / 255f, preroll);
+                    return new (string Pose, int Halo, int Main)[]
+                    {
+                        ("walk", LampHaloOf(images.WalkedImage), walkedHalo),
+                        ("still", LampHaloOf(images.StillImage), stillHalo),
+                    };
+                }
+            );
+            foreach ((int preroll, (string Pose, int Halo, int Main)[]? halos) in readings)
             foreach ((string pose, int halo, int main) in halos)
                 TestReport.Write(
                     $"{pose} image at roughness {roughness255 / 255f:F2}: lamps' halo {halo}, main {main}, preroll {preroll}"
                 );
-            foreach ((int preroll, var halos) in readings)
+            foreach ((int preroll, (string Pose, int Halo, int Main)[]? halos) in readings)
             foreach ((string pose, int halo, int main) in halos)
                 halo.Should()
                     .BeLessThanOrEqualTo(main, $"main's lamps' halo held {main} pixels ({pose}, preroll {preroll})");
@@ -1626,7 +1634,8 @@ public sealed class GlossyFloorRenderTests
                 $"lag {lag:F2} frames at roughness {roughness255 / 255f:F2}, upscaling {upscaling}, preroll {preroll}"
             );
         foreach ((int preroll, float lag) in lags)
-            lag.Should().BeLessThanOrEqualTo(2, $"the reflection follows the block within 2 frames (preroll {preroll})");
+            lag.Should()
+                .BeLessThanOrEqualTo(2, $"the reflection follows the block within 2 frames (preroll {preroll})");
     }
 
     private const int SmoothRoughness255 = 153;
@@ -1792,7 +1801,10 @@ public sealed class GlossyFloorRenderTests
         foreach ((int preroll, float[] shares) in readings)
             shares[2]
                 .Should()
-                .BeGreaterThanOrEqualTo(AppearedShare, $"a new instance's light is new to the probes (preroll {preroll})");
+                .BeGreaterThanOrEqualTo(
+                    AppearedShare,
+                    $"a new instance's light is new to the probes (preroll {preroll})"
+                );
     }
 
     /// <summary>

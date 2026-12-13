@@ -53,7 +53,10 @@ public sealed class NoisePhasesTests
     [Fact]
     public void ARunOfOnePhaseMeasuresThatPrerollAlone()
     {
-        IReadOnlyList<(int Preroll, int Value)> readings = NoisePhases.Read(measure: preroll => preroll, setting: "211");
+        IReadOnlyList<(int Preroll, int Value)> readings = NoisePhases.Read(
+            measure: preroll => preroll,
+            setting: "211"
+        );
 
         readings.Should().Equal([(Preroll: 211, Value: 211)]);
     }

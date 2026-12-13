@@ -372,8 +372,8 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     {
         IReadOnlyList<(int Preroll, (float Flicker, float Lag) Value)> readings = NoisePhases.Read(preroll =>
             (
-                Flicker: UnderATurningDistantLight(turn: 2 * DeckTurn, lamps: true, preroll: preroll).Flicker,
-                Lag: UnderATurningDistantLight(turn: 2 * DeckTurn, lamps: false, preroll: preroll).Lag
+                UnderATurningDistantLight(turn: 2 * DeckTurn, lamps: true, preroll: preroll).Flicker,
+                UnderATurningDistantLight(turn: 2 * DeckTurn, lamps: false, preroll: preroll).Lag
             )
         );
         foreach ((int preroll, (float flicker, float lag)) in readings)
@@ -388,7 +388,8 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
                     LampFlickerBound,
                     $"the long history carries a slow change of the light (preroll {preroll})"
                 );
-            lag.Should().BeLessThanOrEqualTo(TurnLagBound, $"the box follows what the long history misses (preroll {preroll})");
+            lag.Should()
+                .BeLessThanOrEqualTo(TurnLagBound, $"the box follows what the long history misses (preroll {preroll})");
         }
     }
 
@@ -420,7 +421,9 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
             UnderATurningDistantLight(turn: 2.5f * DeckTurn, lamps: true, preroll: preroll).Flicker
         );
         foreach ((int preroll, float flicker) in flickers)
-            TestReport.Write($"flicker {flicker:F4}, the light turning at 2.5 times the deck's rate, preroll {preroll}");
+            TestReport.Write(
+                $"flicker {flicker:F4}, the light turning at 2.5 times the deck's rate, preroll {preroll}"
+            );
         foreach ((int preroll, float flicker) in flickers)
             flicker
                 .Should()

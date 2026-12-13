@@ -53,7 +53,10 @@ public sealed class RoughReflectionEdgeTests
         IReadOnlyList<(int Preroll, (float Far, float Contact) Value)> readings = NoisePhases.Read(preroll =>
         {
             float[,] image = StillPanel(roughness255 / 255f, preroll);
-            return (Far: WidthOf(image, lowest: 1.2f, highest: 2.0f), Contact: WidthOf(image, lowest: 0.02f, highest: 0.20f));
+            return (
+                Far: WidthOf(image, lowest: 1.2f, highest: 2.0f),
+                Contact: WidthOf(image, lowest: 0.02f, highest: 0.20f)
+            );
         });
         string LineOf(int preroll, float far, float contact) =>
             $"roughness {roughness255 / 255f:F2}: far edge {far:F2} px (at most {farBound:F2}), contact {contact:F2} px (at most {contactBound:F2}), preroll {preroll}";
