@@ -1,0 +1,12 @@
+roughness 0.10: PT 0.0806
+   sample / PT: walk f79 0.00 | still 0..7: 0.00 0.72 0.72 0.72 0.72 0.72 0.00 0.00 | still mean 64..255 0.35
+   walk f79   light/PT by source own 0.000 near4 0.000 footprint 0.000 (sum 0.000); share of Σω own 0.14 near4 0.74 footprint 0.13; core used 1.00, rays in set 5.7 of 5.7
+   still mean light/PT by source own 0.027 near4 0.256 footprint 0.065 (sum 0.348); share of Σω own 0.13 near4 0.74 footprint 0.13; core used 1.00, rays in set 5.7 of 5.7
+roughness 0.20: PT 0.7904
+   sample / PT: walk f79 0.47 | still 0..7: 0.47 0.45 0.49 0.51 0.56 0.54 0.61 1.07 | still mean 64..255 0.93
+   walk f79   light/PT by source own 0.219 near4 0.011 footprint 0.242 (sum 0.472); share of Σω own 0.03 near4 0.19 footprint 0.78; core used 1.00, rays in set 26.5 of 27.2
+   still mean light/PT by source own 0.093 near4 0.354 footprint 0.484 (sum 0.931); share of Σω own 0.04 near4 0.19 footprint 0.78; core used 1.00, rays in set 26.3 of 27.0
+roughness 0.25: PT 1.2705
+   sample / PT: walk f79 0.36 | still 0..7: 0.38 0.28 0.33 0.45 0.60 0.60 0.68 0.80 | still mean 64..255 0.71
+   walk f79   light/PT by source own 0.000 near4 0.140 footprint 0.218 (sum 0.358); share of Σω own 0.00 near4 0.18 footprint 0.82; core used 1.00, rays in set 27.5 of 30.3
+   still mean light/PT by source own 0.000 near4 0.329 footprint 0.386 (sum 0.715); share of Σω own 0.00 near4 0.19 footprint 0.81; core used 1.00, rays in set 26.9 of 29.4

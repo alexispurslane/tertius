@@ -269,6 +269,8 @@ The cut works in the direction the model predicts: one threshold lifts the walk 
 
 ### 8.3 Why no cut clears the bar
 
+**Corrected in section 9:** the walk's rays do not bring less light. The low walk sample below comes from one window of neighbouring draws, because noise phases 0 to 4 shift the draw index by only 0 to 4 frames. Over far-apart phases the K = 0 walk peak at 0.20 averages the still ray mean. The original text follows.
+
 K = 0 is the ceiling of any cut: every slow history is about 5 frames long. Even then the walk peak is 0.77 / 0.42, against the bar's 1.0 / 0.73. The ray sample at walk frame 79, averaged over phases 0 to 4 ([scripts/walksample.py](scripts/walksample.py), [results/walk-sample-c0.txt](results/walk-sample-c0.txt)), is:
 
 | Roughness | Walk ray sample / PT | Walk slow history / PT (K = 0) | Walk image / PT (K = 0) | Still ray mean / PT |
@@ -288,3 +290,69 @@ Yes, in two places.
 - **The accumulator's diffuse signal, `accumulate_temporal.comp` with `DiffuseLight`.** The fast history keeps the light in rgb and the retained deviation of the samples in alpha (Finch 2009). The slow history keeps the light and the length. So the pair and the fast history's error are both there, and the error is measured from the samples, not claimed.
 
 So one rule could serve both. The probes' `blended` is the more complete version of it: it measures its own noise and limits rises. For #290, a next candidate would port those two parts to the specular cut. A measured noise for the specular fast history needs a channel, because the specular fast history's alpha holds the hit distance. Even so, the cut cannot clear #290's bar until the walk's rays bring the light (section 8.3).
+
+## 9. Fourth pass: do the walk's rays bring less light?
+
+Brief: split the walk's ray deficit (0.47 / 0.38 of the path trace at walk frame 79, against 0.93 / 0.71 for the still ray mean) by ray source, check the weights and the hit's shading under motion, and separate the motion from the phase. Diagnosis only. All numbers are on main c62b19407's shaders, with diagnostic outputs added in research trees.
+
+### 9.1 Tools
+
+- [scripts/diagedit.py](scripts/diagedit.py), mode 0 to 3: the resolve writes, in place of its sample, each source's Σ ω ℓ / Σ ω (mode 1: the pixel's own ray, the four nearest blocks, the footprint, summing to the sample), each source's share of Σ ω (mode 2), or whether the core's set was used and its ray counts (mode 3). Mode 0 is main. The dump also writes the sample of still frames 0 to 7.
+- [scripts/bandedit.py](scripts/bandedit.py): the sample's mean over the band (rows 186 to 199, the path trace's peak columns ± 3 at both lamps) for every frame of a 1024-frame still ([results/band](results/band)).
+- Far-apart phases: prerolls of 0, 37, 101, 211 and 503 frames ([scripts/wide.sh](scripts/wide.sh), [scripts/widec.sh](scripts/widec.sh)).
+
+### 9.2 The split by source (phases 0 to 4)
+
+[results/split-by-source.txt](results/split-by-source.txt):
+
+| Roughness | | Own ray light / PT | Four nearest blocks | Footprint | Sum | Share of Σ ω, own / near / footprint |
+|---|---|---|---|---|---|---|
+| 0.20 | walk frame 79 | 0.219 | 0.011 | 0.242 | 0.472 | 0.03 / 0.19 / 0.78 |
+| 0.20 | still mean | 0.093 | 0.354 | 0.484 | 0.931 | 0.04 / 0.19 / 0.78 |
+| 0.25 | walk frame 79 | 0.000 | 0.140 | 0.218 | 0.358 | 0.00 / 0.18 / 0.82 |
+| 0.25 | still mean | 0.000 | 0.329 | 0.386 | 0.715 | 0.00 / 0.19 / 0.81 |
+
+The shares of Σ ω are the same under the walk and in the still, and the core's set is used everywhere (1.00), with the same ray counts (26 to 27). Only the light of the block rays differs. This table alone pointed at the block rays. The next two results show that it is noise.
+
+### 9.3 Motion does not change the rays
+
+The sample is a deterministic function of the draw index and the pose. Phase k + 1 at walk frame 79 and phase k at still frame 0 share the pose and the draw index. One frame carries the walk's motion and history, and the other carries none. Their band means are equal to all printed digits (0.2: 0.50, 0.11, 0.88, 0.70 in both series). So the rays, their weights, the core test and the hit's shading do not depend on the camera's motion or on any history at that pose:
+
+- The weights (item 2) use this frame's chosen pixels, origins and lobes. Every block traces a new ray every frame (`screen_trace_block_rays.glsl`), so no ray is reused from an earlier frame.
+- The hit's light (item 3) comes from `hitLight`, which the leaving light pass writes in the same frame from this frame's G-buffer. A lamp hit reads its glow from this frame.
+- The speed test (item 4) is therefore moot: the deficit does not scale with speed, because the sample does not depend on motion at all.
+
+### 9.4 The deficit is one window of draws
+
+At 0.20, the band's per-frame mean has a standard deviation of 0.56 of its mean over 1024 still frames, and no autocorrelation (lags 1 to 8: −0.05 to +0.04, [results/band-series-stats.txt](results/band-series-stats.txt)). Its 8-frame window means range from 0.43 to 1.60 of the long mean (10th to 90th percentile 0.76 to 1.27). The band shares a few block rays across its pixels, so its mean averages few independent draws.
+
+Noise phases 0 to 4 shift the draw index by 0 to 4 frames. So their walk frames 79 sit in one window of draws, frames 80 to 84. That window is low at 0.20: its samples average 0.47 of the path trace. The still's frames 0 to 6 continue the same window (0.45 to 0.61), and frame 7 jumps to 1.07.
+
+With far-apart phases (prerolls 0, 37, 101, 211 and 503 frames):
+
+| Roughness | Walk frame 79 sample / PT, by phase | Mean | Still ray mean / PT |
+|---|---|---|---|
+| 0.20 | 0.17, 0.30, 0.48, 0.35, 1.21 | 0.50 | 0.93 |
+| 0.25 | 0.43, 1.99, 0.77, 0.65, 0.75 | 0.92 | 0.71 |
+
+One frame's band value ranges from 0.11 to 1.99, so five frames do not pin its mean: the 0.20 mean is low and the 0.25 mean is high. The history averages over frames, and that shows the expectation better ([results/bar290-wide-phases.txt](results/bar290-wide-phases.txt)):
+
+| Variant | Walk peak / PT at 0.20, by phase | Mean | Walk peak / PT at 0.25, by phase | Mean |
+|---|---|---|---|---|
+| main, phases 0 to 4 | 0.35, 0.35, 0.33, 0.32, 0.33 | 0.34 | 0.28, 0.28, 0.28, 0.27, 0.28 | 0.28 |
+| main, far-apart phases | 0.35, 0.28, 0.24, 0.22, 0.25 | 0.27 | 0.28, 0.24, 0.22, 0.20, 0.24 | 0.24 |
+| cut K = 0, phases 0 to 4 | 0.95, 0.84, 0.82, 0.84, 0.77 | 0.84 | 0.59, 0.53, 0.49, 0.51, 0.42 | 0.51 |
+| cut K = 0, far-apart phases | 0.95, 0.97, 0.94, 0.77, 1.04 | 0.93 | 0.59, 0.68, 0.49, 0.58, 0.69 | 0.61 |
+| cut K = 2, far-apart phases | 0.54, 0.44, 0.40, 0.37, 0.35 | 0.42 | (see the results file) | |
+
+Over far-apart phases, the K = 0 ceiling averages 0.93 at 0.20, which equals the still ray mean. At 0.25 it averages 0.61 of the path trace, against the still ray mean's 0.71 and the still image's lower composite share there. So the walk's rays bring their full light on average, and section 8.3's claim was wrong.
+
+### 9.5 Cause and proposal
+
+Cause: there is no fault in the rays under motion. The walk measure reads one frame's history at a pose where the streak moves. A short history there averages a few draws of a noisy estimate, and a long one lags. Phases 0 to 4 shift the draw index by one frame each, so they sample one window of draws, not five independent ones. That window is low at 0.20.
+
+Proposal (no build yet):
+
+1. **Measure first.** Run the walk measures of #290 over phases whose draw offsets lie far apart, such as prerolls of 0, 37, 101, 211 and 503 frames. State the walk peak bar against the still ray mean, as a mean over the phases with an allowance for the noise of a short history. "Worst of five phases ≥ 1.0 of the path trace" cannot hold for any history short enough to follow the streak. At 0.20 one frame's band mean has a relative standard deviation of 0.56, so a 5-frame mean has about 0.25, and the worst of five such means is near 0.7 of the expectation. Predicted effect: main reads 0.27 / 0.24 mean, the K = 0 ceiling 0.93 / 0.61, and the bar becomes reachable.
+2. **Then the cut.** Port the probes' `blended` rule (section 8.4). Its measured noise and rise limit should keep the shards that K = 2 broke. Predicted: a walk peak mean between K = 2's 0.42 and K = 0's 0.93 at 0.20, with the lag glow between 9.1 and 4.4.
+3. **Check the other gates' phases.** The same phases 0 to 4 feed the other walk gates (mottle, shards, edges, foot grain). Those average many pixels, so they suffer less, but their "worst of five phases" is one window of draws as well.
