@@ -1,0 +1,87 @@
+diff --git a/src/Tertius.Rendering/Scene/GpuTypes.cs b/src/Tertius.Rendering/Scene/GpuTypes.cs
+index 48d9a4133..d810a1eb4 100644
+--- a/src/Tertius.Rendering/Scene/GpuTypes.cs
++++ b/src/Tertius.Rendering/Scene/GpuTypes.cs
+@@ -942,6 +942,9 @@ internal struct AccumulatePushConstants
+     /// </summary>
+     public float SpreadSigmas;
+ 
++    /// <summary>Research (#311): P311_CENTRE, 0 the frame's centre, 1 the fast history's, 2 that and the pull ramp.</summary>
++    public float ResearchCentre;
++
+     public static AccumulatePushConstants Of(SignalParameters parameters, bool reset, long drawIndex) =>
+         new()
+         {
+@@ -961,7 +964,11 @@ internal struct AccumulatePushConstants
+                 NarrowBox or SpreadBox => 0,
+                 null => throw new ArgumentException("A signal's parameters need confidence rules.", nameof(parameters)),
+             },
+-            SpreadSigmas = parameters.Confidence is SpreadBox { SpreadSigmas: var spread } ? spread : 0,
++            // Research (#311): P311_SPREAD overrides the spread box's width for the sweep.
++            SpreadSigmas = parameters.Confidence is SpreadBox { SpreadSigmas: var spread }
++                ? float.Parse(Environment.GetEnvironmentVariable("P311_SPREAD") ?? spread.ToString(System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture)
++                : 0,
++            ResearchCentre = float.Parse(Environment.GetEnvironmentVariable("P311_CENTRE") ?? "0", System.Globalization.CultureInfo.InvariantCulture),
+         };
+ }
+ 
+diff --git a/src/Tertius.Rendering/Shaders/accumulate.glsl b/src/Tertius.Rendering/Shaders/accumulate.glsl
+index 017c1d69e..6e9aa9d59 100644
+--- a/src/Tertius.Rendering/Shaders/accumulate.glsl
++++ b/src/Tertius.Rendering/Shaders/accumulate.glsl
+@@ -67,6 +67,7 @@ layout(push_constant, std430) uniform AccumulatePush
+     float retainedSigmas;  // the clamp box's least half width in retained deviations, 0 for the narrow box
+     uint drawIndex;      // the draw's index since the last reset modulo 2^32: the blue-noise frame of the fix's turned squares
+     float spreadSigmas;  // the spread box's half width in standard deviations of the filtered sample, 0 for the other rules
++    float researchCentre;  // research (#311): 0 the frame's centre, 1 the fast history's, 2 that and the pull ramp
+ } parameters;
+ 
+ // SignalLight.
+diff --git a/src/Tertius.Rendering/Shaders/accumulate_temporal.comp b/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
+index a4971ea78..31dc2e3e3 100644
+--- a/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
++++ b/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
+@@ -627,20 +627,37 @@ void main()
+                 // history to four fifths of its length.
+                 float misregistration = abs(dot(frame.renderParams.yz, filtered.gradient));
+                 float halfWidth = parameters.spreadSigmas * deviations + misregistration;
+-                vec3 clamped = clamp(slow.rgb, filtered.light - halfWidth, filtered.light + halfWidth);
++                // Research (#311): P311_CENTRE 1 or 2 centres the box on the fast history after this frame's sample (the
++                // value that step 2 stores), not on this frame's filtered sample; 2 also raises the pull from ClampPull
++                // at R = spreadSigmas to 1 at R = 4.
++                vec3 centre = filtered.light;
++                if (parameters.researchCentre > 0.5)
++                {
++                    float centreLength = min(historyLength + 1.0, fastCapOf(cap));
++                    centre = centreLength <= 1.0 ? sampled : fast + (sampled - fast) / centreLength;
++                }
++                vec3 clamped = clamp(slow.rgb, centre - halfWidth, centre + halfWidth);
+                 float move = luminance(abs(slow.rgb - clamped))
+-                    / max(max(luminance(filtered.light), NoiseFloorSpreads * deviations), LeastLuminance);
++                    / max(max(luminance(centre), NoiseFloorSpreads * deviations), LeastLuminance);
++                float pull = ClampPull;
++                if (parameters.researchCentre > 1.5)
++                {
++                    float significance = luminance(abs(slow.rgb - centre)) / max(deviations, 1e-30);
++                    pull = mix(ClampPull, 1.0,
++                        clamp((significance - parameters.spreadSigmas) / (4.0 - parameters.spreadSigmas), 0.0, 1.0));
++                }
+ #ifdef TERTIUS_ACCUMULATION_TRACE
+                 // Layers 5 to 7: the history before the clamp, the box's centre and the lag, the box's half width and
+                 // the length before the anti-lag.
+-                storeTrace(pixel, 5, vec4(slow.rgb, 1.0));
+-                storeTrace(pixel, 6, vec4(filtered.light, move));
+-                storeTrace(pixel, 7, vec4(vec3(halfWidth), historyLength));
++                storeTrace(pixel, 5, vec4(slow.rgb, hitHold ? 2.0 : 1.0));
++                storeTrace(pixel, 6, vec4(centre, move));
++                // Research (#311): the half width, the claimed spread and the noise history apart.
++                storeTrace(pixel, 7, vec4(halfWidth, filtered.spread, noise.r, historyLength));
+ #endif
+                 // As under the narrow box, the anti-lag shortens a history to the fast cap at most.
+                 historyLength = max(min(historyLength, fastCapOf(cap)),
+                     historyLength * (1.0 - min(1.0, move / parameters.antiLagShare)));
+-                slow.rgb = mix(slow.rgb, clamped, hitHold ? 1.0 : ClampPull);
++                slow.rgb = mix(slow.rgb, clamped, hitHold ? 1.0 : pull);
+             }
+         }
+     }
