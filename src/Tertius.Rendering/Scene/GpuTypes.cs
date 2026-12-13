@@ -629,8 +629,7 @@ internal struct GpuFrameConstants
 
     /// <summary>
     /// x: 1 / map size; y: normal offset in texels, written in every frame for the cascades and the tiles; z: constant
-    /// depth bias; w: the slope-scaled bias that the cascades' one-sided casters take in their vertex stage
-    /// (shadow_caster.glsl).
+    /// depth bias; w: unused.
     /// </summary>
     public Vector4 ShadowParams;
 

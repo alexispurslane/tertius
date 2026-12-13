@@ -21,18 +21,6 @@ internal enum VertexInput
     /// <see cref="GpuVertex"/> stride: the depth-only passes of cutout casters, which test the base color's alpha.
     /// </summary>
     PositionAndTexCoord,
-
-    /// <summary>
-    /// <see cref="GpuVertex.Position"/> at location 0 and <see cref="GpuVertex.Normal"/> at location 1, with the
-    /// <see cref="GpuVertex"/> stride: the cascades' casters of one-sided materials, whose bias follows the normal.
-    /// </summary>
-    PositionAndNormal,
-
-    /// <summary>
-    /// <see cref="PositionAndNormal"/> and <see cref="GpuVertex.TexCoord"/> at location 3: the cascades' cutout casters
-    /// of one-sided materials.
-    /// </summary>
-    PositionNormalAndTexCoord,
 }
 
 /// <summary>How a pipeline blends its output into one color attachment. No case carries a field, so it is an enum.</summary>
@@ -332,9 +320,6 @@ internal sealed record GraphicsPipelineDesc
         // The texture coordinate follows the position, so the first two descriptions are the two that the cutout casters read.
         if (VertexInput == VertexInput.PositionAndTexCoord)
             attributes[1] = attributes[3];
-        // The normal follows the position, so only the texture coordinate moves to the third description.
-        if (VertexInput == VertexInput.PositionNormalAndTexCoord)
-            attributes[2] = attributes[3];
         // Declaring only what the vertex shader reads keeps validation from reporting unconsumed attributes.
         bool hasVertices = VertexInput != VertexInput.None;
         return new PipelineVertexInputStateCreateInfo
@@ -347,8 +332,6 @@ internal sealed record GraphicsPipelineDesc
                 VertexInput.Mesh => 5u,
                 VertexInput.PositionOnly => 1u,
                 VertexInput.PositionAndTexCoord => 2u,
-                VertexInput.PositionAndNormal => 2u,
-                VertexInput.PositionNormalAndTexCoord => 3u,
                 VertexInput.None => 0u,
             },
             PVertexAttributeDescriptions = hasVertices ? attributes : null,

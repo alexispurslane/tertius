@@ -381,12 +381,7 @@ public sealed class CutoutRenderTests
             PreparedScene scene = renderer.LastScene;
             TheCardDrawsInTheCutoutRun(
                 scene,
-                [
-                    .. scene
-                        .ShadowCommands.Take(ShadowCascades.Count)
-                        .Where(runs => runs.Count > 0)
-                        .Select(runs => runs.OneSided),
-                ]
+                [.. scene.ShadowCommands.Take(ShadowCascades.Count).Where(runs => runs.Count > 0)]
             );
         }
         finally
