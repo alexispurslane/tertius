@@ -800,7 +800,10 @@ public sealed class ScreenProbeRenderTests
                 scene.Time += FrameHistoryTesting.FilmStep;
                 renderer.Render(scene, 1f);
             }
-            (float light, float grain) = GrainOffTheEdgesOf(luminance, GrainEdgesOf(LuminanceImage(renderer.ReadHdr())));
+            (float light, float grain) = GrainOffTheEdgesOf(
+                luminance,
+                GrainEdgesOf(LuminanceImage(renderer.ReadHdr()))
+            );
             light.Should().BeGreaterThan(0.01f, "the floor reflects the panel's light");
             TestReport.Write($"grain off the edges {grain:F5} at roughness 0.38");
             grain.Should().BeLessThan(0.02f, "the reflection holds no grain of rays off its edges");

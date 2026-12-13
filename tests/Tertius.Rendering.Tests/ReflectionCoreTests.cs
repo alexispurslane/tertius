@@ -165,7 +165,9 @@ public sealed class ReflectionCoreTests(ITestOutputHelper output)
                     $"roughness {(index < steps * steps ? 0.1 : 0.2):F1}, numbers ({angle:F4}, {radial:F4}): turn {turn:F4}, radius {radius:F4} of {Math.Sqrt(radial):F4}";
                 output.WriteLine(line);
                 turnError.Should().BeLessThan(1e-3, $"the angle number is the draw's angle ({line})");
-                ((double)radius).Should().BeApproximately(Math.Sqrt(radial), 1e-3, $"the radial number is the draw's radius ({line})");
+                ((double)radius)
+                    .Should()
+                    .BeApproximately(Math.Sqrt(radial), 1e-3, $"the radial number is the draw's radius ({line})");
             }
         }
         finally

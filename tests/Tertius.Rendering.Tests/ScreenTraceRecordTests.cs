@@ -92,16 +92,22 @@ public sealed class ScreenTraceRecordTests
         Vector3 drawView =
             viewCosine >= CoreViewCosine
                 ? view
-                : (float)Math.Sqrt(1 - CoreViewCosine * CoreViewCosine) * Vector3.Normalize(view - (float)viewCosine * normal)
+                : (float)Math.Sqrt(1 - CoreViewCosine * CoreViewCosine)
+                    * Vector3.Normalize(view - (float)viewCosine * normal)
                     + (float)CoreViewCosine * normal;
         double cosine = Math.Max(Vector3.Dot(normal, drawView), 1e-4);
-        Vector3 half = Vector3.Normalize(view + direction);
+        var half = Vector3.Normalize(view + direction);
         double stretchedCosine = cosine / Math.Sqrt(alphaSquared * (1 - cosine * cosine) + cosine * cosine);
         double capSine = CoreTanSquared / (alphaSquared + CoreTanSquared);
         double share = 2 * stretchedCosine * capSine / (1 + stretchedCosine);
         return lobe.Distribution(Vector3.Dot(normal, half))
             * Math.Max(Vector3.Dot(drawView, half), 0)
-            / (2 * (cosine + Math.Sqrt(alphaSquared + (1 - alphaSquared) * cosine * cosine)) * share * Vector3.Dot(view, half));
+            / (
+                2
+                * (cosine + Math.Sqrt(alphaSquared + (1 - alphaSquared) * cosine * cosine))
+                * share
+                * Vector3.Dot(view, half)
+            );
     }
 
     /// <summary>The core's tan²θc (θc = 7.2°) and the least view cosine that the core's draw takes, as reflection_core.glsl has them.</summary>

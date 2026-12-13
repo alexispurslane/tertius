@@ -193,7 +193,13 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
                     );
             }
             foreach (int frame in measured)
-                Settle(renderer: renderer, scene: scene, frame: frame, frames: frames, readsReflection: readsReflection);
+                Settle(
+                    renderer: renderer,
+                    scene: scene,
+                    frame: frame,
+                    frames: frames,
+                    readsReflection: readsReflection
+                );
             return frames;
         }
         finally
@@ -208,7 +214,13 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     /// <see cref="TruthFrom"/> on, and with <paramref name="readsReflection"/> the reflection's slow history and the
     /// mean of its samples, the truth.
     /// </summary>
-    private static void Settle(VulkanRenderer renderer, RenderSnapshot scene, int frame, WalkFrames frames, bool readsReflection)
+    private static void Settle(
+        VulkanRenderer renderer,
+        RenderSnapshot scene,
+        int frame,
+        WalkFrames frames,
+        bool readsReflection
+    )
     {
         float[,] truth = new float[Height, Width];
         float[,] settledMean = new float[Height, Width];
@@ -773,8 +785,12 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     {
         WalkFrames frames = Walk(roughness255 / 255f, readsReflection: false);
         float grain = MeasuredFrames.Average(frame => FootGrainOf(frames, frame));
-        TestReport.Write($"doorway foot grain {grain:F4} at roughness {roughness255 / 255f:F2}; lock {FootGrainLock:F4}");
-        output.WriteLine($"doorway foot grain {grain:F4} at roughness {roughness255 / 255f:F2}, lock {FootGrainLock:F4}");
+        TestReport.Write(
+            $"doorway foot grain {grain:F4} at roughness {roughness255 / 255f:F2}; lock {FootGrainLock:F4}"
+        );
+        output.WriteLine(
+            $"doorway foot grain {grain:F4} at roughness {roughness255 / 255f:F2}, lock {FootGrainLock:F4}"
+        );
         grain.Should().BeLessThanOrEqualTo(FootGrainLock, $"#281's doorway foot grained {FootGrainLock:F4} at 0.2");
     }
 
@@ -831,30 +847,30 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
 
     /// <summary>The screen column of the floor point below the doorway's foot at <paramref name="x"/> m across, at <paramref name="frame"/>.</summary>
     private static int DoorwayColumn(float x, int frame) =>
-        (int)MathF.Round(
-            Gpu.Project(
+        (int)
+            MathF.Round(
+                Gpu.Project(
                     point: DoorFoot + new Vector3(x, 0, 0) - EyeAt(frame),
                     cameraRotation: WalkerLook,
                     width: Width,
                     height: Height
-                )
-                .X
-        );
+                ).X
+            );
 
     /// <summary>
     /// The screen column of a lamp's reflection at <paramref name="frame"/>: the mirror image of the lamp's front face's
     /// middle, <paramref name="x"/> m across.
     /// </summary>
     private static int LampColumn(float x, int frame) =>
-        (int)MathF.Round(
-            Gpu.Project(
+        (int)
+            MathF.Round(
+                Gpu.Project(
                     point: DoorFoot + new Vector3(x, -0.075f, 0.075f) - EyeAt(frame),
                     cameraRotation: WalkerLook,
                     width: Width,
                     height: Height
-                )
-                .X
-        );
+                ).X
+            );
 
     /// <summary>
     /// Whether column <paramref name="x"/> at <paramref name="frame"/> lies on the doorway's reflection and its side edges,
