@@ -136,6 +136,36 @@ class BoardSyncTests(unittest.TestCase):
             (items[1]["url"], "Done"),
         ])
 
+    def test_a_reopened_issue_whose_pull_requests_merged_leaves_done(self):
+        # #321: #235 was reopened after its merged #313 was reverted, and the audit planned it from In Progress to Done.
+        items = [issue(9, status="In Progress"), issue(10, status="Done"), issue(11, status="Done", state="MERGED")]
+        items[2]["type"] = "PullRequest"
+        items[2]["url"] = "https://github.com/alexispurslane/tertius/pull/11"
+        closes = [{"number": n, "url": items[n - 9]["url"]} for n in (9, 10)]
+        prs = [{"number": 11, "state": "MERGED", "isDraft": False, "url": items[2]["url"], "closingIssuesReferences": closes}]
+
+        changes = board_sync.plan(items, prs)
+
+        self.assertEqual([(change["url"], change["to"]) for change in changes], [(items[1]["url"], "Todo")])
+
+    def test_an_issue_whose_pull_request_just_merged_keeps_its_column_until_github_closes_it(self):
+        # Review of #322: the audit runs right after a merge, before GitHub closes the issue, and moved it back to Todo.
+        items = [issue(5, status="In Review")]
+        prs = [{"number": 6, "state": "MERGED", "isDraft": False, "url": "https://github.com/alexispurslane/tertius/pull/6", "closingIssuesReferences": [{"number": 5, "url": items[0]["url"]}]}]
+
+        self.assertEqual(board_sync.plan(items, prs), [])
+
+    def test_a_reopened_issue_whose_newest_pull_request_closed_unmerged_returns_to_todo(self):
+        # Review of #322: the earlier merged pull request decided, so the newer closed one never sent the issue to Todo.
+        items = [issue(7, status="In Progress")]
+        closes = [{"number": 7, "url": items[0]["url"]}]
+        merged = {"number": 1, "state": "MERGED", "isDraft": False, "url": "https://github.com/alexispurslane/tertius/pull/1", "closingIssuesReferences": closes}
+        closed = {"number": 2, "state": "CLOSED", "isDraft": True, "url": "https://github.com/alexispurslane/tertius/pull/2", "closingIssuesReferences": closes}
+
+        changes = board_sync.plan(items, [closed, merged])
+
+        self.assertEqual([(change["url"], change["to"]) for change in changes], [(items[0]["url"], "Todo")])
+
     def test_a_closed_unmerged_pull_request_is_done_and_its_open_issue_returns_to_todo(self):
         # #317: once the audit read the whole board, it planned the closed drafts #207, #211 and #233 from Done back to
         # Todo, because the items from gh carried a state only for issues.
