@@ -152,8 +152,8 @@ public sealed class ContactOcclusionJunctionRenderTests
                 renderer.Render(scene, 1f);
                 float[] next = renderer.ReadHdr();
                 for (int i = 0; i < change.Length; i++)
-                    for (int channel = 0; channel < 3; channel++)
-                        change[i] += MathF.Abs(next[4 * i + channel] - last[4 * i + channel]) / ChangeFrames;
+                for (int channel = 0; channel < 3; channel++)
+                    change[i] += MathF.Abs(next[4 * i + channel] - last[4 * i + channel]) / ChangeFrames;
                 last = next;
             }
             return new(hdr, hitLight, change);
@@ -295,16 +295,16 @@ public sealed class ContactOcclusionJunctionRenderTests
     private static IEnumerable<int> CornerPixels()
     {
         for (float x = 0.05f; x <= 0.3f; x += 0.05f)
-            for (float z = 0.05f; z <= 0.3f; z += 0.05f)
-            {
-                Vector2 pixel = Gpu.Project(
-                    point: new(WallFace - x, FloorTop, EndFace + z),
-                    cameraRotation: Look,
-                    width: Width,
-                    height: Height
-                );
-                yield return (int)pixel.Y * Width + (int)pixel.X;
-            }
+        for (float z = 0.05f; z <= 0.3f; z += 0.05f)
+        {
+            Vector2 pixel = Gpu.Project(
+                point: new(WallFace - x, FloorTop, EndFace + z),
+                cameraRotation: Look,
+                width: Width,
+                height: Height
+            );
+            yield return (int)pixel.Y * Width + (int)pixel.X;
+        }
     }
 
     /// <summary>
