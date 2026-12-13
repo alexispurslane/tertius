@@ -965,6 +965,52 @@ stratifies. The inputs would come from the resolve's own sums split by the draw'
 between the sub-means of the own ray, the four nearest blocks and the footprint. Through the box's half width it could
 move the 0.1 and 0.2 walk edges, the door lag, the held lag, the trails and the 0.2 mottle. Not built.
 
+## 19. The glow at roughness 0.1 against the path trace
+
+The 0.1 walk video showed a broad soft glow on the floor around the lamps and the doorway on D2 with b3, and none on
+main. The pose is roughness 0.1, noise phase 2, walk frame 79, on the production tree of #281 (5aa68b372 plus D2 and
+b3 everywhere, before its first commit) and on main 5aa68b372, whose engine is cd27886c2's. The path trace is #247's
+tracer (`pt268/pt`, 16384 rays per pixel) on the branch's scene dump of the same pose.
+
+![main, branch, path trace](media/glow-r26-p2-f079-main-head-pt.png)
+
+All three panels take one frozen exposure: scene radiance × 0.5328 (−0.91 stops), then y = x / (1 + x) and gamma 1/2.2.
+
+![glow profiles](media/glow-profile-r26-p2-f079.png)
+
+The mean luminance of rows 240 to 279 beside the doorway's reflection (columns 264 to 373), by the distance from its
+edge, both sides averaged:
+
+| Roughness | Image | 3 to 10 px | 10 to 30 px | 30 to 60 px | 60 to 100 px | 100 to 150 px |
+|---|---|---|---|---|---|---|
+| 0.1 | main | 0.11281 | 0.00112 | 0 | 0 | 0 |
+| 0.1 | branch | 0.12014 | 0.00501 | 0.00214 | 0.00052 | 0.00010 |
+| 0.1 | branch, no probe tail below 0.15 | 0.11514 | 0.00062 | 0 | 0 | 0 |
+| 0.1 | branch, tail read from the cells around the core | 0.12053 | 0.00529 | 0.00230 | 0.00059 | 0.00013 |
+| 0.1 | path trace | 0.07816 | 0.00545 | 0.00092 | 0.00031 | 0.00007 |
+| 0.2 | main | 0.66532 | 0.34892 | 0.15711 | 0.03773 | 0.00707 |
+| 0.2 | branch | 0.46570 | 0.08795 | 0.02842 | 0.00687 | 0.00129 |
+| 0.2 | path trace | 0.41637 | 0.06493 | 0.01171 | 0.00380 | 0.00098 |
+
+The doorway's reflection itself reads 2.78 at 0.1 and 2.45 at 0.2.
+
+- The branch's glow has the path trace's width: both fall to the noise at the same columns. Main draws no tail at all.
+- At 30 to 100 px it is 1.5 to 3 times the path trace's light, at most 0.1 % of the reflection's level.
+- The cause is the probes' tail. c is 0.9933 at 0.1, so 0.67 % of the reflection is the probes' read. Below roughness
+  0.447 the probes' read of the whole lobe and of the core are the same cells' read around the dominant direction, so
+  the tail repeats the core's light, spread over the 14° cells. With no tail below 0.15 the glow goes. A tail read
+  from the cells around the core, with the core's directions weighted out, is 5 to 30 % brighter, because those cells
+  also see the wide doorway.
+- The path trace also draws a streak below each lamp (peak 0.08 at rows 186 to 199), which both main and the branch
+  miss (0.005 to 0.008). That is outside #281.
+
+The orchestrator kept the tail (2026-12-13) and amended #281 criterion 2: the glow is no wider than the path trace's,
+and up to 3 times its brightness 30 to 100 px from the doorway's reflected edge, at most 0.1 % of that reflection's
+level. The PR's gate report takes the still and the profile again on its head.
+
+`scripts/glow/` holds the dumps (`dumps.sh`, `r51.sh`), the still (`still.py`), the table (`prof3.py`) and the chart
+(`chart.py`, run with a Python that has numpy and matplotlib).
+
 ## Test classes
 
 On 24d51c716, `scripts/classes.sh` ran GlossyFloorRenderTests, RoughReflectionEdgeTests, ScreenProbeRenderTests,

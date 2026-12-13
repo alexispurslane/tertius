@@ -1,0 +1,4 @@
+export P268_PREROLL=2
+P268_SCENE=0 bash /tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-79bae27f-e9dde9ea07f5a464/5369ec58-fe9a-43ba-b4b7-9915865e9603/scratchpad/pt268/dump.sh /home/alexis/.t3/worktrees/tertius/g281-m /tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-61cd857c-3c0c51334e9d7f0e/745dd4c8-3753-4cfc-98c6-bb454a292850/scratchpad/glow/main 26 79 8
+P268_SCENE=1 bash /tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-79bae27f-e9dde9ea07f5a464/5369ec58-fe9a-43ba-b4b7-9915865e9603/scratchpad/pt268/dump.sh /home/alexis/.t3/worktrees/tertius/g281-head /tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-61cd857c-3c0c51334e9d7f0e/745dd4c8-3753-4cfc-98c6-bb454a292850/scratchpad/glow/head 26 79 8
+echo dumps done > /tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-61cd857c-3c0c51334e9d7f0e/745dd4c8-3753-4cfc-98c6-bb454a292850/scratchpad/glow/done.txt
