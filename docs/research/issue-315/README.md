@@ -41,3 +41,21 @@ Floor rows 0.6 to 1, frames 20 to 179, 58eee5bde against #292 (1b6a83776). The d
 ![Top: the kept share, averaged over the walk, dark where it is low. Bottom: #292's extra grain, red where #292 is grainier](pictures/kept-share-over-grain-difference.png)
 
 The map is averaged over a moving camera, so both pictures are blurred. The kept share falls most around the character, whose probes face every way, and in streaks where the floor meets other planes.
+
+## The flicker's stage
+
+Main a5278e5ef with one stage at a time put back to 58eee5bde. The harmonics pass and the filter changed only in #292, so they are 58eee5bde's files. The trace and the integration also changed in #296, so their variants reverse only #292's change to them (`git diff 58eee5bde 91d734bb1` for that file), and keep the pre-exposed light. Boarding floor, rows 0.6 to 1, frames 20 to 179. The raw output is in [results/stage-bisection.txt](results/stage-bisection.txt).
+
+| Tree | Grain | Flicker |
+|---|---:|---:|
+| 58eee5bde, before #292 | 0.625 | 2.297 |
+| Main a5278e5ef | 0.641 | 2.398 |
+| Main with 58eee5bde's trace | 0.639 | 2.434 |
+| Main with 58eee5bde's harmonics | 0.638 | 2.318 |
+| Main with 58eee5bde's filter | 0.640 | 2.385 |
+| Main with 58eee5bde's integration | 0.639 | 2.510 |
+
+- **Flicker: the harmonics pass.** Without its known share, the flicker falls to within 0.021 of 58eee5bde's. The other stages leave it or raise it. #292's own bisection found the same (2.414 against 2.405).
+- **Grain: no single stage.** Each variant leaves the grain within 0.003 of main's. In #292's bisection, the grain came back only when the trace traced every ray below the plane and the reads counted every probe in full.
+
+So one stage holds the flicker, and the same mechanism holds the grain: the harmonics pass divides each cell's sum by the known weight. Where few samples know a cell, the estimate rests on few rays. Which neighbors know the cell changes from frame to frame, because the probes move to new places every frame. Few samples give the grain, and the change from frame to frame gives the flicker. The time-averaged kept share hides those dips, which is why the flicker showed no trend in the deciles above.
