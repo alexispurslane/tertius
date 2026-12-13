@@ -765,10 +765,9 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     /// did at roughness 0.2 (#300, expected 2): the root mean square of the walked light less its 5 × 5 mean over the
     /// band, as a share of the reflection's full light above the fade (the plateau, <see cref="FootBandOf"/>). The bound
     /// <paramref name="foot"/>, <see cref="FootGrainLock20"/> and its neighbors, is a lock against regression at each
-    /// roughness, not a claim that the grain is gone. At roughness 0.25
-    /// the foot's fine grain is still a visible fault where main's probes show a smooth fan, and the footprint's ray
-    /// count (FootprintBlocks in screen_trace_resolve.comp) decides how far the resolve reduces it. The plain walk videos
-    /// at 0.2 and 0.25 stay part of the check (#281's research record on branch research-281-D2, docs/research/issue-281/design-d2).
+    /// roughness, not a claim that the grain is gone. The footprint's ray count (FootprintBlocks in
+    /// screen_trace_resolve.comp) decides how far the resolve reduces it. The plain walk videos at 0.2 and 0.25 stay part
+    /// of the check (#281's research record on branch research-281-D2, docs/research/issue-281/design-d2).
     ///
     /// The path trace's own fade gives 0.4 of main 1b6a83776's reading, so the reading is grain, not the picture. The
     /// test first divided by the band's own mean light, and a foot brighter than the path trace's then read as less
