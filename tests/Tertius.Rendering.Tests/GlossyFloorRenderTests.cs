@@ -762,7 +762,7 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
     /// D's band was 15 % brighter than the path trace's and main's 11 % darker, and the test read D's foot as main's,
     /// where the eye and the path trace see D's foot twice as grainy. Its bound was main's at e0cf1a686, which main
     /// 1b6a83776 exceeded. A reading against the settled mean of the pose missed grain that a long history keeps into the
-    /// settled frames. <paramref name="main"/> is main 1b6a83776's grain, the largest of its three noise phases.
+    /// settled frames. <paramref name="main"/> is main 7528ef7e9's grain, the largest of its three noise phases.
     /// </summary>
     [Theory]
     [InlineData(51, MainFootGrain20)]
@@ -810,12 +810,13 @@ public sealed partial class GlossyFloorRenderTests(ITestOutputHelper output)
     private const float MainDoorEdgeLag20 = 0.4068f;
 
     /// <summary>
-    /// Main 1b6a83776's foot grain (<see cref="FootGrainOf"/>) at roughness 0.2, 0.25 and 0.3: the largest of its three
-    /// noise phases.
+    /// Main 7528ef7e9's foot grain (<see cref="FootGrainOf"/>) at roughness 0.2, 0.25 and 0.3: the largest of its three
+    /// noise phases, rounded up to the report's fourth place. #300's history cut it at 0.2 from main 1b6a83776's 0.0134.
+    /// At 0.25 and 0.3 main's probes alone give the reflection, with no rays, and read 0.0007.
     /// </summary>
-    private const float MainFootGrain20 = 0.0134f,
-        MainFootGrain25 = 0.0007f,
-        MainFootGrain30 = 0.0007f;
+    private const float MainFootGrain20 = 0.0078f,
+        MainFootGrain25 = 0.0008f,
+        MainFootGrain30 = 0.0008f;
 
     /// <summary>How many pixels beyond each side edge of the doorway's reflection the door's columns reach.</summary>
     private const int DoorMargin = 15;
