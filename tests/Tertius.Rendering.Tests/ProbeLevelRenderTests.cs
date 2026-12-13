@@ -258,7 +258,11 @@ public sealed partial class ProbeLevelRenderTests
     /// opposite sides, as the orbit cabin's ceiling takes it from its port and starboard windows.
     /// <paramref name="walls"/> replaces the white of the room's walls, floor and ceiling.
     /// </summary>
-    private static RenderSnapshot RoomWithAnOpening(VulkanRenderer renderer, bool both = false, MaterialDesc? walls = null)
+    private static RenderSnapshot RoomWithAnOpening(
+        VulkanRenderer renderer,
+        bool both = false,
+        MaterialDesc? walls = null
+    )
     {
         MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
         MaterialId white = renderer.CreateMaterial(walls ?? White);

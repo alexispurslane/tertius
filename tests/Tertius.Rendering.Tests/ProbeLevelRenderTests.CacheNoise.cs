@@ -15,7 +15,11 @@ public sealed partial class ProbeLevelRenderTests
     /// <summary>
     /// The gray of the walls, floor and ceiling in these tests: an albedo of 0.5, so the bounces die out.
     /// </summary>
-    private static readonly MaterialDesc Gray = new(BaseColor: new(value: 0.5f) { W = 1 }, Roughness: 1, Reflectance: 0);
+    private static readonly MaterialDesc Gray = new(
+        BaseColor: new(value: 0.5f) { W = 1 },
+        Roughness: 1,
+        Reflectance: 0
+    );
 
     /// <summary>
     /// With the light steady, the ceiling's cells change little from update to update: the spread of each cell's light
@@ -41,10 +45,7 @@ public sealed partial class ProbeLevelRenderTests
             }
             double[] spreads =
             [
-                .. lights
-                    .Values.Where(l => l.Count == SteadyReads && l.Average() > 0)
-                    .Select(SpreadShare)
-                    .Order(),
+                .. lights.Values.Where(l => l.Count == SteadyReads && l.Average() > 0).Select(SpreadShare).Order(),
             ];
             spreads.Should().NotBeEmpty("the probes on the ceiling keep its cache cells alive");
             return spreads[spreads.Length / 2];
@@ -83,7 +84,11 @@ public sealed partial class ProbeLevelRenderTests
         });
         int dark = Array.FindIndex(after, share => share < 0.02);
         dark.Should()
-            .BeInRange(0, CellFramesToDarken, $"the ceiling's cells fell to {after.Min():P2} of their open level at the least");
+            .BeInRange(
+                0,
+                CellFramesToDarken,
+                $"the ceiling's cells fell to {after.Min():P2} of their open level at the least"
+            );
     }
 
     /// <summary>
@@ -100,7 +105,7 @@ public sealed partial class ProbeLevelRenderTests
     [Fact]
     public void WhenTheOpeningOpensTheCeilingsCacheCellsBrightenWithinAFewFrames()
     {
-        double[] after = WithRenderer<double[]>(renderer =>
+        double[] after = WithRenderer(renderer =>
         {
             RenderSnapshot scene = RoomWithAnOpening(renderer: renderer, walls: Gray);
             RenderInstance slab = ClosingSlab(renderer);
