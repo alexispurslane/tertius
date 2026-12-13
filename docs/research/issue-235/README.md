@@ -1,6 +1,6 @@
 # #235: star light inside a closed box
 
-All measurements ran on aleph (RX 9060 XT, RADV) on 2026-12-12. "Main" is 5b8c739aa. "Fix" is the branch `issue-235-closed-box-star-leak`.
+All measurements ran on aleph (RX 9060 XT, RADV) on 2026-12-12. "Main" is 5b8c739aa. "Fix" is the branch `issue-235-closed-box-star-leak` at 3db612e03.
 
 ## Cause
 
@@ -8,15 +8,21 @@ The cascades drew their casters with a slope-scaled depth bias of 2.5. That bias
 
 ## Change
 
-The cascades take no slope-scaled bias. Their lookup moves along the geometric normal by 3 texels times sin(angle to the light), `ShadowBias.CascadeNormalOffsetTexels`. A lookup h above its receiver's plane clears the plane's taps d texels away when h ≥ d sin(angle to the light). So the offset covers the receiver's own slope out to 3 texels from the lookup. The filter reaches 2.5 texels along a texel axis and 3.54 texels to a corner tap.
+In the cascades, the slope-scaled bias now goes only on faces that the light can fall on. The casters of a one-sided material take the bias in the vertex stage (`src/Tertius.Rendering/Shaders/shadow_caster.glsl`). A vertex whose normal faces the light moves away from it by `ShadowBias.SlopeBias` times the depth change per texel of a plane with that normal. A vertex whose normal faces away keeps its depth. The map keeps the nearer of a closed caster's near face, moved back, and its far face, unmoved. So the bias can never move a caster past its own far side.
 
-| Cascade normal offset | Result |
-|---|---|
-| 2.5 texels | Acne on lit ground under a sun whose slope runs at 45° to the texel grid (`LitGroundHasNoAcne`) |
-| 3 texels | Every Rendering test passes, except the two reference images below |
-| 3.54 texels | The shadow's edge steps by 0.241 m where the first two cascades meet, against a bound of 0.216 m (`TheEdgeOfAShadowDoesNotStepWhereTwoCascadesMeet`) |
+The casters of a two-sided material keep the rasterizer's slope-scaled bias on both faces, because the light falls on both. The tiles of the local lights still give the bias to every face. The normal offset stays at main's 1 texel, so a lookup does not move and the edges of the shadows stay where main puts them.
 
-The tiles keep their slope-scaled bias of 2.5 and their offset of 1 texel. With no slope-scaled bias and an offset of 3 texels, `ALitFloorUnderASpotLightHasNoAcne` (4 cases) and `AShadowMeetsTheBaseOfAThinCasterOnTheFloor` failed. The cascades' margin grows from 4 to 6 texels, so each cascade texel is about 0.6% larger. The tiles' margin stays 4 texels.
+The vertex stage takes the depth change along the plane's steepest slope. That is up to √2 times the rasterizer's largest change along a texel axis. It caps the slope at a cosine of 0.05, about 3° from grazing, so that a vertex of a smooth mesh at the light's terminator does not move to the far side of the map.
+
+## Rejected designs
+
+| Design | Closed box | Why it was rejected |
+|---|---|---|
+| No slope-scaled bias in the cascades, and a normal offset of 3 texels times sin(angle to the light) | Dark | It moves each lookup on the ground about 3 texels across the map under a low sun, so shadows shortened. Under a sun 12° up, the shadow's edge stepped by 0.573 m at the first cascade seam, against a bound of 0.216 m, and by 16 m at the third. |
+| Draw each one-sided caster twice: culled to the faces toward the light with the rasterizer's bias, then culled to the faces away without it | Dark | The deck's shadow maps pass rose from 0.610 to 0.997 ms. |
+| One draw, with a fragment stage that writes the biased depth of the faces toward the light (`depth_less`) | Dark | The deck's shadow maps pass rose from 0.608 to 0.959 ms. |
+
+Both rejected ways to split the faces leave the rasterizer's depth-only path. The fragment stage's cost came from cascades 0 and 1 alone: with it in those two cascades only, the pass still rose from 0.612 to 0.958 ms.
 
 ## Tests
 
@@ -25,13 +31,20 @@ The tiles keep their slope-scaled bias of 2.5 and their offset of 1 texel. With 
 | `TheStarLightsNoPixelInsideAClosedBox`: lit pixels inside the box, probes off, no ambient light | 11 | 0 |
 | `TheInsideOfAClosedBoxOnALitFloorStaysDark`: mean light inside the albedo-1 box after 240 frames, closed forms' value 0.0773 | 0.0590 | 0 |
 
-The whole Rendering suite in Checked passes on the fix: 4152 passed, 0 failed, 11 skipped.
+`ShadowTests.TheEdgeOfAShadowDoesNotStepWhereTwoCascadesMeet` now runs under suns 30°, 20° and 12° up. The wall's height follows the sun, so the true edge stays at x = −21.713 m. The steps at seams 0, 1 and 2 equal main's under every sun:
+
+| Sun | Seam 0 | Seam 1 | Seam 2 |
+|---|---|---|---|
+| Bound | 0.216 m | 0.514 m | 2.81 m |
+| 30° | 0.051 m | 0.145 m | 2.564 m |
+| 20° | 0.032 m | 0.048 m | 1.049 m |
+| 12° | 0.038 m | 0.130 m | 0.816 m |
+
+The whole Rendering suite in Checked passes on the fix: 4165 tests, 4154 passed, 0 failed, 11 skipped.
 
 ## Reference images
 
-Two reference images change, and both get cleaner. The steep front faces of the roof in `puffs-lit.png` and of the red box in `model-parts.png` lose their short acne dashes. The box's floor shadow outline moves by about one pixel, because the cascades' texels grew.
-
-![The roof's front face in puffs-lit.png: main on top, fix below](pictures/puffs-lit-roof-zoom-main-top-fix-bottom.png)
+One reference image changes. In `model-parts.png`, 29 pixels change by more than 10 of 255 levels, along the top and right edges of the red box.
 
 ![The red box in model-parts.png: main left, fix right](pictures/model-parts-box-zoom-main-left-fix-right.png)
 
@@ -41,23 +54,25 @@ Two reference images change, and both get cleaner. The steep front faces of the 
 
 | Views | Mean absolute difference, share of full scale | Pixels that change by more than 4%, of 921,600 |
 |---|---|---|
-| 12 level views | 0.0018 to 0.0036 | 1 to 111 |
-| 12 downward views | 0.0013 to 0.0028 | 0 to 69 |
+| 12 level views | 0.0017 to 0.0028 | 10 to 1,524 |
+| 12 downward views | 0.0012 to 0.0026 | 6 to 296 |
 
-Most pixels match. The view that changes most shows the #235 leak in the cabin. On main, a blue patch of light lies on the floor at the foot of the wall under the large side window. The fix removes it. The sunlit sliver on the end window's left jamb stays, a little smoother. The jamb faces the sun, so that light is real.
+The screen probes' noise makes most of the changes. Where a change has a shape, it is usually a patch of blue light on the floor along a wall's foot, which grows dimmer on the fix. In 8 of the 12 level views, more pixels grow darker than brighter by more than 10 levels. In view 7, the end wall grows a little brighter.
 
 ![The orbit cabin, view 1: main left, fix right](pictures/orbit-cabin-main-left-fix-right.jpg)
 
-![The foot of the wall under the large side window: main left, fix right](pictures/orbit-wall-foot-zoom-main-left-fix-right.png)
+The patch under the large side window shows the three designs. From left to right: main, the fix, and the rejected normal offset of 3 texels.
 
-![The end window's left jamb: main left, fix right](pictures/orbit-end-jamb-zoom-main-left-fix-right.png)
+![The foot of the wall under the large side window: main, fix and the rejected offset](pictures/orbit-wall-foot-main-fix-offset.png)
+
+The face split with the rasterizer's bias, drawn twice, left all 12 level views identical to main's. So none of this patch's light comes through a wall's far side, which the #235 leak needs. The hull's walls are 0.5 m thick and one-sided. The patch is probably sunlight that grazes the side window's blue glass. The fix probably dims it because the vertex stage takes the depth change along the steepest slope. That gives a larger bias than the rasterizer's to a face whose slope runs at an angle to the texel grid. This report does not settle the patch's cause.
 
 ## The deck
 
-The deck film of `scripts/temporal-upscale-timing.json` at 1920 × 1080 differs from main's by a mean of 0.24 levels of 255, with a 99th percentile of 2 levels, over frames 20 to 119.
+The deck film of `scripts/temporal-upscale-timing.json` at 1920 × 1080 differs from main's by a mean of 0.22 levels of 255, with a 99th percentile of 2 levels, over frames 20 to 119.
 
 ![The deck, frame 100: main left, fix right](pictures/deck-frame100-main-left-fix-right.jpg)
 
 ## Cost
 
-The deck A/B ran 8 interleaved runs of each tree through `tools/ab-timing/ab_run.sh` at 1920 × 1080. The GPU frame span without the capture pass was 8.569 ms on the fix and 8.585 ms on main, −0.016 ms. The runs overlap, so the change is within the noise (`ab-report.txt`). The memory clock behaved the same in both: in every run, 3 or 4 of its samples every 0.5 s stood at 1258 MHz and the rest at 96 MHz (`ab-clocks.txt`).
+The deck A/B ran 8 interleaved runs of each tree through `tools/ab-timing/ab_run.sh` at 1920 × 1080. The GPU frame span without the capture pass was 8.568 ms on the fix and 8.592 ms on main, −0.024 ms. The runs overlap, so the change is within the noise (`ab-report.txt`). The shadow maps pass is not among the passes that moved. The memory clock behaved the same in both: in every run, 3 or 4 of its samples every 0.5 s stood at 1258 MHz and the rest at 96 MHz (`ab-clocks.txt`).
