@@ -82,12 +82,14 @@ ReflectionCore reflectionCoreOf(vec3 n, vec3 V, float alpha)
     return core;
 }
 
-// A half vector of the core, unstretched, in world axes: uniform in the cap's ellipse on the stretched view's disk.
+// A half vector of the core, unstretched, in world axes: uniform in the cap's ellipse on the stretched view's disk. u is
+// (angle, radial), the order of reflectionNumbersOf: the angle number turns the draw about the ellipse's center, and the
+// radial number sets its distance from it, so the blue-noise mask's points on the disk become the draws' points.
 vec3 coreHalfVector(ReflectionCore core, vec2 u)
 {
     vec3 w = core.stretchedView;
-    float r = sqrt(u.x);
-    float phi = 2.0 * PI * u.y;
+    float r = sqrt(u.y);
+    float phi = 2.0 * PI * u.x;
     float sinView = sqrt(max(1.0 - w.z * w.z, 0.0));
     float t1 = core.sinCap * r * cos(phi);
     float t2 = core.cosCap * sinView + core.sinCap * w.z * r * sin(phi);

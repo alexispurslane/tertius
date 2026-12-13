@@ -1,0 +1,2 @@
+    Tertius.Rendering.Tests.ReflectionCoreTests.TheCoreDrawTakesTheMasksAngleAsItsAngleAndItsRadialNumberAsItsRadius [FAIL]
+   Tertius.Rendering.Tests  Total: 1, Errors: 0, Failed: 1, Skipped: 0, Not Run: 0, Time: 1.571s

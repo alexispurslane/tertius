@@ -104,7 +104,8 @@ The screening (phase 0, roughness 0.2 / 0.25 where two values are given):
 | 32 blocks, h / (d + h) (the fix) | 4/5 | 0.0712/0.0482 | 0.0123/0.0072 | 10.70 | 242 | 0.340 | 0.54 |
 | 32 blocks at share 1.0, h / (d + h) | 3/15 | 0.0650/0.0503 | 0.0116/0.0077 | 10.19 | 236 | 0.401 | 0.49 |
 
-Without h / (d + h) the footprint reached about 43 px along at 0.2, and the lamps' 10 % halo grew to 324 to 344 px
+Without h / (d + h) the footprint reached about 14 px along at 0.2 (δ = atan α = 0.04 rad with α = roughness², over the
+tests' pixel angle of about 0.0029 rad; an earlier draft said 43 px), and the lamps' 10 % halo grew to 324 to 344 px
 against the path trace's 266. A gate on the receiver's own core changed it by 2 % only. The grain falls little from 16 to
 32 blocks: at grazing angles the ellipse's short axis holds few distinct blocks.
 
@@ -221,6 +222,50 @@ The check (`scripts/R281X.cs`, `scripts/cnt.py` with #304's counter, `out/xcheck
   It lies on the outline of the door's mirror image and in specks just below it
   (`media/r00-still-main-fix-diff50x.png`, the difference times 50 on the right). At c = 1 the composite gives X the
   weight 0 in both trees, so the difference is the rays' estimate: D's core draw and resolve, not X.
+
+## 8. The 0.1 side edge: the core draw read the mask's two numbers in the wrong order
+
+`ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(26)` read a side edge of 4.80 px on the walk at roughness
+0.1, against the path trace's 3.7 ± 1. Main 5b8c739aa reads 4.46 px. The test takes no noise phase, so one run of each
+tree gives its value. Experiments on 9b5896460, one edit each (`scripts/xp3.py`, `scripts/xrun3.sh`):
+
+| Tree | Walk side edge at 0.1 (px) | Still side edge at 0.1 (px) |
+|---|---|---|
+| main 5b8c739aa | 4.46 | 4.82 |
+| design D 125c71643, before the footprint rays | 4.76 | not read |
+| 9b5896460 | 4.80 | 4.96 |
+| no view turn below CoreViewCosine | 4.80 | not read |
+| design B's whole-lobe draw below 0.25 | 4.54 | 4.88 |
+| the core draw's two numbers swapped | 4.50 | 4.87 |
+
+"Not read" means the test stopped at the walk's failure. The footprint rays add 0.04 px only (D 4.76, D2 4.80), and the
+view turn adds nothing. The core draw widens the edge.
+
+The cause: `reflectionNumbersOf` gives the two numbers in the order (angle, radial). u.x comes from the blue-noise mask's
+angle byte, and u.y from its radial byte. `native/stbn.c` spreads the angle byte by a distance that wraps around 256 and
+the radial byte by a plain distance. Main's whole-lobe draw takes φ = 2π u.x. Design D's `coreHalfVector` took
+r = √u.x and φ = 2π u.y, so the mask's wrapping angle set the draw's radius. The fix takes r = √u.y and φ = 2π u.x.
+`ReflectionCoreTests.TheCoreDrawTakesTheMasksAngleAsItsAngleAndItsRadialNumberAsItsRadius` fails before the fix (the
+draw of the numbers (0.0375, 0.0625) lay at 0.1936 of the cap's radius, √0.0375, not √0.0625 = 0.25) and passes after it.
+The cap's integrals test passes before and after.
+
+The fix has a cost at 0.2. Phase 0 runs of the fringe mottle and side edge tests, with 32 footprint rays (the design)
+and 0 (`TERTIUS_FOOTPRINT_RAYS`, section 9):
+
+| Byte order, footprint rays | Mottle at 0.1 | Mottle at 0.2 | Walk side edge at 0.1 (px) | Walk side edge at 0.2 (px) |
+|---|---|---|---|---|
+| fixed, 32 | 0.1237 | 0.0988 | 4.50 | 10.32 |
+| old, 32 | 0.1521 | 0.0710 | 4.80 | 10.70 |
+| fixed, 0 | 0.1251 | 0.0868 | 4.38 | 9.98 |
+| old, 0 | 0.1525 | 0.0565 | 4.76 | 9.97 |
+
+Main's mottle bars are 0.2118 at 0.1 and 0.0742 at 0.2. The side edge test at 0.2 asks for 11.6 ± 1 px. Over the three
+noise phases the fixed order reads a mottle of 0.0988, 0.0986 and 0.0979 at 0.2, against 0.0710, 0.0570 and 0.0601 on
+9b5896460. The foot grain at 0.2 reads 0.0124, 0.0132 and 0.0128, against the lock of 0.0131. So the fixed order
+passes the 0.1 side edge and lowers the 0.1 mottle. It fails the 0.2 mottle and the 0.2 walk side edge, and the foot lock
+by 0.0001 in phase 1. The footprint rays do not cause the 0.2 mottle: with none, the fixed order still mottles more.
+This record does not explain why the correct order mottles more at 0.2. The choice between the two orders is the
+orchestrator's.
 
 ## Test classes on D2 fix
 

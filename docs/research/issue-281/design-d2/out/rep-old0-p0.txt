@@ -1,0 +1,9 @@
+walk at roughness 0.10: side edge 4.76 px, path trace 3.7; lamps' halo 209, path trace 201
+walk at roughness 0.20: side edge 9.97 px, path trace 11.6; lamps' halo 233, path trace 266
+fringe mottle 0.1525 at roughness 0.10; main 0.2118
+fringe mottle 0.0565 at roughness 0.20; main 0.0742
+fringe mottle 0.0552 at roughness 0.25; main 0.0742
+fringe mottle 0.0439 at roughness 0.30; main 0.0742
+    Tertius.Rendering.Tests.GlossyFloorRenderTests+SharpnessAgainstThePathTrace.ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(roughness255: 26, sideEdge: 3.70000005, halo: 201) [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests+SharpnessAgainstThePathTrace.ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(roughness255: 51, sideEdge: 11.6000004, halo: 266) [FAIL]
+   Tertius.Rendering.Tests  Total: 6, Errors: 0, Failed: 2, Skipped: 0, Not Run: 0, Time: 5.246s

@@ -133,6 +133,47 @@ public sealed class ReflectionCoreTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// A reflection ray's two numbers are (angle, radial), the order of reflectionNumbersOf: the blue-noise mask's angle
+    /// byte and its radial byte. The core draw must take the first as the draw's angle around the cap's center and the
+    /// second as its radius, so that the mask's blue-noise points on the disk become the draws' points on the cap. Read
+    /// the other way, a mask that spreads its angles evenly over a neighborhood spreads the radii instead: at roughness
+    /// 0.1 a smooth floor's reflected side edge then widened from main's 4.46 px to 4.80 px (#281, design D2, step 3).
+    /// At the normal view the cap's ellipse is a circle about the normal, so the draw of (a, ρ) lies at the angle 2πa
+    /// about the normal and at √ρ of the cap's radius on the stretched view's disk.
+    /// </summary>
+    [Fact]
+    public void TheCoreDrawTakesTheMasksAngleAsItsAngleAndItsRadialNumberAsItsRadius()
+    {
+        VulkanRenderer renderer = Gpu.Headless(width: 64, height: 8, screenTrace: ScreenTrace.Default, warmUpFrames: 0);
+        try
+        {
+            var probe = ScreenTraceProbe.On(renderer, "reflection_core_numbers_probe.comp");
+            renderer.Render(Dark(), 1f);
+            float[] values = probe.Read();
+            const int steps = 8;
+            for (int index = 0; index < 2 * steps * steps; index++)
+            {
+                int step = index % (steps * steps);
+                double angle = (step % steps + 0.3) / steps,
+                    radial = (step / steps + 0.5) / steps;
+                float turn = values[4 * index],
+                    radius = values[4 * index + 1];
+                double turnError = Math.Abs(turn - angle);
+                turnError = Math.Min(turnError, 1 - turnError);
+                string line =
+                    $"roughness {(index < steps * steps ? 0.1 : 0.2):F1}, numbers ({angle:F4}, {radial:F4}): turn {turn:F4}, radius {radius:F4} of {Math.Sqrt(radial):F4}";
+                output.WriteLine(line);
+                turnError.Should().BeLessThan(1e-3, $"the angle number is the draw's angle ({line})");
+                ((double)radius).Should().BeApproximately(Math.Sqrt(radial), 1e-3, $"the radial number is the draw's radius ({line})");
+            }
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
     /// <summary>A double-precision vector for the cap's sums.</summary>
     private readonly record struct Vector3d(double X, double Y, double Z)
     {
