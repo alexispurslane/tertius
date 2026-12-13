@@ -48,6 +48,8 @@ internal enum EnvironmentImage
 internal sealed unsafe class EnvironmentMap : IDisposable
 {
     public const Format RadianceFormat = Format.R16G16B16A16Sfloat;
+    private static readonly bool ForceRefresh = System.Environment.GetEnvironmentVariable("TERTIUS_FORCE_REFRESH") == "1";
+    private static readonly string? DumpPath = System.Environment.GetEnvironmentVariable("TERTIUS_DUMP_IRRADIANCE");
     public const Format FaceDepthFormat = Format.D32Sfloat;
 
     /// <summary>The last level of one map's irradiance cube: <see cref="Irradiance.Texels"/> RGBA16F texels.</summary>
@@ -258,6 +260,7 @@ internal sealed unsafe class EnvironmentMap : IDisposable
         ArgumentOutOfRangeException.ThrowIfGreaterThan(served.Length, EnvironmentChain.MaxMaps, nameof(served));
         if (served.Length > Capacity)
             Grow(maps: served.Length, frame: frame);
+        everyFace |= ForceRefresh; // research #99: the settled control
         Span<FaceMask> faces = facesOfMaps.AsSpan(0, served.Length);
         EnvironmentFaces.InTurn(frame, Setting.FacesPerFrame, faces);
         uint turn = (uint)EnvironmentFaces.TurnDraws(maps: served.Length, facesPerFrame: Setting.FacesPerFrame);
@@ -612,6 +615,24 @@ internal sealed unsafe class EnvironmentMap : IDisposable
             return;
         ReadOnlySpan<Half> texels = readbacks[slot]
             .AsSpan<Half>(EnvironmentChain.MaxMaps * Rendering.Irradiance.Halves);
+        if (DumpPath is not null)
+        {
+            var line = new System.Text.StringBuilder();
+            for (int map = 0; map < readbackMaps[slot]; map++)
+            {
+                line.Append(frame).Append(' ').Append(map).Append(' ').Append(readbackMaps[slot]);
+                for (int face = 0; face < 6; face++)
+                    for (int c = 0; c < 3; c++)
+                    {
+                        float sum = 0f;
+                        for (int t = 0; t < 4; t++)
+                            sum += (float)texels[map * Rendering.Irradiance.Halves + (face * 4 + t) * 4 + c];
+                        line.Append(' ').Append((sum / 4f).ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+                    }
+                line.Append('\n');
+            }
+            System.IO.File.AppendAllText(DumpPath, line.ToString());
+        }
         for (int map = 0; map < readbackMaps[slot]; map++)
             readings[map] = new(
                 Frame: frame,
