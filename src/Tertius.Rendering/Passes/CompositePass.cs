@@ -12,7 +12,7 @@ namespace Tertius.Rendering;
 /// </summary>
 /// <remarks>
 /// Invariant, checked by <see cref="AssertInvariants"/>: the light set binds the contact occlusion pass's current open
-/// share (or the empty share without that pass).
+/// share and blockers' albedo (or the empty images without that pass).
 /// </remarks>
 internal sealed unsafe class CompositePass : RenderPass
 {
@@ -25,9 +25,13 @@ internal sealed unsafe class CompositePass : RenderPass
     private readonly GpuImage emptyGuide;
     private readonly ContactOcclusionPass? contact;
     private readonly GpuImage emptyShare;
+    private readonly GpuImage emptyAlbedo;
 
     /// <summary>The open share that the light set binds, as <see cref="Resize"/> wrote it.</summary>
     private GpuImage? boundShare;
+
+    /// <summary>The blockers' albedo that the light set binds, as <see cref="Resize"/> wrote it.</summary>
+    private GpuImage? boundAlbedo;
 
     /// <param name="scatter">True under <see cref="SeparableSubsurface"/>, whose targets hold the diffuse image.</param>
     /// <param name="tracer">The screen tracer, whose signals' slow histories the composite reads, or null under <see cref="NoScreenTrace"/>.</param>
@@ -70,6 +74,12 @@ internal sealed unsafe class CompositePass : RenderPass
                 format: ContactOcclusionPass.ShareFormat,
                 name: "unused open share"
             );
+            emptyAlbedo = CreateEmpty(
+                device: device,
+                allocator: allocator,
+                format: ContactOcclusionPass.AlbedoFormat,
+                name: "unused blockers' albedo"
+            );
             Resize(targets);
             string fragmentShader = scatter ? "composite_scatter.frag" : "composite.frag";
             pipeline = new GraphicsPipelineDesc
@@ -87,6 +97,7 @@ internal sealed unsafe class CompositePass : RenderPass
         }
         catch
         {
+            emptyAlbedo?.Dispose();
             emptyShare?.Dispose();
             emptyGuide?.Dispose();
             emptyHistory.Dispose();
@@ -94,7 +105,11 @@ internal sealed unsafe class CompositePass : RenderPass
         }
     }
 
-    private static GpuImage CreateEmpty(VulkanDevice device, DeviceAllocator allocator, Format format, string name) =>
+    /// <summary>
+    /// A 1 × 1 storage image that a set binds in place of a disabled pass's image, cleared by
+    /// <see cref="PrepareEmpty"/>.
+    /// </summary>
+    internal static GpuImage CreateEmpty(VulkanDevice device, DeviceAllocator allocator, Format format, string name) =>
         GpuImage.Create(
             device: device,
             allocator: allocator,
@@ -128,23 +143,35 @@ internal sealed unsafe class CompositePass : RenderPass
             binding: DescriptorLayouts.LightSetOpenShareBinding,
             image: boundShare
         );
+        boundAlbedo = contact?.BlockerAlbedo ?? emptyAlbedo;
+        layouts.WriteStorageImage(
+            set: LightSet,
+            binding: DescriptorLayouts.LightSetBlockerAlbedoBinding,
+            image: boundAlbedo
+        );
         Contract.Ensures(BindsExternalImages());
     }
 
     /// <summary>Checks the invariant in the class remarks.</summary>
     internal void AssertInvariants() => Contract.Invariant(BindsExternalImages());
 
-    private bool BindsExternalImages() => boundShare == (contact?.OpenShare ?? emptyShare);
+    private bool BindsExternalImages() =>
+        boundShare == (contact?.OpenShare ?? emptyShare) && boundAlbedo == (contact?.BlockerAlbedo ?? emptyAlbedo);
 
     /// <summary>Defines the zero history bound by disabled indirect paths, independently of mutable scene targets.</summary>
     public override void Prepare(FrameContext context)
     {
-        PrepareEmpty(context, emptyHistory);
-        PrepareEmpty(context, emptyGuide);
-        PrepareEmpty(context, emptyShare);
+        PrepareEmpty(context: context, image: emptyHistory, use: ImageUse.StorageFragment);
+        PrepareEmpty(context: context, image: emptyGuide, use: ImageUse.StorageFragment);
+        PrepareEmpty(context: context, image: emptyShare, use: ImageUse.StorageFragment);
+        PrepareEmpty(context: context, image: emptyAlbedo, use: ImageUse.StorageFragment);
     }
 
-    private static void PrepareEmpty(FrameContext context, GpuImage image)
+    /// <summary>
+    /// Clears <paramref name="image"/> of <see cref="CreateEmpty"/> to 0 on its first use, and readies it for
+    /// <paramref name="use"/>.
+    /// </summary>
+    internal static void PrepareEmpty(FrameContext context, GpuImage image, ImageUse use)
     {
         if (image.State.Layout != ImageLayout.Undefined)
             return;
@@ -166,7 +193,7 @@ internal sealed unsafe class CompositePass : RenderPass
             rangeCount: 1,
             pRanges: &range
         );
-        context.Barriers.Image(image, ImageUse.StorageFragment);
+        context.Barriers.Image(image, use);
         context.Barriers.Flush(context.Vk, context.CommandBuffer);
     }
 
@@ -193,7 +220,10 @@ internal sealed unsafe class CompositePass : RenderPass
 
         // After the contact occlusion pass's write.
         if (contact is not null)
+        {
             barriers.Image(contact.OpenShare, ImageUse.StorageFragment);
+            barriers.Image(contact.BlockerAlbedo, ImageUse.StorageFragment);
+        }
 
         barriers.Image(targets.Hdr, ImageUse.ColorAttachment, discard: true);
         barriers.Buffer(context.Exposure.Buffer, BufferUse.ShaderRead);
@@ -224,6 +254,7 @@ internal sealed unsafe class CompositePass : RenderPass
 
     public override void Dispose()
     {
+        emptyAlbedo.Dispose();
         emptyShare.Dispose();
         emptyGuide.Dispose();
         emptyHistory.Dispose();

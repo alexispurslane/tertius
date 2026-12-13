@@ -9,6 +9,18 @@
 // second dispatch of the same shader (contactOcclusionBlend) blends each pixel's share into its history, reprojected
 // through the surface test's taps and clamped to the range of its neighbors' shares (THE CLAMP), and writes the result
 // for the composite.
+//
+// THE BLOCKERS' OWN LIGHT (#308). A blocker reflects light too, so the light that it blocks is not all lost: a white
+// wall above a white floor gives back much of the light that it hides from the floor. So the first dispatch also writes
+// the blockers' albedo: the diffuse albedo, base color times one minus metallic, of the pixel that set the horizon of
+// the side that blocks the largest share of its slice (sideShare). One read instead of the mean of every side's at its
+// blocked share, which read four times the texels and cost 0.004 ms more on the deck: a wall or a boot is one blocker,
+// and a corner's two walls mostly share their albedo. The composite and the screen probes' integration then keep open +
+// (1 − open) times that albedo: the blocked directions carry the blocker's albedo times the light that reaches the
+// pixel, as an estimate of the light that reaches the blocker. A white box on a white floor under a uniform sky is a
+// white furnace, where every surface has the sky's radiance, and its foot keeps all of its light. A dark boot keeps its
+// contact shadow. A colored wall tints the floor at its foot with its own hue. A pixel whose slices found no blocker in
+// this draw takes its own albedo, which counts only where its history still holds a blocker.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
 #include "frame.glsl"
@@ -28,6 +40,7 @@ layout(set = 3, binding = 3, rg16f) uniform readonly image2D lastHistory;      /
 layout(set = 3, binding = 4, rg16f) uniform writeonly image2D history;         // this frame's
 layout(set = 3, binding = 5, rg16f) uniform writeonly image2D openShare;       // the composite's: share, length
 layout(set = 3, binding = 6, rg16f) uniform image2D freshShare;                // this draw's share, before the history
+layout(set = 3, binding = 7, rgba8) uniform writeonly image2D blockerAlbedo;   // this draw's blockers' albedo
 
 #include "signals.glsl"
 
@@ -67,6 +80,27 @@ float sliceShare(float h0, float h1, float n, float projectedLength)
 {
     float cosN = cos(n), sinN = sin(n);
     return projectedLength * 0.25 * (2.0 * cosN + 2.0 * (h0 + h1) * sinN - cos(2.0 * h0 - n) - cos(2.0 * h1 - n));
+}
+
+// The share of one side of a slice, from the view vector to the horizon h, as in sliceShare: sliceShare(h0, h1) is
+// sideShare(h0) + sideShare(h1). The share that a side blocks is sideShare at the side's tangent less sideShare at its
+// horizon.
+float sideShare(float h, float n, float projectedLength)
+{
+    return projectedLength * 0.25 * (cos(n) + 2.0 * h * sin(n) - cos(2.0 * h - n));
+}
+
+// A screen position's texel, x and y in 16 bits each.
+uint packTexel(vec2 position)
+{
+    uvec2 texel = uvec2(max(floor(position), vec2(0.0)));
+    return texel.x | (texel.y << 16);
+}
+
+// The diffuse albedo of the surface at a texel (THE BLOCKERS' OWN LIGHT).
+vec3 diffuseAlbedoAt(ivec2 texel)
+{
+    return texelFetch(gbufferBaseColor, texel, 0).rgb * (1.0 - specularAt(texel).r);
 }
 
 // The cosine, to the view vector, of the steepest direction from the surface point to a slab that the slice's line
@@ -127,7 +161,8 @@ float horizonCosine(vec2 position, vec3 point, vec3 normal, float tolerance, vec
 // The open share of a pixel that shows a surface at `point`, camera-relative in world axes, with the geometric normal
 // `normal`, from contactOcclusionSlices slices that start at the blue noise's angle `turn` and steps that start at `offset`, both from
 // 0 to 1.
-float openShareAt(vec2 center, vec3 point, vec3 normal, float turn, float offset)
+// The open share at the pixel of `center`, and in `albedo` its blockers' albedo (THE BLOCKERS' OWN LIGHT).
+float openShareAt(vec2 center, vec3 point, vec3 normal, float turn, float offset, out vec3 albedo)
 {
     vec3 toEye = normalize(-point);
     vec3 right = normalize(frame.cameraRight.xyz), up = normalize(frame.cameraUp.xyz);
@@ -136,6 +171,11 @@ float openShareAt(vec2 center, vec3 point, vec3 normal, float turn, float offset
     float radiusPixels = Radius / viewDepth * 0.5 * frame.viewport.y / length(frame.cameraUp.xyz);
     float tolerance = PlaneTolerance * viewDepth;
     float open = 0.0, unblocked = 0.0;
+    // The texel that set the horizon of the side that blocks the most, x and y in 16 bits each, and that side's blocked
+    // share. One packed value, and each side's reach below in place of its position, hold fewer registers across the
+    // march.
+    uint mostTexel = packTexel(center);
+    float most = 0.0;
     for (int slice = 0; slice < contactOcclusionSlices; slice++)
     {
         float phi = (float(slice) + turn) / float(contactOcclusionSlices) * Pi;
@@ -153,19 +193,32 @@ float openShareAt(vec2 center, vec3 point, vec3 normal, float turn, float offset
         // The horizons start at the surface's tangent: side 1 along +screenStep, side 0 along −screenStep.
         float low1 = cos(n + HalfPi), low0 = cos(n - HalfPi);
         float cos1 = low1, cos0 = low0;
+        // The reaches, in pixels along the slice, of the steps that set each side's horizon: 0 where none did.
+        float reach1 = 0.0, reach0 = 0.0;
         for (int i = 0; i < Steps; i++)
         {
             float t = (float(i) + offset) / float(Steps);
-            vec2 along = screenStep * max(1.0, t * t * radiusPixels);
-            cos1 = max(cos1, horizonCosine(center + along, point, normal, tolerance, toEye, low1));
-            cos0 = max(cos0, horizonCosine(center - along, point, normal, tolerance, toEye, low0));
+            float reach = max(1.0, t * t * radiusPixels);
+            float step1 = horizonCosine(center + screenStep * reach, point, normal, tolerance, toEye, low1);
+            float step0 = horizonCosine(center - screenStep * reach, point, normal, tolerance, toEye, low0);
+            reach1 = step1 > cos1 ? reach : reach1;
+            reach0 = step0 > cos0 ? reach : reach0;
+            cos1 = max(cos1, step1);
+            cos0 = max(cos0, step0);
         }
         float h0 = -acos(clamp(cos0, -1.0, 1.0)), h1 = acos(clamp(cos1, -1.0, 1.0));
         h0 = n + clamp(h0 - n, -HalfPi, HalfPi);
         h1 = n + clamp(h1 - n, -HalfPi, HalfPi);
         open += sliceShare(h0, h1, n, projectedLength);
         unblocked += sliceShare(n - HalfPi, n + HalfPi, n, projectedLength);
+        float blocked1 = sideShare(n + HalfPi, n, projectedLength) - sideShare(h1, n, projectedLength);
+        float blocked0 = sideShare(n - HalfPi, n, projectedLength) - sideShare(h0, n, projectedLength);
+        mostTexel = blocked1 > most ? packTexel(center + screenStep * reach1) : mostTexel;
+        most = max(most, blocked1);
+        mostTexel = blocked0 > most ? packTexel(center - screenStep * reach0) : mostTexel;
+        most = max(most, blocked0);
     }
+    albedo = diffuseAlbedoAt(ivec2(mostTexel & 0xFFFFu, mostTexel >> 16));
     return unblocked > 0.0 ? clamp(open / unblocked, 0.0, 1.0) : 1.0;
 }
 
@@ -181,15 +234,17 @@ void writeFreshShare(ivec2 pixel)
     vec2 center = vec2(pixel) + 0.5;
     float eyeDistance = texelFetch(gbufferDistance, pixel, 0).r;
     float fresh = NoShare;
+    vec3 albedo = vec3(0.0);
     if (eyeDistance > 0.0)
     {
         vec3 ray = viewRayThrough(center);
         vec3 point = ray * (eyeDistance / length(ray));
         vec3 normal = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
         vec2 noise = vec2(blueNoiseBytesOf(pixel, pass.drawIndex)) / 256.0;
-        fresh = openShareAt(center, point, normal, noise.y, noise.x);
+        fresh = openShareAt(center, point, normal, noise.y, noise.x, albedo);
     }
     imageStore(freshShare, pixel, vec4(fresh, 0.0, 0.0, 0.0));
+    imageStore(blockerAlbedo, pixel, vec4(albedo, 0.0));
 }
 
 // The second dispatch: the history, clamped and blended with this draw's share, for the next draw and the composite.

@@ -9,7 +9,8 @@ namespace Tertius.Rendering;
 /// #70): two dispatches of contact_occlusion.comp after the depth pyramid. The first writes each pixel's fresh share, the
 /// share of its diffuse indirect light that geometry within 0.25 m lets through in this draw. The second clamps each
 /// pixel's history to the range of the fresh shares in its 3 x 3 and blends the fresh share into it (issue #260). The
-/// composite multiplies the pixel's diffuse indirect light by <see cref="OpenShare"/>.
+/// pixel's diffuse indirect light keeps its kept share (contact_share.glsl): the screen probes' integration applies it,
+/// and with the probes off the composite.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -37,6 +38,9 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
 {
     /// <summary>The format of each image: R the open share, from 0 to 1, G the history's length in draws.</summary>
     public const Format ShareFormat = Format.R16G16Sfloat;
+
+    /// <summary>The format of <see cref="BlockerAlbedo"/>: RGB the albedo.</summary>
+    public const Format AlbedoFormat = Format.R8G8B8A8Unorm;
 
     /// <summary>The width and the height of a workgroup: the shader's local size.</summary>
     private const uint GroupSize = 8;
@@ -99,6 +103,12 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
     /// <summary>Each pixel's share of this draw alone, before the history: R the share, or -1 for a pixel without a surface.</summary>
     private GpuImage freshShare;
 
+    /// <summary>
+    /// The albedo of each pixel's blockers in this draw (THE BLOCKERS' OWN LIGHT in contact_occlusion.comp), which the
+    /// composite and the screen probes read with <see cref="OpenShare"/>.
+    /// </summary>
+    public GpuImage BlockerAlbedo { get; private set; }
+
     public override void Record(FrameContext context)
     {
         Contract.Requires(context.Targets == targets && Fits());
@@ -106,6 +116,9 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
         int parity = context.History.Parity;
         barriers.Image(targets.Distance, ImageUse.SampledCompute);
         barriers.Image(targets.Normal, ImageUse.SampledCompute);
+        // The blockers' albedo (THE BLOCKERS' OWN LIGHT in contact_occlusion.comp).
+        barriers.Image(targets.BaseColor, ImageUse.SampledCompute);
+        barriers.Image(targets.Specular, ImageUse.SampledCompute);
         barriers.Image(
             targets.Pyramid?.Finest ?? throw new UnreachableException("The screen tracer's targets hold the pyramid."),
             ImageUse.SampledComputeGeneral
@@ -117,6 +130,7 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
         barriers.Image(histories[parity], ImageUse.StorageCompute, discard: true);
         barriers.Image(OpenShare, ImageUse.StorageCompute, discard: true);
         barriers.Image(freshShare, ImageUse.StorageCompute, discard: true);
+        barriers.Image(BlockerAlbedo, ImageUse.StorageCompute, discard: true);
         context.BeginComputePass(
             pipeline: freshPipeline,
             layout: layouts.ContactOcclusionLayout,
@@ -140,6 +154,7 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
         barriers.Image(freshShare, ImageUse.StorageCompute);
         barriers.Image(histories[parity], ImageUse.StorageCompute);
         barriers.Image(OpenShare, ImageUse.StorageCompute);
+        barriers.Image(BlockerAlbedo, ImageUse.StorageCompute);
         barriers.Flush(context.Vk, context.CommandBuffer);
         context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Compute, blendPipeline);
         Dispatch(context);
@@ -178,7 +193,7 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
         Contract.Invariant(Distinct());
     }
 
-    [MemberNotNull(nameof(OpenShare), nameof(freshShare))]
+    [MemberNotNull(nameof(OpenShare), nameof(freshShare), nameof(BlockerAlbedo))]
     private void Create()
     {
         Extent2D extent = targets.Extent;
@@ -186,6 +201,7 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
         histories[1] = CreateImage(extent, "open share history 1");
         OpenShare = CreateImage(extent, "open share");
         freshShare = CreateImage(extent, "open share fresh");
+        BlockerAlbedo = CreateImage(extent: extent, name: "blockers' albedo", format: AlbedoFormat);
         PyramidImages pyramid =
             targets.Pyramid ?? throw new UnreachableException("The screen tracer's targets hold the pyramid.");
         for (int parity = 0; parity < sets.Length; parity++)
@@ -198,15 +214,16 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
             layouts.WriteStorageImage(set: set, binding: 4, image: histories[parity]);
             layouts.WriteStorageImage(set: set, binding: 5, image: OpenShare);
             layouts.WriteStorageImage(set: set, binding: 6, image: freshShare);
+            layouts.WriteStorageImage(set: set, binding: 7, image: BlockerAlbedo);
         }
     }
 
-    private GpuImage CreateImage(Extent2D extent, string name) =>
+    private GpuImage CreateImage(Extent2D extent, string name, Format format = ShareFormat) =>
         GpuImage.Create(
             device: device,
             allocator: allocator,
             extent: extent,
-            format: ShareFormat,
+            format: format,
             // Transfer source for the renderer's test hooks.
             usage: ImageUsageFlags.StorageBit | ImageUsageFlags.TransferSrcBit,
             mipLevels: 1,
@@ -216,6 +233,7 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
     private bool Fits() =>
         SameExtent(OpenShare.Extent, targets.Extent)
         && SameExtent(freshShare.Extent, targets.Extent)
+        && SameExtent(BlockerAlbedo.Extent, targets.Extent)
         && SameExtent(histories[0].Extent, targets.Extent)
         && SameExtent(histories[1].Extent, targets.Extent);
 
@@ -223,7 +241,7 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
 
     private bool Distinct()
     {
-        GpuImage[] images = [histories[0], histories[1], OpenShare, freshShare];
+        GpuImage[] images = [histories[0], histories[1], OpenShare, freshShare, BlockerAlbedo];
         return images.Distinct().Count() == images.Length;
     }
 
@@ -233,6 +251,7 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
             history.Dispose();
         OpenShare.Dispose();
         freshShare.Dispose();
+        BlockerAlbedo.Dispose();
     }
 
     // The pool of the layouts frees the sets.
