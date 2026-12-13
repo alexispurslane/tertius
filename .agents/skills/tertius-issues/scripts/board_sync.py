@@ -8,6 +8,21 @@ import subprocess
 OWNER = "alexispurslane"
 REPO = "alexispurslane/tertius"
 PROJECT = 5
+# The most entries that one gh list call returns. gh cuts a longer list without a sign, so a list as long as this
+# may be cut. On 2026-12-13 the board had 313 items, 205 issues and 111 pull requests (#317).
+LIMIT = 10000
+
+
+def complete(entries, what):
+    """The entries of one gh list, which must be shorter than LIMIT: the audit plans nothing on a list gh may have cut."""
+    if len(entries) >= LIMIT:
+        raise SystemExit(f"gh returned {len(entries)} {what}, its limit, so the list may be cut. Raise LIMIT in board_sync.py.")
+    return entries
+
+
+# Which pull request decides the status of an issue that several of them close: an open one is the active work, and a
+# merged one finished it. gh lists the newest first, so the order of the list decides nothing.
+PRECEDENCE = {"CLOSED": 0, "MERGED": 1, "OPEN": 2}
 
 
 def plan(items, pull_requests):
@@ -15,13 +30,34 @@ def plan(items, pull_requests):
     by_url = {pr["url"]: pr for pr in pull_requests}
     for pr in pull_requests:
         for reference in pr.get("closingIssuesReferences", []):
-            by_url[reference["url"]] = pr
+            current = by_url.get(reference["url"])
+            if current is None or PRECEDENCE[pr["state"]] > PRECEDENCE[current["state"]]:
+                by_url[reference["url"]] = pr
     changes = []
     for item in items:
         expected = expected_status(item, by_url.get(item["url"]))
         if item.get("status") != expected:
             changes.append({"id": item["id"], "url": item["url"], "from": item.get("status"), "to": expected})
     return changes
+
+
+def assemble(items, issues, pull_requests):
+    """The project items of this repository's issues and pull requests, each with the url, state and sub-issues that plan
+    reads. The project can hold items of other repositories, which the lists of this repository do not hold, so the
+    audit leaves them out. A url names one issue or pull request in every repository, and a number does not."""
+    issues_by_url = {issue["url"]: issue for issue in issues}
+    pull_requests_by_url = {pr["url"]: pr for pr in pull_requests}
+    status_by_url = {item.get("content", {}).get("url"): item.get("status") for item in items}
+    assembled = []
+    for item in items:
+        url = item.get("content", {}).get("url")
+        if url in pull_requests_by_url:
+            assembled.append(item | {"url": url, "state": pull_requests_by_url[url]["state"]})
+        elif url in issues_by_url:
+            issue = issues_by_url[url]
+            children = [{"state": child["state"], "status": status_by_url.get(child["url"])} for child in issue.get("subIssues", {}).get("nodes", [])]
+            assembled.append(item | {"url": url, "state": issue["state"], "children": children})
+    return assembled
 
 
 def expected_status(item, pull_request):
@@ -46,27 +82,15 @@ def run(*args):
     return subprocess.run(args, check=True, capture_output=True, text=True).stdout
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="Apply the changes. The default only prints them.")
-    args = parser.parse_args()
-    items = json.loads(run("gh", "project", "item-list", str(PROJECT), "--owner", OWNER, "--limit", "200", "--format", "json"))["items"]
-    issues = json.loads(run("gh", "issue", "list", "--repo", REPO, "--state", "all", "--limit", "200", "--json", "number,state,parent,subIssues,url"))
-    pull_requests = json.loads(run("gh", "pr", "list", "--repo", REPO, "--state", "all", "--limit", "200", "--json", "number,state,isDraft,url,closingIssuesReferences"))
-    issues_by_number = {issue["number"]: issue for issue in issues}
-    for item in items:
-        content = item.get("content", {})
-        item["url"] = content["url"]
-        if content.get("type") == "Issue":
-            issue = issues_by_number[content["number"]]
-            item["state"] = issue["state"]
-            children = []
-            for child in issue.get("subIssues", {}).get("nodes", []):
-                child_issue = issues_by_number[child["number"]]
-                child_item = next((candidate for candidate in items if candidate.get("content", {}).get("number") == child["number"] and candidate.get("content", {}).get("type") == "Issue"), {})
-                children.append({"state": child_issue["state"], "status": child_item.get("status")})
-            item["children"] = children
-    changes = plan(items, pull_requests)
+    args = parser.parse_args(argv)
+    limit = str(LIMIT)
+    items = complete(json.loads(run("gh", "project", "item-list", str(PROJECT), "--owner", OWNER, "--limit", limit, "--format", "json"))["items"], "project items")
+    issues = complete(json.loads(run("gh", "issue", "list", "--repo", REPO, "--state", "all", "--limit", limit, "--json", "number,state,parent,subIssues,url")), "issues")
+    pull_requests = complete(json.loads(run("gh", "pr", "list", "--repo", REPO, "--state", "all", "--limit", limit, "--json", "number,state,isDraft,url,closingIssuesReferences")), "pull requests")
+    changes = plan(assemble(items, issues, pull_requests), pull_requests)
     if not changes:
         print("Board is current.")
         return
