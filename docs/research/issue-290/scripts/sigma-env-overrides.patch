@@ -1,0 +1,17 @@
+diff --git a/src/Tertius.Rendering/Frame/SignalParameters.cs b/src/Tertius.Rendering/Frame/SignalParameters.cs
+index 0d2337335..248aff74e 100644
+--- a/src/Tertius.Rendering/Frame/SignalParameters.cs
++++ b/src/Tertius.Rendering/Frame/SignalParameters.cs
+@@ -60,10 +60,10 @@ internal readonly record struct SignalParameters(
+             SmoothCap: 4,
+             FastCap: 4,
+             HistoryFixFrames: 4,
+-            ClampSigmas: 1.5f,
++            ClampSigmas: float.Parse(Environment.GetEnvironmentVariable("R290_CLAMP") ?? "1.5", System.Globalization.CultureInfo.InvariantCulture),
+             AntiLagShare: 0.25f,
+             Light: SignalLight.Specular,
+             ReflectedPlaceBelow: reflectedPlaceBelow,
+-            Confidence: new SpreadBox(SpreadSigmas: 1.5f)
++            Confidence: new SpreadBox(SpreadSigmas: float.Parse(Environment.GetEnvironmentVariable("R290_SIGMAS") ?? "1.5", System.Globalization.CultureInfo.InvariantCulture))
+         );
+ }

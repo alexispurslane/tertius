@@ -1,0 +1,27 @@
+roughness 0.10: PT 0.0806, L(core) / PT 0.748
+   m64-p0       ray mean 4..255 0.378, 64..255 0.348 of PT (0.465 of L(core)); slow mean 0.706 of ray mean 64..255; image mean 0.269 of PT
+   open64-p0    ray mean 4..255 0.378, 64..255 0.348 of PT (0.465 of L(core)); slow mean 0.655 of ray mean 64..255; image mean 0.252 of PT
+   narrow64-p0  ray mean 4..255 0.378, 64..255 0.348 of PT (0.465 of L(core)); slow mean 0.479 of ray mean 64..255; image mean 0.191 of PT
+   none64-p0    ray mean 4..255 0.378, 64..255 0.348 of PT (0.465 of L(core)); slow mean 1.152 of ray mean 64..255; image mean 0.423 of PT
+roughness 0.20: PT 0.7904, L(core) / PT 0.804
+   m64-p0       ray mean 4..255 0.937, 64..255 0.928 of PT (1.153 of L(core)); slow mean 0.685 of ray mean 64..255; image mean 0.610 of PT
+   open64-p0    ray mean 4..255 0.937, 64..255 0.928 of PT (1.153 of L(core)); slow mean 0.676 of ray mean 64..255; image mean 0.603 of PT
+   narrow64-p0  ray mean 4..255 0.937, 64..255 0.928 of PT (1.153 of L(core)); slow mean 0.962 of ray mean 64..255; image mean 0.844 of PT
+   none64-p0    ray mean 4..255 0.937, 64..255 0.928 of PT (1.153 of L(core)); slow mean 0.717 of ray mean 64..255; image mean 0.637 of PT
+roughness 0.25: PT 1.2705, L(core) / PT 0.887
+   m64-p0       ray mean 4..255 0.712, 64..255 0.714 of PT (0.805 of L(core)); slow mean 0.680 of ray mean 64..255; image mean 0.434 of PT
+   open64-p0    ray mean 4..255 0.712, 64..255 0.714 of PT (0.805 of L(core)); slow mean 0.651 of ray mean 64..255; image mean 0.417 of PT
+   narrow64-p0  ray mean 4..255 0.712, 64..255 0.716 of PT (0.807 of L(core)); slow mean 0.936 of ray mean 64..255; image mean 0.582 of PT
+   none64-p0    ray mean 4..255 0.712, 64..255 0.714 of PT (0.805 of L(core)); slow mean 0.736 of ray mean 64..255; image mean 0.466 of PT
+roughness 0.10: PT 0.0806, L(core) / PT 0.748
+   m64-p0       ray mean 4..255 0.378, 64..255 0.348 of PT (0.465 of L(core)); slow mean 0.706 of ray mean 64..255; image mean 0.269 of PT
+   v1-p0        ray mean 4..255 0.378, 64..255 0.348 of PT (0.465 of L(core)); slow mean 0.709 of ray mean 64..255; image mean 0.270 of PT
+   x3-p0        ray mean 4..255 0.378, 64..255 0.348 of PT (0.465 of L(core)); slow mean 0.654 of ray mean 64..255; image mean 0.251 of PT
+roughness 0.20: PT 0.7904, L(core) / PT 0.804
+   m64-p0       ray mean 4..255 0.937, 64..255 0.928 of PT (1.153 of L(core)); slow mean 0.685 of ray mean 64..255; image mean 0.610 of PT
+   v1-p0        ray mean 4..255 0.937, 64..255 0.928 of PT (1.153 of L(core)); slow mean 1.097 of ray mean 64..255; image mean 0.958 of PT
+   x3-p0        ray mean 4..255 0.937, 64..255 0.928 of PT (1.153 of L(core)); slow mean 0.685 of ray mean 64..255; image mean 0.610 of PT
+roughness 0.25: PT 1.2705, L(core) / PT 0.887
+   m64-p0       ray mean 4..255 0.712, 64..255 0.714 of PT (0.805 of L(core)); slow mean 0.680 of ray mean 64..255; image mean 0.434 of PT
+   v1-p0        ray mean 4..255 0.712, 64..255 0.714 of PT (0.805 of L(core)); slow mean 0.936 of ray mean 64..255; image mean 0.581 of PT
+   x3-p0        ray mean 4..255 0.712, 64..255 0.714 of PT (0.805 of L(core)); slow mean 0.680 of ray mean 64..255; image mean 0.434 of PT

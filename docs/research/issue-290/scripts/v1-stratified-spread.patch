@@ -1,0 +1,103 @@
+diff --git a/src/Tertius.Rendering/Shaders/screen_trace_resolve.comp b/src/Tertius.Rendering/Shaders/screen_trace_resolve.comp
+index 4456616ad..a2dfdb955 100644
+--- a/src/Tertius.Rendering/Shaders/screen_trace_resolve.comp
++++ b/src/Tertius.Rendering/Shaders/screen_trace_resolve.comp
+@@ -56,6 +56,9 @@ RayRecord recordAt(ivec2 pixel, uint plan)
+ // weights' scale: no sum overflows. Also the youngest age code of the rays that bring light (0 where none brings an age)
+ // and whether one of them hit a moved surface. Under the diagnostic, also the fewest frames seen plus 1 of the
+ // never-changed surfaces that those rays hit (0 where none hits one).
++// V1: whether addRay adds a footprint ray (addFootprintRays).
++bool addingFootprint = false;
++
+ struct FittingRays
+ {
+     float scale;            // the largest luminance of a ray's weight so far, 0 before the first weight above 0
+@@ -65,6 +68,8 @@ struct FittingRays
+     float squaredWeights;   // Σ ω'²
+     float crossMoment;      // Σ ω' (ω' ℓ'), where ℓ' is the luminance of ℓ
+     ScaledSquares squares;  // the squares of ω' ℓ'
++    float footprintWeights; // V1: Σ ω' over the footprint's rays, which count as one group
++    float footprintLight;   // V1: Σ ω' ℓ' over the footprint's rays
+     uint ageCode;
+     bool moved;
+ #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
+@@ -87,6 +92,8 @@ void addRay(inout FittingRays rays, RayRecord record, vec3 weight, vec3 light, b
+         rays.squaredWeights *= ratio * ratio;
+         rays.crossMoment *= ratio * ratio;
+         rays.squares.scale *= ratio;
++        rays.footprintWeights *= ratio;
++        rays.footprintLight *= ratio;
+         rays.scale = largest;
+     }
+     if (!(largest > 0.0))
+@@ -97,9 +104,17 @@ void addRay(inout FittingRays rays, RayRecord record, vec3 weight, vec3 light, b
+     rays.weights += w;
+     rays.light += w * light;
+     rays.luminanceWeights += omega;
+-    rays.squaredWeights += omega * omega;
+-    rays.crossMoment += omega * omega * luminance(light);
+-    addSquare(rays.squares, omega * luminance(light));
++    if (addingFootprint)
++    {
++        rays.footprintWeights += omega;
++        rays.footprintLight += omega * luminance(light);
++    }
++    else
++    {
++        rays.squaredWeights += omega * omega;
++        rays.crossMoment += omega * omega * luminance(light);
++        addSquare(rays.squares, omega * luminance(light));
++    }
+     if (!brings)
+         return;
+ #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
+@@ -126,6 +141,8 @@ FittingRays noRays()
+     rays.squaredWeights = 0.0;
+     rays.crossMoment = 0.0;
+     rays.squares = noSquares();
++    rays.footprintWeights = 0.0;
++    rays.footprintLight = 0.0;
+     rays.ageCode = 0u;
+     rays.moved = false;
+ #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
+@@ -185,6 +202,7 @@ void addFootprintRays(inout CoreSplit rays, ivec2 pixel, TracingPixel p, Surface
+     float turn = 6.2831853 * unitOf(drawOf(pixel, trace.drawIndex, FootprintDraw).x);
+     vec2 across = vec2(-axis.y, axis.x);
+     float unused = 0.0;
++    addingFootprint = true;
+     for (int k = 0; k < FootprintBlocks; k++)
+     {
+         // A Vogel disk of FootprintBlocks points on the ellipse, turned per pixel and frame. The footprint leaves out the
+@@ -204,6 +222,7 @@ void addFootprintRays(inout CoreSplit rays, ivec2 pixel, TracingPixel p, Surface
+             continue;
+         addSenderRay(rays, unused, p, lobes, factors, c, RayRecord(imageLoad(blockLight, block), imageLoad(blockRay, block)));
+     }
++    addingFootprint = false;
+ }
+ 
+ // The rays that fit the pixel: its own ray where the plan gave it one, the ray of each of its four nearest blocks, its own
+@@ -246,12 +265,21 @@ FittingRays fittingRaysOf(ivec2 pixel, TracingPixel p, SurfaceLobes lobes, Mater
+ // takes, and no term overflows.
+ float spreadOf(FittingRays rays, float m)
+ {
+-    float scale = rays.squares.scale;
+-    if (!(scale > 0.0) || !(rays.luminanceWeights > 0.0))
++    if (!(rays.luminanceWeights > 0.0))
+         return 0.0;
++    // V1: the footprint's group term, W_fp^2 (m_fp - m)^2 in the units of ω'.
++    float group = 0.0;
++    if (rays.footprintWeights > 0.0)
++    {
++        float deviation = rays.footprintWeights * (rays.footprintLight / rays.footprintWeights - m);
++        group = deviation * deviation;
++    }
++    float scale = rays.squares.scale;
++    if (!(scale > 0.0))
++        return sqrt(m * m * rays.squaredWeights + group) / rays.luminanceWeights;
+     float share = m / scale;
+     float squares = rays.squares.sum - 2.0 * share * rays.crossMoment / scale + share * share * rays.squaredWeights;
+-    return scale * sqrt(max(squares, 0.0)) / rays.luminanceWeights;
++    return scale * sqrt(max(squares, 0.0) + group / (scale * scale)) / rays.luminanceWeights;
+ }
+ 
+ void main()

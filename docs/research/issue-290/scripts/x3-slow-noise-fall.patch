@@ -1,0 +1,13 @@
+diff --git a/src/Tertius.Rendering/Shaders/accumulate_temporal.comp b/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
+index a4971ea78..54879a47f 100644
+--- a/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
++++ b/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
+@@ -70,7 +70,7 @@ const float NoiseFrames = 32.0;
+ // width of a lamp's noise long after the lamp's reflection had slid past a pixel on a walk, and the box then kept the
+ // lamp's light in streaks behind it (#268). The width still holds over the frame or two in which a sparkle's square
+ // holds no ray of the sparkle, so the box keeps its light and leaves no dark shard.
+-const float NoiseFallWeight = 0.25;
++const float NoiseFallWeight = 1.0 / 32.0; // #290 research X3: falls as slowly as it rises
+ 
+ // The share of NoiseFallWeight at which the noise history falls in a still view, rising to all of it where the pixel's
+ // history place moves a render pixel or more per frame. A still view's noise is stationary, so a slow fall estimates it

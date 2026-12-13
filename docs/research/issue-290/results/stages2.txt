@@ -1,0 +1,18 @@
+roughness 0.10: PT 0.0806, L(core) 0.0603 (0.748 of PT), c_pt 0.993, c_pt L(core) / PT 0.743
+   main-p0      ray mean 0.378 of PT (0.506 of L(core)), slow mean 0.245 (0.649 of ray mean), image mean 0.269 (1.096 of slow mean)
+   main-p1      ray mean 0.378 of PT (0.506 of L(core)), slow mean 0.246 (0.650 of ray mean), image mean 0.270 (1.097 of slow mean)
+   open-p0      ray mean 0.378 of PT (0.506 of L(core)), slow mean 0.228 (0.602 of ray mean), image mean 0.252 (1.104 of slow mean)
+   narrow-p0    ray mean 0.378 of PT (0.506 of L(core)), slow mean 0.166 (0.440 of ray mean), image mean 0.191 (1.145 of slow mean)
+   none-p0      ray mean 0.378 of PT (0.506 of L(core)), slow mean 0.401 (1.059 of ray mean), image mean 0.423 (1.056 of slow mean)
+roughness 0.20: PT 0.7904, L(core) 0.6358 (0.804 of PT), c_pt 0.911, c_pt L(core) / PT 0.733
+   main-p0      ray mean 0.937 of PT (1.165 of L(core)), slow mean 0.636 (0.678 of ray mean), image mean 0.610 (0.960 of slow mean)
+   main-p1      ray mean 0.945 of PT (1.175 of L(core)), slow mean 0.642 (0.679 of ray mean), image mean 0.616 (0.960 of slow mean)
+   open-p0      ray mean 0.937 of PT (1.165 of L(core)), slow mean 0.627 (0.669 of ray mean), image mean 0.603 (0.961 of slow mean)
+   narrow-p0    ray mean 0.937 of PT (1.165 of L(core)), slow mean 0.892 (0.952 of ray mean), image mean 0.844 (0.946 of slow mean)
+   none-p0      ray mean 0.937 of PT (1.165 of L(core)), slow mean 0.665 (0.710 of ray mean), image mean 0.637 (0.958 of slow mean)
+roughness 0.25: PT 1.2705, L(core) 1.1270 (0.887 of PT), c_pt 0.806, c_pt L(core) / PT 0.714
+   main-p0      ray mean 0.712 of PT (0.803 of L(core)), slow mean 0.486 (0.682 of ray mean), image mean 0.434 (0.894 of slow mean)
+   main-p1      ray mean 0.713 of PT (0.804 of L(core)), slow mean 0.477 (0.669 of ray mean), image mean 0.427 (0.896 of slow mean)
+   open-p0      ray mean 0.712 of PT (0.803 of L(core)), slow mean 0.465 (0.653 of ray mean), image mean 0.417 (0.898 of slow mean)
+   narrow-p0    ray mean 0.712 of PT (0.803 of L(core)), slow mean 0.670 (0.941 of ray mean), image mean 0.582 (0.868 of slow mean)
+   none-p0      ray mean 0.712 of PT (0.803 of L(core)), slow mean 0.526 (0.738 of ray mean), image mean 0.466 (0.887 of slow mean)
