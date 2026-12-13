@@ -23,6 +23,19 @@ public readonly record struct ScreenTrace(float MaxRoughness, int ReflectionStep
     /// <summary>The most steps of a walk, far past the caps of the design: it bounds the worst frame.</summary>
     public const int MaxStepsLimit = 4096;
 
+    /// <summary>The most block rays that a pixel takes from its core's footprint (screen_trace_resolve.comp).</summary>
+    public const int MostFootprintRays = 32;
+
+    /// <summary>
+    /// How many block rays a pixel takes from its core's screen footprint, 0 to <see cref="MostFootprintRays"/> (#281,
+    /// design D2, research): 32, or the research override TERTIUS_FOOTPRINT_RAYS of the process, which every ScreenTrace
+    /// that names no count takes, so that the tests and the timed demo can set it. 0 takes none.
+    /// </summary>
+    public int FootprintRays { get; init; } = FootprintRaysOfProcess();
+
+    private static int FootprintRaysOfProcess() =>
+        int.TryParse(Environment.GetEnvironmentVariable("TERTIUS_FOOTPRINT_RAYS"), out int rays) ? rays : MostFootprintRays;
+
     /// <summary>
     /// The design's setting: a MaxRoughness of 0.5, and a limit of 96 steps per reflection ray. Below it the rays carry
     /// the lobe's core and correct the probes' read of the whole lobe by c = tan²θc / (α² + tan²θc) of the core's light
@@ -60,6 +73,8 @@ public readonly partial struct ScreenTraceSetting
             return $"ScreenTrace.MaxRoughness must lie from {ScreenTrace.HandOverWidth} to 1, not {trace.MaxRoughness}.";
         if (trace.ReflectionSteps is < 1 or > ScreenTrace.MaxStepsLimit)
             return $"ScreenTrace.ReflectionSteps must be 1 to {ScreenTrace.MaxStepsLimit}, not {trace.ReflectionSteps}.";
+        if (trace.FootprintRays is < 0 or > ScreenTrace.MostFootprintRays)
+            return $"ScreenTrace.FootprintRays must be 0 to {ScreenTrace.MostFootprintRays}, not {trace.FootprintRays}.";
         return null;
     }
 }

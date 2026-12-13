@@ -236,7 +236,7 @@ layout(push_constant, std430) uniform ScreenTracePush
     uvec2 cache;
     uvec2 claims;            // always 0: a reflection ray's read of the cache makes no cell (CacheNone)
     uint frameIndex;         // the probes' frame index, which picks the cache's parity
-    uint unused;             // pads the block to 8 bytes
+    uint footprintRays;      // the block rays of a pixel's core footprint, 0 to 32 (ScreenTrace.FootprintRays)
 } trace;
 
 #ifdef TERTIUS_HARDWARE_REFLECTIONS

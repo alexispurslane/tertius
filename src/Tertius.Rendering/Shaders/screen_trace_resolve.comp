@@ -11,7 +11,7 @@
 // but its normalization loses about a quarter of a small lamp's reflected light (borrowedRayWeight).
 //
 // Design D2 (#281, research): the rays draw only the lobe's 7.2° core, and five rays per pixel left the core's estimate
-// grainy at roughness 0.2 and 0.25. So a pixel also takes FootprintBlocks block rays from the screen footprint of its
+// grainy at roughness 0.2 and 0.25. So a pixel also takes trace.footprintRays block rays from the screen footprint of its
 // core (fittingRaysOf), with the same weights. The footprint bounds the reuse: it holds only neighbors whose
 // reflections the pixel's own core would blur together.
 #extension GL_GOOGLE_include_directive : require
@@ -23,10 +23,16 @@ layout(local_size_x = 8, local_size_y = 8) in;
 // only keeps a ray that its sender drew far in its lobe's tail, at a density near LeastDensity, at a finite weight.
 const float MostRatioWeight = 18446744073709551616.0;
 
-// How many block rays a pixel takes from its core's footprint beyond its four nearest blocks (#281, design D2). At
-// roughness 0.2 on the doorway walk, 16 cut the foot's grain from 0.0193 to 0.0123 and 32 to 0.0113, where the footprint's
-// distinct blocks run out. 32 also kept the doorway edges' lag at 0.34 to 0.37, below main's 0.41.
-const int FootprintBlocks = 32;
+// The most block rays that a pixel takes from its core's footprint beyond its four nearest blocks (#281, design D2):
+// ScreenTrace.MostFootprintRays. The push constant trace.footprintRays, 0 to it, sets how many it takes. At roughness 0.2
+// on the doorway walk, 16 cut the foot's grain from 0.0193 to 0.0123 and 32 to 0.0113, where the footprint's distinct
+// blocks run out. 32 also kept the doorway edges' lag at 0.34 to 0.37, below main's 0.41.
+const int MostFootprintBlocks = 32;
+
+// The least reach of the footprint, in pixels, at which one of its points can leave the 3 × 3 blocks around the pixel's
+// own block: the nearest pixel outside them lies 2.5 px from the pixel's center, along x or y. Below it no footprint ray
+// joins, so a pixel skips the footprint's work: a mirror-like pixel, or one whose hits lie near the surface.
+const float LeastFootprintReach = 2.5;
 
 // The share of the core's footprint over which the pixel takes the footprint's blocks: their mirror directions lie
 // within FootprintShare of the core's width, 2 × 7.2°, of the pixel's own.
@@ -36,7 +42,7 @@ const float FootprintShare = 0.5;
 const float CoreAngleRadians = 0.1256637;
 
 // The most rays that a pixel takes: its own, its four nearest blocks' and its footprint's.
-const int MostSenders = 5 + FootprintBlocks;
+const int MostSenders = 5 + MostFootprintBlocks;
 
 // The ray of the kind for the pixel: its own ray's record where the plan gave it one, or else its block's.
 RayRecord recordAt(ivec2 pixel, uint plan)
@@ -131,7 +137,7 @@ void addRay(inout FittingRays rays, RayRecord record, vec3 weight, vec3 light, b
 
 // The rays that fit the pixel: its own ray where the plan gave it one, and the ray of each of its four nearest blocks,
 // its own block and the three beside the pixel's corner of it, whose chosen pixel is the pixel or fits it, and the rays of
-// up to FootprintBlocks blocks in its core's footprint whose chosen pixel fits it. A block's chosen pixel is the sender
+// up to trace.footprintRays blocks in its core's footprint whose chosen pixel fits it. A block's chosen pixel is the sender
 // of its ray. Each ray is ω = w at its sender's density and ℓ = L.
 FittingRays fittingRaysOf(ivec2 pixel, TracingPixel p, SurfaceLobes lobes, MaterialFactors factors, uint plan)
 {
@@ -160,7 +166,7 @@ FittingRays fittingRaysOf(ivec2 pixel, TracingPixel p, SurfaceLobes lobes, Mater
     // reflection by an angle moves the reflected image by that angle times h / (d + h), with h the hit distance and d
     // the view depth. So the ellipse's long axis follows the screen's image of the plane of incidence, its half widths
     // are FootprintShare × 2δ h / (d + h) and that times cos θi, over the pixel's angle. h is the nearest hit of the rays
-    // so far; with no hit the share h / (d + h) is 1. Without h, the footprint reached 43 px along at roughness 0.2,
+    // so far; with no hit the share h / (d + h) is 1. Without h, the footprint reached about 14 px along at roughness 0.2,
     // and the lamps' rays spread their reflections from 233 to 344 px above a tenth of the peak, against the path
     // trace's 266.
     float delta = min(atan(p.alpha), CoreAngleRadians);
@@ -173,18 +179,27 @@ FittingRays fittingRaysOf(ivec2 pixel, TracingPixel p, SurfaceLobes lobes, Mater
     }
     float imageShare = nearestHit > 0.0 ? nearestHit / (p.viewDepth + nearestHit) : 1.0;
     float reach = FootprintShare * 2.0 * delta * imageShare / frame.params.z;
+    int footprint = min(int(trace.footprintRays), MostFootprintBlocks);
+    // LeastFootprintReach: below it every point of the footprint lies in the 3 × 3 blocks that the loop leaves out.
+    if (reach < LeastFootprintReach)
+        footprint = 0;
     float reachAcross = reach * clamp(dot(p.V, p.normal), 0.0, 1.0);
-    vec3 along = -p.V - dot(-p.V, p.normal) * p.normal;
-    along = dot(along, along) > 1e-12 ? normalize(along) : vec3(1.0, 0.0, 0.0);
-    vec2 axis = pixelOf(p.point + along * (0.01 * p.viewDepth)) - pixelOf(p.point);
-    axis = dot(axis, axis) > 1e-12 ? normalize(axis) : vec2(0.0, 1.0);
-    vec2 across = vec2(-axis.y, axis.x);
-    float turn = 6.2831853 * unitOf(drawOf(pixel, trace.drawIndex, FootprintDraw).x);
-    for (int k = 0; k < FootprintBlocks; k++)
+    vec2 axis = vec2(0.0, 1.0);
+    float turn = 0.0;
+    if (footprint > 0)
     {
-        // A Vogel disk of FootprintBlocks points on the ellipse, turned per pixel and frame. The 3 × 3 blocks around
-        // the pixel's own block are left to the four nearest blocks above.
-        float radius = sqrt((float(k) + 0.5) / float(FootprintBlocks));
+        vec3 along = -p.V - dot(-p.V, p.normal) * p.normal;
+        along = dot(along, along) > 1e-12 ? normalize(along) : vec3(1.0, 0.0, 0.0);
+        axis = pixelOf(p.point + along * (0.01 * p.viewDepth)) - pixelOf(p.point);
+        axis = dot(axis, axis) > 1e-12 ? normalize(axis) : vec2(0.0, 1.0);
+        turn = 6.2831853 * unitOf(drawOf(pixel, trace.drawIndex, FootprintDraw).x);
+    }
+    vec2 across = vec2(-axis.y, axis.x);
+    for (int k = 0; k < footprint; k++)
+    {
+        // A Vogel disk of `footprint` points on the ellipse, turned per pixel and frame. The 3 × 3 blocks around the
+        // pixel's own block are left to the four nearest blocks above.
+        float radius = sqrt((float(k) + 0.5) / float(footprint));
         float angle = turn + 2.3999632 * float(k);
         vec2 offset = radius * (cos(angle) * reach * axis + sin(angle) * reachAcross * across);
         ivec2 block = ivec2(floor((vec2(pixel) + 0.5 + offset) * 0.5));

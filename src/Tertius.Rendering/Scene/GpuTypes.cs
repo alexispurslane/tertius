@@ -991,8 +991,8 @@ internal struct ScreenTracePushConstants
     /// <summary>The probes' frame index (<see cref="RaySceneReads.FrameIndex"/>), which picks the cache's parity.</summary>
     public uint FrameIndex;
 
-    /// <summary>Pads the block to 8 bytes.</summary>
-    public uint Unused;
+    /// <summary>How many block rays a pixel takes from its core's footprint (<see cref="ScreenTrace.FootprintRays"/>).</summary>
+    public uint FootprintRays;
 
     /// <summary>
     /// The push constants of <paramref name="frame"/> under <paramref name="trace"/>, with the ray scene of
@@ -1008,6 +1008,7 @@ internal struct ScreenTracePushConstants
             FrameIndex = rays.FrameIndex,
             DrawIndex = unchecked((uint)frame.DrawIndex),
             ReflectionSteps = (uint)trace.ReflectionSteps,
+            FootprintRays = (uint)trace.FootprintRays,
         };
 }
 
