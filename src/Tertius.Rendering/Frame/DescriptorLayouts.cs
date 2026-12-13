@@ -118,7 +118,9 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// </summary>
     public const uint ScreenProbeSetOpenShareBinding = 2;
 
-    /// <summary>The binding of the blockers' albedo in the screen probe set (<see cref="ContactOcclusionPass.BlockerAlbedo"/>).</summary>
+    /// <summary>
+    /// The binding of the blockers' albedo in the screen probe set (<see cref="ContactOcclusionPass.BlockerAlbedo"/>).
+    /// </summary>
     public const uint ScreenProbeSetBlockerAlbedoBinding = ScreenProbeSetOpenShareBinding + 1;
 
     /// <summary>The binding of the probes' kept shares in the screen probe set: a texel per probe's tile.</summary>
@@ -127,7 +129,9 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// <summary>The binding of the open share in the light set (<see cref="ContactOcclusionPass.OpenShare"/>), after its images.</summary>
     public const uint LightSetOpenShareBinding = LightSetImages;
 
-    /// <summary>The binding of the blockers' albedo in the light set (<see cref="ContactOcclusionPass.BlockerAlbedo"/>).</summary>
+    /// <summary>
+    /// The binding of the blockers' albedo in the light set (<see cref="ContactOcclusionPass.BlockerAlbedo"/>).
+    /// </summary>
     public const uint LightSetBlockerAlbedoBinding = LightSetOpenShareBinding + 1;
 
     /// <summary>The sampled images of a screen tracer set: the depth pyramid's finest level and its bounds.</summary>
@@ -1094,8 +1098,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             // Two for the meter set, one per pyramid level set, each tail set's mips, four per environment levels
             // set, three for the scatter set, one for the shadow bounds set, four per surface test set,
             // ContactOcclusionStorageImages per contact occlusion set, SignalSetImages per signal set, LightSetImages
-            // plus the open share and the blockers' albedo for the light set, and the screen tracer's storage images (including age, hit light
-            // and spread) per tracer set.
+            // plus the open share and the blockers' albedo for the light set, and the screen tracer's storage images
+            // (including age, hit light and spread) per tracer set.
             new(DescriptorType.StorageImage, SharedStorageImageCount()),
         ];
 

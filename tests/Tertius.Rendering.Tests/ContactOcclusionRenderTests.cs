@@ -60,9 +60,9 @@ public sealed class ContactOcclusionRenderTests
     private static readonly MaterialDesc White = new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0);
 
     /// <summary>
-    /// A dark blocker, of albedo 0.05: it reflects little of the light that it blocks, so its foot keeps a contact shadow.
-    /// A white box on a white floor under the ambient light is a white furnace instead, where every surface has the sky's
-    /// radiance and the foot keeps all of its light (#308).
+    /// A dark blocker, of albedo 0.05: it reflects little of the light that it blocks, so its foot keeps a contact
+    /// shadow. A white box on a white floor under the ambient light is a white furnace instead, where every surface has
+    /// the sky's radiance and the foot keeps all of its light (#308).
     /// </summary>
     private static readonly MaterialDesc Dark = new(
         BaseColor: new(x: 0.05f, y: 0.05f, z: 0.05f, w: 1),
@@ -230,10 +230,10 @@ public sealed class ContactOcclusionRenderTests
     }
 
     /// <summary>
-    /// A white box on a white floor under the ambient light is a white furnace: the box's face has the sky's radiance, so
-    /// the light that it blocks at its foot comes back from the face, and a path trace shows no contact shadow there.
-    /// Contact occlusion counts the blocker's own light (THE BLOCKERS' OWN LIGHT in contact_occlusion.comp), so the foot
-    /// keeps nearly all of its light (#308).
+    /// A white box on a white floor under the ambient light is a white furnace: the box's face has the sky's radiance,
+    /// so the light that it blocks at its foot comes back from the face, and a path trace shows no contact shadow
+    /// there. Contact occlusion counts the blocker's own light (THE BLOCKERS' OWN LIGHT in contact_occlusion.comp), so
+    /// the foot keeps nearly all of its light (#308).
     /// </summary>
     [Fact]
     public void TheFootOfAWhiteBoxUnderTheAmbientLightKeepsItsLight()

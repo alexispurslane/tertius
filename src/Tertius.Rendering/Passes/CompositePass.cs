@@ -106,7 +106,8 @@ internal sealed unsafe class CompositePass : RenderPass
     }
 
     /// <summary>
-    /// A 1 × 1 storage image that a set binds in place of a disabled pass's image, cleared by <see cref="PrepareEmpty"/>.
+    /// A 1 × 1 storage image that a set binds in place of a disabled pass's image, cleared by
+    /// <see cref="PrepareEmpty"/>.
     /// </summary>
     internal static GpuImage CreateEmpty(VulkanDevice device, DeviceAllocator allocator, Format format, string name) =>
         GpuImage.Create(

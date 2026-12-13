@@ -10,17 +10,17 @@
 // through the surface test's taps and clamped to the range of its neighbors' shares (THE CLAMP), and writes the result
 // for the composite.
 //
-// THE BLOCKERS' OWN LIGHT (#308). A blocker reflects light too, so the light that it blocks is not all lost: a white wall
-// above a white floor gives back much of the light that it hides from the floor. So the first dispatch also writes the
-// blockers' albedo: the diffuse albedo, base color times one minus metallic, of the pixel that set the horizon of the
-// side that blocks the largest share of its slice (sideShare). One read instead of the mean of every side's at its
+// THE BLOCKERS' OWN LIGHT (#308). A blocker reflects light too, so the light that it blocks is not all lost: a white
+// wall above a white floor gives back much of the light that it hides from the floor. So the first dispatch also writes
+// the blockers' albedo: the diffuse albedo, base color times one minus metallic, of the pixel that set the horizon of
+// the side that blocks the largest share of its slice (sideShare). One read instead of the mean of every side's at its
 // blocked share, which read four times the texels and cost 0.004 ms more on the deck: a wall or a boot is one blocker,
-// and a corner's two walls mostly share their albedo. The composite and the screen probes' integration
-// then keep open + (1 − open) times that albedo: the blocked directions carry the blocker's albedo times the light that
-// reaches the pixel, as an estimate of the light that reaches the blocker. A white box on a white floor under a uniform
-// sky is a white furnace, where every surface has the sky's radiance, and its foot keeps all of its light. A dark boot
-// keeps its contact shadow. A colored wall tints the floor at its foot with its own hue. A pixel whose slices found no
-// blocker in this draw takes its own albedo, which counts only where its history still holds a blocker.
+// and a corner's two walls mostly share their albedo. The composite and the screen probes' integration then keep open +
+// (1 − open) times that albedo: the blocked directions carry the blocker's albedo times the light that reaches the
+// pixel, as an estimate of the light that reaches the blocker. A white box on a white floor under a uniform sky is a
+// white furnace, where every surface has the sky's radiance, and its foot keeps all of its light. A dark boot keeps its
+// contact shadow. A colored wall tints the floor at its foot with its own hue. A pixel whose slices found no blocker in
+// this draw takes its own albedo, which counts only where its history still holds a blocker.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
 #include "frame.glsl"
