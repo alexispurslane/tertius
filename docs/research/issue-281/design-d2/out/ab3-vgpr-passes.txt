@@ -1,0 +1,17 @@
+frame median: {'main': 8.764, 'head': 9.137, 'vgpr': 9.04}
+  main [8.774, 8.779, 8.773, 8.763, 8.75, 8.765, 8.748, 8.757]
+  head [9.129, 9.147, 9.113, 9.144, 9.12, 9.147, 9.111, 9.148]
+  vgpr [9.055, 9.043, 9.029, 9.045, 9.035, 9.037, 9.036, 9.062]
+pass                                   main     head     vgpr     head-main     vgpr-main
+ screen probes: placement             0.010    0.009    0.009        -0.000        -0.000
+*screen probes: rays                  2.303    2.291    2.275        -0.013        -0.028
+ screen probes: cache sweep           0.034    0.034    0.034        -0.000        -0.000
+ screen probes: cache update          0.335    0.335    0.333        -0.000        -0.002
+ screen probes: harmonics             0.086    0.086    0.085        -0.000        -0.001
+ screen probes: filter                0.110    0.110    0.109        -0.000        -0.001
+*screen probes: integration           0.613    0.671    0.610        +0.058        -0.003
+ screen probes                        0.297    0.297    0.298        -0.000        +0.000
+*reflection rays                      0.187    0.274    0.273        +0.087        +0.086
+*screen trace resolve                 0.052    0.265    0.265        +0.213        +0.213
+*accumulate indirect specular         0.122    0.139    0.139        +0.017        +0.017
+*composite                            0.174    0.184    0.193        +0.010        +0.018

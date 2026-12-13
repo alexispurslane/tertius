@@ -1,0 +1,12 @@
+dark shard pixels 12 at roughness 0.10; main 335
+dark shard pixels 8 at roughness 0.20; main 64
+dark shard pixels 5 at roughness 0.25; main 64
+dark shard pixels 8 at roughness 0.30; main 64
+fringe mottle 0.1239 at roughness 0.10; main 0.2118
+fringe mottle 0.0570 at roughness 0.20; main 0.0742
+fringe mottle 0.0411 at roughness 0.25; main 0.0742
+fringe mottle 0.0373 at roughness 0.30; main 0.0742
+doorway foot grain 0.0124 at roughness 0.20; lock 0.0131
+doorway foot grain 0.0072 at roughness 0.25; lock 0.0131
+doorway foot grain 0.0047 at roughness 0.30; lock 0.0131
+   Tertius.Rendering.Tests  Total: 11, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 22.047s

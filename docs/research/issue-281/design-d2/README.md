@@ -267,6 +267,92 @@ by 0.0001 in phase 1. The footprint rays do not cause the 0.2 mottle: with none,
 This record does not explain why the correct order mottles more at 0.2. The choice between the two orders is the
 orchestrator's.
 
+## 9. The footprint ray count
+
+`ScreenTrace.FootprintRays` (0 to 32, default 32) sets how many block rays a pixel takes from its core's footprint. The
+research override `TERTIUS_FOOTPRINT_RAYS` sets it for every ScreenTrace that names no count, so the tests and the timed
+demo read it. Commit 85bfadb61.
+
+### Where the footprint costs nothing
+
+- Pixels above MaxRoughness 0.5 already skip the whole gather: `startsReflection` is false there, and the resolve never
+  calls `fittingRaysOf`.
+- A pixel whose footprint reaches less than 2.5 px (`LeastFootprintReach`) now skips the footprint's work. The nearest
+  pixel outside the 3 × 3 blocks that the loop leaves out lies 2.5 px from the pixel's center, so below that reach no
+  footprint ray can join. The cutoff follows from that geometry, not from a tuned threshold. A mirror-like pixel has
+  δ = atan(roughness²), so at roughness 0.1 the reach is at most about 3.4 px, and less where the hit is near the floor.
+- With 32 rays the fringe mottle and side edge tests read the same numbers with and without the skip (`out/rep-new32-p0.txt`
+  against `out/rep-swap-p0.txt`).
+- On the deck the skip saves nothing measurable. The resolve took 0.265 ms with it and 0.265 ms without it (the skip A/B
+  below).
+
+### Quality by count, phases 0/1/2
+
+Tests: `ASmoothFloorsWalkedReflectionHoldsNoDarkShards`, `ASmoothFloorsSoftFringeMottlesNoMoreThanMainsDid` and
+`AGlossyFloorsDoorwayFootGrainsNoMoreThanDesignD2DidUnderAWalkingEye` (`scripts/curve.sh`, `scripts/curvesum.sh`).
+"Fixed" is 85bfadb61, with the byte order of section 8. "Old" is 85bfadb61 with the old byte order (`r281D2-y-oldmap`).
+
+| Order | Rays | Walk shards at 0.2 | Fringe mottle at 0.2 | Foot grain at 0.2 | Foot grain at 0.25 |
+|---|---|---|---|---|---|
+| fixed | 32 | 4/4/7 | 0.0988/0.0986/0.0979 | 0.0124/0.0132/0.0128 | 0.0072/0.0076/0.0077 |
+| fixed | 16 | 5/5/5 | 0.0785/0.0776/0.0795 | 0.0126/0.0136/0.0130 | 0.0085/0.0087/0.0091 |
+| fixed | 8 | 8/6/8 | 0.0765/0.0749/0.0763 | 0.0136/0.0150/0.0145 | 0.0087/0.0094/0.0096 |
+| fixed | 4 | 27/17/16 | 0.0747/0.0732/0.0739 | 0.0151/0.0161/0.0160 | 0.0100/0.0103/0.0108 |
+| old | 32 | 4/8/3 | 0.0710/0.0570/0.0601 | 0.0123/0.0124/0.0131 | 0.0072/0.0072/0.0077 |
+| old | 16 | 8/4/3 | 0.0649/0.0545/0.0570 | 0.0122/0.0129/0.0134 | 0.0076/0.0075/0.0080 |
+| old | 8 | 6/4/14 | 0.0630/0.0547/0.0578 | 0.0128/0.0131/0.0137 | 0.0087/0.0087/0.0091 |
+| old | 4 | 9/9/6 | 0.0595/0.0512/0.0547 | 0.0143/0.0144/0.0151 | 0.0098/0.0095/0.0100 |
+
+The bars: walk shards at most 16 (a quarter of main's 64), mottle at most main's 0.0742, foot grain at most the lock
+0.0131. In the fixed order, fewer rays lower the mottle and raise the shards and the foot grain. In the old order the
+mottle passes at every count. The foot grain at 0.25 still shows as fine grain on the plain videos at every count
+(section 2).
+
+### Deck time by count
+
+Each count ran in its own interleaved A/B against main 5b8c739aa: `tools/ab-timing/ab_run.sh` of main, 6 rounds after
+one warm-up, the exclusive GPU lock, 1920 × 1080, `scripts/temporal-upscale-timing.json` (`scripts/ab3.sh`). The memory
+clock read 1258 MHz in every timed sample (`out/ab3-*-clocks.csv`). The resolve's time and the frame span are the median
+of the 6 runs' medians, in ms.
+
+| Rays | Resolve, head | Resolve, main | Deck, head | Deck, main | Head minus main |
+|---|---|---|---|---|---|
+| 32 | 0.265 | 0.052 | 9.126 | 8.765 | +0.361 |
+| 32, without the skip | 0.265 | 0.052 | 9.133 | 8.765 | +0.368 |
+| 16 | 0.173 | 0.052 | 9.042 | 8.759 | +0.283 |
+| 8 | 0.129 | 0.052 | 8.993 | 8.761 | +0.232 |
+| 4 | 0.107 | 0.052 | 8.984 | 8.770 | +0.214 |
+
+Main read 8.72 to 8.77 ms in these runs, against 8.453 ms in the orchestrator's A/B 30 minutes earlier (`281D2-ab`).
+The lock logs show no overlap with other GPU work. The shift hits every arm alike, so the differences against main in
+the same A/B are the numbers to use. The orchestrator's A/B read +0.390 ms for D2 fix at 32 rays. The reflection rays
+(+0.087) and the screen probes (+0.042 to +0.058) stay the same at every count, and only the resolve changes.
+
+## 10. Where design D's +0.063 ms in the screen probes comes from
+
+An A/B with step timestamps (`--step-timestamps on`, 6 rounds, the same setup) split the screen probes pass. Arms:
+main 5b8c739aa, D2 fix 042e68342, and 042e68342 with the integrate's core correction removed (`float core = 0.0;`,
+tree `ab-281d2-nocore`).
+
+| Step | main | D2 fix | No core correction |
+|---|---|---|---|
+| placement | 0.010 | 0.009 | 0.009 |
+| rays | 2.289 | 2.290 | 2.291 |
+| cache sweep | 0.034 | 0.034 | 0.034 |
+| cache update | 0.333 | 0.335 | 0.335 |
+| harmonics | 0.085 | 0.086 | 0.086 |
+| filter | 0.109 | 0.110 | 0.110 |
+| integration | 0.609 | 0.672 | 0.614 |
+| the rest of the pass (temporal) | 0.297 | 0.297 | 0.297 |
+
+The whole +0.063 ms lies in the integration, and the core correction causes it. That correction is the only change
+between main and D2 fix in the probes' shaders. It adds a few operations per pixel: `rayCoreWeightOf` and
+`min(wide / max(1 − c, 1e-6), 1)`. RADV's shader stats (`RADV_DEBUG=shaderstats`, `out/ab3-stats-*.txt`) differ between
+the two builds in one shader only, the integrate. It has 3972 instructions with the correction and 3971 without. With
+it, the compiler allocates 144 VGPRs and the GPU runs 10 waves per SIMD. Without it, 120 VGPRs and 12 waves. So the
+cost is lost occupancy, not the added arithmetic.
+
+
 ## Test classes on D2 fix
 
 `scripts/classes.sh` ran GlossyFloorRenderTests, RoughReflectionEdgeTests, ScreenProbeRenderTests, ScreenTrace*,

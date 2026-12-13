@@ -1,0 +1,9 @@
+frame median: {'main': 8.77, 'head': 8.984}
+  main [8.785, 8.751, 8.742, 8.777, 8.764, 8.791]
+  head [8.987, 8.97, 8.981, 8.993, 8.951, 9.092]
+pass                                   main     head     head-main
+*screen probes                        3.785    3.843        +0.058
+*reflection rays                      0.187    0.274        +0.087
+*screen trace resolve                 0.052    0.107        +0.055
+*accumulate indirect specular         0.122    0.135        +0.013
+*composite                            0.187    0.175        -0.012

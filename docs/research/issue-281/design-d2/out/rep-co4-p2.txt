@@ -1,0 +1,13 @@
+dark shard pixels 12 at roughness 0.10; main 335
+dark shard pixels 6 at roughness 0.20; main 64
+dark shard pixels 10 at roughness 0.25; main 64
+dark shard pixels 10 at roughness 0.30; main 64
+fringe mottle 0.1521 at roughness 0.10; main 0.2118
+fringe mottle 0.0547 at roughness 0.20; main 0.0742
+fringe mottle 0.0442 at roughness 0.25; main 0.0742
+fringe mottle 0.0358 at roughness 0.30; main 0.0742
+doorway foot grain 0.0151 at roughness 0.20; lock 0.0131
+doorway foot grain 0.0100 at roughness 0.25; lock 0.0131
+doorway foot grain 0.0068 at roughness 0.30; lock 0.0131
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.AGlossyFloorsDoorwayFootGrainsNoMoreThanDesignD2DidUnderAWalkingEye(roughness255: 51) [FAIL]
+   Tertius.Rendering.Tests  Total: 11, Errors: 0, Failed: 1, Skipped: 0, Not Run: 0, Time: 11.335s
