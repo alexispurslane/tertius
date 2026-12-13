@@ -64,7 +64,7 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 lastRecords; // the last frame's probes
     uvec2 points;      // a uint per cell: its point of this frame (cellPoint)
     uvec2 probes;      // x, y: the probes across and down this frame
-    uint frameIndex;   // the draw's index, which turns the jitter
+    uint frameIndex;   // the probes' frame index: the cache's parity, heads and ages (probeNoiseIndex() adds the seed for the draws)
     uint flags;        // ProbeSteering, ProbeGuiding and ProbeBounces
     uvec2 cache;       // the hash grid cache (probe_cache.glsl), or 0 without it
     uvec2 claims;      // the anchors that this frame's probe rays propose: vec4 per ray (probe_cache.glsl)
