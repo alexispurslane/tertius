@@ -629,12 +629,13 @@ public sealed class HairRenderTests
     /// depth along the light. The shadow lookups take the card's normal turned toward the sun, at cosine 0.93 with
     /// it: seen from the sun, the card's plane rises tan θ = 0.39 per texel along û = (−0.58, 0.81) of the light's
     /// axes. The caster stands parallel to the card, <c>GapTexels</c> in front of the lookup point, which the normal
-    /// offset moves sin θ = 0.36 texel off the card toward it. Every tap of the 4 × 4 kernel compares against the lookup
-    /// point's own depth (filteredCascade in shadows.glsl). A tap lies up to 1.5 texels off along each axis, so at the
-    /// most downhill tap the caster's plane comes 1.5 · (0.58 + 0.81) · 0.39 = 0.81 nearer that depth. Every tap sees the
-    /// caster when the gap is above that drop, the spread of a tap's 2 × 2 footprint, 0.54, the constant bias, 0.5, and
-    /// the caster's slope bias, at most 2.5 · 0.39 = 0.98: 2.8 in all. The premise keeps half a texel spare, four times
-    /// the depth step of the 16-bit fallback map.
+    /// offset moves sin θ = 0.36 texel off the card toward it. Each tap away from the light compares against the lookup
+    /// point's own depth, and each tap toward it against the card's plane, which runs parallel to the caster's
+    /// (filteredCascade in shadows.glsl). A tap lies up to 1.5 texels off along each axis, so at the most downhill tap
+    /// the caster's plane comes 1.5 · (0.58 + 0.81) · 0.39 = 0.81 nearer that depth. Every tap sees the caster when the
+    /// gap is above that drop, the spread of a tap's 2 × 2 footprint, 0.54, the constant bias, 0.5, and the caster's
+    /// slope bias, at most 0.5 · 0.39 = 0.2: 2.1 in all. The premise keeps half a texel spare, four times the depth
+    /// step of the 16-bit fallback map.
     /// </remarks>
     [Fact]
     public void AHairCardLitFromBehindKeepsTheShadowOfACasterCloseBehindIt()
@@ -651,7 +652,7 @@ public sealed class HairRenderTests
             1.5f * across / cosine
             + across / cosine
             + ShadowBias.ConstantBiasTexels
-            + ShadowBias.SlopeBias * sine / cosine;
+            + ShadowBias.CascadeSlopeBias * sine / cosine;
         need.Should().BeLessThan(GapTexels - SpareTexels, "every tap sees the caster");
         CardCenter.Z.Should().BeGreaterThan(-ShadowCascades.BlendStart(0), "the card lies in the first cascade alone");
 
@@ -684,6 +685,55 @@ public sealed class HairRenderTests
             );
 
             lit.X.Should().BeGreaterThan(0.05f, "the sun lights the card from behind where nothing stands in its way");
+            float leak = LargestChannelDifference(shown, Vector3.Zero);
+            leak.Should().BeLessThanOrEqualTo(0.02f * lit.X, "the caster's shadow covers the card: shown {0}", shown);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The sun stands behind a hair card, nearly in its plane, and a caster stands across the light 6 texels of the
+    /// first cascade toward the sun. A fiber takes the sun's light at any angle, so the card edge-on to the sun is as
+    /// bright as one that faces it. The cascades compare the taps toward the light against the card's own plane, which
+    /// rises fast toward the light when the card is edge-on to it. The caster's shadow must still cover the card.
+    /// </summary>
+    [Theory]
+    [InlineData(0.1f)]
+    [InlineData(0.03f)]
+    public void AHairCardEdgeOnToTheSunKeepsTheShadowOfACasterInFrontOfIt(float cosine)
+    {
+        const float GapTexels = 6;
+        var inPlane = Vector3.Normalize(new(1, 0.3f, 0));
+        Vector3 toSun = inPlane * MathF.Sqrt(1 - cosine * cosine) - cosine * Vector3.UnitZ;
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height);
+        try
+        {
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1));
+            RenderSnapshot snapshot = SunOnly(toSun);
+            float texel = Gpu.FirstCascadeTexel(width: Width, height: Height);
+            RenderInstance caster = Card(
+                plane: plane,
+                material: Standard(renderer),
+                rotation: CardWith(normal: toSun, strand: Vector3.Normalize(Vector3.Cross(toSun, Vector3.UnitZ))),
+                center: CardCenter + toSun * (GapTexels * texel)
+            ) with
+            {
+                Flags = RenderFlags.Visible | RenderFlags.CastsShadow,
+            };
+            RenderInstance card = Card(plane: plane, material: Hair(renderer), rotation: FacingTheCamera);
+
+            Vector3 shown = At(Rendered(renderer, snapshot, card, caster), Ahead);
+            Vector3 lit = FiberLight(
+                fiber: StoredAt(renderer, Ahead),
+                hair: BrownHair,
+                toLight: toSun,
+                irradiance: Gpu.StarIrradianceRgb(snapshot)
+            );
+
+            lit.X.Should().BeGreaterThan(0.05f, "the sun lights the card edge-on where nothing stands in its way");
             float leak = LargestChannelDifference(shown, Vector3.Zero);
             leak.Should().BeLessThanOrEqualTo(0.02f * lit.X, "the caster's shadow covers the card: shown {0}", shown);
         }
