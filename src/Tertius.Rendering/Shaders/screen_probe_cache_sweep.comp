@@ -43,10 +43,9 @@ void main()
         cells.cells[at].head.w = head.w | CacheAnchored;
     }
     CacheHeader header = cacheHeader();
-    // The near cells join the list from its start, and the far cells from its end (THE NEAR CELLS' RAYS).
     bool near = length(placeOfCache(cells.cells[at].anchor.xyz)) < CacheNearReach;
-    uint slot = near ? atomicAdd(header.near.x, 1u) : CacheCells - 1u - atomicAdd(header.near.y, 1u);
-    cacheList().words[slot] = at;
+    uint k = near ? atomicAdd(header.near.x, 1u) : atomicAdd(header.near.y, 1u);
+    cacheList().words[cacheListSlot(near, k)] = at;
     uint place = atomicAdd(header.dispatch.w, 1u);
     atomicMax(header.dispatch.x, place / 64u + 1u);
 }

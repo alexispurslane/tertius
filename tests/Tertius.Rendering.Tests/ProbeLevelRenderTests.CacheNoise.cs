@@ -25,8 +25,8 @@ public sealed partial class ProbeLevelRenderTests
     /// With the light steady, the ceiling's cells change little from update to update: the spread of each cell's light
     /// over <see cref="SteadyReads"/> reads 2 frames apart in time, as a share of its mean, is at most
     /// <see cref="SteadySpread"/> in the median cell. The median, because a few cells take a ray that meets the glow
-    /// through the opening so rarely that their light jumps to up to 12 times its mean, and those cells rule the mean of
-    /// the spreads whatever the rays. On main, the median cell spread by 37.5%, with 2 rays per update by 24.8%.
+    /// through the opening so rarely that their light jumps to up to 12 times its mean, and those cells rule the mean
+    /// of the spreads whatever the rays. On main, the median cell spread by 37.5%, with 2 rays per update by 24.8%.
     /// </summary>
     [Fact]
     public void UnderASteadyLightTheCeilingsCacheCellsHoldTheirLightSteady()
@@ -134,6 +134,63 @@ public sealed partial class ProbeLevelRenderTests
     private const int CellFramesToBrighten = 60;
 
     /// <summary>
+    /// A furnace 48 m long: the camera stands in the middle of a closed hall whose inner faces all glow with one
+    /// radiance and have an albedo of 0.5, and looks along it. Every face takes the same irradiance once the cache has
+    /// gathered the bounces. So the cells within 8 m of the eye, which trace 2 rays in each update, and the cells
+    /// farther away, which trace 1 from the other end of the update's list (THE NEAR CELLS' RAYS in probe_cache.glsl),
+    /// hold the same light: the mean light of the cells beyond <see cref="HallFarFrom"/> m lies within
+    /// <see cref="HallFarShare"/> of the mean light of the cells within <see cref="HallNearTo"/> m.
+    /// </summary>
+    [Fact]
+    public void InALongGlowingHallTheCacheCellsNearAndFarFromTheEyeHoldTheSameLight()
+    {
+        (double near, double far) = WithRenderer(renderer =>
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId glow = renderer.CreateMaterial(
+                new(BaseColor: new(value: 0.5f) { W = 1 }, Roughness: 1, Reflectance: 0, Emissive: new(value: 0.5f))
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            Vector3 inner0 = new(-1.25f, 0, -24),
+                inner1 = new(1.25f, 2.5f, 24);
+            Vector3 outer0 = inner0 - new Vector3(Wall),
+                outer1 = inner1 + new Vector3(Wall);
+            uint entity = 1;
+            void Add(Vector3 min, Vector3 max) =>
+                scene.Instances.Add(Slab(box: box, material: glow, min: min, max: max, entity: entity++));
+            Add(outer0, outer1 with { X = inner0.X });
+            Add(outer0 with { X = inner1.X }, outer1);
+            Add(outer0, outer1 with { Y = inner0.Y });
+            Add(outer0 with { Y = inner1.Y }, outer1);
+            Add(outer0, outer1 with { Z = inner0.Z });
+            Add(outer0 with { Z = inner1.Z }, outer1);
+            Look(scene: scene, position: new(0, 1.25f, 0), yaw: 0, pitchUp: 0);
+            Advance(renderer: renderer, scene: scene, frames: 60);
+            (Vector3 Place, Vector4[] Lobes, Vector3 Light)[] cells = renderer.ReadScreenProbeCacheCells();
+            double[] nearLights = [.. cells.Where(c => c.Place.Length() < HallNearTo).Select(c => Luminance(c.Light))];
+            double[] farLights = [.. cells.Where(c => c.Place.Length() > HallFarFrom).Select(c => Luminance(c.Light))];
+            nearLights.Should().NotBeEmpty("the probes near the eye make cells");
+            farLights.Should().NotBeEmpty("the probes on the hall's far walls make cells");
+            return (nearLights.Average(), farLights.Average());
+        });
+        (far / near)
+            .Should()
+            .BeApproximately(1, HallFarShare, $"the far cells hold {far:F3} and the near cells {near:F3}");
+    }
+
+    /// <summary>The farthest place from the eye, in m, of the cells that count as near in the hall.</summary>
+    private const float HallNearTo = 7;
+
+    /// <summary>The nearest place to the eye, in m, of the cells that count as far in the hall.</summary>
+    private const float HallFarFrom = 9;
+
+    /// <summary>How far the far cells' mean light may lie from the near cells', as a share of it.</summary>
+    private const double HallFarShare = 0.1;
+
+    /// <summary>The luminance of <paramref name="light"/>.</summary>
+    private static double Luminance(Vector3 light) => Vector3.Dot(light, new(0.2126f, 0.7152f, 0.0722f));
+
+    /// <summary>
     /// Draws <paramref name="frames"/> frames of <paramref name="scene"/>, each 1/60 s after the last, so that the
     /// renderer continues its histories and its cache from frame to frame. A draw at the same time would be a new
     /// still.
@@ -185,7 +242,7 @@ public sealed partial class ProbeLevelRenderTests
                 && MathF.Abs(room.X - CeilingPoint.X) <= 0.5f
                 && MathF.Abs(room.Z - CeilingPoint.Z) <= 0.5f
             )
-                yield return (Vector3.Round(room * 1000) / 1000, Vector3.Dot(light, new(0.2126f, 0.7152f, 0.0722f)));
+                yield return (Vector3.Round(room * 1000) / 1000, Luminance(light));
         }
     }
 }

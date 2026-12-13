@@ -45,10 +45,10 @@ void main()
     uint i = gl_GlobalInvocationID.x;
     if (i >= header.dispatch.w)
         return;
-    // The near cells fill the list from its start, and the far cells from its end (THE NEAR CELLS' RAYS).
+    // The first header.near.x invocations update the near cells, and the rest the far cells.
     uint nears = header.near.x;
     bool near = i < nears;
-    uint at = cacheList().words[near ? i : CacheCells - 1u - (i - nears)];
+    uint at = cacheList().words[cacheListSlot(near, near ? i : i - nears)];
     CacheCells_ cells = cacheCells();
     // Every cell folds its guide's lesson in each frame, so the guide follows the probes' rays of every frame.
     bool guiding = (probe.flags & ProbeGuiding) != 0u;

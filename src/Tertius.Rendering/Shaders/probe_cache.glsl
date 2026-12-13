@@ -66,10 +66,11 @@ const float CacheMaxSamples = 8.0;
 // boiled: an update ray that passes a window brings many times the cell's mean, so a mean of 8 updates of one ray
 // swung. A cell within CacheNearReach m of the eye traces CacheNearRays rays in each update, and a farther cell 1. In
 // the turned view of the orbit cabin, the strip at the wall's foot boiled at 7.8 levels on main, at 2.9 with 2 rays
-// in every cell and at 1.7 with 2 rays in the near cells. The near cells are few: on the deck at 2/3 render scale on
-// aleph, 2 rays in every cell cost 0.33 ms, and in the near cells 0.05 ms. The sweep lists the near cells from the
-// list's start and the far cells from its end (CacheHeader.near), so that each wave of the update traces one count
-// of rays.
+// in every cell and at 1.7 with 2 rays in the near cells. At 2/3 render scale on aleph, 2 rays in every cell cost the
+// deck 0.33 ms, and 2 rays in the near cells 0.05 ms. The orbit cabin's frame took 0.009 ms more. A view whose
+// surfaces all lie within CacheNearReach m pays about what 2 rays in every cell cost. The sweep lists the near cells
+// from the list's start and the far cells from its end (CacheHeader.near), so that each wave of the update traces one
+// count of rays.
 const float CacheNearReach = 8.0;
 const uint CacheNearRays = 2u;
 // How far a read's guard ray runs above the two surfaces, as a share of the cell's side. A ray that grazes a floor
@@ -126,6 +127,13 @@ CacheWords cacheKeys()
 CacheWords cacheList()
 {
     return CacheWords(cacheAt(CacheHeaderBytes + CacheWordsBytes));
+}
+
+// The slot in the list of active cells of the k-th listed near cell, or of the k-th listed far cell. The near cells
+// fill the list from its start, and the far cells from its end (THE NEAR CELLS' RAYS).
+uint cacheListSlot(bool near, uint k)
+{
+    return near ? k : CacheCells - 1u - k;
 }
 
 CacheCells_ cacheCells()
