@@ -507,6 +507,49 @@ public sealed class FrameHistoryTests
     }
 
     [Fact]
+    public void ANoiseSeedMovesTheNoiseIndexAndKeepsTheResetsAndTheCatchUpDraws()
+    {
+        var unseeded = new FrameHistory(StillRule.Window);
+        var seeded = new FrameHistory(StillRule.Window, noiseSeed: 37);
+        long[] cuts = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2];
+
+        var plain = cuts.Select(cut => Draw(history: unseeded, snapshot: Snapshot(cuts: cut))).Select(Of).ToList();
+        var moved = cuts.Select(cut => Draw(history: seeded, snapshot: Snapshot(cuts: cut))).Select(Of).ToList();
+
+        moved
+            .Select(draw => (draw.Reset, draw.DrawIndex, draw.Cost, draw.Spread))
+            .Should()
+            .Equal(
+                plain.Select(draw => (draw.Reset, draw.DrawIndex, draw.Cost, draw.Spread)),
+                "the seed moves only the random draws, never the histories' resets and lengths"
+            );
+        plain
+            .Select(draw => (long)draw.NoiseIndex)
+            .Should()
+            .Equal(plain.Select(draw => draw.DrawIndex), "seed 0 draws the noise of the draw index, as before the seed");
+        moved
+            .Select(draw => (long)draw.NoiseIndex)
+            .Should()
+            .Equal(moved.Select(draw => draw.DrawIndex + 37), "seed 37 draws the noise 37 draws later");
+
+        static (bool Reset, long DrawIndex, DrawCost Cost, int Spread, uint NoiseIndex) Of(
+            FrameHistory.PendingFrame pending
+        ) => (pending.Reset, pending.DrawIndex, pending.Cost, pending.SurfaceShareSpread, pending.NoiseIndex);
+    }
+
+    [Fact]
+    public void ANoiseSeedJittersEachDrawAsTheDrawThatManyDrawsLaterWithoutASeed()
+    {
+        var unseeded = new FrameHistory(StillRule.Window);
+        var seeded = new FrameHistory(StillRule.Window, noiseSeed: 3);
+
+        Vector2[] plain = [.. Enumerable.Range(0, 13).Select(_ => Draw(history: unseeded, snapshot: Snapshot()).Jitter)];
+        Vector2[] moved = [.. Enumerable.Range(0, 10).Select(_ => Draw(history: seeded, snapshot: Snapshot()).Jitter)];
+
+        moved.Should().Equal(plain[3..], "the jitter's phase is a random draw, which the seed moves");
+    }
+
+    [Fact]
     public void TheSurfaceSharesSpreadGrowsByOneInEachDrawAfterTheResetUpToTheJittersPhaseCount()
     {
         var history = new FrameHistory(StillRule.Window);

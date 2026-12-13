@@ -153,6 +153,13 @@ public sealed class RendererOptions
     public const int MaxWarmUpFrames = 1024;
 
     /// <summary>
+    /// The noise phase: an offset that the renderer adds to the index of every random draw, so that draw <c>i</c> after a
+    /// reset takes the noise of draw <c>i</c> + NoiseSeed. The resets, the catch-up draws and the histories do not see it.
+    /// The default 0 draws the noise of the draw index. The tests' cross-phase gate renders at several seeds.
+    /// </summary>
+    public uint NoiseSeed { get; set; }
+
+    /// <summary>
     /// Whether skin scatters its diffuse light under the surface, or <see cref="NoSubsurface"/>. On by default. The scatter
     /// image and the row image take 16 bytes per pixel, about 33 MB at 1920 × 1080 (https://github.com/alexispurslane/tertius/wiki/skin-and-hair, "Cost").
     /// </summary>

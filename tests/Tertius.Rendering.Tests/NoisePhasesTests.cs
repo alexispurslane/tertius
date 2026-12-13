@@ -11,54 +11,54 @@ public sealed class NoisePhasesTests
     {
         List<int> ran = [];
 
-        IReadOnlyList<(int Preroll, int Value)> readings = NoisePhases.Read(
-            measure: preroll =>
+        IReadOnlyList<(int Seed, int Value)> readings = NoisePhases.Read(
+            measure: seed =>
             {
-                ran.Add(preroll);
-                return preroll * 2;
+                ran.Add(seed);
+                return seed * 2;
             },
             setting: null
         );
 
-        ran.Should().Equal([0], "the suite's default phase renders no preroll");
-        readings.Should().Equal([(Preroll: 0, Value: 0)]);
+        ran.Should().Equal([0], "the suite's default phase is seed 0, the renderer's default");
+        readings.Should().Equal([(Seed: 0, Value: 0)]);
     }
 
     [Fact]
-    public void ARunOfAllPhasesMeasuresTheFiveFarApartPrerollsInOrder()
+    public void ARunOfAllPhasesMeasuresTheFiveFarApartSeedsInOrder()
     {
         List<int> ran = [];
 
-        IReadOnlyList<(int Preroll, int Value)> readings = NoisePhases.Read(
-            measure: preroll =>
+        IReadOnlyList<(int Seed, int Value)> readings = NoisePhases.Read(
+            measure: seed =>
             {
-                ran.Add(preroll);
-                return preroll + 1;
+                ran.Add(seed);
+                return seed + 1;
             },
             setting: "all"
         );
 
-        ran.Should().Equal([0, 37, 101, 211, 503], "far-apart prerolls read independent windows of draws");
+        ran.Should().Equal([0, 37, 101, 211, 503], "far-apart seeds read independent windows of draws");
         readings
             .Should()
             .Equal([
-                (Preroll: 0, Value: 1),
-                (Preroll: 37, Value: 38),
-                (Preroll: 101, Value: 102),
-                (Preroll: 211, Value: 212),
-                (Preroll: 503, Value: 504),
+                (Seed: 0, Value: 1),
+                (Seed: 37, Value: 38),
+                (Seed: 101, Value: 102),
+                (Seed: 211, Value: 212),
+                (Seed: 503, Value: 504),
             ]);
     }
 
     [Fact]
-    public void ARunOfOnePhaseMeasuresThatPrerollAlone()
+    public void ARunOfOnePhaseMeasuresThatSeedAlone()
     {
-        IReadOnlyList<(int Preroll, int Value)> readings = NoisePhases.Read(
-            measure: preroll => preroll,
+        IReadOnlyList<(int Seed, int Value)> readings = NoisePhases.Read(
+            measure: seed => seed,
             setting: "211"
         );
 
-        readings.Should().Equal([(Preroll: 211, Value: 211)]);
+        readings.Should().Equal([(Seed: 211, Value: 211)]);
     }
 
     [Theory]
@@ -66,7 +66,7 @@ public sealed class NoisePhasesTests
     [InlineData("phase 2")]
     public void ARunOfAPhaseOutsideTheGatesFiveIsRefused(string setting)
     {
-        Action read = () => NoisePhases.Read(measure: preroll => preroll, setting: setting);
+        Action read = () => NoisePhases.Read(measure: seed => seed, setting: setting);
 
         read.Should()
             .Throw<ArgumentException>("a phase outside the five would measure a window that main's values do not hold")
@@ -77,7 +77,7 @@ public sealed class NoisePhasesTests
     public void ABoundFromMainIsMainsWorstPhasePlusItsMargin()
     {
         float bound = NoisePhases.BoundFromMain(
-            mainAtPrerolls: [0.0200f, 0.0211f, 0.0213f, 0.0190f, 0.0205f],
+            mainAtSeeds: [0.0200f, 0.0211f, 0.0213f, 0.0190f, 0.0205f],
             margin: 0.0005f
         );
 
@@ -92,7 +92,7 @@ public sealed class NoisePhasesTests
     {
         float[] main = [.. Enumerable.Repeat(0.02f, count)];
 
-        Action bound = () => NoisePhases.BoundFromMain(mainAtPrerolls: main, margin: 0);
+        Action bound = () => NoisePhases.BoundFromMain(mainAtSeeds: main, margin: 0);
 
         bound.Should().Throw<ArgumentException>("a bound from fewer phases reads one window of draws");
     }

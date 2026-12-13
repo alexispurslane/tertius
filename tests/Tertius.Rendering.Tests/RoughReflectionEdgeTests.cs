@@ -50,30 +50,30 @@ public sealed class RoughReflectionEdgeTests
         float contactBound
     )
     {
-        IReadOnlyList<(int Preroll, (float Far, float Contact) Value)> readings = NoisePhases.Read(preroll =>
+        IReadOnlyList<(int Seed, (float Far, float Contact) Value)> readings = NoisePhases.Read(seed =>
         {
-            float[,] image = StillPanel(roughness255 / 255f, preroll);
+            float[,] image = StillPanel(roughness255 / 255f, seed);
             return (
                 Far: WidthOf(image, lowest: 1.2f, highest: 2.0f),
                 Contact: WidthOf(image, lowest: 0.02f, highest: 0.20f)
             );
         });
-        string LineOf(int preroll, float far, float contact) =>
-            $"roughness {roughness255 / 255f:F2}: far edge {far:F2} px (at most {farBound:F2}), contact {contact:F2} px (at most {contactBound:F2}), preroll {preroll}";
-        foreach ((int preroll, (float far, float contact)) in readings)
-            TestReport.Write(LineOf(preroll, far, contact));
-        foreach ((int preroll, (float far, float contact)) in readings)
+        string LineOf(int seed, float far, float contact) =>
+            $"roughness {roughness255 / 255f:F2}: far edge {far:F2} px (at most {farBound:F2}), contact {contact:F2} px (at most {contactBound:F2}), seed {seed}";
+        foreach ((int seed, (float far, float contact)) in readings)
+            TestReport.Write(LineOf(seed, far, contact));
+        foreach ((int seed, (float far, float contact)) in readings)
         {
-            far.Should().BeLessThanOrEqualTo(farBound, LineOf(preroll, far, contact));
-            contact.Should().BeLessThanOrEqualTo(contactBound, LineOf(preroll, far, contact));
+            far.Should().BeLessThanOrEqualTo(farBound, LineOf(seed, far, contact));
+            contact.Should().BeLessThanOrEqualTo(contactBound, LineOf(seed, far, contact));
         }
     }
 
     /// <summary>
-    /// The luminance of the panel over a floor of <paramref name="roughness"/> after <paramref name="preroll"/> and then
-    /// <see cref="StillFrames"/> still frames (<see cref="NoisePhases"/>).
+    /// The luminance of the panel over a floor of <paramref name="roughness"/> after <see cref="StillFrames"/> still frames at
+    /// noise seed <paramref name="seed"/> (<see cref="NoisePhases"/>).
     /// </summary>
-    private static float[,] StillPanel(float roughness, int preroll)
+    private static float[,] StillPanel(float roughness, int seed)
     {
         VulkanRenderer renderer = Gpu.Headless(
             width: Width,
@@ -81,7 +81,8 @@ public sealed class RoughReflectionEdgeTests
             exposure: new FixedExposure(0),
             screenTrace: ScreenTrace.Default,
             screenProbes: true,
-            upscaling: new NoUpscaling()
+            upscaling: new NoUpscaling(),
+            noiseSeed: (uint)seed
         );
         try
         {
@@ -97,7 +98,7 @@ public sealed class RoughReflectionEdgeTests
                     size: new(10, 3, 0.1f)
                 )
             );
-            for (int still = 0; still < preroll + StillFrames; still++)
+            for (int still = 0; still < StillFrames; still++)
             {
                 scene.Time += FrameHistoryTesting.FilmStep;
                 renderer.Render(scene, 1f);

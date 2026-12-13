@@ -33,6 +33,7 @@ internal struct ScreenProbePush
     public ulong LastHolds;
     public ulong Holds;
     public ulong Coverage;
+    public uint NoiseSeed;
 }
 
 /// <summary>
@@ -380,6 +381,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             Cache = UsesCache ? CacheTable.Address : 0,
             Flags = (Steering ? FlagSteering : 0) | (Guiding ? FlagGuiding : 0) | (CacheBounces ? FlagBounces : 0),
             Claims = claims.Address,
+            NoiseSeed = context.History.NoiseSeed,
         };
 
         Dispatch(context: context, pipeline: place, push: ref push, x: (probesX + 7) / 8, y: (probesY + 7) / 8);
