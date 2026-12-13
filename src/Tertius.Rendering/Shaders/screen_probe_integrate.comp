@@ -359,6 +359,6 @@ void main()
     // THE FOLLOW WEIGHT.
     vec2 shares = markTotal > 0.0 ? marked / markTotal : vec2(0.0);
     vec2 longChanges = LongCap * changes / max(marked, vec2(1e-6));
-    out_.v[at] = withFollowWeights(vec4(irradiance, uintBitsToFloat(packSharedExponent(reflection))),
+    out_.v[at] = withFollowWeights(vec4(storedLight(irradiance), uintBitsToFloat(packSharedExponent(storedLight(reflection)))),
         min(shares / MovedFull, 1.0) * smoothstep(FollowFrom, FollowFull, longChanges));
 }

@@ -1,0 +1,96 @@
+# #304's clip check (2026-12-12): packed probe words at SharedExponentMax, main 1b6a83776 (m) against #304 31a38a4ae (f).
+# Per row: frames, frames with any top word, most top words in one frame per kind (fresh reflection, history reflection, short diffuse, short reflection), pixels, exposure stops.
+file: frames, frames with any top word, max per kind (fresh refl, hist refl, short diff, short refl), pixels, stops min..max
+door-r26-walk    m n= 101 frames>0=   0 max=[0 0 0 0] sum=[0 0 0 0] px=230400 stops -1.41..-1.38
+door-r26-walk    f n= 101 frames>0=   0 max=[0 0 0 0] sum=[0 0 0 0] px=230400 stops -1.41..-1.38
+door-r26-still   m n= 256 frames>0=   0 max=[0 0 0 0] sum=[0 0 0 0] px=230400 stops -1.43..-1.41
+door-r26-still   f n= 256 frames>0=   0 max=[0 0 0 0] sum=[0 0 0 0] px=230400 stops -1.43..-1.41
+door-r51-walk    m n= 101 frames>0=   0 max=[0 0 0 0] sum=[0 0 0 0] px=230400 stops -1.13..-0.54
+door-r51-walk    f n= 101 frames>0=   0 max=[0 0 0 0] sum=[0 0 0 0] px=230400 stops -1.13..-0.54
+door-r51-still   m n= 256 frames>0=   0 max=[0 0 0 0] sum=[0 0 0 0] px=230400 stops -1.40..-1.13
+door-r51-still   f n= 256 frames>0=   0 max=[0 0 0 0] sum=[0 0 0 0] px=230400 stops -1.40..-1.13
+door-r97-walk    m n= 101 frames>0=   0 max=[0 0 0 0] sum=[0 0 0 0] px=230400 stops -0.71..0.53
+door-r97-walk    f n= 101 frames>0=   0 max=[0 0 0 0] sum=[0 0 0 0] px=230400 stops -0.71..0.53
+door-r97-still   m n= 256 frames>0=   0 max=[0 0 0 0] sum=[0 0 0 0] px=230400 stops -1.39..-0.72
+door-r97-still   f n= 256 frames>0=   0 max=[0 0 0 0] sum=[0 0 0 0] px=230400 stops -1.39..-0.72
+stars            m n=  96 frames>0=   0 max=[0 0 0 0] sum=[0 0 0 0] px=57600 stops 17.00..17.00
+stars            f n=  96 frames>0=   0 max=[0 0 0 0] sum=[0 0 0 0] px=57600 stops 17.00..17.00
+stars-running    m n=  96 frames>0=   0 max=[0 0 0 0] sum=[0 0 0 0] px=57600 stops 17.00..17.00
+stars-running    f n=  96 frames>0=   0 max=[0 0 0 0] sum=[0 0 0 0] px=57600 stops 17.00..17.00
+orbit            m n=3240 frames>0=   0 max=[0 0 0 0] sum=[0 0 0 0] px=404496 stops -2.41..3.41 hdrmax 113.2
+orbit            f n=3240 frames>0=   0 max=[0 0 0 0] sum=[0 0 0 0] px=404496 stops -2.43..3.41 hdrmax 110.5
+
+# Positive control: the doorway walk at a fixed 16 stops.
+m r26 walk frames>0 0 max 0 0 0 0 of 230400 stops 16
+m r26 still frames>0 0 max 0 0 0 0 of 230400 stops 16
+m r51 walk frames>0 0 max 0 0 0 0 of 230400 stops 16
+m r51 still frames>0 0 max 0 0 0 0 of 230400 stops 16
+m r97 walk frames>0 0 max 0 0 0 0 of 230400 stops 16
+m r97 still frames>0 0 max 0 0 0 0 of 230400 stops 16
+f r26 walk frames>0 101 max 14615 6030 1 1 of 230400 stops 16
+f r26 still frames>0 256 max 15216 5860 0 0 of 230400 stops 16
+f r51 walk frames>0 101 max 14263 5947 1 1 of 230400 stops 16
+f r51 still frames>0 256 max 14973 5727 0 0 of 230400 stops 16
+f r97 walk frames>0 101 max 12860 5417 1 1 of 230400 stops 16
+f r97 still frames>0 256 max 13797 5257 0 0 of 230400 stops 16
+
+# The orbit cabin over one orbit: 16 times 1/16 orbit apart, 12 yaws x 3 pitches, 20 frames each, auto exposure. hdrmax: the brightest HDR pixel in physical units.
+f frames 11520 top words total [0 0 0 0] frames with any 0
+ phase  0: stops  -2.38.. -1.98 hdrmax        79.44 at frame 141 (stops -2.20, display 17.27) top [0 0 0 0]
+ phase  1: stops  -2.11.. -1.59 hdrmax        81.47 at frame 1348 (stops -1.70, display 25.12) top [0 0 0 0]
+ phase  2: stops  -1.68.. -1.25 hdrmax        50.72 at frame 1910 (stops -1.47, display 18.25) top [0 0 0 0]
+ phase  3: stops  -0.71.. -0.31 hdrmax        21.51 at frame 2458 (stops -0.71, display 13.19) top [0 0 0 0]
+ phase  4: stops   2.73..  3.10 hdrmax        2.092 at frame 3526 (stops 3.04, display 17.26) top [0 0 0 0]
+ phase  5: stops   3.09..  3.33 hdrmax        2.017 at frame 3760 (stops 3.26, display 19.38) top [0 0 0 0]
+ phase  6: stops   3.12..  3.38 hdrmax        2.017 at frame 4740 (stops 3.12, display 17.59) top [0 0 0 0]
+ phase  7: stops   3.08..  3.33 hdrmax        2.017 at frame 5220 (stops 3.27, display 19.4) top [0 0 0 0]
+ phase  8: stops   3.11..  3.38 hdrmax        2.016 at frame 6180 (stops 3.12, display 17.59) top [0 0 0 0]
+ phase  9: stops   3.08..  3.33 hdrmax        2.018 at frame 7120 (stops 3.30, display 19.91) top [0 0 0 0]
+ phase 10: stops   3.12..  3.37 hdrmax        2.017 at frame 7622 (stops 3.12, display 17.59) top [0 0 0 0]
+ phase 11: stops  -4.91.. -2.78 hdrmax    1.543e+04 at frame 8631 (stops -4.86, display 532.2) top [0 0 0 0]
+ phase 12: stops  -4.05.. -2.60 hdrmax    2.018e+04 at frame 8658 (stops -4.05, display 1215) top [0 0 0 0]
+ phase 13: stops  -3.31.. -2.04 hdrmax        756.4 at frame 9559 (stops -2.94, display 98.29) top [0 0 0 0]
+ phase 14: stops  -3.20.. -2.26 hdrmax        352.9 at frame 10510 (stops -2.53, display 60.92) top [0 0 0 0]
+ phase 15: stops  -2.42.. -1.79 hdrmax          270 at frame 10979 (stops -1.99, display 67.79) top [0 0 0 0]
+m frames 11520 top words total [0 0 0 0] frames with any 0
+ phase  0: stops  -2.37.. -1.98 hdrmax        79.12 at frame 141 (stops -2.19, display 17.28) top [0 0 0 0]
+ phase  1: stops  -2.12.. -1.62 hdrmax         72.4 at frame 967 (stops -2.06, display 17.39) top [0 0 0 0]
+ phase  2: stops  -1.70.. -1.27 hdrmax        50.47 at frame 1910 (stops -1.48, display 18.04) top [0 0 0 0]
+ phase  3: stops  -0.71.. -0.27 hdrmax        21.68 at frame 2458 (stops -0.70, display 13.33) top [0 0 0 0]
+ phase  4: stops   2.68..  3.10 hdrmax         2.02 at frame 3302 (stops 2.85, display 14.57) top [0 0 0 0]
+ phase  5: stops   3.09..  3.33 hdrmax        2.017 at frame 3762 (stops 3.27, display 19.4) top [0 0 0 0]
+ phase  6: stops   3.12..  3.38 hdrmax        2.017 at frame 4367 (stops 3.24, display 19.11) top [0 0 0 0]
+ phase  7: stops   3.08..  3.33 hdrmax        2.017 at frame 5682 (stops 3.31, display 19.95) top [0 0 0 0]
+ phase  8: stops   3.11..  3.38 hdrmax        2.016 at frame 6186 (stops 3.12, display 17.55) top [0 0 0 0]
+ phase  9: stops   3.08..  3.33 hdrmax        2.017 at frame 6640 (stops 3.26, display 19.36) top [0 0 0 0]
+ phase 10: stops   3.12..  3.37 hdrmax        2.016 at frame 7621 (stops 3.12, display 17.58) top [0 0 0 0]
+ phase 11: stops  -4.91.. -2.78 hdrmax    1.543e+04 at frame 8631 (stops -4.86, display 532) top [0 0 0 0]
+ phase 12: stops  -4.04.. -2.60 hdrmax    2.018e+04 at frame 8658 (stops -4.04, display 1225) top [0 0 0 0]
+ phase 13: stops  -3.32.. -2.08 hdrmax        755.4 at frame 9559 (stops -2.96, display 97.4) top [0 0 0 0]
+ phase 14: stops  -3.14.. -2.25 hdrmax        362.3 at frame 10103 (stops -3.14, display 41.03) top [0 0 0 0]
+ phase 15: stops  -2.45.. -1.83 hdrmax        269.7 at frame 10979 (stops -2.03, display 66.25) top [0 0 0 0]
+
+# The lamps' 10 % halo in the doorway walk at auto exposure, HDR luminance in physical units, the mean of still frames 4 to 255 (still) and the walked frame 100 (walk).
+roughness kind lamp: main px/energy | fix own-mask px/energy | fix on main mask energy, change
+r0.10 still lamp1:  103   2562.74 |  103   2562.73 (-0.00%) |   2562.73 (-0.00%)  peak m 39.935 f 39.935
+r0.10 still lamp2:  101   2521.02 |  101   2521.03 (+0.00%) |   2521.03 (+0.00%)  peak m 39.931 f 39.931
+r0.10 walk  lamp1:  106   2447.79 |  106   2447.79 (-0.00%) |   2447.79 (-0.00%)  peak m 39.161 f 39.161
+r0.10 walk  lamp2:  105   2605.21 |  105   2605.21 (-0.00%) |   2605.21 (-0.00%)  peak m 39.255 f 39.255
+r0.20 still lamp1:  135   1348.80 |  136   1356.13 (+0.54%) |   1354.11 (+0.39%)  peak m 20.118 f 20.182
+r0.20 still lamp2:  134   1316.87 |  134   1316.51 (-0.03%) |   1316.49 (-0.03%)  peak m 19.844 f 19.775
+r0.20 walk  lamp1:  144   1310.07 |  144   1308.98 (-0.08%) |   1308.98 (-0.08%)  peak m 19.789 f 19.731
+r0.20 walk  lamp2:  136   1297.50 |  134   1295.88 (-0.13%) |   1299.72 (+0.17%)  peak m 19.260 f 19.258
+r0.38 still lamp1: 1489    686.29 | 1502    669.58 (-2.43%) |    667.45 (-2.75%)  peak m 1.558 f 1.536
+r0.38 still lamp2: 3052    854.69 | 3190    877.54 (+2.67%) |    859.99 (+0.62%)  peak m 1.284 f 1.229
+r0.38 walk  lamp1:  591    486.73 |  535    579.87 (+19.14%) |    591.70 (+21.57%)  peak m 2.680 f 3.525
+r0.38 walk  lamp2: 3733    692.87 | 3707    695.55 (+0.39%) |    697.16 (+0.62%)  peak m 0.590 f 0.637
+
+# The stars test as a running view (clock advanced one film step per frame), center in M.
+m frames 17-96: mean 0.9710 sd 0.0000 lowest/mean 1.0000 lag1 +1.00
+m frames 33-96: mean 0.9710 sd 0.0000 lowest/mean 1.0000 lag1 +nan
+m frames 49-96: mean 0.9710 sd 0.0000 lowest/mean 1.0000 lag1 +nan
+m first frames [0.971 0.971 0.971 0.971 0.971 0.971 0.971 0.971 0.971 0.971 0.971 0.971
+f frames 17-96: mean 0.9323 sd 0.0017 lowest/mean 0.9946 lag1 +0.92
+f frames 33-96: mean 0.9323 sd 0.0019 lowest/mean 0.9946 lag1 +0.93
+f frames 49-96: mean 0.9325 sd 0.0021 lowest/mean 0.9944 lag1 +0.93
+f first frames [0.934 0.932 0.931 0.93  0.931 0.931 0.933 0.933 0.932 0.933 0.932 0.932

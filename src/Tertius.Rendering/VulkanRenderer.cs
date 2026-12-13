@@ -1380,15 +1380,17 @@ public sealed unsafe class VulkanRenderer : IRenderer
 
     /// <summary>
     /// The screen probes' diffuse light per render pixel of the last frame, after its temporal filter (issue #223): RGBA
-    /// per pixel, row by row from the top, the irradiance that the composite reads. It holds the last frame's render size
-    /// only, so a row is that size's width, and the length is 4 floats per pixel of that size. A test hook: it waits for the
-    /// device to be idle and submits its own copy.
+    /// per pixel, row by row from the top, the irradiance that the composite reads, in physical units. The history holds it
+    /// times the exposure scale of the frame that wrote it, <c>historyStops</c> once that frame has finished (THE STORED UNIT
+    /// in screen_probe.glsl), and the hook divides the RGB by that scale. The alpha holds the reflection's packed word. It
+    /// holds the last frame's render size only, so a row is that size's width, and the length is 4 floats per pixel of
+    /// that size. A test hook: it waits for the device to be idle and submits its own copy.
     /// </summary>
     /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
     internal float[] ReadScreenProbeDiffuse()
     {
         ScreenProbePass pass = screenProbes ?? throw new InvalidOperationException("The screen probes are off.");
-        return
+        float[] light =
         [
             .. ReadBufferWords(
                     pass.WrittenHistory,
@@ -1397,6 +1399,11 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 )
                 .Select(BitConverter.UInt32BitsToSingle),
         ];
+        float scale = MathF.Pow(2, ReadExposureFloats()[2]);
+        for (int i = 0; i < light.Length; i++)
+            if (i % 4 != 3)
+                light[i] /= scale;
+        return light;
     }
 
     /// <summary>
@@ -1581,6 +1588,16 @@ public sealed unsafe class VulkanRenderer : IRenderer
     /// </summary>
     internal (float Stops, float PreviousStops) ReadExposureStops()
     {
+        float[] stops = ReadExposureFloats();
+        return (stops[0], stops[1]);
+    }
+
+    /// <summary>
+    /// The exposure buffer's three floats: <c>exposureStops</c>, <c>previousStops</c> and <c>historyStops</c>, as
+    /// <see cref="ExposureResources"/> describes them. It waits for the device to be idle and submits its own copy.
+    /// </summary>
+    private float[] ReadExposureFloats()
+    {
         GpuBuffer exposure = Exposure.Buffer;
         using var buffer = GpuBuffer.Create(
             device: device,
@@ -1591,8 +1608,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             name: "exposure readback"
         );
         SubmitAndWait(commandBuffer => CopyBuffer(commandBuffer: commandBuffer, source: exposure, buffer: buffer));
-        ReadOnlySpan<float> stops = new(buffer.Mapped, 2);
-        return (stops[0], stops[1]);
+        return new ReadOnlySpan<float>(buffer.Mapped, 3).ToArray();
     }
 
     /// <summary>

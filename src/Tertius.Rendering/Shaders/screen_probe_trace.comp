@@ -27,6 +27,11 @@ const float CellSpread = 0.443;
 // The importance that every cell above the surface keeps, as a share of the probe's mean, so that a probe without a
 // history (a new surface, or the first frame) still gives its rays by the cosine alone.
 const float ImportanceFloor = 0.1;
+// The least mean importance, so that a probe that found no light keeps the floor of the cosine. It lies far below any
+// light, so that the floor stays a share of the mean at every light level. At 1 · 10⁻⁶ in physical units, it raised the
+// floor of a probe under a sky of 2⁻²⁰ about 4 times, and the probe gave fewer rays to its bright cells than the same
+// probe under a sky of 1 (#276).
+const float LeastMeanImportance = 1.0e-30;
 // The most cells that one probe splits.
 const uint MaxSplits = 12u;
 const uint BlockCount = CellCount / 4u;
@@ -330,7 +335,7 @@ void main()
     float mean = 0.0;
     for (uint c = 0u; c < CellCount; c++)
         mean += importance[c];
-    mean = max(mean / float(CellCount), 1.0e-6);
+    mean = max(mean / float(CellCount), LeastMeanImportance);
     barrier();
     importance[cell] += facing * ImportanceFloor * mean;
     barrier();
