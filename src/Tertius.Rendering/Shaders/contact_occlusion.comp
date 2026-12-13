@@ -12,8 +12,10 @@
 //
 // THE BLOCKERS' OWN LIGHT (#308). A blocker reflects light too, so the light that it blocks is not all lost: a white wall
 // above a white floor gives back much of the light that it hides from the floor. So the first dispatch also writes the
-// blockers' albedo: the diffuse albedo, base color times one minus metallic, of the pixel that set each side's horizon,
-// weighted by the share of the slice that the side blocks (sideShare). The composite and the screen probes' integration
+// blockers' albedo: the diffuse albedo, base color times one minus metallic, of the pixel that set the horizon of the
+// side that blocks the largest share of its slice (sideShare). One read instead of the mean of every side's at its
+// blocked share, which read four times the texels and cost 0.004 ms more on the deck: a wall or a boot is one blocker,
+// and a corner's two walls mostly share their albedo. The composite and the screen probes' integration
 // then keep open + (1 − open) times that albedo: the blocked directions carry the blocker's albedo times the light that
 // reaches the pixel, as an estimate of the light that reaches the blocker. A white box on a white floor under a uniform
 // sky is a white furnace, where every surface has the sky's radiance, and its foot keeps all of its light. A dark boot
@@ -86,6 +88,13 @@ float sliceShare(float h0, float h1, float n, float projectedLength)
 float sideShare(float h, float n, float projectedLength)
 {
     return projectedLength * 0.25 * (cos(n) + 2.0 * h * sin(n) - cos(2.0 * h - n));
+}
+
+// A screen position's texel, x and y in 16 bits each.
+uint packTexel(vec2 position)
+{
+    uvec2 texel = uvec2(max(floor(position), vec2(0.0)));
+    return texel.x | (texel.y << 16);
 }
 
 // The diffuse albedo of the surface at a texel (THE BLOCKERS' OWN LIGHT).
@@ -162,9 +171,11 @@ float openShareAt(vec2 center, vec3 point, vec3 normal, float turn, float offset
     float radiusPixels = Radius / viewDepth * 0.5 * frame.viewport.y / length(frame.cameraUp.xyz);
     float tolerance = PlaneTolerance * viewDepth;
     float open = 0.0, unblocked = 0.0;
-    // The blocked shares times their blockers' albedo, and the blocked shares.
-    vec3 reflected = vec3(0.0);
-    float blocked = 0.0;
+    // The texel that set the horizon of the side that blocks the most, x and y in 16 bits each, and that side's blocked
+    // share. One packed value, and each side's reach below in place of its position, hold fewer registers across the
+    // march.
+    uint mostTexel = packTexel(center);
+    float most = 0.0;
     for (int slice = 0; slice < contactOcclusionSlices; slice++)
     {
         float phi = (float(slice) + turn) / float(contactOcclusionSlices) * Pi;
@@ -182,16 +193,16 @@ float openShareAt(vec2 center, vec3 point, vec3 normal, float turn, float offset
         // The horizons start at the surface's tangent: side 1 along +screenStep, side 0 along −screenStep.
         float low1 = cos(n + HalfPi), low0 = cos(n - HalfPi);
         float cos1 = low1, cos0 = low0;
-        // The texels that set each side's horizon.
-        vec2 at1 = center, at0 = center;
+        // The reaches, in pixels along the slice, of the steps that set each side's horizon: 0 where none did.
+        float reach1 = 0.0, reach0 = 0.0;
         for (int i = 0; i < Steps; i++)
         {
             float t = (float(i) + offset) / float(Steps);
-            vec2 along = screenStep * max(1.0, t * t * radiusPixels);
-            float step1 = horizonCosine(center + along, point, normal, tolerance, toEye, low1);
-            float step0 = horizonCosine(center - along, point, normal, tolerance, toEye, low0);
-            at1 = step1 > cos1 ? center + along : at1;
-            at0 = step0 > cos0 ? center - along : at0;
+            float reach = max(1.0, t * t * radiusPixels);
+            float step1 = horizonCosine(center + screenStep * reach, point, normal, tolerance, toEye, low1);
+            float step0 = horizonCosine(center - screenStep * reach, point, normal, tolerance, toEye, low0);
+            reach1 = step1 > cos1 ? reach : reach1;
+            reach0 = step0 > cos0 ? reach : reach0;
             cos1 = max(cos1, step1);
             cos0 = max(cos0, step0);
         }
@@ -202,13 +213,12 @@ float openShareAt(vec2 center, vec3 point, vec3 normal, float turn, float offset
         unblocked += sliceShare(n - HalfPi, n + HalfPi, n, projectedLength);
         float blocked1 = sideShare(n + HalfPi, n, projectedLength) - sideShare(h1, n, projectedLength);
         float blocked0 = sideShare(n - HalfPi, n, projectedLength) - sideShare(h0, n, projectedLength);
-        if (blocked1 > 0.0)
-            reflected += blocked1 * diffuseAlbedoAt(ivec2(floor(at1)));
-        if (blocked0 > 0.0)
-            reflected += blocked0 * diffuseAlbedoAt(ivec2(floor(at0)));
-        blocked += max(blocked1, 0.0) + max(blocked0, 0.0);
+        mostTexel = blocked1 > most ? packTexel(center + screenStep * reach1) : mostTexel;
+        most = max(most, blocked1);
+        mostTexel = blocked0 > most ? packTexel(center - screenStep * reach0) : mostTexel;
+        most = max(most, blocked0);
     }
-    albedo = blocked > 1e-6 ? reflected / blocked : diffuseAlbedoAt(ivec2(center));
+    albedo = diffuseAlbedoAt(ivec2(mostTexel & 0xFFFFu, mostTexel >> 16));
     return unblocked > 0.0 ? clamp(open / unblocked, 0.0, 1.0) : 1.0;
 }
 

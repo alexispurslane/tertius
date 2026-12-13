@@ -46,16 +46,14 @@
 // that no surface within 0.25 m blocks, and the blocked rest times the blockers' albedo. But the probes' rays already
 // found the blockers that they see from their own places, with those blockers' own light, so their light already holds
 // what those blockers hide and give back. Contact occlusion must take away only what the probes could not see blocked.
-// So the diffuse light stored here divides by the larger of the pixel's kept share and the probes' kept share, the mean
-// at the probes' weights of each probe's value, the mean of the colors of the kept share at its pixel
-// (screen_probe_place.comp): the composite's multiply then leaves the light times the pixel's kept share over the
-// probes', at most 1. A blocker smaller than a probe's tile, as a boot on a floor, closes the pixel's share but not the
-// probes', whose rays pass by it, and the composite darkens the pixel as before. A large blocker near the pixel closes
-// the probes' shares too, though less than the pixel's, since the probes sit farther from it than the contact
-// occlusion's reach: alone, the division lifted the junction of a white
-// wall and a white floor from 0.48 to 0.57 to 0.71 of the light without contact occlusion
-// (ContactOcclusionJunctionRenderTests). The blockers' own light lifts it the rest of the way, to the clean edge of the
-// path trace.
+// So the diffuse light stored here divides by the larger of the pixel's kept share and the probes' kept share
+// (probesKept): the composite's multiply then leaves the light times the pixel's kept share over the probes', at most
+// 1. A blocker smaller than a probe's tile, as a boot on a floor, closes the pixel's share but not the probes', whose
+// rays pass by it, and the composite darkens the pixel as before. A large blocker near the pixel closes the probes'
+// shares too, though less than the pixel's, since the probes sit farther from it than the contact occlusion's reach:
+// alone, the division lifted the junction of a white wall and a white floor from 0.48 to 0.57 to 0.71 of the light
+// without contact occlusion (ContactOcclusionJunctionRenderTests). The blockers' own light lifts it the rest of the
+// way, to the clean edge of the path trace.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -70,6 +68,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(constant_id = 13) const bool contactOcclusionOn = false;
 layout(set = 3, binding = 2, rg16f) uniform readonly image2D openShare;     // contact occlusion's: share, length
 layout(set = 3, binding = 3, rgba8) uniform readonly image2D blockerAlbedo; // contact occlusion's blockers' albedo
+layout(set = 3, binding = 4, r8) uniform readonly image2D probeKeptShares;  // a texel per probe's tile (the placement)
 
 const float TentPixels = float(ProbeTile);
 const float PlaneWidth = 0.03;
@@ -237,9 +236,6 @@ struct Gathered
     vec3 c[9];
     vec3 reflection;
     vec3 known;
-    // The probes' kept shares at their weights (THE BLOCKERS THAT THE PROBES SEE). One float, the mean of the colors:
-    // a vec3 across the probe loops took the integrate from 12 to 10 waves per SIMD on RADV.
-    float kept;
     float total;
 };
 
@@ -247,6 +243,24 @@ struct Gathered
 // cells around it (cellsAround), and the share of the diffuse lobe above the pixel's own plane. The cells' middles
 // are found again only for a probe off the pixel's plane. Kept for every pixel, with pow for the power, they took the
 // integration to 0.745 ms on the deck at 2/3 scale on aleph, against 0.645 ms without them and 0.559 ms on main.
+// The probes' kept share at a pixel: the bilinear mix of the kept shares of the four probes' tiles around it
+// (screen_probe_place.comp), read after the probe loops and not inside them. Read at each probe of the loops, at the
+// probes' weights, it took the integrate from 12 to 10 waves per SIMD on RADV and cost 0.057 ms on the deck. The mix
+// leaves out the probes' plane weights, so near a crease it mixes the probes of both planes, whose shares the crease
+// closes alike.
+float probesKept(ivec2 pixel)
+{
+    vec2 at = (vec2(pixel) + 0.5) / float(ProbeTile) - 0.5;
+    ivec2 first = ivec2(floor(at));
+    vec2 f = at - vec2(first);
+    ivec2 last = ivec2(probe.probes) - 1;
+    float k00 = imageLoad(probeKeptShares, clamp(first, ivec2(0), last)).r;
+    float k10 = imageLoad(probeKeptShares, clamp(first + ivec2(1, 0), ivec2(0), last)).r;
+    float k01 = imageLoad(probeKeptShares, clamp(first + ivec2(0, 1), ivec2(0), last)).r;
+    float k11 = imageLoad(probeKeptShares, clamp(first + ivec2(1, 1), ivec2(0), last)).r;
+    return mix(mix(k00, k10, f.x), mix(k01, k11, f.x), f.y);
+}
+
 void addProbe(inout Gathered g, uint n, ProbeRecord q, float weight, ShadingInput s, vec3 dominant, uint cells[9],
     float cellWeights[9], float above, float diffuseOwn)
 {
@@ -269,8 +283,6 @@ void addProbe(inout Gathered g, uint n, ProbeRecord q, float weight, ShadingInpu
         g.c[i] += weight * h[i];
     g.reflection += weight * cellLight(n, cells, cellWeights);
     g.known += weight * vec3(diffuse, cell, lobeShare(dominant, q.normal));
-    if (contactOcclusionOn)
-        g.kept += weight * uintBitsToFloat(ProbeUints(probe.keptShares).u[n]);
     g.total += weight;
 }
 
@@ -311,7 +323,6 @@ void main()
         g.c[i] = vec3(0.0);
     g.reflection = vec3(0.0);
     g.known = vec3(0.0);
-    g.kept = 0.0;
     g.total = 0.0;
     float bestPlace = 0.0;
     uint best = 0xFFFFFFFFu;
@@ -393,7 +404,7 @@ void main()
         // from 120 to 144 VGPRs and from 12 to 10 waves per SIMD on RADV, as in #281.
         ivec2 own = ivec2(at % uint(viewport.x), at / uint(viewport.x));
         vec3 ownKept = keptShare(imageLoad(openShare, own).r, imageLoad(blockerAlbedo, own).rgb);
-        irradiance /= max(vec3(g.kept / g.total), ownKept);
+        irradiance /= max(vec3(probesKept(own)), ownKept);
     }
     // THE FOLLOW WEIGHT.
     vec2 shares = markTotal > 0.0 ? marked / markTotal : vec2(0.0);

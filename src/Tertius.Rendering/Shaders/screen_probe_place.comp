@@ -18,6 +18,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(constant_id = 13) const bool contactOcclusionOn = false;
 layout(set = 3, binding = 2, rg16f) uniform readonly image2D openShare;     // contact occlusion's: share, length
 layout(set = 3, binding = 3, rgba8) uniform readonly image2D blockerAlbedo; // contact occlusion's blockers' albedo
+layout(set = 3, binding = 4, r8) uniform writeonly image2D probeKeptShares; // a texel per probe's tile
 
 // The pixels that a tile tries before it gives up.
 const uint Tries = 8u;
@@ -48,5 +49,5 @@ void main()
         break;
     }
     writeProbe(probeIndex(tile), r);
-    ProbeUints(probe.keptShares).u[probeIndex(tile)] = floatBitsToUint(dot(kept, vec3(1.0 / 3.0)));
+    imageStore(probeKeptShares, tile, vec4(dot(kept, vec3(1.0 / 3.0))));
 }

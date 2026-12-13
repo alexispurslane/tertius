@@ -108,9 +108,9 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>
     /// The storage images of the screen probe set: the surface test image, the motion target, the open share
-    /// (<see cref="ScreenProbeSetOpenShareBinding"/>) and the blockers' albedo.
+    /// (<see cref="ScreenProbeSetOpenShareBinding"/>), the blockers' albedo and the probes' kept shares.
     /// </summary>
-    private const uint ScreenProbeStorageImages = 4;
+    private const uint ScreenProbeStorageImages = 5;
 
     /// <summary>
     /// The binding of the open share in the screen probe set (<see cref="ContactOcclusionPass.OpenShare"/>), after the
@@ -120,6 +120,9 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>The binding of the blockers' albedo in the screen probe set (<see cref="ContactOcclusionPass.BlockerAlbedo"/>).</summary>
     public const uint ScreenProbeSetBlockerAlbedoBinding = ScreenProbeSetOpenShareBinding + 1;
+
+    /// <summary>The binding of the probes' kept shares in the screen probe set: a texel per probe's tile.</summary>
+    public const uint ScreenProbeSetKeptSharesBinding = ScreenProbeSetBlockerAlbedoBinding + 1;
 
     /// <summary>The binding of the open share in the light set (<see cref="ContactOcclusionPass.OpenShare"/>), after its images.</summary>
     public const uint LightSetOpenShareBinding = LightSetImages;
@@ -333,6 +336,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 StorageImage(binding: 1),
                 StorageImage(binding: ScreenProbeSetOpenShareBinding),
                 StorageImage(binding: ScreenProbeSetBlockerAlbedoBinding),
+                StorageImage(binding: ScreenProbeSetKeptSharesBinding),
             ],
             name: "screen probe set"
         );

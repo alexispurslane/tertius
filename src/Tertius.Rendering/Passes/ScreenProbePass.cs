@@ -4,7 +4,7 @@ using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 184 bytes.</summary>
+/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 176 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ScreenProbePush
 {
@@ -33,7 +33,6 @@ internal struct ScreenProbePush
     public ulong LastHolds;
     public ulong Holds;
     public ulong Coverage;
-    public ulong KeptShares;
 }
 
 /// <summary>
@@ -243,9 +242,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private GpuBuffer movedCells;
     private GpuBuffer pixelLight;
 
-    // Each probe's kept share under contact occlusion, which the placement writes and the integration reads (THE
-    // BLOCKERS THAT THE PROBES SEE in screen_probe_integrate.comp): a float per probe.
-    private GpuBuffer keptShares;
+    // Each probe's kept share under contact occlusion, which the placement writes and the integration mixes bilinearly
+    // after its probe loops (probesKept in screen_probe_integrate.comp): a texel per probe's tile.
+    private GpuImage keptShares;
     private RenderTargets targets;
     private SurfaceHistory surfaces;
     private uint frameIndex;
@@ -369,6 +368,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             barriers.Image(contact.OpenShare, ImageUse.StorageCompute);
             barriers.Image(contact.BlockerAlbedo, ImageUse.StorageCompute);
         }
+        barriers.Image(keptShares, ImageUse.StorageCompute);
         barriers.Buffer(context.Exposure.Buffer, BufferUse.ShaderRead);
         barriers.Flush(context.Vk, context.CommandBuffer);
         // A frame that resets every history starts the probes from nothing, as the first frame does: the cells of the last
@@ -448,7 +448,6 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             Harmonics = harmonicsBuffer.Address,
             Points = points.Address,
             Coverage = coverage.Address,
-            KeptShares = keptShares.Address,
             Moved = movedCells.Address,
             PixelLight = pixelLight.Address,
             History = histories[parity].Address,
@@ -891,7 +890,15 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         points = Buffer(probes * Cells * 4, "probe cell points");
         coverage = Buffer(probes * Cells * 4, "probe cell coverage");
         movedCells = Buffer(probes * 20, "probe moved cells");
-        keptShares = Buffer(probes * 4, "probe kept shares");
+        keptShares = GpuImage.Create(
+            device: device,
+            allocator: allocator,
+            format: Format.R8Unorm,
+            extent: new(x, y),
+            usage: ImageUsageFlags.StorageBit,
+            mipLevels: 1,
+            name: "probe kept shares"
+        );
         // A claim per probe ray, then one per probe for the cell of its guide (probe_guide.glsl's guideCell).
         claims = Buffer(probes * (Cells + 1) * 16, "probe cache claims");
         pixelLight = Buffer(pixels * 16, "probe light per pixel");
@@ -919,6 +926,11 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             set: set,
             binding: DescriptorLayouts.ScreenProbeSetBlockerAlbedoBinding,
             image: boundAlbedo
+        );
+        layouts.WriteStorageImage(
+            set: set,
+            binding: DescriptorLayouts.ScreenProbeSetKeptSharesBinding,
+            image: keptShares
         );
     }
 
