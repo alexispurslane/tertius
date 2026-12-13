@@ -62,6 +62,10 @@ internal sealed unsafe class EnvironmentMap : IDisposable
     private readonly DeviceAllocator allocator;
     private readonly DescriptorLayouts layouts;
     private readonly GpuBuffer[] readbacks;
+    private readonly GpuBuffer[] sourceReadbacks; // research #99
+    private readonly int[] sourceMap; // research #99: the map whose source each slot copied, or -1
+    private const int SourceSize = 32;
+    private const ulong SourceBytes = 6UL * SourceSize * SourceSize * 4 * sizeof(ushort);
 
     /// <summary>The renderer's releases, which keep the images that a growth replaced until no frame reads them.</summary>
     private readonly DeferredReleases releases;
@@ -110,6 +114,9 @@ internal sealed unsafe class EnvironmentMap : IDisposable
         Levels = PrefilterLevels.Count(setting.FaceSize);
         readbacks = new GpuBuffer[framesInFlight];
         readbackMaps = new int[framesInFlight];
+        sourceReadbacks = new GpuBuffer[framesInFlight];
+        sourceMap = new int[framesInFlight];
+        System.Array.Fill(sourceMap, -1);
         try
         {
             FaceDepth = CreateFaceDepth(device: device, allocator: allocator, setting: setting);
@@ -120,6 +127,8 @@ internal sealed unsafe class EnvironmentMap : IDisposable
                 faceSize: setting.FaceSize
             );
             CreateReadbacks(device: device, allocator: allocator, readbacks: readbacks);
+            for (int slot = 0; slot < sourceReadbacks.Length; slot++)
+                sourceReadbacks[slot] = GpuBuffer.Create(device: device, allocator: allocator, size: SourceBytes, usage: BufferUsageFlags.TransferDstBit, memoryUsage: MemoryUsage.Readback, name: $"frame {slot} research source readback");
             images = new MapImages(
                 device: device,
                 allocator: allocator,
@@ -604,13 +613,77 @@ internal sealed unsafe class EnvironmentMap : IDisposable
         );
     }
 
-    /// <summary>
-    /// Reads the irradiance of the maps that <paramref name="frame"/>, the last frame that <paramref name="slot"/>
-    /// submitted, served, once its fence has signaled. A slot that has drawn no frame leaves the readings as they are, and
-    /// so does a frame for the maps past the ones that it served.
-    /// </summary>
+    // Research #99: copies the six faces of map <paramref name="map"/>'s eye-independent light at the irradiance's source level.
+    public void RecordSourceCopy(CommandBuffer commandBuffer, BarrierBatch barriers, int slot, int map)
+    {
+        if (DumpPath is null || map < 0)
+            return;
+        GpuImage cube = EyeIndependentLight;
+        GpuBuffer readback = sourceReadbacks[slot];
+        ResourceState before = cube.State;
+        uint level = (uint)IrradianceCube.SourceLevel(Setting.FaceSize);
+        barriers.ImageLevels(
+            image: cube,
+            baseMip: level,
+            mipCount: 1,
+            oldLayout: before.Layout,
+            newLayout: ImageLayout.TransferSrcOptimal,
+            srcStages: before.Stages | PipelineStageFlags2.AllCommandsBit,
+            srcAccess: AccessFlags2.MemoryWriteBit,
+            dstStages: PipelineStageFlags2.AllTransferBit,
+            dstAccess: AccessFlags2.TransferReadBit
+        );
+        barriers.Buffer(readback, BufferUse.TransferDestination);
+        barriers.Flush(device.Vk, commandBuffer);
+        var region = new BufferImageCopy
+        {
+            ImageSubresource = new(
+                aspectMask: ImageAspectFlags.ColorBit,
+                mipLevel: level,
+                baseArrayLayer: (uint)(CubeFaces.Count * map),
+                layerCount: (uint)CubeFaces.Count
+            ),
+            ImageExtent = new(SourceSize, SourceSize, 1),
+        };
+        device.Vk.CmdCopyImageToBuffer(
+            commandBuffer: commandBuffer,
+            srcImage: cube.Handle,
+            srcImageLayout: ImageLayout.TransferSrcOptimal,
+            dstBuffer: readback.Handle,
+            regionCount: 1,
+            pRegions: &region
+        );
+        barriers.Buffer(readback, BufferUse.HostRead);
+        barriers.ImageLevels(
+            image: cube,
+            baseMip: level,
+            mipCount: 1,
+            oldLayout: ImageLayout.TransferSrcOptimal,
+            newLayout: before.Layout,
+            srcStages: PipelineStageFlags2.AllTransferBit,
+            srcAccess: AccessFlags2.None,
+            dstStages: before.Stages | PipelineStageFlags2.AllCommandsBit,
+            dstAccess: before.Access
+        );
+        barriers.Flush(device.Vk, commandBuffer);
+        cube.State = before;
+        sourceMap[slot] = map;
+    }
+
+    /// <summary>Reads the irradiance of the last frame of <paramref name="slot"/>, <paramref name="frame"/>.</summary>
     public void Collect(int slot, long frame)
     {
+        if (DumpPath is not null && frame >= 0 && sourceMap[slot] >= 0)
+        {
+            ReadOnlySpan<byte> bytes = sourceReadbacks[slot].AsSpan<byte>((int)SourceBytes);
+            using var file = new System.IO.FileStream(DumpPath + ".source", System.IO.FileMode.Append);
+            Span<byte> header = stackalloc byte[16];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(header, frame);
+            System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(header[8..], sourceMap[slot]);
+            file.Write(header);
+            file.Write(bytes);
+            sourceMap[slot] = -1;
+        }
         if (frame < 0)
             return;
         ReadOnlySpan<Half> texels = readbacks[slot]
@@ -709,6 +782,9 @@ internal sealed unsafe class EnvironmentMap : IDisposable
         source?.Dispose();
         foreach (GpuBuffer? readback in readbacks)
             readback?.Dispose();
+        if (sourceReadbacks is not null)
+            foreach (GpuBuffer? readback in sourceReadbacks)
+                readback?.Dispose();
         FaceDepth?.Dispose();
         FaceSurface?.Dispose();
     }

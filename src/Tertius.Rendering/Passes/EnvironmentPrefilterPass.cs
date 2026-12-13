@@ -83,6 +83,7 @@ internal sealed unsafe class EnvironmentPrefilterPass : RenderPass
             slot: context.Frame.Index,
             maps: scene.MapCount
         );
+        map.RecordSourceCopy(commandBuffer: commandBuffer, barriers: barriers, slot: context.Frame.Index, map: scene.MapCount - 1); // research #99
     }
 
     /// <summary>
