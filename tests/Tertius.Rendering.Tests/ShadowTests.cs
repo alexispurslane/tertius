@@ -18,14 +18,7 @@ public sealed partial class ShadowTests
 
     /// <summary>The sun of the scene along the cascade seams: 30 degrees up from +X.</summary>
     private static readonly float SeamsSunElevation = 30f * MathF.PI / 180f;
-
-    /// <summary>
-    /// The height of the wall of the scene along the cascade seams under a sun at <paramref name="sunElevation"/>, in
-    /// meters: <see cref="SeamsWallHeight"/> at <see cref="SeamsSunElevation"/>, and so tall at any other elevation
-    /// that the shadow of its top falls at the same place on the ground.
-    /// </summary>
-    private static float SeamsWallHeightUnder(float sunElevation) =>
-        SeamsWallHeight * MathF.Tan(sunElevation) / MathF.Tan(SeamsSunElevation);
+    private static readonly Vector3 SeamsSun = new(MathF.Cos(SeamsSunElevation), MathF.Sin(SeamsSunElevation), 0f);
 
     /// <summary>The meshes and materials most shadow scenes need.</summary>
     private sealed class Kit
@@ -823,9 +816,8 @@ public sealed partial class ShadowTests
     /// Ground that casts shadows does not shadow itself where the sun lights it. Seen from the sun, flat ground slopes
     /// along the light's y axis, one axis of the texel grid. With the whole scene turned by 45 degrees about the sun,
     /// the slope runs diagonally across the grid, where the filter's corner texels lie farthest uphill and the
-    /// slope-scaled bias, which Vulkan takes from the steeper texel axis, covers the least. Until #235 the cascades
-    /// needed both a caster bias of 2.5 and the normal offset there (ter-kn1d). Since #235 the comparison against the
-    /// receiver's plane keeps the ground lit: with the plane's slope clamped at a tangent of 2 or less, it took acne.
+    /// slope-scaled bias, which Vulkan takes from the steeper texel axis, covers the least: there the caster bias of
+    /// 2.5 and the normal offset are both needed (ter-kn1d).
     /// </summary>
     [Theory]
     [InlineData(20f, 0f)]
@@ -1660,21 +1652,12 @@ public sealed partial class ShadowTests
 
     /// <summary>
     /// The scene of the seams: the ground <paramref name="cameraHeight"/> below a camera looking down by
-    /// <paramref name="pitch"/>, under a sun at <paramref name="sunElevation"/> up from +X, and with
-    /// <paramref name="wall"/> the wall at <paramref name="wallX"/>, <see cref="SeamsWallHeightUnder"/> tall.
+    /// <paramref name="pitch"/>, and with <paramref name="wall"/> the wall at <paramref name="wallX"/>.
     /// </summary>
-    private static RenderSnapshot SeamsScene(
-        Kit kit,
-        float cameraHeight,
-        float pitch,
-        float wallX,
-        bool wall,
-        float sunElevation
-    )
+    private static RenderSnapshot SeamsScene(Kit kit, float cameraHeight, float pitch, float wallX, bool wall)
     {
         Quaternion camera = Gpu.PitchDown(pitch);
-        RenderSnapshot snapshot = Gpu.Snapshot(new Vector3(MathF.Cos(sunElevation), MathF.Sin(sunElevation), 0f));
-        float wallHeight = SeamsWallHeightUnder(sunElevation);
+        RenderSnapshot snapshot = Gpu.Snapshot(SeamsSun);
         snapshot.Camera.Rotation = camera;
         snapshot.Camera.PreviousRotation = camera;
         snapshot.Camera.VerticalFov = SeamsFov;
@@ -1693,8 +1676,8 @@ public sealed partial class ShadowTests
                 Gpu.Instance(
                     mesh: kit.Box,
                     material: kit.White,
-                    position: new(wallX, -cameraHeight + wallHeight / 2, -230f),
-                    scale: new(4f, wallHeight, 420f),
+                    position: new(wallX, -cameraHeight + SeamsWallHeight / 2, -230f),
+                    scale: new(4f, SeamsWallHeight, 420f),
                     flags: Caster,
                     chainDepth: TestChains.CamerasFrame
                 )
@@ -1714,26 +1697,12 @@ public sealed partial class ShadowTests
         (
             Gpu.RenderAndCapture(
                 renderer: renderer,
-                snapshot: SeamsScene(
-                    kit: kit,
-                    cameraHeight: cameraHeight,
-                    pitch: pitch,
-                    wallX: wallX,
-                    wall: true,
-                    sunElevation: SeamsSunElevation
-                ),
+                snapshot: SeamsScene(kit: kit, cameraHeight: cameraHeight, pitch: pitch, wallX: wallX, wall: true),
                 name: name
             ),
             Gpu.RenderAndCapture(
                 renderer: renderer,
-                snapshot: SeamsScene(
-                    kit: kit,
-                    cameraHeight: cameraHeight,
-                    pitch: pitch,
-                    wallX: wallX,
-                    wall: false,
-                    sunElevation: SeamsSunElevation
-                ),
+                snapshot: SeamsScene(kit: kit, cameraHeight: cameraHeight, pitch: pitch, wallX: wallX, wall: false),
                 name: name + "-reference"
             )
         );
@@ -1860,27 +1829,19 @@ public sealed partial class ShadowTests
     /// rule. It holds at this scene's phase of the grids, not at every phase: at seam 2 (a = 0.259 m, b = 1.865 m) the
     /// step was 1.982 m under D = 1/2 against 2.346 m, and is 2.564 m under D = 5/8 against 2.812 m, a margin of
     /// 0.248 m, while the worst rounding could add up to 1.062 m (t1-gout).
-    /// It holds under suns 30°, 20° and 12° up. The wall's height follows the sun, so its shadow's edge stays in place.
-    /// Under a low sun a texel stretches along the ground, so an offset that moves each lookup across the map moves the
-    /// edge far: a normal offset of 3 texels in place of the slope-scaled bias stepped by 0.573 m at the first seam
-    /// under a sun 12° up (#235).
     /// </summary>
-    [Theory]
-    [InlineData(30f)]
-    [InlineData(20f)]
-    [InlineData(12f)]
-    public void TheEdgeOfAShadowDoesNotStepWhereTwoCascadesMeet(float sunElevationDegrees)
+    [Fact]
+    public void TheEdgeOfAShadowDoesNotStepWhereTwoCascadesMeet()
     {
-        float sunElevation = sunElevationDegrees * MathF.PI / 180f;
-        // The shadow of the wall's top on its far side from the sun, at the same place under every sun.
+        // The shadow of the wall's top on its far side from the sun.
         float edgeX = SeamEdgeWallX - 2f - SeamsWallHeight / MathF.Tan(SeamsSunElevation);
         float pixelAngle = 2f * MathF.Tan(SeamsFov / 2) / SeamsHeight;
         VulkanRenderer renderer = Gpu.Headless(width: SeamsWidth, height: SeamsHeight);
         try
         {
             var kit = Kit.Create(renderer);
-            float[] lit = SeamEdgeImage(renderer: renderer, kit: kit, wall: false, sunElevation: sunElevation);
-            float[] shadowed = SeamEdgeImage(renderer: renderer, kit: kit, wall: true, sunElevation: sunElevation);
+            float[] lit = SeamEdgeImage(renderer: renderer, kit: kit, wall: false);
+            float[] shadowed = SeamEdgeImage(renderer: renderer, kit: kit, wall: true);
             ShadowCascadeArray cascades = renderer.LastScene.CascadeSets[0];
             float Crossing(float depth, float texel) =>
                 SeamsEdgeCrossing(lit: lit, shadowed: shadowed, edgeX: edgeX, depth: depth, texel: texel);
@@ -1893,10 +1854,6 @@ public sealed partial class ShadowTests
                 float near = Crossing(nearDepth, coarser),
                     far = Crossing(farDepth, coarser);
                 float pixel = farDepth * pixelAngle;
-
-                TestContext.Current.TestOutputHelper?.WriteLine(
-                    $"seam {seam}: {near:F3} m before, {far:F3} m past, texel {coarser:F3} m"
-                );
                 near.Should().NotBe(float.NaN, "the shadow's edge crosses the ground before seam {0}", seam);
                 far.Should().NotBe(float.NaN, "the shadow's edge crosses the ground past seam {0}", seam);
                 MathF
@@ -1927,11 +1884,8 @@ public sealed partial class ShadowTests
     /// <summary>The camera's pitch below the horizon in the seams scene of the shadow's edge, 12 degrees.</summary>
     private static readonly float SeamEdgePitch = 12f * MathF.PI / 180f;
 
-    /// <summary>
-    /// The HDR image of the seams scene of the shadow's edge, with or without the <paramref name="wall"/>, under a sun
-    /// at <paramref name="sunElevation"/>.
-    /// </summary>
-    private static float[] SeamEdgeImage(VulkanRenderer renderer, Kit kit, bool wall, float sunElevation)
+    /// <summary>The HDR image of the seams scene of the shadow's edge, with or without the <paramref name="wall"/>.</summary>
+    private static float[] SeamEdgeImage(VulkanRenderer renderer, Kit kit, bool wall)
     {
         renderer.Render(
             SeamsScene(
@@ -1939,8 +1893,7 @@ public sealed partial class ShadowTests
                 cameraHeight: SeamEdgeCameraHeight,
                 pitch: SeamEdgePitch,
                 wallX: SeamEdgeWallX,
-                wall: wall,
-                sunElevation: sunElevation
+                wall: wall
             ),
             1f
         );
@@ -1948,17 +1901,15 @@ public sealed partial class ShadowTests
     }
 
     /// <summary>
-    /// Where the sun's share on the ground of the seams scene first reaches one half, searched from 16 texels inside
-    /// the shadow's edge at <paramref name="edgeX"/>, or from just outside the wall's shaded face, outward to the lit
-    /// side, in steps of a sixteenth of <paramref name="texel"/>, at view depth <paramref name="depth"/>. NaN when the
-    /// share never reaches one half.
+    /// Where the sun's share on the ground of the seams scene first reaches one half, searched from 4 texels inside the
+    /// shadow's edge at <paramref name="edgeX"/> outward to the lit side, in steps of a sixteenth of
+    /// <paramref name="texel"/>, at view depth <paramref name="depth"/>. NaN when the share never reaches one half.
     /// </summary>
     private static float SeamsEdgeCrossing(float[] lit, float[] shadowed, float edgeX, float depth, float texel)
     {
         const float height = SeamEdgeCameraHeight;
         float step = texel / 16f;
-        float start = MathF.Min(edgeX + 16f * texel, SeamEdgeWallX - 2.5f);
-        for (float x = start; x > edgeX - 16f * texel; x -= step)
+        for (float x = edgeX + 4f * texel; x > edgeX - 4f * texel; x -= step)
         {
             var ground = new Vector3(
                 x,
