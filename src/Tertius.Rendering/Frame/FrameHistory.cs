@@ -267,10 +267,14 @@ internal sealed class FrameHistory
         DQuaternion? turn = TurnSinceTheLastFrame(snapshot);
         // RESEARCH of #102, never for merge: log each change of the camera's frame.
         if (snapshot.OriginFrameId != researchLastOrigin)
-            Console.Error.WriteLine($"ORIGIN drawn={DrawnFrames} {researchLastOrigin} -> {snapshot.OriginFrameId} chain={snapshot.Chain.Count} cuts={snapshot.CameraCuts}");
+            Console.Error.WriteLine(
+                $"ORIGIN drawn={DrawnFrames} {researchLastOrigin} -> {snapshot.OriginFrameId} chain={snapshot.Chain.Count} cuts={snapshot.CameraCuts}"
+            );
         researchLastOrigin = snapshot.OriginFrameId;
         if (drawn is { } logged && logged.Camera.FrameId != snapshot.OriginFrameId)
-            Console.Error.WriteLine($"HANDOFF drawn={DrawnFrames} from={logged.Camera.FrameId} to={snapshot.OriginFrameId} index={drawIndex} turned={turn is null}");
+            Console.Error.WriteLine(
+                $"HANDOFF drawn={DrawnFrames} from={logged.Camera.FrameId} to={snapshot.OriginFrameId} index={drawIndex} turned={turn is null}"
+            );
         derived = new(
             // Only a reset gives the index 0: a continued draw's index is at least 1.
             Reset: drawIndex == 0,
@@ -331,7 +335,8 @@ internal sealed class FrameHistory
     private long researchLastOrigin = -1;
 
     // RESEARCH of #102, never for merge: the positive control, a hand-off that resets every history as before #237.
-    private static readonly bool ResearchHandOffResets = Environment.GetEnvironmentVariable("TERTIUS_RESEARCH_HANDOFF_RESETS") == "1";
+    private static readonly bool ResearchHandOffResets =
+        Environment.GetEnvironmentVariable("TERTIUS_RESEARCH_HANDOFF_RESETS") == "1";
 
     /// <summary>
     /// Whether <paramref name="snapshot"/> cuts the camera since the last drawn frame: its count of camera cuts differs from
