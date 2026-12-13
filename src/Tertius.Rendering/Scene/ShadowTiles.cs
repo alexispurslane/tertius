@@ -52,7 +52,14 @@ internal readonly record struct TileDraw(int View, CasterRun? Static, CasterRun 
 /// </summary>
 internal sealed class ShadowTiles
 {
-    public const int MarginTexels = ShadowCascades.MarginTexels;
+    /// <summary>
+    /// Texels kept free on every side of a tile's view, rounded up to whole texels: half a texel, the filter's reach
+    /// (<see cref="ShadowBias.FilterClearanceTexels"/>) and the normal offset (<see cref="ShadowBias.TileNormalOffsetTexels"/>)
+    /// stay inside the tile. 4 for today's bias model.
+    /// </summary>
+    public const int MarginTexels = (int)MarginReachTexels + ((int)MarginReachTexels < MarginReachTexels ? 1 : 0);
+
+    private const float MarginReachTexels = 0.5f + ShadowBias.FilterClearanceTexels + ShadowBias.TileNormalOffsetTexels;
     public const float StaleTexels = 0.25f;
 
     /// <summary>

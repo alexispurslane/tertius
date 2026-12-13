@@ -54,9 +54,9 @@ internal sealed unsafe class ShadowPass : RenderPass
                 DepthWrite = true,
                 DepthCompare = CompareOp.Greater,
                 DepthClamp = true,
+                // The cascades draw their casters with no slope-scaled bias: the lookup's normal offset covers the
+                // receiver's slope (ShadowBias.CascadeNormalOffsetTexels).
                 CullMode = CullModeFlags.None,
-                // Reversed depth: a negative bias moves casters away from the light.
-                DepthBiasSlope = -ShadowBias.SlopeBias,
             }
         );
     }

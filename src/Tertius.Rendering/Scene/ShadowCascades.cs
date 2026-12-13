@@ -123,11 +123,12 @@ internal static class ShadowCascades
     /// <summary>
     /// Texels kept free around the bounding sphere on every side, rounded up to whole texels: half a texel of snapping,
     /// the filter's reach (<see cref="ShadowBias.FilterClearanceTexels"/>) and the normal offset
-    /// (<see cref="ShadowBias.NormalOffsetTexels"/>) stay inside the map. 4 for today's bias model.
+    /// (<see cref="ShadowBias.CascadeNormalOffsetTexels"/>) stay inside the map. 6 for today's bias model.
     /// </summary>
     public const int MarginTexels = (int)MarginReachTexels + ((int)MarginReachTexels < MarginReachTexels ? 1 : 0);
 
-    private const float MarginReachTexels = 0.5f + ShadowBias.FilterClearanceTexels + ShadowBias.NormalOffsetTexels;
+    private const float MarginReachTexels =
+        0.5f + ShadowBias.FilterClearanceTexels + ShadowBias.CascadeNormalOffsetTexels;
 
     private static readonly float[] Splits = ComputeSplits();
 

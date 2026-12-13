@@ -625,16 +625,16 @@ public sealed class HairRenderTests
     }
 
     /// <remarks>
-    /// The arithmetic, in texels of the first cascade (5.85 cm: a sphere of radius 59.6 m over 2,040 texels) and in
+    /// The arithmetic, in texels of the first cascade (5.85 cm: a sphere of radius 59.6 m over 2,036 texels) and in
     /// depth along the light. The shadow lookups take the card's normal turned toward the sun, at cosine 0.93 with
     /// it: seen from the sun, the card's plane rises tan θ = 0.39 per texel along û = (−0.58, 0.81) of the light's
     /// axes. The caster stands parallel to the card, <c>GapTexels</c> in front of the lookup point, which the normal
-    /// offset moves sin θ = 0.36 texel off the card toward it. Every tap of the 4 × 4 kernel compares against the lookup
+    /// offset moves 3 sin θ = 1.08 texels off the card toward it. Every tap of the 4 × 4 kernel compares against the lookup
     /// point's own depth (filteredCascade in shadows.glsl). A tap lies up to 1.5 texels off along each axis, so at the
     /// most downhill tap the caster's plane comes 1.5 · (0.58 + 0.81) · 0.39 = 0.81 nearer that depth. Every tap sees the
-    /// caster when the gap is above that drop, the spread of a tap's 2 × 2 footprint, 0.54, the constant bias, 0.5, and
-    /// the caster's slope bias, at most 2.5 · 0.39 = 0.98: 2.8 in all. The premise keeps half a texel spare, four times
-    /// the depth step of the 16-bit fallback map.
+    /// caster when the gap is above that drop, the spread of a tap's 2 × 2 footprint, 0.54, and the constant bias, 0.5:
+    /// 1.85 in all. The cascades' casters take no slope bias (#235). The premise keeps half a texel spare, four times the
+    /// depth step of the 16-bit fallback map.
     /// </remarks>
     [Fact]
     public void AHairCardLitFromBehindKeepsTheShadowOfACasterCloseBehindIt()
@@ -650,8 +650,7 @@ public sealed class HairRenderTests
         float need =
             1.5f * across / cosine
             + across / cosine
-            + ShadowBias.ConstantBiasTexels
-            + ShadowBias.SlopeBias * sine / cosine;
+            + ShadowBias.ConstantBiasTexels;
         need.Should().BeLessThan(GapTexels - SpareTexels, "every tap sees the caster");
         CardCenter.Z.Should().BeGreaterThan(-ShadowCascades.BlendStart(0), "the card lies in the first cascade alone");
 
@@ -661,7 +660,7 @@ public sealed class HairRenderTests
             MeshId plane = renderer.CreateMesh(Primitives.Plane(1));
             RenderSnapshot snapshot = SunOnly(toSun);
             float texel = Gpu.FirstCascadeTexel(width: Width, height: Height);
-            float gap = texel * (GapTexels * cosine + ShadowBias.NormalOffsetTexels * sine);
+            float gap = texel * (GapTexels * cosine + ShadowBias.CascadeNormalOffsetTexels * sine);
             RenderInstance caster = Card(
                 plane: plane,
                 material: Standard(renderer),

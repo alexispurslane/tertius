@@ -219,7 +219,7 @@ public sealed class ShadowCascadeTests
     }
 
     /// <summary>
-    /// A shading pass moves its lookup up to <see cref="ShadowBias.NormalOffsetTexels"/> off the receiver, and the
+    /// A shading pass moves its lookup up to <see cref="ShadowBias.CascadeNormalOffsetTexels"/> off the receiver, and the
     /// filter's taps reach <see cref="ShadowBias.FilterReachTexels"/> from the lookup. The farthest texel that they
     /// compare has its center half a texel nearer than the reach. So each box,
     /// with its center snapped to the texel grid by up to half a texel, keeps both free around the bounding sphere of
@@ -258,7 +258,7 @@ public sealed class ShadowCascadeTests
         leastFreeTexels
             .Should()
             .BeGreaterThanOrEqualTo(
-                ShadowBias.FilterReachTexels - 0.5f + ShadowBias.NormalOffsetTexels,
+                ShadowBias.FilterReachTexels - 0.5f + ShadowBias.CascadeNormalOffsetTexels,
                 "the filter's taps around a lookup that the normal offset moved stay inside the box"
             );
     }

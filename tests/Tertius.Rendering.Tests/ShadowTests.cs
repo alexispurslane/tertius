@@ -815,9 +815,9 @@ public sealed partial class ShadowTests
     /// <summary>
     /// Ground that casts shadows does not shadow itself where the sun lights it. Seen from the sun, flat ground slopes
     /// along the light's y axis, one axis of the texel grid. With the whole scene turned by 45 degrees about the sun,
-    /// the slope runs diagonally across the grid, where the filter's corner texels lie farthest uphill and the
-    /// slope-scaled bias, which Vulkan takes from the steeper texel axis, covers the least: there the caster bias of
-    /// 2.5 and the normal offset are both needed (ter-kn1d).
+    /// the slope runs diagonally across the grid, where the filter's corner texels lie farthest uphill, 2.5 √2 texels
+    /// from the lookup. The cascades' normal offset of 3 texels times sin(angle to the light) covers the ground's slope
+    /// out to 3 texels, and an offset of 2.5 showed acne here (#235).
     /// </summary>
     [Theory]
     [InlineData(20f, 0f)]

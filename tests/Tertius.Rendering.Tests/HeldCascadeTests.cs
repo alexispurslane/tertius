@@ -172,7 +172,7 @@ public sealed class HeldCascadeTests
             draws = 0;
         // The clearance in clip units: a texel is 2 / size of the clip square.
         const float clearance =
-            (ShadowBias.FilterClearanceTexels + ShadowBias.NormalOffsetTexels) * 2f / ShadowMap.DefaultSize;
+            (ShadowBias.FilterClearanceTexels + ShadowBias.CascadeNormalOffsetTexels) * 2f / ShadowMap.DefaultSize;
         for (long tick = 1; tick <= 300; tick++)
         {
             // From none to several texels of the second cascade, then a step that leaves every box.
