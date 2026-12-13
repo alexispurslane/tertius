@@ -273,6 +273,11 @@ void main()
     float alpha = flooredRoughness(s.roughness);
     alpha *= alpha;
     float wide = clamp((alpha - CellLobeAlpha) / (1.0 - CellLobeAlpha), 0.0, 1.0);
+    // THE CORE'S CORRECTION: the harmonics' share of the stored read, wide / (1 − c). It is computed here, so that one
+    // value instead of the roughness and wide stays live across the probe loops below: carried to the end, they took the
+    // integrate from 120 to 144 VGPRs and from 12 to 10 waves per SIMD on RADV, 0.063 ms on the deck (#281, design D2).
+    float core = screenTraceOn ? rayCoreWeightOf(s.roughness) : 0.0;
+    float harmonicsShare = min(wide / max(1.0 - core, 1e-6), 1.0);
     vec2 center = vec2(pixel) + 0.5;
     ivec2 tile = ivec2(center / float(ProbeTile));
     Gathered g;
@@ -353,9 +358,7 @@ void main()
     vec3 known = max(g.known * vec3(1.0 / max(diffuseOwn, LeastShareAbove), 1.0, 1.0), LeastShareAbove * g.total);
     vec3 irradiance = harmonicIrradiance(g.c, s.normal) / known.x;
     // THE CORE'S CORRECTION.
-    float core = screenTraceOn ? rayCoreWeightOf(s.roughness) : 0.0;
-    vec3 reflection = mix(g.reflection / known.y, harmonicIrradiance(g.c, dominant) / known.z,
-        min(wide / max(1.0 - core, 1e-6), 1.0));
+    vec3 reflection = mix(g.reflection / known.y, harmonicIrradiance(g.c, dominant) / known.z, harmonicsShare);
     // THE FOLLOW WEIGHT.
     vec2 shares = markTotal > 0.0 ? marked / markTotal : vec2(0.0);
     vec2 longChanges = LongCap * changes / max(marked, vec2(1e-6));

@@ -352,6 +352,26 @@ the two builds in one shader only, the integrate. It has 3972 instructions with 
 it, the compiler allocates 144 VGPRs and the GPU runs 10 waves per SIMD. Without it, 120 VGPRs and 12 waves. So the
 cost is lost occupancy, not the added arithmetic.
 
+### The fix: one value across the loops
+
+The correction read `s.roughness` and `wide` at the end of `main`, so both stayed live across the two probe loops. The
+fix computes the harmonics' share `min(wide / max(1 − c, 1e-6), 1)` right after `wide`, before the loops, and carries
+that one value. The arithmetic is the same, in the same order.
+
+| Build | VGPRs | Waves per SIMD | Integration step (ms) | Deck median (ms) |
+|---|---|---|---|---|
+| main 5b8c739aa | not read | not read | 0.613 | 8.764 |
+| 85bfadb61 | 144 | 10 | 0.671 | 9.137 |
+| 85bfadb61 with the fix | 120 | 12 | 0.610 | 9.040 |
+
+The VGPR counts come from RADV's shader stats of the published demo on the deck (`scripts/stats2.sh`,
+`out/ab3-stats-*.txt`). The times come from one interleaved A/B with step timestamps: 8 rounds, the exclusive GPU
+lock, memory clock 1258 MHz in every timed sample (`out/ab3-vgpr-passes.txt`). The deck falls by 0.097 ms. The
+integration step falls by 0.061 ms, and the probe rays step reads 0.016 ms less, which is run noise.
+
+The output is identical to the bit. `scripts/v-R281V.cs` hashed the HDR image of every frame of the doorway walk
+(101 frames) and the still (256 frames) at roughness 0.2 and 0.38, in both builds. All 714 hashes match, and the
+357 hashes of each run all differ from each other.
 
 ## Test classes on D2 fix
 
