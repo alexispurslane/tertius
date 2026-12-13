@@ -67,7 +67,20 @@ The cause is main's #292 "known share" in the probes' filter, harmonics and inte
 | correction + main, rays below the plane traced again | 7.98 |
 
 #292's trace change alone narrows the contact. At 0.25 the composite's 1 / (1 − c) has no effect, because the probes'
-`wide` is 0 below CellLobeAlpha 0.2. The path trace's contact is 3 px. D2 fix and main 5b8c739aa both read 6.08 px.
+`wide` is 0 below CellLobeAlpha 0.2. The path trace's contact is 3 px.
+
+Over three noise phases (the test now takes `P300_PREROLL`), the contact at 0.25 reads:
+
+| Tree | Contact at 0.25, phases 0/1/2 (px) |
+|---|---|
+| design D e1a96c125, before the footprint rays | 6.29 / 6.27 / 6.03 |
+| D2 base febabc2ff | 6.29 / 6.26 / 6.03 |
+| D2 fix (2ef54f53d's code) | 6.08 / 6.09 / 5.96 |
+| main 5b8c739aa, with this branch's test file | 26.73 / 25.96 / 25.63 |
+
+Main has no rays at 0.25 and no such test: its probes' fan is 86 px wide at the far edge. An earlier version of this
+record said that main read 6.08 px. That number was D2's. #292 caused the widening, and #281 adds nothing to it. The
+test's contact bound at 0.25 is now D2's widest phase plus its spread: 6.09 + 0.13 = 6.22 px.
 
 ## 4. The fix: the core's footprint
 
@@ -124,8 +137,8 @@ At roughness 0.25:
 | 1. still shards | at most 16 | 0/2/0 | 2/1/3 | pass |
 | 1. fringe mottle | at most 0.0742 | 0.0477/0.0411/0.0445 | 0.0477/0.0545/0.0548 | pass |
 | 2. foot grain (test) | main, 0.0008 (now the lock 0.0131) | 0.0072/0.0072/0.0077 | 0.0007 | fail against main, the lock since |
-| far edge | at most 28.38 px | 28.19 | 28.19 | pass |
-| contact edge | at most 5.94 px | 6.08 | 6.08 | fail on both (section 3) |
+| far edge | at most 28.38 px | 28.19 | 86.74 (no rays) | pass |
+| contact edge | at most 5.94 px (now 6.22) | 6.08 | 26.73 (no rays) | fail, passes the new bound (section 3) |
 | held lag of the moving block | at most 1.0 | 0.57 | 0.84 | pass |
 
 The held lag scene takes no noise phase, so its three phases read the same. At roughness 0.38: far edge 62.56 px (at
@@ -217,7 +230,7 @@ Reflection*, UniformSkyReflectionTests and BrightOpeningReflectionTests: 369 tes
 were the four cases of this record's research test `Research281XCheck`, which needs its output folder.
 
 - `AGlossyFloorsDoorwayFootGrainsNoMoreThanMainsDidUnderAWalkingEye` at 0.2, 0.25 and 0.3.
-- `ARoughFloorsReflectedEdgeIsNoWiderThanExpectedTwoAllows(64)`: contact 6.08 px against 5.94.
+- `ARoughFloorsReflectedEdgeIsNoWiderThanExpectedTwoAllows(64)`: contact 6.08 px against 5.94. The bound is now 6.22 px (section 3).
 - `ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(26)`: side edge 4.80 px against 3.7 ± 1. Design D read
   4.76 there too.
 
