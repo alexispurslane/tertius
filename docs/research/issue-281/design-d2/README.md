@@ -16,6 +16,7 @@ takes up to 32 more block rays from the screen footprint of the pixel's core (`s
 | byte order | d27d2dbe5 | the core draw takes its angle from the mask's angle byte (section 8) |
 | count | 85bfadb61 | the footprint ray count as a setting, and the 2.5 px reach skip (section 9) |
 | register fix | 24d51c716 | the integrate carries one value of the core correction across its loops (section 11); the final numbers of sections 11 and 12 |
+| merge of main 63b4c52f8 | b7edc5565 | #305 (shadow pass only); the final A/B of section 13 |
 
 The screening runs (`out/rep-x-*.txt`) ran on febabc2ff plus one shader edit of `scripts/xp.py` each. The final numbers
 come from 042e68342 with the 0.25 held lag case, which this record's commit adds. The deck timing ran before the merge
@@ -420,6 +421,28 @@ skip. The 28-ray arm's tree sets the count's fallback to 28 (`ab-281d2-c28`), so
 
 After the register fix the screen probes no longer cost more than main's. Main itself read 8.73 to 8.80 ms in this
 session, so the overrun over main is the number to use (section 9).
+
+## 13. The final overrun over main 63b4c52f8
+
+Main moved to 63b4c52f8 (#305): the cascades' slope bias applies only on vertices that face the light. It touches only
+the shadow pass. b7edc5565 merges it into this branch. The look measures and videos of sections 8 to 12 were taken
+against main 5b8c739aa and stay valid, because #305 does not touch reflections.
+
+The A/B: `tools/ab-timing/ab_run.sh` of main, 10 interleaved rounds after one warm-up, the exclusive GPU lock,
+1920 × 1080, the deck (`scripts/final63.sh`). Every arm holds #305. The D arm is b7edc5565 with 0 footprint rays:
+design D's estimator with the register fix and the byte order, on the same base. The old D tree 125c71643 lacks #304
+and #305, so its shadow pass would differ from main's. The D2 arms are b7edc5565 with the skip, with the count's
+fallback set to 28 or left at 32. No arm reads an override. The memory clock read 1258 MHz in 130 of the 131 busy timed
+samples, and 1124 MHz in one sample at 13 % load at the start of a D2-32 run (`out/ab3-final63-clocks.csv`).
+
+| Arm | Deck median (ms) | Over main (ms) | Resolve (ms) | Reflection rays (ms) | Screen probes (ms) |
+|---|---|---|---|---|---|
+| main 63b4c52f8 | 8.756 | 0 | 0.052 | 0.187 | 3.780 |
+| D (b7edc5565, 0 footprint rays) | 8.896 | +0.140 | 0.086 | 0.273 | 3.777 |
+| D2 at 28 rays (b7edc5565) | 9.058 | +0.302 | 0.242 | 0.274 | 3.772 |
+| D2 at 32 rays (b7edc5565) | 9.073 | +0.317 | 0.265 | 0.273 | 3.769 |
+
+The classes on b7edc5565: 371 tests, 2 failures, the same two as on 24d51c716 (section "Test classes").
 
 ## Test classes
 
