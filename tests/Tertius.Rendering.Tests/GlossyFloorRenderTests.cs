@@ -1202,13 +1202,15 @@ public sealed class GlossyFloorRenderTests(ITestOutputHelper output)
     /// <summary>
     /// The lamps' 10 % halo (<see cref="LampHaloOf"/>) in main 5aa68b372's lit image at the pose of
     /// <see cref="SharpnessFrame"/>, walked and still, at roughness 0.25, 0.38 and 0.5: the probes' read alone, the hand-over
-    /// before #281.
+    /// before #281. Each number is main's largest halo over the gate's noise phases 0 to 4, because the halo changes with
+    /// the phase: at 0.5 the walked halo reads 4134 to 5251 on main, and the branch, whose core share c is 0 there, reads
+    /// the same number as main in each phase.
     /// </summary>
-    private const int MainWalkedHalo25 = 4194,
+    private const int MainWalkedHalo25 = 4411,
         MainStillHalo25 = 6676,
-        MainWalkedHalo38 = 4116,
+        MainWalkedHalo38 = 4440,
         MainStillHalo38 = 6475,
-        MainWalkedHalo50 = 4315,
+        MainWalkedHalo50 = 5251,
         MainStillHalo50 = 7355;
 
     /// <summary>The floor's reflection against the path trace, on the walk and the still pose (tests/STYLE.md, "Long tests").</summary>
