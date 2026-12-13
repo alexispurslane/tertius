@@ -1,6 +1,0 @@
-w58-boarding.mkv: frames 160 level 56.99 grain 0.625 (0.0110) step 2.317 flicker 2.2967 (0.04030)
-w5b8c739aa-boarding.mkv: frames 160 level 57.25 grain 0.641 (0.0112) step 2.353 flicker 2.3982 (0.04189)
-vT-boarding.mkv: frames 160 level 57.29 grain 0.639 (0.0112) step 2.374 flicker 2.4339 (0.04249)
-vH-boarding.mkv: frames 160 level 57.01 grain 0.638 (0.0112) step 2.357 flicker 2.3183 (0.04066)
-vF-boarding.mkv: frames 160 level 57.14 grain 0.640 (0.0112) step 2.338 flicker 2.3846 (0.04173)
-vI-boarding.mkv: frames 160 level 57.01 grain 0.639 (0.0112) step 2.470 flicker 2.5099 (0.04403)
