@@ -587,6 +587,9 @@ public static partial class ScriptCommand
             Upscaling = new Fsr3Upscaling(new FixedRenderScale(2f / 3), 0),
         };
         overrides.ApplyTo(rendererOptions);
+        // RESEARCH of #102, never for merge: a noise phase for the demo.
+        if (uint.TryParse(Environment.GetEnvironmentVariable("TERTIUS_NOISE_SEED"), out uint noiseSeed))
+            rendererOptions.NoiseSeed = noiseSeed;
         try
         {
             return createRenderer(rendererOptions);
