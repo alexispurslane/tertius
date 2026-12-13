@@ -1,0 +1,3 @@
+roughness 0.10 c0: walk ray sample 0.00, walk slow history 0.00, walk image 0.02 of the path trace (means of phases 0..4)
+roughness 0.20 c0: walk ray sample 0.47, walk slow history 0.77, walk image 0.72 of the path trace (means of phases 0..4)
+roughness 0.25 c0: walk ray sample 0.38, walk slow history 0.47, walk image 0.40 of the path trace (means of phases 0..4)

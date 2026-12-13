@@ -1,0 +1,420 @@
+== cut K=0 phase 0
+walk at roughness 0.10: side edge 4.92 px, path trace 3.7; lamps' halo 200, path trace 201
+still at roughness 0.10: side edge 4.36 px, path trace 3.7; lamps' halo 193, path trace 201
+walk at roughness 0.20: side edge 11.43 px, path trace 11.6; lamps' halo 247, path trace 266
+still at roughness 0.20: side edge 10.74 px, path trace 11.6; lamps' halo 240, path trace 266
+fringe mottle 0.2035 at roughness 0.10; main 0.2118
+fringe mottle 0.1088 at roughness 0.20; main 0.0742
+fringe mottle 0.0771 at roughness 0.25; main 0.0742
+fringe mottle 0.0481 at roughness 0.30; main 0.0742
+dark shard pixels 94 at roughness 0.10; main 335
+dark shard pixels 16 at roughness 0.20; main 64
+dark shard pixels 20 at roughness 0.25; main 64
+dark shard pixels 23 at roughness 0.30; main 64
+still dark shard pixels 127 at roughness 0.10; main's walk 335
+still dark shard pixels 21 at roughness 0.20; main's walk 64
+still dark shard pixels 2 at roughness 0.25; main's walk 64
+still dark shard pixels 1 at roughness 0.30; main's walk 64
+== cut K=0 phase 1
+walk at roughness 0.10: side edge 4.92 px, path trace 3.7; lamps' halo 207, path trace 201
+still at roughness 0.10: side edge 4.59 px, path trace 3.7; lamps' halo 194, path trace 201
+walk at roughness 0.20: side edge 11.03 px, path trace 11.6; lamps' halo 236, path trace 266
+still at roughness 0.20: side edge 10.57 px, path trace 11.6; lamps' halo 242, path trace 266
+fringe mottle 0.1714 at roughness 0.10; main 0.2118
+fringe mottle 0.0974 at roughness 0.20; main 0.0742
+fringe mottle 0.0704 at roughness 0.25; main 0.0742
+fringe mottle 0.0471 at roughness 0.30; main 0.0742
+dark shard pixels 72 at roughness 0.10; main 335
+dark shard pixels 26 at roughness 0.20; main 64
+dark shard pixels 14 at roughness 0.25; main 64
+dark shard pixels 18 at roughness 0.30; main 64
+still dark shard pixels 134 at roughness 0.10; main's walk 335
+still dark shard pixels 16 at roughness 0.20; main's walk 64
+still dark shard pixels 5 at roughness 0.25; main's walk 64
+still dark shard pixels 3 at roughness 0.30; main's walk 64
+== cut K=0 phase 2
+walk at roughness 0.10: side edge 5.20 px, path trace 3.7; lamps' halo 208, path trace 201
+walk at roughness 0.20: side edge 11.36 px, path trace 11.6; lamps' halo 244, path trace 266
+still at roughness 0.20: side edge 10.87 px, path trace 11.6; lamps' halo 245, path trace 266
+fringe mottle 0.1645 at roughness 0.10; main 0.2118
+fringe mottle 0.1121 at roughness 0.20; main 0.0742
+fringe mottle 0.0719 at roughness 0.25; main 0.0742
+fringe mottle 0.0483 at roughness 0.30; main 0.0742
+dark shard pixels 98 at roughness 0.10; main 335
+dark shard pixels 18 at roughness 0.20; main 64
+dark shard pixels 12 at roughness 0.25; main 64
+dark shard pixels 22 at roughness 0.30; main 64
+still dark shard pixels 162 at roughness 0.10; main's walk 335
+still dark shard pixels 11 at roughness 0.20; main's walk 64
+still dark shard pixels 8 at roughness 0.25; main's walk 64
+still dark shard pixels 0 at roughness 0.30; main's walk 64
+== cut K=0 phase 3
+walk at roughness 0.10: side edge 4.74 px, path trace 3.7; lamps' halo 205, path trace 201
+still at roughness 0.10: side edge 4.67 px, path trace 3.7; lamps' halo 191, path trace 201
+walk at roughness 0.20: side edge 11.88 px, path trace 11.6; lamps' halo 247, path trace 266
+fringe mottle 0.1942 at roughness 0.10; main 0.2118
+fringe mottle 0.1170 at roughness 0.20; main 0.0742
+fringe mottle 0.0614 at roughness 0.25; main 0.0742
+fringe mottle 0.0423 at roughness 0.30; main 0.0742
+dark shard pixels 74 at roughness 0.10; main 335
+dark shard pixels 34 at roughness 0.20; main 64
+dark shard pixels 24 at roughness 0.25; main 64
+dark shard pixels 11 at roughness 0.30; main 64
+still dark shard pixels 144 at roughness 0.10; main's walk 335
+still dark shard pixels 17 at roughness 0.20; main's walk 64
+still dark shard pixels 7 at roughness 0.25; main's walk 64
+still dark shard pixels 2 at roughness 0.30; main's walk 64
+== cut K=0 phase 4
+walk at roughness 0.10: side edge 4.57 px, path trace 3.7; lamps' halo 206, path trace 201
+still at roughness 0.10: side edge 4.71 px, path trace 3.7; lamps' halo 194, path trace 201
+walk at roughness 0.20: side edge 11.66 px, path trace 11.6; lamps' halo 256, path trace 266
+fringe mottle 0.1919 at roughness 0.10; main 0.2118
+fringe mottle 0.1329 at roughness 0.20; main 0.0742
+fringe mottle 0.0676 at roughness 0.25; main 0.0742
+fringe mottle 0.0424 at roughness 0.30; main 0.0742
+dark shard pixels 68 at roughness 0.10; main 335
+dark shard pixels 26 at roughness 0.20; main 64
+dark shard pixels 16 at roughness 0.25; main 64
+dark shard pixels 12 at roughness 0.30; main 64
+still dark shard pixels 141 at roughness 0.10; main's walk 335
+still dark shard pixels 14 at roughness 0.20; main's walk 64
+still dark shard pixels 7 at roughness 0.25; main's walk 64
+still dark shard pixels 0 at roughness 0.30; main's walk 64
+== cut K=1 phase 0
+walk at roughness 0.10: side edge 4.72 px, path trace 3.7; lamps' halo 202, path trace 201
+still at roughness 0.10: side edge 4.43 px, path trace 3.7; lamps' halo 191, path trace 201
+walk at roughness 0.20: side edge 11.18 px, path trace 11.6; lamps' halo 241, path trace 266
+still at roughness 0.20: side edge 10.76 px, path trace 11.6; lamps' halo 245, path trace 266
+fringe mottle 0.1785 at roughness 0.10; main 0.2118
+fringe mottle 0.0783 at roughness 0.20; main 0.0742
+fringe mottle 0.0513 at roughness 0.25; main 0.0742
+fringe mottle 0.0344 at roughness 0.30; main 0.0742
+dark shard pixels 48 at roughness 0.10; main 335
+dark shard pixels 19 at roughness 0.20; main 64
+dark shard pixels 9 at roughness 0.25; main 64
+dark shard pixels 18 at roughness 0.30; main 64
+still dark shard pixels 72 at roughness 0.10; main's walk 335
+still dark shard pixels 20 at roughness 0.20; main's walk 64
+still dark shard pixels 2 at roughness 0.25; main's walk 64
+still dark shard pixels 1 at roughness 0.30; main's walk 64
+== cut K=1 phase 1
+walk at roughness 0.10: side edge 4.80 px, path trace 3.7; lamps' halo 209, path trace 201
+still at roughness 0.10: side edge 4.58 px, path trace 3.7; lamps' halo 191, path trace 201
+walk at roughness 0.20: side edge 10.81 px, path trace 11.6; lamps' halo 235, path trace 266
+still at roughness 0.20: side edge 10.64 px, path trace 11.6; lamps' halo 247, path trace 266
+fringe mottle 0.1453 at roughness 0.10; main 0.2118
+fringe mottle 0.0625 at roughness 0.20; main 0.0742
+fringe mottle 0.0486 at roughness 0.25; main 0.0742
+fringe mottle 0.0368 at roughness 0.30; main 0.0742
+dark shard pixels 52 at roughness 0.10; main 335
+dark shard pixels 19 at roughness 0.20; main 64
+dark shard pixels 7 at roughness 0.25; main 64
+dark shard pixels 4 at roughness 0.30; main 64
+still dark shard pixels 71 at roughness 0.10; main's walk 335
+still dark shard pixels 25 at roughness 0.20; main's walk 64
+still dark shard pixels 3 at roughness 0.25; main's walk 64
+still dark shard pixels 1 at roughness 0.30; main's walk 64
+== cut K=1 phase 2
+walk at roughness 0.10: side edge 5.07 px, path trace 3.7; lamps' halo 207, path trace 201
+walk at roughness 0.20: side edge 10.92 px, path trace 11.6; lamps' halo 242, path trace 266
+still at roughness 0.20: side edge 10.77 px, path trace 11.6; lamps' halo 245, path trace 266
+fringe mottle 0.1498 at roughness 0.10; main 0.2118
+fringe mottle 0.0709 at roughness 0.20; main 0.0742
+fringe mottle 0.0476 at roughness 0.25; main 0.0742
+fringe mottle 0.0369 at roughness 0.30; main 0.0742
+dark shard pixels 43 at roughness 0.10; main 335
+dark shard pixels 15 at roughness 0.20; main 64
+dark shard pixels 8 at roughness 0.25; main 64
+dark shard pixels 16 at roughness 0.30; main 64
+still dark shard pixels 61 at roughness 0.10; main's walk 335
+still dark shard pixels 24 at roughness 0.20; main's walk 64
+still dark shard pixels 6 at roughness 0.25; main's walk 64
+still dark shard pixels 0 at roughness 0.30; main's walk 64
+== cut K=1 phase 3
+walk at roughness 0.10: side edge 4.80 px, path trace 3.7; lamps' halo 205, path trace 201
+still at roughness 0.10: side edge 4.62 px, path trace 3.7; lamps' halo 190, path trace 201
+walk at roughness 0.20: side edge 11.42 px, path trace 11.6; lamps' halo 246, path trace 266
+still at roughness 0.20: side edge 11.11 px, path trace 11.6; lamps' halo 247, path trace 266
+fringe mottle 0.1684 at roughness 0.10; main 0.2118
+fringe mottle 0.0798 at roughness 0.20; main 0.0742
+fringe mottle 0.0454 at roughness 0.25; main 0.0742
+fringe mottle 0.0363 at roughness 0.30; main 0.0742
+dark shard pixels 48 at roughness 0.10; main 335
+dark shard pixels 25 at roughness 0.20; main 64
+dark shard pixels 19 at roughness 0.25; main 64
+dark shard pixels 12 at roughness 0.30; main 64
+still dark shard pixels 62 at roughness 0.10; main's walk 335
+still dark shard pixels 18 at roughness 0.20; main's walk 64
+still dark shard pixels 5 at roughness 0.25; main's walk 64
+still dark shard pixels 0 at roughness 0.30; main's walk 64
+== cut K=1 phase 4
+walk at roughness 0.10: side edge 4.63 px, path trace 3.7; lamps' halo 205, path trace 201
+still at roughness 0.10: side edge 4.63 px, path trace 3.7; lamps' halo 192, path trace 201
+walk at roughness 0.20: side edge 11.28 px, path trace 11.6; lamps' halo 241, path trace 266
+still at roughness 0.20: side edge 11.20 px, path trace 11.6; lamps' halo 246, path trace 266
+fringe mottle 0.1694 at roughness 0.10; main 0.2118
+fringe mottle 0.0909 at roughness 0.20; main 0.0742
+fringe mottle 0.0470 at roughness 0.25; main 0.0742
+fringe mottle 0.0320 at roughness 0.30; main 0.0742
+dark shard pixels 40 at roughness 0.10; main 335
+dark shard pixels 20 at roughness 0.20; main 64
+dark shard pixels 12 at roughness 0.25; main 64
+dark shard pixels 6 at roughness 0.30; main 64
+still dark shard pixels 71 at roughness 0.10; main's walk 335
+still dark shard pixels 16 at roughness 0.20; main's walk 64
+still dark shard pixels 7 at roughness 0.25; main's walk 64
+still dark shard pixels 0 at roughness 0.30; main's walk 64
+== cut K=1.5 phase 0
+walk at roughness 0.10: side edge 4.70 px, path trace 3.7; lamps' halo 203, path trace 201
+still at roughness 0.10: side edge 4.63 px, path trace 3.7; lamps' halo 193, path trace 201
+walk at roughness 0.20: side edge 11.01 px, path trace 11.6; lamps' halo 239, path trace 266
+still at roughness 0.20: side edge 10.95 px, path trace 11.6; lamps' halo 252, path trace 266
+fringe mottle 0.1631 at roughness 0.10; main 0.2118
+fringe mottle 0.0646 at roughness 0.20; main 0.0742
+fringe mottle 0.0458 at roughness 0.25; main 0.0742
+fringe mottle 0.0310 at roughness 0.30; main 0.0742
+dark shard pixels 35 at roughness 0.10; main 335
+dark shard pixels 9 at roughness 0.20; main 64
+dark shard pixels 10 at roughness 0.25; main 64
+dark shard pixels 9 at roughness 0.30; main 64
+still dark shard pixels 24 at roughness 0.10; main's walk 335
+still dark shard pixels 10 at roughness 0.20; main's walk 64
+still dark shard pixels 0 at roughness 0.25; main's walk 64
+still dark shard pixels 1 at roughness 0.30; main's walk 64
+== cut K=1.5 phase 1
+walk at roughness 0.10: side edge 4.78 px, path trace 3.7; lamps' halo 208, path trace 201
+still at roughness 0.10: side edge 4.70 px, path trace 3.7; lamps' halo 194, path trace 201
+walk at roughness 0.20: side edge 10.66 px, path trace 11.6; lamps' halo 239, path trace 266
+still at roughness 0.20: side edge 10.89 px, path trace 11.6; lamps' halo 252, path trace 266
+fringe mottle 0.1411 at roughness 0.10; main 0.2118
+fringe mottle 0.0548 at roughness 0.20; main 0.0742
+fringe mottle 0.0466 at roughness 0.25; main 0.0742
+fringe mottle 0.0367 at roughness 0.30; main 0.0742
+dark shard pixels 26 at roughness 0.10; main 335
+dark shard pixels 10 at roughness 0.20; main 64
+dark shard pixels 3 at roughness 0.25; main 64
+dark shard pixels 5 at roughness 0.30; main 64
+still dark shard pixels 21 at roughness 0.10; main's walk 335
+still dark shard pixels 12 at roughness 0.20; main's walk 64
+still dark shard pixels 0 at roughness 0.25; main's walk 64
+still dark shard pixels 1 at roughness 0.30; main's walk 64
+== cut K=1.5 phase 2
+walk at roughness 0.10: side edge 5.01 px, path trace 3.7; lamps' halo 209, path trace 201
+walk at roughness 0.20: side edge 10.71 px, path trace 11.6; lamps' halo 243, path trace 266
+still at roughness 0.20: side edge 10.96 px, path trace 11.6; lamps' halo 253, path trace 266
+fringe mottle 0.1498 at roughness 0.10; main 0.2118
+fringe mottle 0.0606 at roughness 0.20; main 0.0742
+fringe mottle 0.0424 at roughness 0.25; main 0.0742
+fringe mottle 0.0344 at roughness 0.30; main 0.0742
+dark shard pixels 23 at roughness 0.10; main 335
+dark shard pixels 9 at roughness 0.20; main 64
+dark shard pixels 6 at roughness 0.25; main 64
+dark shard pixels 10 at roughness 0.30; main 64
+still dark shard pixels 23 at roughness 0.10; main's walk 335
+still dark shard pixels 9 at roughness 0.20; main's walk 64
+still dark shard pixels 0 at roughness 0.25; main's walk 64
+still dark shard pixels 2 at roughness 0.30; main's walk 64
+== cut K=1.5 phase 3
+walk at roughness 0.10: side edge 4.83 px, path trace 3.7; lamps' halo 208, path trace 201
+still at roughness 0.10: side edge 4.71 px, path trace 3.7; lamps' halo 191, path trace 201
+walk at roughness 0.20: side edge 11.13 px, path trace 11.6; lamps' halo 245, path trace 266
+still at roughness 0.20: side edge 11.16 px, path trace 11.6; lamps' halo 252, path trace 266
+fringe mottle 0.1598 at roughness 0.10; main 0.2118
+fringe mottle 0.0663 at roughness 0.20; main 0.0742
+fringe mottle 0.0438 at roughness 0.25; main 0.0742
+fringe mottle 0.0362 at roughness 0.30; main 0.0742
+dark shard pixels 27 at roughness 0.10; main 335
+dark shard pixels 11 at roughness 0.20; main 64
+dark shard pixels 9 at roughness 0.25; main 64
+dark shard pixels 10 at roughness 0.30; main 64
+still dark shard pixels 23 at roughness 0.10; main's walk 335
+still dark shard pixels 7 at roughness 0.20; main's walk 64
+still dark shard pixels 0 at roughness 0.25; main's walk 64
+still dark shard pixels 2 at roughness 0.30; main's walk 64
+== cut K=1.5 phase 4
+walk at roughness 0.10: side edge 4.69 px, path trace 3.7; lamps' halo 208, path trace 201
+still at roughness 0.10: side edge 4.72 px, path trace 3.7; lamps' halo 192, path trace 201
+walk at roughness 0.20: side edge 10.99 px, path trace 11.6; lamps' halo 237, path trace 266
+still at roughness 0.20: side edge 11.21 px, path trace 11.6; lamps' halo 251, path trace 266
+fringe mottle 0.1561 at roughness 0.10; main 0.2118
+fringe mottle 0.0754 at roughness 0.20; main 0.0742
+fringe mottle 0.0427 at roughness 0.25; main 0.0742
+fringe mottle 0.0313 at roughness 0.30; main 0.0742
+dark shard pixels 17 at roughness 0.10; main 335
+dark shard pixels 12 at roughness 0.20; main 64
+dark shard pixels 9 at roughness 0.25; main 64
+dark shard pixels 9 at roughness 0.30; main 64
+still dark shard pixels 26 at roughness 0.10; main's walk 335
+still dark shard pixels 14 at roughness 0.20; main's walk 64
+still dark shard pixels 0 at roughness 0.25; main's walk 64
+still dark shard pixels 3 at roughness 0.30; main's walk 64
+== cut K=2 phase 0
+walk at roughness 0.10: side edge 4.68 px, path trace 3.7; lamps' halo 204, path trace 201
+still at roughness 0.10: side edge 4.79 px, path trace 3.7; lamps' halo 197, path trace 201
+walk at roughness 0.20: side edge 10.93 px, path trace 11.6; lamps' halo 243, path trace 266
+still at roughness 0.20: side edge 11.11 px, path trace 11.6; lamps' halo 261, path trace 266
+fringe mottle 0.1577 at roughness 0.10; main 0.2118
+fringe mottle 0.0611 at roughness 0.20; main 0.0742
+fringe mottle 0.0464 at roughness 0.25; main 0.0742
+fringe mottle 0.0307 at roughness 0.30; main 0.0742
+dark shard pixels 27 at roughness 0.10; main 335
+dark shard pixels 10 at roughness 0.20; main 64
+dark shard pixels 10 at roughness 0.25; main 64
+dark shard pixels 10 at roughness 0.30; main 64
+still dark shard pixels 12 at roughness 0.10; main's walk 335
+still dark shard pixels 4 at roughness 0.20; main's walk 64
+still dark shard pixels 0 at roughness 0.25; main's walk 64
+still dark shard pixels 3 at roughness 0.30; main's walk 64
+== cut K=2 phase 1
+walk at roughness 0.10: side edge 4.78 px, path trace 3.7; lamps' halo 210, path trace 201
+still at roughness 0.10: side edge 4.82 px, path trace 3.7; lamps' halo 199, path trace 201
+walk at roughness 0.20: side edge 10.60 px, path trace 11.6; lamps' halo 242, path trace 266
+still at roughness 0.20: side edge 11.06 px, path trace 11.6; lamps' halo 261, path trace 266
+fringe mottle 0.1355 at roughness 0.10; main 0.2118
+fringe mottle 0.0548 at roughness 0.20; main 0.0742
+fringe mottle 0.0469 at roughness 0.25; main 0.0742
+fringe mottle 0.0383 at roughness 0.30; main 0.0742
+dark shard pixels 19 at roughness 0.10; main 335
+dark shard pixels 12 at roughness 0.20; main 64
+dark shard pixels 7 at roughness 0.25; main 64
+dark shard pixels 8 at roughness 0.30; main 64
+still dark shard pixels 9 at roughness 0.10; main's walk 335
+still dark shard pixels 4 at roughness 0.20; main's walk 64
+still dark shard pixels 0 at roughness 0.25; main's walk 64
+still dark shard pixels 6 at roughness 0.30; main's walk 64
+== cut K=2 phase 2
+walk at roughness 0.10: side edge 4.99 px, path trace 3.7; lamps' halo 210, path trace 201
+still at roughness 0.10: side edge 4.84 px, path trace 3.7; lamps' halo 197, path trace 201
+walk at roughness 0.20: side edge 10.63 px, path trace 11.6; lamps' halo 243, path trace 266
+still at roughness 0.20: side edge 11.10 px, path trace 11.6; lamps' halo 261, path trace 266
+fringe mottle 0.1487 at roughness 0.10; main 0.2118
+fringe mottle 0.0590 at roughness 0.20; main 0.0742
+fringe mottle 0.0442 at roughness 0.25; main 0.0742
+fringe mottle 0.0353 at roughness 0.30; main 0.0742
+dark shard pixels 22 at roughness 0.10; main 335
+dark shard pixels 9 at roughness 0.20; main 64
+dark shard pixels 8 at roughness 0.25; main 64
+dark shard pixels 9 at roughness 0.30; main 64
+still dark shard pixels 7 at roughness 0.10; main's walk 335
+still dark shard pixels 5 at roughness 0.20; main's walk 64
+still dark shard pixels 1 at roughness 0.25; main's walk 64
+still dark shard pixels 4 at roughness 0.30; main's walk 64
+== cut K=2 phase 3
+walk at roughness 0.10: side edge 4.83 px, path trace 3.7; lamps' halo 212, path trace 201
+still at roughness 0.10: side edge 4.84 px, path trace 3.7; lamps' halo 198, path trace 201
+walk at roughness 0.20: side edge 11.04 px, path trace 11.6; lamps' halo 248, path trace 266
+still at roughness 0.20: side edge 11.24 px, path trace 11.6; lamps' halo 261, path trace 266
+fringe mottle 0.1592 at roughness 0.10; main 0.2118
+fringe mottle 0.0643 at roughness 0.20; main 0.0742
+fringe mottle 0.0462 at roughness 0.25; main 0.0742
+fringe mottle 0.0389 at roughness 0.30; main 0.0742
+dark shard pixels 17 at roughness 0.10; main 335
+dark shard pixels 10 at roughness 0.20; main 64
+dark shard pixels 6 at roughness 0.25; main 64
+dark shard pixels 12 at roughness 0.30; main 64
+still dark shard pixels 7 at roughness 0.10; main's walk 335
+still dark shard pixels 5 at roughness 0.20; main's walk 64
+still dark shard pixels 0 at roughness 0.25; main's walk 64
+still dark shard pixels 4 at roughness 0.30; main's walk 64
+== cut K=2 phase 4
+walk at roughness 0.10: side edge 4.72 px, path trace 3.7; lamps' halo 209, path trace 201
+still at roughness 0.10: side edge 4.84 px, path trace 3.7; lamps' halo 199, path trace 201
+walk at roughness 0.20: side edge 10.91 px, path trace 11.6; lamps' halo 240, path trace 266
+still at roughness 0.20: side edge 11.26 px, path trace 11.6; lamps' halo 261, path trace 266
+fringe mottle 0.1499 at roughness 0.10; main 0.2118
+fringe mottle 0.0717 at roughness 0.20; main 0.0742
+fringe mottle 0.0456 at roughness 0.25; main 0.0742
+fringe mottle 0.0346 at roughness 0.30; main 0.0742
+dark shard pixels 5 at roughness 0.10; main 335
+dark shard pixels 12 at roughness 0.20; main 64
+dark shard pixels 5 at roughness 0.25; main 64
+dark shard pixels 6 at roughness 0.30; main 64
+still dark shard pixels 12 at roughness 0.10; main's walk 335
+still dark shard pixels 4 at roughness 0.20; main's walk 64
+still dark shard pixels 0 at roughness 0.25; main's walk 64
+still dark shard pixels 4 at roughness 0.30; main's walk 64
+== cut K=3 phase 0
+walk at roughness 0.10: side edge 4.68 px, path trace 3.7; lamps' halo 205, path trace 201
+still at roughness 0.10: side edge 4.90 px, path trace 3.7; lamps' halo 197, path trace 201
+walk at roughness 0.20: side edge 10.88 px, path trace 11.6; lamps' halo 239, path trace 266
+still at roughness 0.20: side edge 11.15 px, path trace 11.6; lamps' halo 260, path trace 266
+fringe mottle 0.1560 at roughness 0.10; main 0.2118
+fringe mottle 0.0609 at roughness 0.20; main 0.0742
+fringe mottle 0.0475 at roughness 0.25; main 0.0742
+fringe mottle 0.0311 at roughness 0.30; main 0.0742
+dark shard pixels 17 at roughness 0.10; main 335
+dark shard pixels 17 at roughness 0.20; main 64
+dark shard pixels 12 at roughness 0.25; main 64
+dark shard pixels 10 at roughness 0.30; main 64
+still dark shard pixels 3 at roughness 0.10; main's walk 335
+still dark shard pixels 3 at roughness 0.20; main's walk 64
+still dark shard pixels 0 at roughness 0.25; main's walk 64
+still dark shard pixels 2 at roughness 0.30; main's walk 64
+== cut K=3 phase 1
+walk at roughness 0.10: side edge 4.76 px, path trace 3.7; lamps' halo 213, path trace 201
+still at roughness 0.10: side edge 4.93 px, path trace 3.7; lamps' halo 199, path trace 201
+walk at roughness 0.20: side edge 10.57 px, path trace 11.6; lamps' halo 242, path trace 266
+still at roughness 0.20: side edge 11.11 px, path trace 11.6; lamps' halo 261, path trace 266
+fringe mottle 0.1265 at roughness 0.10; main 0.2118
+fringe mottle 0.0558 at roughness 0.20; main 0.0742
+fringe mottle 0.0480 at roughness 0.25; main 0.0742
+fringe mottle 0.0398 at roughness 0.30; main 0.0742
+dark shard pixels 12 at roughness 0.10; main 335
+dark shard pixels 15 at roughness 0.20; main 64
+dark shard pixels 7 at roughness 0.25; main 64
+dark shard pixels 7 at roughness 0.30; main 64
+still dark shard pixels 3 at roughness 0.10; main's walk 335
+still dark shard pixels 2 at roughness 0.20; main's walk 64
+still dark shard pixels 0 at roughness 0.25; main's walk 64
+still dark shard pixels 4 at roughness 0.30; main's walk 64
+== cut K=3 phase 2
+walk at roughness 0.10: side edge 4.98 px, path trace 3.7; lamps' halo 210, path trace 201
+still at roughness 0.10: side edge 4.94 px, path trace 3.7; lamps' halo 198, path trace 201
+walk at roughness 0.20: side edge 10.59 px, path trace 11.6; lamps' halo 244, path trace 266
+still at roughness 0.20: side edge 11.13 px, path trace 11.6; lamps' halo 261, path trace 266
+fringe mottle 0.1414 at roughness 0.10; main 0.2118
+fringe mottle 0.0596 at roughness 0.20; main 0.0742
+fringe mottle 0.0451 at roughness 0.25; main 0.0742
+fringe mottle 0.0369 at roughness 0.30; main 0.0742
+dark shard pixels 22 at roughness 0.10; main 335
+dark shard pixels 11 at roughness 0.20; main 64
+dark shard pixels 8 at roughness 0.25; main 64
+dark shard pixels 8 at roughness 0.30; main 64
+still dark shard pixels 5 at roughness 0.10; main's walk 335
+still dark shard pixels 3 at roughness 0.20; main's walk 64
+still dark shard pixels 0 at roughness 0.25; main's walk 64
+still dark shard pixels 3 at roughness 0.30; main's walk 64
+== cut K=3 phase 3
+walk at roughness 0.10: side edge 4.82 px, path trace 3.7; lamps' halo 214, path trace 201
+still at roughness 0.10: side edge 4.94 px, path trace 3.7; lamps' halo 199, path trace 201
+walk at roughness 0.20: side edge 11.00 px, path trace 11.6; lamps' halo 246, path trace 266
+still at roughness 0.20: side edge 11.26 px, path trace 11.6; lamps' halo 259, path trace 266
+fringe mottle 0.1531 at roughness 0.10; main 0.2118
+fringe mottle 0.0639 at roughness 0.20; main 0.0742
+fringe mottle 0.0468 at roughness 0.25; main 0.0742
+fringe mottle 0.0404 at roughness 0.30; main 0.0742
+dark shard pixels 10 at roughness 0.10; main 335
+dark shard pixels 11 at roughness 0.20; main 64
+dark shard pixels 4 at roughness 0.25; main 64
+dark shard pixels 5 at roughness 0.30; main 64
+still dark shard pixels 6 at roughness 0.10; main's walk 335
+still dark shard pixels 2 at roughness 0.20; main's walk 64
+still dark shard pixels 0 at roughness 0.25; main's walk 64
+still dark shard pixels 4 at roughness 0.30; main's walk 64
+== cut K=3 phase 4
+walk at roughness 0.10: side edge 4.72 px, path trace 3.7; lamps' halo 210, path trace 201
+still at roughness 0.10: side edge 4.93 px, path trace 3.7; lamps' halo 200, path trace 201
+walk at roughness 0.20: side edge 10.87 px, path trace 11.6; lamps' halo 240, path trace 266
+still at roughness 0.20: side edge 11.28 px, path trace 11.6; lamps' halo 259, path trace 266
+fringe mottle 0.1436 at roughness 0.10; main 0.2118
+fringe mottle 0.0704 at roughness 0.20; main 0.0742
+fringe mottle 0.0468 at roughness 0.25; main 0.0742
+fringe mottle 0.0361 at roughness 0.30; main 0.0742
+dark shard pixels 3 at roughness 0.10; main 335
+dark shard pixels 12 at roughness 0.20; main 64
+dark shard pixels 5 at roughness 0.25; main 64
+dark shard pixels 6 at roughness 0.30; main 64
+still dark shard pixels 4 at roughness 0.10; main's walk 335
+still dark shard pixels 3 at roughness 0.20; main's walk 64
+still dark shard pixels 0 at roughness 0.25; main's walk 64
+still dark shard pixels 6 at roughness 0.30; main's walk 64

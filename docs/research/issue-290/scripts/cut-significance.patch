@@ -1,0 +1,45 @@
+diff --git a/src/Tertius.Rendering/Shaders/accumulate.glsl b/src/Tertius.Rendering/Shaders/accumulate.glsl
+index 017c1d69e..ee97368d2 100644
+--- a/src/Tertius.Rendering/Shaders/accumulate.glsl
++++ b/src/Tertius.Rendering/Shaders/accumulate.glsl
+@@ -104,6 +104,22 @@ float fastCapOf(float cap)
+     return min(parameters.fastCap, cap);
+ }
+ 
++// #290 research: the significance cut of a slow history (any signal). The slow history's luminance `slow` and the fast
++// history's `fast`, the fast history's standard error `fastError`, and `allowed`, the most difference that the fast
++// history's error explains (sigmas standard errors plus any misregistration). Where the two differ by more, the slow
++// history holds light that the fast one no longer sees, so its length falls by the square of allowed / difference, to
++// `floorLength` at least: a difference of twice the allowance keeps a quarter of the length. Each further frame of the
++// same difference cuts again, so a lasting change empties the old history within a few frames, and the cut stops once
++// the slow history has moved within the allowance.
++float significanceCut(float slow, float fast, float allowed, float historyLength, float floorLength)
++{
++    float difference = abs(slow - fast);
++    if (!(difference > allowed) || historyLength <= floorLength)
++        return historyLength;
++    float share = allowed / difference;
++    return max(floorLength, historyLength * share * share);
++}
++
+ // Whether a pixel lies inside the images.
+ bool insideImages(ivec2 pixel)
+ {
+diff --git a/src/Tertius.Rendering/Shaders/accumulate_temporal.comp b/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
+index a4971ea78..a73bb80bf 100644
+--- a/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
++++ b/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
+@@ -641,6 +641,13 @@ void main()
+                 historyLength = max(min(historyLength, fastCapOf(cap)),
+                     historyLength * (1.0 - min(1.0, move / parameters.antiLagShare)));
+                 slow.rgb = mix(slow.rgb, clamped, hitHold ? 1.0 : ClampPull);
++                // #290 research: the significance cut against the fast history after this frame's sample, whose standard
++                // error is one sample's deviation over the square root of its frames.
++                float fastFrames = min(historyLength + 1.0, fastCapOf(cap));
++                vec3 fastNext = fast + (sampled - fast) / fastFrames;
++                float allowed = parameters.clampSigmas * deviations / sqrt(fastFrames) + misregistration;
++                historyLength = significanceCut(luminance(slow.rgb), luminance(fastNext), allowed, historyLength,
++                    fastCapOf(cap));
+             }
+         }
+     }

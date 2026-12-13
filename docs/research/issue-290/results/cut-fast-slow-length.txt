@@ -1,0 +1,21 @@
+roughness 0.10
+   fm-main-p0     fast/ray 1.097  slow/ray 0.706  slow length 172.7; floor mid fast/ray 1.000
+   c0-p0          fast/ray 1.097  slow/ray 1.135  slow length 5.3; floor mid fast/ray 1.000
+   c1-p0          fast/ray 1.097  slow/ray 0.673  slow length 56.2; floor mid fast/ray 1.000
+   c1.5-p0        fast/ray 1.097  slow/ray 0.851  slow length 61.4; floor mid fast/ray 1.000
+   c2-p0          fast/ray 1.097  slow/ray 0.838  slow length 72.7; floor mid fast/ray 1.000
+   c3-p0          fast/ray 1.097  slow/ray 0.863  slow length 95.9; floor mid fast/ray 1.000
+roughness 0.20
+   fm-main-p0     fast/ray 0.999  slow/ray 0.685  slow length 271.5; floor mid fast/ray 1.000
+   c0-p0          fast/ray 0.999  slow/ray 0.971  slow length 5.0; floor mid fast/ray 1.000
+   c1-p0          fast/ray 0.999  slow/ray 0.929  slow length 22.8; floor mid fast/ray 1.000
+   c1.5-p0        fast/ray 0.999  slow/ray 0.938  slow length 47.0; floor mid fast/ray 1.000
+   c2-p0          fast/ray 0.999  slow/ray 0.909  slow length 87.7; floor mid fast/ray 1.000
+   c3-p0          fast/ray 0.999  slow/ray 0.790  slow length 173.6; floor mid fast/ray 1.000
+roughness 0.25
+   fm-main-p0     fast/ray 1.000  slow/ray 0.680  slow length 270.0; floor mid fast/ray 1.000
+   c0-p0          fast/ray 1.000  slow/ray 0.957  slow length 5.0; floor mid fast/ray 1.000
+   c1-p0          fast/ray 0.999  slow/ray 0.943  slow length 23.7; floor mid fast/ray 1.000
+   c1.5-p0        fast/ray 1.000  slow/ray 0.912  slow length 65.3; floor mid fast/ray 1.000
+   c2-p0          fast/ray 1.000  slow/ray 0.859  slow length 126.3; floor mid fast/ray 1.000
+   c3-p0          fast/ray 1.000  slow/ray 0.735  slow length 223.0; floor mid fast/ray 1.000

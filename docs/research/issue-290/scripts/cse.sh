@@ -1,0 +1,3 @@
+S=$S; T=/home/alexis/.t3/worktrees/tertius/r290-c; cd $T
+for K in $KS; do for k in 0 1 2 3 4; do nix develop --command bash -c "R290_CLAMP=$K P300_PREROLL=$k TERTIUS_TEST_REPORT=$S/gate/se-c$K-p$k.txt bash tools/gpu-lock.sh --shared $S/gate/se-c$K-p$k.lock.log tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests -method '*ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo' -method '*ASmoothFloorsSoftFringeMottlesNoMoreThanMainsDid' -method '*ASmoothFloorsWalkedReflectionHoldsNoDarkShards' -method '*ASmoothFloorsStillReflectionHoldsNoDarkShards' -parallel none > /dev/null 2>&1"; done; done
+echo 0 > $S/cse.exit

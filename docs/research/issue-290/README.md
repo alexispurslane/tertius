@@ -210,3 +210,81 @@ What this predicts:
 - At 0.10 the same memory adds to the rare-target loss (#329): the slow history there is also 0.71 of the ray mean at 256 frames, and 0.85 at 1024.
 
 #290's issue text names the filter as the cause. That diagnosis comes from my first pass and is wrong. The issue should name the slow history's uncut length under the walk.
+
+## 8. Third pass: a significance cut of the slow history against the fast history
+
+Brief: shorten the slow history's length where it differs from the fast history by more than the fast history's error explains. Keep the spread box's clamp, and do not move the box's centre. Write the rule so that both signals could call it. All numbers are on main c62b19407 or a research tree on it, doorway walk, worst of phases 0 to 4.
+
+### 8.1 The rule
+
+[scripts/cutedit.py](scripts/cutedit.py) adds `significanceCut` to `accumulate.glsl`, where both signals could call it, and calls it only from the spread box's specular history in `accumulate_temporal.comp` ([scripts/cut-significance.patch](scripts/cut-significance.patch)):
+
+```glsl
+float significanceCut(float slow, float fast, float allowed, float historyLength, float floorLength)
+{
+    float difference = abs(slow - fast);
+    if (!(difference > allowed) || historyLength <= floorLength)
+        return historyLength;
+    float share = allowed / difference;
+    return max(floorLength, historyLength * share * share);
+}
+...
+float fastFrames = min(historyLength + 1.0, fastCapOf(cap));
+vec3 fastNext = fast + (sampled - fast) / fastFrames;
+float allowed = parameters.clampSigmas * deviations / sqrt(fastFrames) + misregistration;
+historyLength = significanceCut(luminance(slow.rgb), luminance(fastNext), allowed, historyLength,
+    fastCapOf(cap));
+```
+
+where
+
+- `slow` = the slow history's luminance after the spread box's clamp, before this frame's blend.
+- `fastNext` = the fast history after this frame's sample, as the blend below will write it.
+- `fastFrames` = the frames that `fastNext` holds, at most the fast cap (4).
+- `deviations` = the spread box's one-sample deviation: the larger of the 3×3 RMS claimed spread and the noise history.
+- `misregistration` = the spread box's jitter allowance.
+- `parameters.clampSigmas` = K, the threshold in standard errors of the fast history. The spread box does not use this parameter, so the research tree sets it with `R290_CLAMP`.
+- `historyLength` = the slow history's length in frames. The cut multiplies it by (allowed / difference)², but never below the fast cap.
+
+#300's hold and the fit-based place share do not test significance. The hold starts from a hit on a moved surface, and the share weighs two places by their fit. So neither could be reused here. The probes' filter (`screen_probe_temporal.comp`, THE BOX of #258) already has a cut of this shape (section 8.4).
+
+### 8.2 Results
+
+| K | Walk peak / PT, 0.20 / 0.25 (bar 1.0 / 0.73) | Lag glow / PT, 0.20 / 0.25 (≤ main) | Still slow / ray mean, 0.20 / 0.25 | Fringe mottle 0.20 (≤ 0.0742) | Walk / still dark shards (≤ 16) | 0.10 side edge, walk / still (px) |
+|---|---|---|---|---|---|---|
+| main | 0.32 / 0.27 | 10.7 / 4.6 | 0.685 / 0.680 | 0.0701 | 15 / 6 | 4.97 / 4.94 |
+| 3 | 0.37 / 0.27 | 10.7 / 4.6 | 0.790 / 0.735 | 0.0704 | **22** / 6 | 4.98 / 4.94 |
+| 2 | 0.48 / 0.30 | 9.1 / 3.9 | 0.909 / 0.859 | 0.0717 | **27** / 12 | 4.99 / 4.84 |
+| 1.5 | 0.57 / 0.34 | 7.5 / 3.4 | 0.938 / 0.912 | **0.0754** | **35** / **26** | 5.01 / 4.72 |
+| 1 | 0.65 / 0.39 | 5.7 / 2.8 | 0.929 / 0.943 | **0.0909** | **52** / **72** | 5.07 / 4.63 |
+| 0 (always cut to the fast cap) | 0.77 / 0.42 | 4.4 / 2.3 | 0.971 / 0.957 | **0.1329** | **98** / **162** | 5.20 / 4.71 |
+
+At K = 2, phase 0 of the whole GlossyFloorRenderTests and RoughReflectionEdgeTests classes passes (43 of 43). The held lags fall from 0.61 / 0.62 / 0.64 to 0.56 / 0.59 / 0.60 frames, the door lag from 0.342 to 0.338, the 0.1 trail from 0.0013 to 0.0011, and the foot grain stays the same or falls ([results/gate-cut-full-p0.txt](results/gate-cut-full-p0.txt)). I did not find the doorway dimming settle test (4 / 7 / 16 and 11 / 15 / 30 frames) in these classes, so I did not run it. The foot speck test is in GlossyFloorRenderTests and passed.
+
+![0.20 crops: main, cut K=2, cut K=0, path trace](media/crop-r51-main-c2-c0-pt.png)
+
+![0.25 crops: main, cut K=2, cut K=0, path trace](media/crop-r64-main-c2-c0-pt.png)
+
+The cut works in the direction the model predicts: one threshold lifts the walk peak, lowers the lag glow and lets the still converge. But it fires on noise. Every K that moves the peak much breaks the dark shard bound first, then the mottle. The shards come from sparse sparkle pixels. There the deviation is the claimed spread of this frame's rays, and the noise history falls within a few frames. So the fast history's error is underestimated in frames without the sparkle, and the cut empties the slow history to a dark fast history.
+
+### 8.3 Why no cut clears the bar
+
+K = 0 is the ceiling of any cut: every slow history is about 5 frames long. Even then the walk peak is 0.77 / 0.42, against the bar's 1.0 / 0.73. The ray sample at walk frame 79, averaged over phases 0 to 4 ([scripts/walksample.py](scripts/walksample.py), [results/walk-sample-c0.txt](results/walk-sample-c0.txt)), is:
+
+| Roughness | Walk ray sample / PT | Walk slow history / PT (K = 0) | Walk image / PT (K = 0) | Still ray mean / PT |
+|---|---|---|---|---|
+| 0.20 | 0.47 | 0.77 | 0.72 | 0.93 |
+| 0.25 | 0.38 | 0.47 | 0.40 | 0.71 |
+
+Under the walk, the rays themselves deliver about half of what they deliver in the still. The history cannot add light that the rays do not bring. So #290's walk bar needs the resolve's estimate under motion to reach the still's first. A cut can then remove the slow history's memory. Both are needed. This pass did not look into why the walk's rays fall short. Candidates are the block rays that a pixel reuses from earlier frames, and the lobe weights of rays traced from another pose.
+
+For #329 (the 0.1 lamp, for information): at 256 still frames, the slow history over the ray mean is 0.67 to 0.86 for K = 1 to 3, against main's 0.71. The walk peak at 0.1 stays at 0.05, because the rays rarely hit the lamp. The cut does not help #329.
+
+### 8.4 Does the diffuse history have the pair that the rule needs?
+
+Yes, in two places.
+
+- **The probes' pixel history (#327's history), `screen_probe_temporal.comp`.** Each pixel keeps a long history (`Light.long_`: the record's rgb in full floats for the diffuse light), a short history of at most `ShortCap` 4 frames (`Light.short_`: counts words 2 and 3, shared exponents), the short history's noise (`Light.noise`: counts word 1, two halves) and the long history's frames (counts word 0, 10 bits per light). Its rule `blended` (THE BOX, #258) is already a cut of this shape. Where the long history's level leaves the short history's level ± `BoxWidth` (4) × the short history's own noise, the long history's frames fall by the share half width / distance, to `ShortCap` at least. It differs from `significanceCut` in three ways. Its noise is the running mean of the fresh light's own squared steps, not a claimed spread. It limits a sample's rise (`RiseShare` 2), so a sparkle does not enter the short history. It cuts by the share, not by the share squared. #327's lag comes from that box being wide where the probes' light is noisy, so a slow drift never leaves it.
+- **The accumulator's diffuse signal, `accumulate_temporal.comp` with `DiffuseLight`.** The fast history keeps the light in rgb and the retained deviation of the samples in alpha (Finch 2009). The slow history keeps the light and the length. So the pair and the fast history's error are both there, and the error is measured from the samples, not claimed.
+
+So one rule could serve both. The probes' `blended` is the more complete version of it: it measures its own noise and limits rises. For #290, a next candidate would port those two parts to the specular cut. A measured noise for the specular fast history needs a channel, because the specular fast history's alpha holds the hit distance. Even so, the cut cannot clear #290's bar until the walk's rays bring the light (section 8.3).
