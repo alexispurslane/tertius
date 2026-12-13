@@ -11,6 +11,7 @@ runs measure on this machine. The tests of the shared record give the Stryker lo
 /tmp/tertius-stryker.lock.
 """
 
+import atexit
 import contextlib
 import os
 import shlex
@@ -95,6 +96,36 @@ def _default_signals():
         signal.signal(sig, signal.SIG_DFL)
 
 
+# The process groups that a bench started and has not ended. A signal ends the test process without the cleanups of
+# unittest, so these groups also end when the test process exits.
+LIVE_GROUPS: set[int] = set()
+
+
+def end_groups(groups: list[int]) -> list[int]:
+    """Kills each process group of `groups` and waits until no process of them runs. Returns the groups that still run
+    after 10 s."""
+    for group in groups:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(group, signal.SIGKILL)
+    still = [group for group in groups if not wait_for(lambda group=group: not group_runs(group))]
+    LIVE_GROUPS.difference_update(groups)
+    return still
+
+
+atexit.register(lambda: end_groups(sorted(LIVE_GROUPS)))
+
+
+def end_on_signals():
+    """Makes SIGTERM and SIGHUP end the test process as Ctrl-C does, so that the exit ends the bench's groups. Python
+    runs no exit handler when one of these signals ends it with the default action. A signal that the process ignores
+    stays ignored."""
+    def interrupt(signum, frame):
+        raise KeyboardInterrupt(f"signal {signum}")
+    for sent in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(sent) == signal.SIG_DFL:
+            signal.signal(sent, interrupt)
+
+
 def group_runs(group: int) -> bool:
     """Whether a process of the process group `group` runs. A zombie has ended: it writes nothing more."""
     try:
@@ -154,6 +185,7 @@ class Bench:
         self.env = {**os.environ, "TERTIUS_GPU_LOCK": str(self.lock), "TERTIUS_GPU_QUEUE": str(self.queue)}
         self.runs: list[Run] = []
         self.processes: list[subprocess.Popen] = []
+        end_on_signals()
         test.addCleanup(self.stop)
 
     def start(self, name: str, helper: Path = HELPER, code: int = 0, env: dict[str, str] | None = None,
@@ -163,6 +195,7 @@ class Bench:
         run = Run(self, name, helper, code, env or {}, shared)
         self.runs.append(run)
         self.processes.append(run.process)
+        LIVE_GROUPS.add(run.process.pid)
         return run
 
     def old_helper(self) -> Path:
@@ -251,6 +284,7 @@ class Bench:
         """Starts a process in a process group of its own, which the end of the test kills."""
         process = subprocess.Popen(args, start_new_session=True, **options)
         self.processes.append(process)
+        LIVE_GROUPS.add(process.pid)
         return process
 
     def stop(self):
@@ -258,19 +292,18 @@ class Bench:
         run that holds the lock first gets its release, so that its helper releases the lock as it would. A helper does
         not end its children when it is killed. Such a child, for example a shim, could then write into the folder
         while the cleanup removes it (issues #141 and #269). So the bench kills the process group of each process,
-        and waits until no process of the group runs."""
+        and waits until no process of any group runs."""
         for run in self.runs:
             run.release.touch()
         for run in self.runs:
             if run.holds():
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     run.process.wait(timeout=2)
+        still = end_groups([process.pid for process in self.processes])
         for process in self.processes:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL)
             process.wait()
-            if not wait_for(lambda: not group_runs(process.pid)):
-                raise AssertionError(f"a process of the group {process.pid} still runs after its kill")
+        if still:
+            raise AssertionError(f"a process of the groups {still} still runs after their kill")
 
 
 class TheCommandKnowsThatItHoldsTheLock(unittest.TestCase):
@@ -1239,6 +1272,36 @@ class TheBenchEndsEveryProcessOfItsRuns(unittest.TestCase):
         pid = self.shim_process(bench, 'sleep 60 & echo $! > "$pidfile"')
         bench.stop()
         self.assertFalse(still_runs(pid))
+
+    def test_an_interrupted_test_run_leaves_no_run_behind(self):
+        # A signal ends the test process without the cleanups of unittest, so Bench.stop does not run.
+        script = (
+            "import importlib.util, sys, time, unittest\n"
+            "spec = importlib.util.spec_from_file_location('gpu_lock_tests', sys.argv[1])\n"
+            "tests = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(tests)\n"
+            "class Interrupted(unittest.TestCase):\n"
+            "    def test(self):\n"
+            "        bench = tests.Bench(self)\n"
+            "        holder = bench.start('holder')\n"
+            "        holder.wait_until_it_holds()\n"
+            "        waiter = bench.start('waiter')\n"
+            "        print(holder.process.pid, waiter.process.pid, flush=True)\n"
+            "        time.sleep(60)\n"
+            "unittest.main(argv=['interrupted'])\n")
+        for sent in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sent=sent.name):
+                runner = subprocess.Popen([sys.executable, "-I", "-c", script, __file__], stdout=subprocess.PIPE,
+                                          stderr=subprocess.DEVNULL, text=True, preexec_fn=_default_signals)
+                helpers = [int(pid) for pid in runner.stdout.readline().split()]
+                self.assertEqual(len(helpers), 2)
+                for pid in helpers:
+                    self.addCleanup(lambda pid=pid: still_runs(pid) and os.kill(pid, signal.SIGKILL))
+                runner.send_signal(sent)
+                runner.wait(timeout=20)
+                runner.stdout.close()
+                for pid in helpers:
+                    self.assertTrue(wait_for(lambda pid=pid: not still_runs(pid), timeout=5), f"{pid} still runs")
 
     def test_the_command_of_a_killed_helper_has_ended_when_the_bench_stops(self):
         # A test kills the helper to play a run that dies. The command that the helper started keeps running.
