@@ -66,6 +66,66 @@ public sealed partial class AccumulatorRenderTests
             );
 
         [Fact]
+        public void ANewHistoryTakesTheHalfPullInItsFirstFrames() =>
+            WithSpreadBox(
+                (renderer, sample, scene) =>
+                {
+                    // A new history holds no light from before its first frame, so a full pull would only move its few
+                    // samples onto the box's noisy centre (#300).
+                    sample.Spread = 0.01f;
+                    sample.Value = Vector4.One;
+                    renderer.Render(scene, 1);
+                    sample.Value = new(new Vector3(2), 1);
+
+                    Continue(renderer, scene, frames: 1);
+
+                    (Vector3 light, float length) = CenterOf(renderer, sample, part: 0);
+                    length.Should().Be(2, "this is the second frame of a new history");
+                    (float least, float most) = StepAfterAHalfPull(length);
+                    light.X.Should().BeInRange(least, most, "the clamp moved the history half of the way into the box");
+                }
+            );
+
+        [Fact]
+        public void AHoldThatAMovedHitStartedTakesTheFullPullAfterTheHit() =>
+            WithSpreadBox(
+                (renderer, sample, scene) =>
+                {
+                    // The history held a moved surface's light before the hit, and reprojection can bring that light back
+                    // in the frames after it. So the full pull lasts for the whole hold (#300).
+                    sample.Spread = 0.01f;
+                    sample.Value = Vector4.One;
+                    renderer.Render(scene, 1);
+                    Continue(renderer, scene, frames: 19);
+                    sample.HitMoved = true;
+                    Continue(renderer, scene, frames: 1);
+                    sample.HitMoved = false;
+                    sample.Value = new(new Vector3(2), 1);
+
+                    Continue(renderer, scene, frames: 1);
+
+                    (Vector3 light, float length) = CenterOf(renderer, sample, part: 0);
+                    length.Should().Be(2, "the hold keeps the frames since the hit");
+                    light
+                        .X.Should()
+                        .BeGreaterThan(
+                            StepAfterAHalfPull(length).Most,
+                            "the clamp moved the history all the way to the step's edge of the box"
+                        );
+                }
+            );
+
+        /// <summary>
+        /// The range of the slow history after a step from 1 to 2 past a box of 1.5 spreads of 0.01, when the clamp moves
+        /// the history half of the way into the box and the blend at <paramref name="length"/> then steps toward the sample.
+        /// </summary>
+        private static (float Least, float Most) StepAfterAHalfPull(float length)
+        {
+            float Blended(float history) => history + (2 - history) / length;
+            return (Blended(1 + 0.5f * (1 - 1.5f * 0.01f)), Blended(1.5f));
+        }
+
+        [Fact]
         public void TheSpreadBoxRunsNoShortHistoryFix() =>
             WithSpreadBox(
                 (renderer, sample, scene) =>

@@ -40,8 +40,9 @@ const float HitDistanceShare = 0.5;
 // The spread box (HistoryConfidence.SpreadBox, ticket #268, ARCHITECTURE.md, "The reflections' spread box"), where
 // parameters.spreadSigmas is above 0. The resolve writes the spread of each sample: in r the standard deviation of its
 // luminance, the mean of its rays, and in g 1 where one of them hit a moved surface (TemporalSignal.SampleSpread). The
-// noise history holds in r the filtered sample's standard deviation, smoothed over time, and in g the frames since a ray
-// of the pixel's sample last hit a moved surface (TemporalSignal.NoiseFormat). This dispatch reprojects the last frame's and writes this frame's.
+// noise history holds in r the filtered sample's standard deviation, smoothed over time, and in g the frames since the
+// pixel's run of frames since motion started, negated and less 1 in a hold that a moved hit started
+// (TemporalSignal.NoiseFormat). This dispatch reprojects the last frame's and writes this frame's.
 layout(set = 3, binding = 13, rg32f) uniform readonly image2D sampleSpread;
 layout(set = 3, binding = 14, rg32f) uniform readonly image2D lastNoise;
 layout(set = 3, binding = 15, rg32f) uniform writeonly image2D noiseHistory;
@@ -84,11 +85,15 @@ const float StillFallShare = 0.5;
 // of uniform light with hard edges, and the footprint makes it a round bump that fades smoothly (#268).
 const float FootprintShare = 0.75;
 
-// The frames after a ray of the pixel's sample hit a moved surface in which the history is held: the noise history
-// restarts from this frame's spread, the slow history keeps only the frames since the motion, and at least HeldLength,
-// and the clamp moves it all the way into the box. So the history follows a moved reflection, such as a block's, without
-// the width of the noise that the motion made, as the probes' hold does (#270, #300). A camera's motion moves no
-// surface, so a walk keeps its history.
+// The first frames of a run of frames since motion, in which the history is held. A ray of the pixel's sample that hit a
+// moved surface starts a run, and so does a new history. In the hold, the noise history restarts from this frame's
+// spread, and the slow history keeps only the frames since the run started, and at least HeldLength. A new history's
+// length is its frames since the start, so the hold leaves it as it is. Only in a hold that a hit started does the clamp
+// move the history all the way into the box, because only such a history holds light from before its run. So the history
+// follows a moved reflection, such as a block's, without the width of the noise that the motion made, as the probes'
+// hold does (#270, #300). A full pull in a new history's hold moved its few samples onto the box's noisy centre: 13 dark
+// shard pixels on the doorway walk at roughness 0.2, against 9 with the half pull. A camera's motion moves no surface, so
+// a walk keeps its history.
 const float HoldFrames = 4.0;
 
 // The most frames from before the motion that a held slow history keeps. At its full length the box kept a sliding
@@ -96,7 +101,7 @@ const float HoldFrames = 4.0;
 // 0.2, against the held bound of 1 frame; at 2 frames it lagged 1.05, and at 1 it lags 0.89 (#300).
 const float HeldLength = 1.0;
 
-// The share of the way into the box that the clamp moves a history outside the hold. The box's centre, the 3 x 3
+// The share of the way into the box that the clamp moves a history outside a hit's hold. The box's centre, the 3 x 3
 // filtered sample, is about as noisy as one sample, so a clamp on its noise alone moved a long history to a noisy value
 // that stayed for the history's length: a fine speckle on the doorway's fade and flecks along reflected edges. Half of
 // the way halves each such move, and a lasting change still closes within a few frames (#300).
@@ -575,10 +580,11 @@ void main()
 #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
     // The spread box's noise history and clamp (ARCHITECTURE.md, "The reflections' spread box"). The filtered sample's
     // standard deviation, smoothed over up to NoiseFrames frames as it rises and with at least NoiseFallWeight, or
-    // StillFallShare of it in a still view, as it falls, restarts from this frame's for HoldFrames frames after a ray of
-    // the pixel's sample hit a moved surface, while the hold also keeps the slow history short. The clamp moves the
-    // reprojected slow history ClampPull of the way, or in the hold all the way, into spreadSigmas standard deviations of
-    // the filtered sample, and the anti-lag shortens the length by the whole clamp's move as the spatial clamp does. The
+    // StillFallShare of it in a still view, as it falls, restarts from this frame's in the hold, the first HoldFrames frames
+    // after a ray of the pixel's sample hit a moved surface or a new history started, while the hold also keeps the slow
+    // history short. The clamp moves the reprojected slow history ClampPull of the way, or in a hold that a hit started all
+    // the way, into spreadSigmas standard deviations of the filtered sample, and the anti-lag shortens the length by the
+    // whole clamp's move as the spatial clamp does. The
     // filter's 9 taps count as one independent sample, because neighboring pixels share most of their rays.
     vec2 noise = vec2(0.0);
     if (keepsSpreadBox() && parameters.light == SpecularLight)
@@ -591,10 +597,14 @@ void main()
 #endif
         vec2 lastNoise2 = historyLength > 0.0 ? lastNoiseOf(places).rg : vec2(0.0);
         bool hitMoved = imageLoad(sampleSpread, pixel).g > 0.0;
-        float sinceMotion = historyLength > 0.0 && !hitMoved ? min(lastNoise2.g + 1.0, MostFramesSinceMotion) : 0.0;
-        noise = vec2(lastNoise2.r, sinceMotion);
+        // A hit's hold stores its frames since motion as -1 - frames, so that the reprojected g of a new history, 0 or
+        // more, never reads as one.
+        bool lastHitHold = lastNoise2.g < 0.0;
+        float lastSince = max(lastHitHold ? -1.0 - lastNoise2.g : lastNoise2.g, 0.0);
+        float sinceMotion = historyLength > 0.0 && !hitMoved ? min(lastSince + 1.0, MostFramesSinceMotion) : 0.0;
         bool held = sinceMotion < HoldFrames;
-        // A new history counts its frames since motion from its first frame, so the hold leaves its length as it is.
+        bool hitHold = held && (hitMoved || lastHitHold);
+        noise = vec2(lastNoise2.r, hitHold ? -1.0 - sinceMotion : sinceMotion);
         historyLength = held ? min(historyLength, max(HeldLength, sinceMotion)) : historyLength;
         if (filters)
         {
@@ -630,7 +640,7 @@ void main()
                 // As under the narrow box, the anti-lag shortens a history to the fast cap at most.
                 historyLength = max(min(historyLength, fastCapOf(cap)),
                     historyLength * (1.0 - min(1.0, move / parameters.antiLagShare)));
-                slow.rgb = mix(slow.rgb, clamped, held ? 1.0 : ClampPull);
+                slow.rgb = mix(slow.rgb, clamped, hitHold ? 1.0 : ClampPull);
             }
         }
     }
