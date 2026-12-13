@@ -840,6 +840,92 @@ balanced mask's still shards come from that box's clamp, so a fix for #311 must 
 bright frame. A change to the box's width does not fix them. The 0.3 walk shards pass on the balanced mask (8 / 11 / 10,
 section 16), so their cause was not chased.
 
+## 18. Mask v1 again: the block rays' draw carries the 0.2 mottle
+
+#311 is parked and #312 is closed, so ad10c926b returns this branch to main's mask v1. 317da2e1b merges main 5948bfa00
+(#313). #320 reverted #313, and 86b14ee90 merges main cd27886c2, whose engine tree equals a5278e5ef.
+
+All runs in this section use `scripts/rep.sh` (the doorway tests) with the `P300_PREROLL` noise phases. Their numbers are
+the same on 5948bfa00 and on a5278e5ef: main 5948bfa00's doorway readings equal a5278e5ef's to the last digit, because
+the doorway walk has flat casters. The diagnosis trees were built on 2dcc9f6b8 (main 5948bfa00). The candidate tree
+was built on 86b14ee90 (main cd27886c2).
+
+### D2 on 5948bfa00 against main
+
+Worst of phases 0 to 4 (`out/r18/rep-g-*`). The bounds are those of #281 and #300.
+
+| Measure | Bound | Main 5948bfa00 | D2 317da2e1b |
+|---|---|---|---|
+| Mottle at 0.2 | ≤ 0.0742 | 0.0393 | 0.0994 (fails) |
+| Walk side edge at 0.2 (px) | 10.6 to 12.6 | 10.56 to 10.77 | 10.22 to 10.42 (fails) |
+| Walk side edge at 0.1 (px) | ≤ 4.7 | 4.71 | 4.59 |
+| Walk shards at 0.2 / 0.25 / 0.3 | ≤ 16 | 18 / not run / not run | 9 / 13 / 18 (0.3 fails) |
+| Still shards at 0.2 | ≤ 16 | 2 | 1 |
+| Door edge lag | ≤ 0.4068 | 0.3993 | 0.3183 |
+| Foot grain at 0.2 | ≤ 0.0132 (lock) | 0.0220 | 0.0132 |
+| Trail on the dark floor | ≤ 0.0015 | 0.0015 | 0.0013 |
+
+The classes on 317da2e1b: 371 tests, the same 2 failures as section 15 (the 0.2 mottle and the 0.2 walk edge). Main
+5948bfa00 passed all 376 of its own. The 0.38 walk's grain off the edges reads 0.0028 on D2. Main's test of that walk
+reads the whole floor, 0.0039.
+
+### Which part carries the mottle
+
+Each row changes one thing. Phases 0 to 2 unless the row says 0 to 4.
+
+| Variant | Mottle at 0.2 | Door lag | Foot at 0.2 | Walk edge 0.1 (px) | Walk edge 0.2 (px) |
+|---|---|---|---|---|---|
+| D2 (phases 0 to 4) | 0.096 to 0.099 | 0.308 to 0.318 | 0.0124 to 0.0132 | 4.44 to 4.59 | 10.22 to 10.42 |
+| The rays alone, c = 1 | 0.126 to 0.129 | | | | |
+| Footprint turn frozen per pixel | 0.098 to 0.100 | 0.310 to 0.314 | 0.0126 to 0.0130 | 4.49 to 4.58 | 10.33 to 10.45 |
+| Footprint share 0.25 | 0.097 | 0.393 to 0.400 | 0.0156 to 0.0160 | 4.38 to 4.49 | 10.47 to 10.73 |
+| Footprint share 1.0 | 0.080 to 0.084 | 0.353 to 0.363 | 0.0113 to 0.0120 | 4.47 to 4.54 | 10.04 to 10.27 |
+| 0 footprint rays | 0.082 to 0.087 | 0.457 to 0.458 | 0.0190 to 0.0203 | 4.38 to 4.49 | 9.89 to 9.98 |
+| 16 footprint rays | 0.078 to 0.080 | 0.404 to 0.408 | 0.0126 to 0.0136 | 4.47 to 4.54 | 10.21 to 10.31 |
+| Distinct blocks, share 0.5 | 0.089 to 0.090 | 0.353 to 0.356 | 0.0120 to 0.0125 | 4.49 to 4.56 | 10.22 to 10.35 |
+| Distinct blocks, share 1.0, 8 / 16 / 32 rays | 0.070 to 0.073 / 0.073 to 0.078 / 0.078 to 0.083 | 0.46 / 0.42 to 0.43 / 0.36 | 0.0156 / 0.0142 / 0.0120 | 4.42 to 4.54 | 9.88 to 10.22 |
+| b3 on own rays only (0 to 4) | 0.095 to 0.100 | 0.309 to 0.319 | 0.0121 to 0.0131 | 4.49 to 4.57 | 10.20 to 10.48 |
+| b3 on block rays only (0 to 4) | 0.060 to 0.070 | 0.344 to 0.354 | 0.0119 to 0.0123 | 4.69 to 4.95 | 10.63 to 11.10 |
+| b3 on all rays (0 to 4) | 0.058 to 0.070 | 0.344 to 0.354 | 0.0120 to 0.0124 | 4.68 to 4.97 | 10.62 to 11.05 |
+| Swapped bytes on block rays (0 to 4) | 0.058 to 0.069 | 0.333 to 0.341 | 0.0122 to 0.0128 | 4.74 to 4.90 | 10.59 to 11.07 |
+| b3, second read in the same frame, on block rays (0 to 4) | 0.060 to 0.071 | 0.335 to 0.352 | 0.0120 to 0.0125 | 4.60 to 4.79 | 10.78 to 10.89 |
+
+`b3` is section 14's source: the angle from the radial byte, the radius from a second read's radial byte 32 frames on.
+"Distinct blocks" takes each footprint block once (`scripts/dd/patch.pl`). The footprint's 32 Vogel points fall on a
+few blocks at 0.2, so D2 counts some blocks several times.
+
+What the rows show:
+
+1. The core rays carry the mottle. With the rays alone it rises to 0.13. The probes' share damps it.
+2. The footprint's size and count move along one trade. More rays make the resolve's claimed spread smaller, so the
+   box closes, the lag falls and the mottle rises. No share or count meets both the mottle and the door lag.
+3. The block rays' draw sets the mottle. A blue angle on the block rays alone gives the same mottle as on all rays.
+   The own rays' draw changes nothing. A blue angle also moves the trade: at the same lag, the mottle is 0.06 against
+   0.08.
+4. The same block draw widens the 0.1 walk edge, by the box's width (section 16). Every blue source tried does so.
+
+A spatial filter on the core's rays cannot remove this mottle by itself. The measure is the change of a 15 × 15 mean,
+and a filter narrower than 15 px keeps that mean. The footprint variants changed the mottle only through the box.
+
+### The candidate: b3 on the block rays
+
+`scripts/dd/block.pl b3` on 86b14ee90 (`out/r18/rep-d8-cand-*`, `out/r18/classes-d8-cand-failures.txt`). Phases 0 to 4:
+
+| Measure | Bound | Candidate | Pass |
+|---|---|---|---|
+| Mottle at 0.2 / 0.25 | ≤ 0.0742 | 0.0596 to 0.0695 / 0.0448 to 0.0501 | yes |
+| Walk side edge at 0.2 (px) | 10.6 to 12.6 | 10.63 to 11.10 | yes |
+| Walk side edge at 0.1 (px) | ≤ 4.7 | 4.69 / 4.75 / 4.95 / 4.86 / 4.75 | no |
+| Walk shards at 0.2 / 0.25 / 0.3 | ≤ 16 | 11 / 11 / 14 | yes |
+| Still shards at 0.2 | ≤ 16 | 2 | yes |
+| Door edge lag | ≤ 0.4068 | 0.3544 | yes |
+| Foot grain at 0.2 | ≤ 0.0132 | 0.0123 | yes |
+| Trail on the dark floor | ≤ 0.0015 | 0.0014 | yes |
+
+The classes: 370 tests, 1 failure, `ABlocksReflectionRayReadsTheMaskAtTheBlockAndNotAtItsChosenPixel`. That probe
+checks the base source's numbers, so it would change with the source. The 0.1 side edge test passes at its default
+phase 0 (4.69), and the held lag and turning-light tests pass. The second mask read costs one texel fetch per block ray.
+
 ## Test classes
 
 On 24d51c716, `scripts/classes.sh` ran GlossyFloorRenderTests, RoughReflectionEdgeTests, ScreenProbeRenderTests,
@@ -866,3 +952,5 @@ Round 4 added `stbn_balanced.c` (the balanced generator), `pack.py` and `which.p
 and `vidbal.sh` (the videos).Round 5 added `scripts/box/`: `patch.py` (the measured-moment box, applied to a research tree), `sweep.sh` and `sum.sh`
 (the curve on #281's tree), `msweep.sh`, `m2.sh` and `msum.py` (main's tree on both masks, summary in `msum.md`) and
 `vids.sh` (the videos). Their reports are in `out/box/`.
+Round 6 added `scripts/dd/`: `patch.pl` (distinct footprint blocks), `kind.pl` and `block.pl` (a mask source per ray
+kind), `d1.sh` to `d8.sh` and `g1.sh` (the runs) and `dsum.sh` (the summary lines). Their reports are in `out/r18/`.

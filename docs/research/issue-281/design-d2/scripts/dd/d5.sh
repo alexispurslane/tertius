@@ -1,0 +1,4 @@
+# d5.sh: b3 with D2's footprint as it is (duplicates kept), share 0.5 and 1.0, phases 0 to 4.
+for t in b3 fs1-b3; do bash /tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-79bae27f-e9dde9ea07f5a464/5369ec58-fe9a-43ba-b4b7-9915865e9603/scratchpad/281D2/build.sh /home/alexis/.t3/worktrees/tertius/g281-$t d5-$t & done; wait
+for t in b3 fs1-b3; do grep -q "exit 0" /tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-79bae27f-e9dde9ea07f5a464/5369ec58-fe9a-43ba-b4b7-9915865e9603/scratchpad/281D2/logs/build-d5-$t.log || echo "BUILD FAIL $t"; done
+for t in b3 fs1-b3; do bash /tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-79bae27f-e9dde9ea07f5a464/5369ec58-fe9a-43ba-b4b7-9915865e9603/scratchpad/281D2/rep.sh /home/alexis/.t3/worktrees/tertius/g281-$t d5-$t "0 1 2 3 4" & done; wait; echo d5 done

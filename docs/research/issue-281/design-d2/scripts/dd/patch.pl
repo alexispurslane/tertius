@@ -1,0 +1,3 @@
+# dd/patch.pl: the resolve takes each distinct footprint block once (research diagnosis, #281). Usage: perl -0pi patch.pl <resolve>
+s/(    vec2 across = vec2\(-axis.y, axis.x\);\n)/$1    ivec2 taken[MostFootprintBlocks];\n    int takenCount = 0;\n/ or die "no across";
+s/(            \|\| any\(greaterThanEqual\(block, blocks\)\)\)\n            continue;\n)/$1        bool seen = false;\n        for (int j = 0; j < takenCount; j++)\n            seen = seen || all(equal(taken[j], block));\n        if (seen)\n            continue;\n        taken[takenCount++] = block;\n/ or die "no footprint check";

@@ -1,0 +1,8 @@
+    Tertius.Rendering.Tests.ReflectionBlueNoiseTests.ABlocksReflectionRayReadsTheMaskAtTheBlockAndNotAtItsChosenPixel [FAIL]
+      Expected choosing to contain only items matching (value(Tertius.Rendering.Tests.ReflectionBlueNoiseTests+<>c__DisplayClass9_0).values[(4 * at)] == 1) because each block's ray reads the mask at its block, so neighboring blocks take neighboring cells, but {1632, 1633, 1634, 1635, 1636, 1637, 1638, 1639, 1640, 1641, 1642, 1643, 1644, 1645, 1646, 1647, 1648, 1649, 1650, 1651, 1652, 1653, 1654, 1655, 1656, 1657, 1658, 1659, 1660, 1661, 1662, 1663, …more…} do(es) not match.
+      Stack Trace:
+parallel-tests: Tertius.Rendering.Tests: total 370, passed 369, failed 1, skipped 0; 156.5 s; up to 1 processes; GPU busy 90% with every slot in use; bounds {'gpu busy': 0.72, 'share': 0.26, 'warm-up': 0.01, 'queue': 0.01}
+  total: 370
+  failed: 1
+  succeeded: 369
+  skipped: 0

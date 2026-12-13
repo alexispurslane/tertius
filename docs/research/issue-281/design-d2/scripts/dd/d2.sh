@@ -1,0 +1,4 @@
+# d2.sh: distinct footprint blocks, at FootprintShare 0.5 and 1.0, phases 0 to 2.
+for t in dd dd-fs1; do bash /tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-79bae27f-e9dde9ea07f5a464/5369ec58-fe9a-43ba-b4b7-9915865e9603/scratchpad/281D2/build.sh /home/alexis/.t3/worktrees/tertius/g281-$t d2-$t & done; wait
+for t in dd dd-fs1; do grep -q "exit 0" /tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-79bae27f-e9dde9ea07f5a464/5369ec58-fe9a-43ba-b4b7-9915865e9603/scratchpad/281D2/logs/build-d2-$t.log || { echo "BUILD FAIL $t"; head -5 /tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-79bae27f-e9dde9ea07f5a464/5369ec58-fe9a-43ba-b4b7-9915865e9603/scratchpad/281D2/logs/build-d2-$t.log; }; done
+for t in dd dd-fs1; do bash /tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-79bae27f-e9dde9ea07f5a464/5369ec58-fe9a-43ba-b4b7-9915865e9603/scratchpad/281D2/rep.sh /home/alexis/.t3/worktrees/tertius/g281-$t d2-$t "0 1 2" & done; wait; echo d2 done

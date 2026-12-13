@@ -1,0 +1,37 @@
+edge error against the truth 0.3790 at roughness 0.10; main 0.5827
+edge error against the truth 0.6455 at roughness 0.20; main 0.7811
+trail on the dark floor 0.0012 at roughness 0.10; at most 0.0015
+grain off the edges 0.0011 at roughness 0.20; half of main's: 0.0069
+still dark shard pixels 4 at roughness 0.10; main's walk 335
+still dark shard pixels 7 at roughness 0.20; main's walk 64
+still dark shard pixels 17 at roughness 0.25; main's walk 64
+still dark shard pixels 13 at roughness 0.30; main's walk 64
+doorway edge lag 0.4567 at roughness 0.20; main 0.4068
+doorway foot grain 0.0203 at roughness 0.20; lock 0.0132
+doorway foot grain 0.0149 at roughness 0.25; lock 0.0132
+doorway foot grain 0.0113 at roughness 0.30; lock 0.0132
+fringe mottle 0.1209 at roughness 0.10; main 0.2118
+fringe mottle 0.0824 at roughness 0.20; main 0.0742
+fringe mottle 0.0731 at roughness 0.25; main 0.0742
+fringe mottle 0.0576 at roughness 0.30; main 0.0742
+dark shard pixels 13 at roughness 0.10; main 335
+dark shard pixels 52 at roughness 0.20; main 64
+dark shard pixels 35 at roughness 0.25; main 64
+dark shard pixels 33 at roughness 0.30; main 64
+grain off the edges 0.0002 at roughness 0.10; the probes at 0.38: 0.0040
+roughness 0.25: far edge 28.29 px (at most 28.38), contact 6.05 px (at most 6.22)
+roughness 0.38: far edge 60.84 px (at most 71.61), contact 18.55 px (at most 26.84)
+roughness 0.50: far edge 91.73 px (at most 92.94), contact 28.95 px (at most 31.78)
+walk at roughness 0.10: side edge 4.46 px, path trace 3.7; lamps' halo 216, path trace 201
+still at roughness 0.10: side edge 4.81 px, path trace 3.7; lamps' halo 200, path trace 201
+walk at roughness 0.20: side edge 9.89 px, path trace 11.6; lamps' halo 236, path trace 266
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsStillReflectionHoldsNoDarkShards(roughness255: 64, main: 64) [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsDoorwayEdgesTrailTheWalkNoMoreThanMainsDid [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.AGlossyFloorsDoorwayFootGrainsNoMoreThanDesignD2DidUnderAWalkingEye(roughness255: 51) [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.AGlossyFloorsDoorwayFootGrainsNoMoreThanDesignD2DidUnderAWalkingEye(roughness255: 64) [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsSoftFringeMottlesNoMoreThanMainsDid(roughness255: 51, main: 0.0741999969) [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsWalkedReflectionHoldsNoDarkShards(roughness255: 51, main: 64) [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsWalkedReflectionHoldsNoDarkShards(roughness255: 64, main: 64) [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsWalkedReflectionHoldsNoDarkShards(roughness255: 77, main: 64) [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests+SharpnessAgainstThePathTrace.ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(roughness255: 51, sideEdge: 11.6000004, halo: 266) [FAIL]
+   Tertius.Rendering.Tests  Total: 26, Errors: 0, Failed: 9, Skipped: 0, Not Run: 0, Time: 79.549s

@@ -1,0 +1,30 @@
+walk at roughness 0.10: side edge 4.71 px, path trace 3.7; lamps' halo 206, path trace 201
+walk at roughness 0.20: side edge 10.16 px, path trace 11.6; lamps' halo 230, path trace 266
+roughness 0.25: far edge 28.58 px (at most 28.38), contact 5.97 px (at most 6.22)
+roughness 0.38: far edge 64.47 px (at most 71.61), contact 19.27 px (at most 26.84)
+roughness 0.50: far edge 92.10 px (at most 92.94), contact 29.45 px (at most 31.78)
+dark shard pixels 5 at roughness 0.10; main 335
+dark shard pixels 2 at roughness 0.20; main 64
+dark shard pixels 14 at roughness 0.25; main 64
+dark shard pixels 15 at roughness 0.30; main 64
+fringe mottle 0.1662 at roughness 0.10; main 0.2118
+fringe mottle 0.0637 at roughness 0.20; main 0.0742
+fringe mottle 0.0429 at roughness 0.25; main 0.0742
+fringe mottle 0.0299 at roughness 0.30; main 0.0742
+grain off the edges 0.0008 at roughness 0.20; half of main's: 0.0069
+grain off the edges 0.0002 at roughness 0.10; the probes at 0.38: 0.0031
+doorway foot grain 0.0116 at roughness 0.20; lock 0.0132
+doorway foot grain 0.0082 at roughness 0.25; lock 0.0132
+doorway foot grain 0.0056 at roughness 0.30; lock 0.0132
+edge error against the truth 0.3712 at roughness 0.10; main 0.5827
+edge error against the truth 0.5696 at roughness 0.20; main 0.7811
+still dark shard pixels 7 at roughness 0.10; main's walk 335
+still dark shard pixels 0 at roughness 0.20; main's walk 64
+still dark shard pixels 2 at roughness 0.25; main's walk 64
+still dark shard pixels 0 at roughness 0.30; main's walk 64
+doorway edge lag 0.4039 at roughness 0.20; main 0.4068
+trail on the dark floor 0.0014 at roughness 0.10; at most 0.0015
+    Tertius.Rendering.Tests.GlossyFloorRenderTests+SharpnessAgainstThePathTrace.ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(roughness255: 26, sideEdge: 3.70000005, halo: 201) [FAIL]
+    Tertius.Rendering.Tests.GlossyFloorRenderTests+SharpnessAgainstThePathTrace.ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(roughness255: 51, sideEdge: 11.6000004, halo: 266) [FAIL]
+    Tertius.Rendering.Tests.RoughReflectionEdgeTests.ARoughFloorsReflectedEdgeIsNoWiderThanExpectedTwoAllows(roughness255: 64, farBound: 28.3799992, contactBound: 6.22000027) [FAIL]
+   Tertius.Rendering.Tests  Total: 26, Errors: 0, Failed: 3, Skipped: 0, Not Run: 0, Time: 77.544s

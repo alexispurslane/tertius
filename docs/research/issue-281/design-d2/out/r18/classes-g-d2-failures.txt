@@ -1,0 +1,11 @@
+    Tertius.Rendering.Tests.GlossyFloorRenderTests+SharpnessAgainstThePathTrace.ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo(roughness255: 51, sideEdge: 11.6000004, halo: 266) [FAIL]
+      Expected edge to be between 10.6F and 12.6F because the path trace's side edge is 11.6 px (walk), but found 10.323133F.
+      Stack Trace:
+    Tertius.Rendering.Tests.GlossyFloorRenderTests.ASmoothFloorsSoftFringeMottlesNoMoreThanMainsDid(roughness255: 51, main: 0.0741999969) [FAIL]
+      Expected mottle to be less than or equal to 0.0742F because main's fringe mottled at 0.0742 of the mean light, but found 0.098815046F (difference of 0.02461505).
+      Stack Trace:
+parallel-tests: Tertius.Rendering.Tests: total 371, passed 369, failed 2, skipped 0; 206.0 s; up to 1 processes; GPU busy 93% with every slot in use; bounds {'gpu busy': 0.8, 'share': 0.19, 'warm-up': 0.01}
+  total: 371
+  failed: 2
+  succeeded: 369
+  skipped: 0
