@@ -75,7 +75,11 @@ internal sealed unsafe class ShadowPass : RenderPass
         towardLight = CreatePipelines(
             device: device,
             shaders: shaders,
-            desc: desc with { Name = "shadow cascades, toward the light", CullMode = CullModeFlags.BackBit }
+            desc: desc with
+            {
+                Name = "shadow cascades, toward the light",
+                CullMode = CullModeFlags.BackBit,
+            }
         );
         awayFromLight = CreatePipelines(
             device: device,
@@ -232,7 +236,13 @@ internal sealed unsafe class ShadowPass : RenderPass
         for (int layer = 0; layer < scene.CascadeSetCount * ShadowCascades.Count; layer++)
         {
             scene.ShadowCommands[layer] = new(
-                OneSided: EmitRuns(scene: scene, meshes: meshes, layer: layer, twoSided: false, casterCount: casterCount),
+                OneSided: EmitRuns(
+                    scene: scene,
+                    meshes: meshes,
+                    layer: layer,
+                    twoSided: false,
+                    casterCount: casterCount
+                ),
                 TwoSided: EmitRuns(scene: scene, meshes: meshes, layer: layer, twoSided: true, casterCount: casterCount)
             );
         }

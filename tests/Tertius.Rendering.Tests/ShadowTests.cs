@@ -1893,7 +1893,9 @@ public sealed partial class ShadowTests
                     far = Crossing(farDepth, coarser);
                 float pixel = farDepth * pixelAngle;
 
-                TestContext.Current.TestOutputHelper?.WriteLine($"seam {seam}: {near:F3} m before, {far:F3} m past, texel {coarser:F3} m");
+                TestContext.Current.TestOutputHelper?.WriteLine(
+                    $"seam {seam}: {near:F3} m before, {far:F3} m past, texel {coarser:F3} m"
+                );
                 near.Should().NotBe(float.NaN, "the shadow's edge crosses the ground before seam {0}", seam);
                 far.Should().NotBe(float.NaN, "the shadow's edge crosses the ground past seam {0}", seam);
                 MathF
