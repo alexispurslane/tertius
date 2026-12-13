@@ -29,11 +29,6 @@ const float MostRatioWeight = 18446744073709551616.0;
 // blocks run out. 32 also kept the doorway edges' lag at 0.34 to 0.37, below main's 0.41.
 const int MostFootprintBlocks = 32;
 
-// The least reach of the footprint, in pixels, at which one of its points can leave the 3 × 3 blocks around the pixel's
-// own block: the nearest pixel outside them lies 2.5 px from the pixel's center, along x or y. Below it no footprint ray
-// joins, so a pixel skips the footprint's work: a mirror-like pixel, or one whose hits lie near the surface.
-const float LeastFootprintReach = 2.5;
-
 // The share of the core's footprint over which the pixel takes the footprint's blocks: their mirror directions lie
 // within FootprintShare of the core's width, 2 × 7.2°, of the pixel's own.
 const float FootprintShare = 0.5;
@@ -180,9 +175,6 @@ FittingRays fittingRaysOf(ivec2 pixel, TracingPixel p, SurfaceLobes lobes, Mater
     float imageShare = nearestHit > 0.0 ? nearestHit / (p.viewDepth + nearestHit) : 1.0;
     float reach = FootprintShare * 2.0 * delta * imageShare / frame.params.z;
     int footprint = min(int(trace.footprintRays), MostFootprintBlocks);
-    // LeastFootprintReach: below it every point of the footprint lies in the 3 × 3 blocks that the loop leaves out.
-    if (reach < LeastFootprintReach)
-        footprint = 0;
     float reachAcross = reach * clamp(dot(p.V, p.normal), 0.0, 1.0);
     vec2 axis = vec2(0.0, 1.0);
     float turn = 0.0;
