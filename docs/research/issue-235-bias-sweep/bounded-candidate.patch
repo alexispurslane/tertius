@@ -1,0 +1,842 @@
+diff --git a/docs/research/issue-235/ab-clocks.txt b/docs/research/issue-235/ab-clocks.txt
+new file mode 100644
+index 000000000..7ae27230c
+--- /dev/null
++++ b/docs/research/issue-235/ab-clocks.txt
+@@ -0,0 +1,18 @@
++fix-run-1 11 samples mclk 96.0..1258.0 MHz, 3 at 1258
++fix-run-2 11 samples mclk 96.0..1258.0 MHz, 3 at 1258
++fix-run-3 11 samples mclk 96.0..1258.0 MHz, 3 at 1258
++fix-run-4 11 samples mclk 96.0..1258.0 MHz, 3 at 1258
++fix-run-5 11 samples mclk 96.0..1258.0 MHz, 4 at 1258
++fix-run-6 10 samples mclk 96.0..1258.0 MHz, 3 at 1258
++fix-run-7 11 samples mclk 96.0..1258.0 MHz, 3 at 1258
++fix-run-8 11 samples mclk 96.0..1258.0 MHz, 3 at 1258
++idle 1 samples mclk 96.0..96.0 MHz, 0 at 1258
++main-run-1 11 samples mclk 96.0..1258.0 MHz, 3 at 1258
++main-run-2 11 samples mclk 96.0..1258.0 MHz, 3 at 1258
++main-run-3 11 samples mclk 96.0..1258.0 MHz, 3 at 1258
++main-run-4 11 samples mclk 96.0..1258.0 MHz, 3 at 1258
++main-run-5 11 samples mclk 96.0..1258.0 MHz, 4 at 1258
++main-run-6 11 samples mclk 96.0..1258.0 MHz, 3 at 1258
++main-run-7 11 samples mclk 96.0..1258.0 MHz, 3 at 1258
++main-run-8 11 samples mclk 96.0..1258.0 MHz, 3 at 1258
++warm-up 10 samples mclk 96.0..1258.0 MHz, 3 at 1258
+diff --git a/docs/research/issue-235/ab-report.txt b/docs/research/issue-235/ab-report.txt
+new file mode 100644
+index 000000000..d3146e3d4
+--- /dev/null
++++ b/docs/research/issue-235/ab-report.txt
+@@ -0,0 +1,11 @@
++GPU frame span without the capture pass, ms, per run:
++  fix: median 8.568, runs 8.545, 8.558, 8.595, 8.576, 8.617, 8.599, 8.559, 8.553, spread 0.072
++  main: median 8.592, runs 8.588, 8.609, 8.604, 8.561, 8.547, 8.596, 8.573, 8.625, spread 0.078
++
++fix against main: -0.024 ms (-0.3%), the runs overlap: within the noise.
++  screen probes: rays: 2.353 -> 2.346 ms (-0.006)
++  screen probes: cache update: 0.348 -> 0.346 ms (-0.002)
++  direct light: 0.432 -> 0.431 ms (-0.002)
++  screen probes: integration: 0.612 -> 0.610 ms (-0.002)
++  FSR 3.1: 0.545 -> 0.545 ms (-0.001)
++  screen probes: 0.285 -> 0.284 ms (-0.001)
+diff --git a/docs/research/issue-235/pictures/deck-frame100-main-left-fix-right.jpg b/docs/research/issue-235/pictures/deck-frame100-main-left-fix-right.jpg
+new file mode 100644
+index 000000000..993e7c02f
+Binary files /dev/null and b/docs/research/issue-235/pictures/deck-frame100-main-left-fix-right.jpg differ
+diff --git a/docs/research/issue-235/pictures/model-parts-box-zoom-main-left-fix-right.png b/docs/research/issue-235/pictures/model-parts-box-zoom-main-left-fix-right.png
+new file mode 100644
+index 000000000..d7b6c22eb
+Binary files /dev/null and b/docs/research/issue-235/pictures/model-parts-box-zoom-main-left-fix-right.png differ
+diff --git a/docs/research/issue-235/pictures/orbit-cabin-main-left-fix-right.jpg b/docs/research/issue-235/pictures/orbit-cabin-main-left-fix-right.jpg
+new file mode 100644
+index 000000000..9deaf53ff
+Binary files /dev/null and b/docs/research/issue-235/pictures/orbit-cabin-main-left-fix-right.jpg differ
+diff --git a/docs/research/issue-235/pictures/orbit-wall-foot-frames-19-119-239.png b/docs/research/issue-235/pictures/orbit-wall-foot-frames-19-119-239.png
+new file mode 100644
+index 000000000..06847702d
+Binary files /dev/null and b/docs/research/issue-235/pictures/orbit-wall-foot-frames-19-119-239.png differ
+diff --git a/docs/research/issue-235/pictures/orbit-wall-foot-main-fix-offset.png b/docs/research/issue-235/pictures/orbit-wall-foot-main-fix-offset.png
+new file mode 100644
+index 000000000..8d78d5e4c
+Binary files /dev/null and b/docs/research/issue-235/pictures/orbit-wall-foot-main-fix-offset.png differ
+diff --git a/docs/research/issue-235/pictures/orbit-wall-foot-main-fix-trace.png b/docs/research/issue-235/pictures/orbit-wall-foot-main-fix-trace.png
+new file mode 100644
+index 000000000..b08780476
+Binary files /dev/null and b/docs/research/issue-235/pictures/orbit-wall-foot-main-fix-trace.png differ
+diff --git a/docs/research/issue-235/pictures/orbit-wall-foot-main-left-fix-right.mp4 b/docs/research/issue-235/pictures/orbit-wall-foot-main-left-fix-right.mp4
+new file mode 100644
+index 000000000..ed13af34e
+Binary files /dev/null and b/docs/research/issue-235/pictures/orbit-wall-foot-main-left-fix-right.mp4 differ
+diff --git a/docs/research/issue-235/scripts/orbit_sun_views.py b/docs/research/issue-235/scripts/orbit_sun_views.py
+new file mode 100644
+index 000000000..fb8bcafc0
+--- /dev/null
++++ b/docs/research/issue-235/scripts/orbit_sun_views.py
+@@ -0,0 +1,9 @@
++import json, sys
++steps=[{"do":"camera","entity":"person"},{"do":"run","ticks":30},{"do":"run","ticks":12*20793}]
++def mm(dx,dy): return {"do":"post","to":{"kind":"topic","name":"input"},"event":"InputEvent","payload":{"kind":"mouseMove","delta":[dx,dy]}}
++for p,dy in (("level",0.0),("down",-87.2665)):
++    if dy: steps.append(mm(0.0,dy))
++    for i in range(12):
++        steps.append(mm(104.7198,0.0)); steps.append({"do":"run","ticks":2})
++        steps.append({"do":"film","name":f"{p}-{i:02d}","frames":20,"every":1})
++json.dump({"scene":"orbit","window":{"width":1280,"height":720},"steps":steps},open(sys.argv[1],'w'),indent=1)
+diff --git a/src/Tertius.Rendering/Passes/ShadowPass.cs b/src/Tertius.Rendering/Passes/ShadowPass.cs
+index 765c546db..35c3e772e 100644
+--- a/src/Tertius.Rendering/Passes/ShadowPass.cs
++++ b/src/Tertius.Rendering/Passes/ShadowPass.cs
+@@ -21,16 +21,29 @@ namespace Tertius.Rendering;
+ /// vkCmdDrawIndexedIndirect per run, from the same global vertex, index and instance buffers as the G-buffer pass. The
+ /// cutout run's pipeline discards a texel below its material's cutoff (https://github.com/alexispurslane/tertius/wiki/skin-and-hair). It clears the
+ /// layers of a set without casters too, because the shading passes sample every set that a light names. Depth clamping
+-/// pancakes casters between a cascade box and its light onto the box's light side, and the rasterizer adds a slope-scaled
+-/// depth bias. Faces are not culled, so single-sided meshes such as planes cast shadows too.</para>
++/// pancakes casters between a cascade box and its light onto the box's light side. Every face is drawn, so single-sided
++/// meshes such as planes cast shadows too.</para>
++/// <para>The slope-scaled depth bias goes only where the light can fall (#235, ARCHITECTURE.md, "Shadow bias"). The
++/// casters of a one-sided material take it in the vertex stage (shadow_caster.glsl): a vertex whose normal faces the
++/// light moves away from it by <see cref="ShadowBias.SlopeBias"/> times the depth change per texel of a plane with
++/// that normal, and a vertex whose normal faces away keeps its depth, because the light never falls on that face. So
++/// the bias cannot move a closed caster past its own far side: the map keeps the nearer of the near face moved back
++/// and the far face where it is. The casters of a two-sided material take the rasterizer's slope-scaled bias on both
++/// faces, because the light falls on both. The one-sided and the two-sided casters draw in runs of their own, as in
++/// the passes that shade.</para>
+ /// <para>The texel grid passes through the origin of the camera's reference frame, which the snapshot gives as
+ /// <see cref="RenderSnapshot.OriginInFrame"/> (<see cref="ShadowCascades.Anchor"/>).</para>
+ /// </remarks>
+ internal sealed unsafe class ShadowPass : RenderPass
+ {
+     private readonly ShadowMap map;
+-    private readonly Pipeline pipeline;
+-    private readonly Pipeline cutoutPipeline;
++
++    /// <summary>The pipelines of the two-sided casters, with the rasterizer's slope bias on both faces.</summary>
++    private readonly (Pipeline Solid, Pipeline Cutout) bothFaces;
++
++    /// <summary>The pipelines of the one-sided casters, which bias the vertices that face the light.</summary>
++    private readonly (Pipeline Solid, Pipeline Cutout) facing;
++
+     private Caster[] casters = new Caster[64];
+     private int[] order = new int[64];
+     private int[] meshStarts = new int[64];
+@@ -38,26 +51,42 @@ internal sealed unsafe class ShadowPass : RenderPass
+     public ShadowPass(VulkanDevice device, ShaderLibrary shaders, DescriptorLayouts layouts, ShadowMap map)
+     {
+         this.map = map;
+-        (pipeline, cutoutPipeline) = CreatePipelines(
+-            device: device,
+-            shaders: shaders,
+-            desc: new()
+-            {
+-                Name = "shadow cascades",
+-                VertexShader = "shadow.vert",
+-                FragmentShader = null,
+-                Layout = layouts.SceneLayout,
+-                ColorFormats = [],
+-                DepthFormat = map.Format,
+-                VertexInput = VertexInput.PositionOnly,
+-                DepthTest = true,
+-                DepthWrite = true,
+-                DepthCompare = CompareOp.Greater,
+-                DepthClamp = true,
+-                CullMode = CullModeFlags.None,
+-                // Reversed depth: a negative bias moves casters away from the light.
+-                DepthBiasSlope = -ShadowBias.CascadeSlopeBias,
+-            }
++        var desc = new GraphicsPipelineDesc
++        {
++            Name = "shadow cascades",
++            VertexShader = "shadow.vert",
++            FragmentShader = null,
++            Layout = layouts.SceneLayout,
++            ColorFormats = [],
++            DepthFormat = map.Format,
++            VertexInput = VertexInput.PositionOnly,
++            DepthTest = true,
++            DepthWrite = true,
++            DepthCompare = CompareOp.Greater,
++            DepthClamp = true,
++            CullMode = CullModeFlags.None,
++            // Reversed depth: a negative bias moves casters away from the light.
++            DepthBiasSlope = -ShadowBias.CascadeSlopeBias,
++        };
++        bothFaces = CreatePipelines(device: device, shaders: shaders, desc: desc);
++        GraphicsPipelineDesc facingDesc = desc with
++        {
++            Name = "shadow cascades, one-sided",
++            VertexShader = "shadow_facing.vert",
++            VertexInput = VertexInput.PositionAndNormal,
++            DepthBiasSlope = 0f,
++        };
++        facing = (
++            facingDesc.Get(device, shaders),
++            (
++                facingDesc with
++                {
++                    Name = facingDesc.Name + " cutout",
++                    VertexShader = "shadow_cutout_facing.vert",
++                    FragmentShader = "shadow_cutout.frag",
++                    VertexInput = VertexInput.PositionNormalAndTexCoord,
++                }
++            ).Get(device, shaders)
+         );
+     }
+ 
+@@ -151,6 +180,7 @@ internal sealed unsafe class ShadowPass : RenderPass
+                 Instance: CasterInstance(caster),
+                 Mesh: caster.Mesh,
+                 Cutout: OpaqueRuns.InCutoutRun(caster.Alpha),
++                TwoSided: caster.TwoSided,
+                 Mask: mask
+             );
+             instanceCount += BitOperations.PopCount((uint)mask);
+@@ -195,48 +225,68 @@ internal sealed unsafe class ShadowPass : RenderPass
+         );
+ 
+     /// <summary>
+-    /// For each cascade of each set, appends its solid casters' instances in mesh order, then its cutout casters', with
+-    /// one indirect command per stretch of one mesh in each run.
++    /// For each cascade of each set, appends the instances of its four runs in mesh order, with one indirect command
++    /// per stretch of one mesh in each run: the one-sided casters' solid and cutout runs, then the two-sided casters'.
+     /// </summary>
+     private void Emit(PreparedScene scene, ReadOnlySpan<MeshInfo> meshes, int casterCount)
+     {
+         for (int layer = 0; layer < scene.CascadeSetCount * ShadowCascades.Count; layer++)
+         {
+-            // The solid run first: the order in which every opaque pass draws (https://github.com/alexispurslane/tertius/wiki/skin-and-hair, decision 25).
+-            CommandRange solid = EmitRun(
+-                scene: scene,
+-                meshes: meshes,
+-                casterCount: casterCount,
+-                layer: layer,
+-                cutout: false
+-            );
+-            CommandRange cutout = EmitRun(
+-                scene: scene,
+-                meshes: meshes,
+-                casterCount: casterCount,
+-                layer: layer,
+-                cutout: true
++            scene.ShadowCommands[layer] = new(
++                OneSided: EmitRuns(
++                    scene: scene,
++                    meshes: meshes,
++                    layer: layer,
++                    twoSided: false,
++                    casterCount: casterCount
++                ),
++                TwoSided: EmitRuns(scene: scene, meshes: meshes, layer: layer, twoSided: true, casterCount: casterCount)
+             );
+-            scene.ShadowCommands[layer] = new(Solid: solid, Cutout: cutout);
+         }
+     }
+ 
+-    /// <summary>Appends the instances of the casters of one run that touch <paramref name="layer"/>, in mesh order, and their commands.</summary>
+-    private CommandRange EmitRun(
++    /// <summary>
++    /// Appends the solid run, then the cutout run, of the casters of <paramref name="twoSided"/> in
++    /// <paramref name="layer"/>.
++    /// </summary>
++    private OpaqueRuns EmitRuns(
+         PreparedScene scene,
+         ReadOnlySpan<MeshInfo> meshes,
+-        int casterCount,
+         int layer,
+-        bool cutout
+-    )
++        bool twoSided,
++        int casterCount
++    ) =>
++        new(
++            Solid: EmitRun(
++                scene: scene,
++                meshes: meshes,
++                run: new(Layer: layer, Cutout: false, TwoSided: twoSided),
++                casterCount: casterCount
++            ),
++            Cutout: EmitRun(
++                scene: scene,
++                meshes: meshes,
++                run: new(Layer: layer, Cutout: true, TwoSided: twoSided),
++                casterCount: casterCount
++            )
++        );
++
++    /// <summary>
++    /// One run of a layer: the casters of <see cref="Cutout"/> and <see cref="TwoSided"/> that touch
++    /// <see cref="Layer"/>.
++    /// </summary>
++    private readonly record struct Run(int Layer, bool Cutout, bool TwoSided);
++
++    /// <summary>Appends the instances of <paramref name="run"/>'s casters in mesh order, and their commands.</summary>
++    private CommandRange EmitRun(PreparedScene scene, ReadOnlySpan<MeshInfo> meshes, Run run, int casterCount)
+     {
+-        int bit = 1 << layer,
++        int bit = 1 << run.Layer,
+             currentMesh = -1,
+             first = scene.CommandCount;
+         foreach (int index in order.AsSpan(0, casterCount))
+         {
+             ref readonly Caster caster = ref casters[index];
+-            if ((caster.Mask & bit) == 0 || caster.Cutout != cutout)
++            if ((caster.Mask & bit) == 0 || caster.Cutout != run.Cutout || caster.TwoSided != run.TwoSided)
+                 continue;
+             AppendCaster(
+                 scene: scene,
+@@ -322,6 +372,7 @@ internal sealed unsafe class ShadowPass : RenderPass
+         // normal offset, y, in every frame, because the tiles take it too.
+         constants.ShadowParams.X = 1f / map.Size;
+         constants.ShadowParams.Z = ShadowBias.ConstantBiasTexels * depthPerUv / map.Size;
++        constants.ShadowParams.W = 2.5f; // SCRATCH facing bias
+     }
+ 
+     public override void Record(FrameContext context)
+@@ -367,17 +418,30 @@ internal sealed unsafe class ShadowPass : RenderPass
+             if (layer == 0)
+                 BindDepthOnly(context: context, extent: extent);
+ 
+-            OpaqueRuns runs = scene.ShadowCommands[layer];
++            SidedRuns runs = scene.ShadowCommands[layer];
+             if (runs.Count > 0)
+             {
+                 GeometryPass.PushDraw(context: context, viewProjection: scene.CascadeSets[set][cascade].ViewProjection);
+-                GeometryPass.DrawRuns(context: context, runs: runs, solid: pipeline, cutout: cutoutPipeline);
++                DrawCasters(context: context, runs: runs);
+             }
+ 
+             vk.CmdEndRendering(commandBuffer);
+         }
+     }
+ 
++    /// <summary>
++    /// Draws one layer's casters: the solid runs before the cutout runs, the one-sided casters with the bias of the
++    /// faces toward the light and the two-sided casters with the bias of both faces.
++    /// </summary>
++    private void DrawCasters(FrameContext context, SidedRuns runs) =>
++        GeometryPass.DrawRuns(
++            context: context,
++            first: runs.OneSided,
++            second: runs.TwoSided,
++            solid: (First: facing.Solid, Second: bothFaces.Solid),
++            cutout: (First: facing.Cutout, Second: bothFaces.Cutout)
++        );
++
+     /// <summary>
+     /// Adds the barriers for what the casters of a depth-only shadow pass read: the geometry, and the materials, whose
+     /// cutoffs the cutout casters' fragment stage reads. The cascades and the local shadow atlas both use it.
+@@ -416,8 +480,8 @@ internal sealed unsafe class ShadowPass : RenderPass
+     }
+ 
+     /// <summary>
+-    /// A selected caster: its GPU instance, its mesh, whether it draws in the cutout run, and a bit for each cascade of each
+-    /// set that it touches.
++    /// A selected caster: its GPU instance, its mesh, whether it draws in the cutout run and in a two-sided run, and a
++    /// bit for each cascade of each set that it touches.
+     /// </summary>
+-    private readonly record struct Caster(GpuInstance Instance, int Mesh, bool Cutout, int Mask);
++    private readonly record struct Caster(GpuInstance Instance, int Mesh, bool Cutout, bool TwoSided, int Mask);
+ }
+diff --git a/src/Tertius.Rendering/Scene/GpuTypes.cs b/src/Tertius.Rendering/Scene/GpuTypes.cs
+index 48d9a4133..6fbe30e0d 100644
+--- a/src/Tertius.Rendering/Scene/GpuTypes.cs
++++ b/src/Tertius.Rendering/Scene/GpuTypes.cs
+@@ -629,7 +629,8 @@ internal struct GpuFrameConstants
+ 
+     /// <summary>
+     /// x: 1 / map size; y: normal offset in texels, written in every frame for the cascades and the tiles; z: constant
+-    /// depth bias; w: unused.
++    /// depth bias; w: the slope-scaled bias that the cascades' one-sided casters take in their vertex stage
++    /// (shadow_caster.glsl).
+     /// </summary>
+     public Vector4 ShadowParams;
+ 
+diff --git a/src/Tertius.Rendering/Scene/PreparedScene.cs b/src/Tertius.Rendering/Scene/PreparedScene.cs
+index e041ff55c..ea78937a1 100644
+--- a/src/Tertius.Rendering/Scene/PreparedScene.cs
++++ b/src/Tertius.Rendering/Scene/PreparedScene.cs
+@@ -604,9 +604,9 @@ internal sealed class PreparedScene
+ 
+     /// <summary>
+     /// Caster commands per set and cascade, at set × <see cref="ShadowCascades.Count"/> + cascade, appended after batching
+-    /// by the shadow pass: the solid run, then the cutout run.
++    /// by the shadow pass: the one-sided casters' solid and cutout runs, then the two-sided casters'.
+     /// </summary>
+-    public readonly OpaqueRuns[] ShadowCommands = new OpaqueRuns[ShadowCascades.MaxSets * ShadowCascades.Count];
++    public readonly SidedRuns[] ShadowCommands = new SidedRuns[ShadowCascades.MaxSets * ShadowCascades.Count];
+ 
+     /// <summary>Distinct instances selected as shadow casters, those that only a held cascade takes among them.</summary>
+     public int ShadowCasters;
+diff --git a/src/Tertius.Rendering/Shaders/frame.glsl b/src/Tertius.Rendering/Shaders/frame.glsl
+index 5e139c1e1..80a707419 100644
+--- a/src/Tertius.Rendering/Shaders/frame.glsl
++++ b/src/Tertius.Rendering/Shaders/frame.glsl
+@@ -207,7 +207,8 @@ layout(set = 0, binding = 0, std140) uniform FrameBlock
+     vec4 shadowSplits;        // view depth where each cascade ends
+     vec4 shadowBlendStart;    // view depth where each cascade starts to blend into the next (the last fades out)
+     vec4 shadowTexel;         // world size of one shadow texel per cascade
+-    vec4 shadowParams;        // x 1 / map size, y normal offset in texels (every frame), z constant depth bias, w unused
++    vec4 shadowParams;        // x 1 / map size, y normal offset in texels (every frame), z constant depth bias,
++                              // w the slope-scaled bias of the cascades' one-sided casters (shadow_caster.glsl)
+     vec4 rootRotation;        // the root frame's axes in world axes, as a quaternion (xyz, w)
+     GpuCascadeSet cascadeSets[4];   // ShadowCascades.MaxSets; set i belongs to the light whose slot names it
+     vec4 mapAxes[42];         // R_i: the axes of map i's frame in world axes, a unit quaternion (xyz, w), root first
+diff --git a/src/Tertius.Rendering/Shaders/shadow.vert b/src/Tertius.Rendering/Shaders/shadow.vert
+index 918f034af..b3ecf8817 100644
+--- a/src/Tertius.Rendering/Shaders/shadow.vert
++++ b/src/Tertius.Rendering/Shaders/shadow.vert
+@@ -1,16 +1,3 @@
+ #version 460
+ #extension GL_GOOGLE_include_directive : require
+-#include "frame.glsl"
+-#include "draw.glsl"
+-
+-// Depth-only: the shadow pass draws casters from the same instance buffer and indirect commands as the G-buffer
+-// pass, with a cascade's matrix in draw.viewProj. Only the position attribute is bound.
+-layout(location = 0) in vec3 inPosition;
+-
+-void main()
+-{
+-    GpuInstance instance = instances[gl_InstanceIndex];
+-    vec4 p = vec4(inPosition, 1.0);
+-    vec3 world = vec3(dot(instance.modelRow0, p), dot(instance.modelRow1, p), dot(instance.modelRow2, p));
+-    gl_Position = draw.viewProj * vec4(world, 1.0);
+-}
++#include "shadow_caster.glsl"
+diff --git a/src/Tertius.Rendering/Shaders/shadow_caster.glsl b/src/Tertius.Rendering/Shaders/shadow_caster.glsl
+new file mode 100644
+index 000000000..fc3f4bc76
+--- /dev/null
++++ b/src/Tertius.Rendering/Shaders/shadow_caster.glsl
+@@ -0,0 +1,65 @@
++// The casters of a depth-only shadow map, shared by four vertex shaders. They draw from the same instance buffer and
++// indirect commands as the G-buffer pass, with a cascade's or a tile's matrix in draw.viewProj.
++//  - shadow.vert draws the solid casters. Only the position attribute is bound.
++//  - shadow_cutout.vert (TERTIUS_CUTOUT) also passes the texture coordinate and the material, so that
++//    shadow_cutout.frag can test the base color's alpha against the cutoff
++//    (https://github.com/alexispurslane/tertius/wiki/skin-and-hair, "The cutout test").
++//  - shadow_facing.vert and shadow_cutout_facing.vert (TERTIUS_FACING) draw the cascades' casters of one-sided
++//    materials. They move each vertex whose normal faces the light away from it by the slope-scaled bias, and keep
++//    the depth of a vertex whose normal faces away (#235, ARCHITECTURE.md, "Shadow bias").
++#include "frame.glsl"
++#include "draw.glsl"
++
++layout(location = 0) in vec3 inPosition;
++#ifdef TERTIUS_FACING
++layout(location = 1) in vec3 inNormal;
++#endif
++#ifdef TERTIUS_CUTOUT
++layout(location = 3) in vec2 inTexCoord;
++
++layout(location = 0) out vec2 outTexCoord;
++layout(location = 1) flat out uint outMaterial;
++#endif
++
++#ifdef TERTIUS_FACING
++// The smallest cosine between a normal and the light that sets the bias, about 3° from grazing. A vertex whose normal
++// grazes the light more closely takes the bias of this cosine, so a vertex of a smooth mesh at the light's terminator
++// does not move to the far side of the map.
++const float GrazingCosine = 0.05;
++
++// How far, in depth units, the slope-scaled bias moves a vertex with the world normal `normal` away from the light of
++// the orthographic cascade in draw.viewProj: frame.shadowParams.w times the depth change per texel of a plane with
++// that normal, and 0 for a normal that faces away from the light. The map then keeps the nearer of a closed caster's
++// near face moved back and its far face where it is, so the bias never moves a caster past its own far side.
++float facingBias(vec3 normal)
++{
++    // The cascade's depth row points toward the light. Its x row's length gives the clip x units per meter, and a
++    // texel spans 2 / size of them.
++    vec3 depthRow = vec3(draw.viewProj[0][2], draw.viewProj[1][2], draw.viewProj[2][2]);
++    vec3 xRow = vec3(draw.viewProj[0][0], draw.viewProj[1][0], draw.viewProj[2][0]);
++    float depthPerMeter = length(depthRow);
++    float cosine = dot(normal, depthRow) / depthPerMeter;
++    if (cosine <= 0.0)
++        return 0.0;
++    float texelMeters = 2.0 * frame.shadowParams.x / length(xRow);
++    float tangent = sqrt(max(1.0 - cosine * cosine, 0.0)) / max(cosine, GrazingCosine);
++    return frame.shadowParams.w * tangent * texelMeters * depthPerMeter;
++}
++#endif
++
++void main()
++{
++    GpuInstance instance = instances[gl_InstanceIndex];
++    vec4 p = vec4(inPosition, 1.0);
++    vec3 world = vec3(dot(instance.modelRow0, p), dot(instance.modelRow1, p), dot(instance.modelRow2, p));
++    gl_Position = draw.viewProj * vec4(world, 1.0);
++#ifdef TERTIUS_FACING
++    mat3 linear = transpose(mat3(instance.modelRow0.xyz, instance.modelRow1.xyz, instance.modelRow2.xyz));
++    // Reversed depth: a smaller depth lies farther from the light. The cascades are orthographic, so w is 1.
++    gl_Position.z -= facingBias(normalize(linear * (inNormal * instance.inverseScaleSq)));
++#endif
++#ifdef TERTIUS_CUTOUT
++    outTexCoord = inTexCoord;
++    outMaterial = instance.material;
++#endif
++}
+diff --git a/src/Tertius.Rendering/Shaders/shadow_cutout.vert b/src/Tertius.Rendering/Shaders/shadow_cutout.vert
+index eae7f41c1..39aacf65f 100644
+--- a/src/Tertius.Rendering/Shaders/shadow_cutout.vert
++++ b/src/Tertius.Rendering/Shaders/shadow_cutout.vert
+@@ -1,22 +1,4 @@
+ #version 460
+ #extension GL_GOOGLE_include_directive : require
+-#include "frame.glsl"
+-#include "draw.glsl"
+-
+-// The cutout casters of a shadow map (https://github.com/alexispurslane/tertius/wiki/skin-and-hair, "The cutout test"): shadow.vert, which also passes the
+-// texture coordinate and the material, so that shadow_cutout.frag can test the base color's alpha against the cutoff.
+-layout(location = 0) in vec3 inPosition;
+-layout(location = 3) in vec2 inTexCoord;
+-
+-layout(location = 0) out vec2 outTexCoord;
+-layout(location = 1) flat out uint outMaterial;
+-
+-void main()
+-{
+-    GpuInstance instance = instances[gl_InstanceIndex];
+-    vec4 p = vec4(inPosition, 1.0);
+-    vec3 world = vec3(dot(instance.modelRow0, p), dot(instance.modelRow1, p), dot(instance.modelRow2, p));
+-    outTexCoord = inTexCoord;
+-    outMaterial = instance.material;
+-    gl_Position = draw.viewProj * vec4(world, 1.0);
+-}
++#define TERTIUS_CUTOUT
++#include "shadow_caster.glsl"
+diff --git a/src/Tertius.Rendering/Shaders/shadow_cutout_facing.vert b/src/Tertius.Rendering/Shaders/shadow_cutout_facing.vert
+new file mode 100644
+index 000000000..7987efca6
+--- /dev/null
++++ b/src/Tertius.Rendering/Shaders/shadow_cutout_facing.vert
+@@ -0,0 +1,5 @@
++#version 460
++#extension GL_GOOGLE_include_directive : require
++#define TERTIUS_FACING
++#define TERTIUS_CUTOUT
++#include "shadow_caster.glsl"
+diff --git a/src/Tertius.Rendering/Shaders/shadow_facing.vert b/src/Tertius.Rendering/Shaders/shadow_facing.vert
+new file mode 100644
+index 000000000..8e6ce50ed
+--- /dev/null
++++ b/src/Tertius.Rendering/Shaders/shadow_facing.vert
+@@ -0,0 +1,4 @@
++#version 460
++#extension GL_GOOGLE_include_directive : require
++#define TERTIUS_FACING
++#include "shadow_caster.glsl"
+diff --git a/src/Tertius.Rendering/Shaders/shadows.glsl b/src/Tertius.Rendering/Shaders/shadows.glsl
+index 45e6ed362..445473da9 100644
+--- a/src/Tertius.Rendering/Shaders/shadows.glsl
++++ b/src/Tertius.Rendering/Shaders/shadows.glsl
+@@ -90,6 +90,11 @@ float filteredCascade(vec2 coordinate, float layer, float reference, vec2 slope)
+     vec2 f = corner - first;
+     // The lookup lies at first + 2 + f in texels, so the center of texel first + (i, j) lies i − 1.5 − f from it.
+     float base = reference - dot(slope, f + 1.5);
++    // SCRATCH own texel: the plane serves only a receiver that its own texel leaves lit.
++    vec4 near4 = textureGather(sampler2DArray(shadowCascades, linearClamp), vec3(coordinate, layer), 0);
++    float own = max(max(near4.x, near4.y), max(near4.z, near4.w));
++    vec2 rise = slope * step(own, reference);
++    base = reference - dot(rise, f + 1.5);
+     float wx[6] = float[6](1.0 - f.x, 1.0, 1.0, 1.0, f.x, 0.0);
+     float wy[6] = float[6](1.0 - f.y, 1.0, 1.0, 1.0, f.y, 0.0);
+     float lit = 0.0;
+@@ -105,8 +110,8 @@ float filteredCascade(vec2 coordinate, float layer, float reference, vec2 slope)
+             // Reversed depth: a texel lets the light through where the receiver lies as near the light as its caster.
+             // The plane raises the reference only toward the light. Away from the light, past a crease such as the foot
+             // of a wall behind a lit floor, the plane would pass behind the wall and shadow the floor.
+-            float r = base + dot(slope, vec2(float(2 * i), float(2 * j)));
+-            vec4 plane = max(vec4(r, r + slope.x, r + slope.y, r + slope.x + slope.y), reference);
++            float r = base + dot(rise, vec2(float(2 * i), float(2 * j)));
++            vec4 plane = max(vec4(r, r + rise.x, r + rise.y, r + rise.x + rise.y), reference);
+             upper += wx[2 * i] * step(g.w, plane.x) + wx[2 * i + 1] * step(g.z, plane.y);
+             lower += wx[2 * i] * step(g.x, plane.z) + wx[2 * i + 1] * step(g.y, plane.w);
+         }
+diff --git a/src/Tertius.Rendering/Vulkan/GraphicsPipelineDesc.cs b/src/Tertius.Rendering/Vulkan/GraphicsPipelineDesc.cs
+index 3cb2d7c06..68957ad38 100644
+--- a/src/Tertius.Rendering/Vulkan/GraphicsPipelineDesc.cs
++++ b/src/Tertius.Rendering/Vulkan/GraphicsPipelineDesc.cs
+@@ -21,6 +21,18 @@ internal enum VertexInput
+     /// <see cref="GpuVertex"/> stride: the depth-only passes of cutout casters, which test the base color's alpha.
+     /// </summary>
+     PositionAndTexCoord,
++
++    /// <summary>
++    /// <see cref="GpuVertex.Position"/> at location 0 and <see cref="GpuVertex.Normal"/> at location 1, with the
++    /// <see cref="GpuVertex"/> stride: the cascades' casters of one-sided materials, whose bias follows the normal.
++    /// </summary>
++    PositionAndNormal,
++
++    /// <summary>
++    /// <see cref="PositionAndNormal"/> and <see cref="GpuVertex.TexCoord"/> at location 3: the cascades' cutout casters
++    /// of one-sided materials.
++    /// </summary>
++    PositionNormalAndTexCoord,
+ }
+ 
+ /// <summary>How a pipeline blends its output into one color attachment. No case carries a field, so it is an enum.</summary>
+@@ -320,6 +332,9 @@ internal sealed record GraphicsPipelineDesc
+         // The texture coordinate follows the position, so the first two descriptions are the two that the cutout casters read.
+         if (VertexInput == VertexInput.PositionAndTexCoord)
+             attributes[1] = attributes[3];
++        // The normal follows the position, so only the texture coordinate moves to the third description.
++        if (VertexInput == VertexInput.PositionNormalAndTexCoord)
++            attributes[2] = attributes[3];
+         // Declaring only what the vertex shader reads keeps validation from reporting unconsumed attributes.
+         bool hasVertices = VertexInput != VertexInput.None;
+         return new PipelineVertexInputStateCreateInfo
+@@ -332,6 +347,8 @@ internal sealed record GraphicsPipelineDesc
+                 VertexInput.Mesh => 5u,
+                 VertexInput.PositionOnly => 1u,
+                 VertexInput.PositionAndTexCoord => 2u,
++                VertexInput.PositionAndNormal => 2u,
++                VertexInput.PositionNormalAndTexCoord => 3u,
+                 VertexInput.None => 0u,
+             },
+             PVertexAttributeDescriptions = hasVertices ? attributes : null,
+diff --git a/tests/Tertius.Rendering.Tests/CutoutRenderTests.cs b/tests/Tertius.Rendering.Tests/CutoutRenderTests.cs
+index 27b331f22..9d4364741 100644
+--- a/tests/Tertius.Rendering.Tests/CutoutRenderTests.cs
++++ b/tests/Tertius.Rendering.Tests/CutoutRenderTests.cs
+@@ -381,7 +381,12 @@ public sealed class CutoutRenderTests
+             PreparedScene scene = renderer.LastScene;
+             TheCardDrawsInTheCutoutRun(
+                 scene,
+-                [.. scene.ShadowCommands.Take(ShadowCascades.Count).Where(runs => runs.Count > 0)]
++                [
++                    .. scene
++                        .ShadowCommands.Take(ShadowCascades.Count)
++                        .Where(runs => runs.Count > 0)
++                        .Select(runs => runs.OneSided),
++                ]
+             );
+         }
+         finally
+diff --git a/tests/Tertius.Rendering.Tests/ReferenceImages/model-parts.png b/tests/Tertius.Rendering.Tests/ReferenceImages/model-parts.png
+index ac997d579..ae0e659ae 100644
+Binary files a/tests/Tertius.Rendering.Tests/ReferenceImages/model-parts.png and b/tests/Tertius.Rendering.Tests/ReferenceImages/model-parts.png differ
+diff --git a/tests/Tertius.Rendering.Tests/ScreenProbeRenderTests.cs b/tests/Tertius.Rendering.Tests/ScreenProbeRenderTests.cs
+index 074cd4aa3..1eea3e58f 100644
+--- a/tests/Tertius.Rendering.Tests/ScreenProbeRenderTests.cs
++++ b/tests/Tertius.Rendering.Tests/ScreenProbeRenderTests.cs
+@@ -94,6 +94,7 @@ public sealed class ScreenProbeRenderTests
+                         lit.Take(40).Select(i => $"({i % Width},{i / Width}) {Luminance(hdr, 4 * i):G3}")
+                     )
+             );
++            new Capture(Width, Height, Enumerable.Range(0, Width * Height).SelectMany(i => { byte v = (byte)Math.Min(255f, 255f * MathF.Sqrt(Luminance(hdr, 4 * i) * 40f)); return new byte[] { v, v, v, 255 }; }).ToArray()).Save(Environment.GetEnvironmentVariable("BOX_PNG") ?? "/dev/null"); // SCRATCH
+             lit.Should().BeEmpty("the closed box keeps the star's light out");
+         }
+         finally
+diff --git a/tests/Tertius.Rendering.Tests/ShadowTests.Creases.cs b/tests/Tertius.Rendering.Tests/ShadowTests.Creases.cs
+index c9abd1a33..4c7d0fbc5 100644
+--- a/tests/Tertius.Rendering.Tests/ShadowTests.Creases.cs
++++ b/tests/Tertius.Rendering.Tests/ShadowTests.Creases.cs
+@@ -21,34 +21,60 @@ public sealed partial class ShadowTests
+     /// <summary>The z of the riser of the near and of the far step of the crease scene, in meters.</summary>
+     private static readonly float[] StepRisers = [-6f, -30f];
+ 
++    /// <summary>The rise of each block of the block stair, in meters: the boarding stair's 3.22 m in ten steps.</summary>
++    private const float StairRise = 0.322f;
++
++    /// <summary>The depth of each block of the block stair, in meters, as the boarding stair's tread.</summary>
++    private const float StairTread = 0.4f;
++
++    /// <summary>The width of the block stair and of its floor, in meters, as the boarding stair's.</summary>
++    private const float StairWidth = 1.6f;
++
++    /// <summary>How many blocks the block stair has.</summary>
++    private const int StairBlocks = 4;
++
++    /// <summary>The z of the block stair's lowest riser, in meters.</summary>
++    private const float StairFoot = -5f;
++
+     /// <summary>The camera of the crease scene: 15 degrees down from looking along −Z.</summary>
+     private static readonly Quaternion StepCamera = Gpu.PitchDown(15f * MathF.PI / 180f);
+ 
+     /// <summary>
+-    /// A step stands on a floor 6 m in front of the camera and another 30 m in front, under a low sun in front of them.
+-    /// Each floor is as wide as its step, and ends at the step's back, so the steps' shadows fall on no surface. The
+-    /// sun lights the floor up to the crease at each riser's foot, the riser, and the step's top up to its nose. None
+-    /// of those lies behind the step, so their lit pixels must come out the same whether the steps cast or not.
++    /// A step stands on a floor 6 m in front of the camera and another 30 m in front, under a sun in front of them,
++    /// <paramref name="sunAzimuthDegrees"/> round from straight in front. Each floor is as wide as its step, and ends at
++    /// the step's back, so the steps' shadows fall on no surface. The sun lights the floor up to the crease at each
++    /// riser's foot, the riser, and the step's top up to its nose. None of those lies behind the step, so their lit
++    /// pixels must come out the same whether the steps cast or not. A sun round the side lights the riser at a slant,
++    /// so the shadow filter at the riser's foot reaches across the crease to the floor in front, which lies nearer the
++    /// sun than the riser's foot. Since #313 that floor drew a row of teeth along the foot of each riser of the boarding
++    /// stair (#319).
+     /// </summary>
+     [Theory]
+-    [InlineData(10f)]
+-    [InlineData(20f)]
+-    public void ASunInFrontOfAStepLightsItsCreasesWithoutAcne(float sunElevationDegrees)
++    [InlineData(10f, 20f)]
++    [InlineData(20f, 20f)]
++    [InlineData(20f, 80f)]
++    [InlineData(50f, 45f)]
++    [InlineData(70f, 20f)]
++    public void ASunInFrontOfAStepLightsItsCreasesWithoutAcne(float sunElevationDegrees, float sunAzimuthDegrees)
+     {
+         VulkanRenderer renderer = Gpu.Headless(width: 640, height: 360);
+         try
+         {
+             var kit = Kit.Create(renderer);
+-            Vector3 sun = StepSun(sunElevationDegrees: sunElevationDegrees, inFront: true);
++            Vector3 sun = StepSun(
++                sunElevationDegrees: sunElevationDegrees,
++                inFront: true,
++                sunAzimuthDegrees: sunAzimuthDegrees
++            );
+             Capture reference = Gpu.RenderAndCapture(
+                 renderer: renderer,
+                 snapshot: StepsScene(kit: kit, sun: sun, stepsCast: false),
+-                name: $"steps-{sunElevationDegrees:F0}-reference"
++                name: $"steps-{sunElevationDegrees:F0}-{sunAzimuthDegrees:F0}-reference"
+             );
+             Capture image = Gpu.RenderAndCapture(
+                 renderer: renderer,
+                 snapshot: StepsScene(kit: kit, sun: sun, stepsCast: true),
+-                name: $"steps-{sunElevationDegrees:F0}"
++                name: $"steps-{sunElevationDegrees:F0}-{sunAzimuthDegrees:F0}"
+             );
+             AssertLitPixelsUnchanged(reference: reference, image: image, least: 5_000, what: "the steps and floors");
+         }
+@@ -114,13 +140,14 @@ public sealed partial class ShadowTests
+     }
+ 
+     /// <summary>
+-    /// The direction toward a sun <paramref name="sunElevationDegrees"/> up, 20 degrees round from straight in front of
+-    /// the steps of the crease scene when <paramref name="inFront"/>, and from straight behind them otherwise.
++    /// The direction toward a sun <paramref name="sunElevationDegrees"/> up, <paramref name="sunAzimuthDegrees"/> round
++    /// from straight in front of the steps of the crease scene when <paramref name="inFront"/>, and from straight behind
++    /// them otherwise.
+     /// </summary>
+-    private static Vector3 StepSun(float sunElevationDegrees, bool inFront)
++    private static Vector3 StepSun(float sunElevationDegrees, bool inFront, float sunAzimuthDegrees = 20f)
+     {
+         float elevation = sunElevationDegrees * MathF.PI / 180f,
+-            azimuth = 20f * MathF.PI / 180f;
++            azimuth = sunAzimuthDegrees * MathF.PI / 180f;
+         float along = (inFront ? 1f : -1f) * MathF.Cos(azimuth) * MathF.Cos(elevation);
+         return new(MathF.Sin(azimuth) * MathF.Cos(elevation), MathF.Sin(elevation), along);
+     }
+@@ -164,4 +191,93 @@ public sealed partial class ShadowTests
+ 
+         return snapshot;
+     }
++
++    /// <summary>
++    /// A stair built as the boarding stair is: each step a block that stands on the floor, 0.322 m lower than the one
++    /// behind it and 0.4 m deep, so that each block's back face lies against the riser of the block behind it, hidden
++    /// below that block's tread. The sun stands in front of the stair, <paramref name="sunAzimuthDegrees"/> round to its
++    /// side, and lights every riser and tread. The floor lies only under the stair and in front of it, so the stair's
++    /// shadow falls on no surface. So the lit pixels must come out the same whether the stair casts or not. The hidden
++    /// back face looks away from the sun. Since #305 such a face takes no bias, and it drew a row of teeth along the foot
++    /// of each riser of the boarding stair (#319).
++    /// </summary>
++    [Theory]
++    [InlineData(10f, 20f)]
++    [InlineData(20f, 45f)]
++    [InlineData(30f, 70f)]
++    [InlineData(45f, 30f)]
++    public void ASunInFrontOfAStairOfBlocksLightsTheFootOfEachRiserWithoutAcne(
++        float sunElevationDegrees,
++        float sunAzimuthDegrees
++    )
++    {
++        VulkanRenderer renderer = Gpu.Headless(width: 640, height: 360);
++        try
++        {
++            var kit = Kit.Create(renderer);
++            Vector3 sun = StepSun(
++                sunElevationDegrees: sunElevationDegrees,
++                inFront: true,
++                sunAzimuthDegrees: sunAzimuthDegrees
++            );
++            string name = $"stair-blocks-{sunElevationDegrees:F0}-{sunAzimuthDegrees:F0}";
++            Capture reference = Gpu.RenderAndCapture(
++                renderer: renderer,
++                snapshot: BlockStairScene(kit: kit, sun: sun, stairCasts: false),
++                name: name + "-reference"
++            );
++            Capture image = Gpu.RenderAndCapture(
++                renderer: renderer,
++                snapshot: BlockStairScene(kit: kit, sun: sun, stairCasts: true),
++                name: name
++            );
++            reference.Save("/tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-eff86720-ca298ed8d3cea4f2/b1e1390a-9a11-48b1-a434-956459dd91af/scratchpad/b235/cap/" + name + "-ref.png"); // SCRATCH
++            image.Save("/tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-eff86720-ca298ed8d3cea4f2/b1e1390a-9a11-48b1-a434-956459dd91af/scratchpad/b235/cap/" + name + ".png"); // SCRATCH
++            AssertLitPixelsUnchanged(reference: reference, image: image, least: 5_000, what: "the stair and its floor");
++        }
++        finally
++        {
++            Gpu.DisposeAndAssertClean(renderer);
++        }
++    }
++
++    /// <summary>
++    /// The block stair's scene under <paramref name="sun"/>: <see cref="StairBlocks"/> blocks of the boarding stair's
++    /// rise and tread, the tallest at the back, whose lowest riser stands <see cref="StairFoot"/> in front of the camera.
++    /// The floor runs from the stair's back 6 m toward the camera and casts. The blocks cast when
++    /// <paramref name="stairCasts"/>.
++    /// </summary>
++    private static RenderSnapshot BlockStairScene(Kit kit, Vector3 sun, bool stairCasts)
++    {
++        RenderSnapshot snapshot = Gpu.Snapshot(sun);
++        snapshot.Camera.Rotation = StepCamera;
++        snapshot.Camera.PreviousRotation = StepCamera;
++        float back = StairFoot - StairBlocks * StairTread;
++        snapshot.Instances.Add(
++            Gpu.Instance(
++                mesh: kit.Box,
++                material: kit.White,
++                position: new(0, StepFloorY - 0.1f, back + 3f),
++                scale: new(StairWidth, 0.2f, 6f),
++                flags: Caster,
++                chainDepth: TestChains.CamerasFrame
++            )
++        );
++        for (int step = 0; step < StairBlocks; step++)
++        {
++            float height = (StairBlocks - step) * StairRise;
++            snapshot.Instances.Add(
++                Gpu.Instance(
++                    mesh: kit.Box,
++                    material: kit.White,
++                    position: new(0, StepFloorY + height / 2, back + (step + 0.5f) * StairTread),
++                    scale: new(StairWidth, height, StairTread),
++                    flags: stairCasts ? Caster : RenderFlags.None,
++                    chainDepth: TestChains.CamerasFrame
++                )
++            );
++        }
++
++        return snapshot;
++    }
+ }
+diff --git a/tests/Tertius.Rendering.Tests/ShadowTests.cs b/tests/Tertius.Rendering.Tests/ShadowTests.cs
+index f95d2a732..0393e9ded 100644
+--- a/tests/Tertius.Rendering.Tests/ShadowTests.cs
++++ b/tests/Tertius.Rendering.Tests/ShadowTests.cs
+@@ -2137,7 +2137,8 @@ public sealed partial class ShadowTests
+                     );
+             }
+ 
+-            // The near caster is in the first cascade, and the shadow draws are one indirect draw per cascade.
++            // The near caster is in the first cascade, and each cascade draws its one-sided casters twice: their faces
++            // toward the light, then those away from it (#235).
+             InstancesOf(scene, 0).Should().Contain(instance => MathF.Abs(instance.ModelRow2.W + 10f) < 0.01f);
+             int shadowDraws = Enumerable.Range(0, ShadowCascades.Count).Count(i => scene.ShadowCommands[i].Count > 0);
+             int rangeDraws =
+@@ -2564,8 +2565,9 @@ public sealed partial class ShadowTests
+ 
+     private static IEnumerable<GpuInstance> InstancesOf(PreparedScene scene, int cascade)
+     {
+-        OpaqueRuns runs = scene.ShadowCommands[cascade];
+-        foreach (CommandRange range in (CommandRange[])[runs.Solid, runs.Cutout])
++        SidedRuns runs = scene.ShadowCommands[cascade];
++        CommandRange[] ranges = [runs.OneSided.Solid, runs.OneSided.Cutout, runs.TwoSided.Solid, runs.TwoSided.Cutout];
++        foreach (CommandRange range in ranges)
+             for (int c = range.First; c < range.First + range.Count; c++)
+             {
+                 DrawIndexedIndirectCommand command = scene.Commands[c];
