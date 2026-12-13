@@ -13,7 +13,8 @@ namespace Tertius.Rendering.Tests;
 /// P268_SCENE (1 to write the path tracer's scene dump, default 1).
 /// Per roughness r it writes, under P268_DUMP/r{r}: walk.raw (HDR of the walked frame), walkslow.raw (the specular slow
 /// history then), still.raw (HDR after the still frames), stillslow.raw, raymean.raw (the plain mean of
-/// ScreenTraceImages.Specular.Sample(0) over the still frames from 4 on), sizes.txt, and the pt dump in scene/.
+/// ScreenTraceImages.Specular.Sample(0) over the still frames from 4 on), hdrmean.raw (the plain mean of the HDR over the
+/// same frames), sizes.txt, and the pt dump in scene/.
 /// All images are RGBA float32, rows from the top.
 /// </summary>
 public sealed partial class GlossyFloorRenderTests
@@ -72,6 +73,7 @@ public sealed partial class GlossyFloorRenderTests
                 Write("walkslow.raw", walkSlow);
                 sizes.Add($"walk {walk.Length / 4} walkslow {walkSlow.Length / 4}");
                 float[]? mean = null;
+                float[]? hdrMean = null;
                 for (int still = 0; still < settle; still++)
                 {
                     Place(scene, EyeAt(poseFrame), EyeAt(poseFrame));
@@ -79,6 +81,10 @@ public sealed partial class GlossyFloorRenderTests
                     renderer.Render(scene, 1f);
                     if (still < 4)
                         continue;
+                    float[] hdr = renderer.ReadHdr();
+                    hdrMean ??= new float[hdr.Length];
+                    for (int i = 0; i < hdr.Length; i++)
+                        hdrMean[i] += float.IsFinite(hdr[i]) ? hdr[i] / (settle - 4) : 0;
                     float[] sample = renderer.ReadImage(renderer.ScreenTraceImages.Specular.Sample(0));
                     mean ??= new float[sample.Length];
                     for (int i = 0; i < sample.Length; i++)
@@ -89,6 +95,7 @@ public sealed partial class GlossyFloorRenderTests
                 float[] stillSlow = renderer.ReadImage(renderer.ScreenTraceImages.Specular.Slow(0));
                 Write("stillslow.raw", stillSlow);
                 Write("raymean.raw", mean!);
+                Write("hdrmean.raw", hdrMean!);
                 sizes.Add($"still {stillHdr.Length / 4} stillslow {stillSlow.Length / 4} raymean {mean!.Length / 4}");
                 sizes.Add($"width {Width} height {Height} roughness255 {r255} frame {poseFrame} settle {settle}");
                 sizes.Add($"eye {EyeAt(poseFrame)}");
