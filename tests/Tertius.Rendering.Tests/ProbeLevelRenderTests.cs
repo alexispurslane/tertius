@@ -256,11 +256,12 @@ public sealed partial class ProbeLevelRenderTests
     /// The room with its opening in the +x wall. With <paramref name="both"/>, the -x wall has the mirror opening at
     /// -<see cref="OpeningCenter"/>.X with its own glow below it, so the ceiling above the camera takes light from two
     /// opposite sides, as the orbit cabin's ceiling takes it from its port and starboard windows.
+    /// <paramref name="walls"/> replaces the white of the room's walls, floor and ceiling.
     /// </summary>
-    private static RenderSnapshot RoomWithAnOpening(VulkanRenderer renderer, bool both = false)
+    private static RenderSnapshot RoomWithAnOpening(VulkanRenderer renderer, bool both = false, MaterialDesc? walls = null)
     {
         MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
-        MaterialId white = renderer.CreateMaterial(White);
+        MaterialId white = renderer.CreateMaterial(walls ?? White);
         MaterialId glow = renderer.CreateMaterial(
             new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(OutsideGlow))
         );

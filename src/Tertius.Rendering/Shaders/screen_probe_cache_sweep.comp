@@ -1,8 +1,9 @@
 #version 460
 // The hash grid cache's sweep (issue #227, probe_cache.glsl): one invocation per cell of the table, after the probes'
 // rays. A cell that no ray read for CacheDecay frames is freed, with its light. A cell without an anchor takes the hit of
-// the ray that its ticket names. Every other live cell joins the list of active cells, and the list's length sets the
-// arguments of the update's indirect dispatch (screen_probe_cache.comp), one invocation per active cell.
+// the ray that its ticket names. Every other live cell joins the list of active cells, the near cells from its start
+// and the far cells from its end (THE NEAR CELLS' RAYS in probe_cache.glsl), and the list's length sets the arguments
+// of the update's indirect dispatch (screen_probe_cache.comp), one invocation per active cell.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -42,7 +43,10 @@ void main()
         cells.cells[at].head.w = head.w | CacheAnchored;
     }
     CacheHeader header = cacheHeader();
+    // The near cells join the list from its start, and the far cells from its end (THE NEAR CELLS' RAYS).
+    bool near = length(placeOfCache(cells.cells[at].anchor.xyz)) < CacheNearReach;
+    uint slot = near ? atomicAdd(header.near.x, 1u) : CacheCells - 1u - atomicAdd(header.near.y, 1u);
+    cacheList().words[slot] = at;
     uint place = atomicAdd(header.dispatch.w, 1u);
-    cacheList().words[place] = at;
     atomicMax(header.dispatch.x, place / 64u + 1u);
 }

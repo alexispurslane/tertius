@@ -61,6 +61,17 @@ const float CacheMinCell = 1.0 / 8.0;
 // in 163 frames, against 119 on main with 4. A mean of 16 kept a closed room's light for 261 frames (#243, README
 // "The cache's noise").
 const float CacheMaxSamples = 8.0;
+// THE NEAR CELLS' RAYS (#307). A cell near the eye is small, and many probe rays read it, so the noise of its light
+// shows on the screen as a patch that rises and fades. In the orbit cabin, the floor at a wall's foot by the windows
+// boiled: an update ray that passes a window brings many times the cell's mean, so a mean of 8 updates of one ray
+// swung. A cell within CacheNearReach m of the eye traces CacheNearRays rays in each update, and a farther cell 1. In
+// the turned view of the orbit cabin, the strip at the wall's foot boiled at 7.8 levels on main, at 2.9 with 2 rays
+// in every cell and at 1.7 with 2 rays in the near cells. The near cells are few: on the deck at 2/3 render scale on
+// aleph, 2 rays in every cell cost 0.33 ms, and in the near cells 0.05 ms. The sweep lists the near cells from the
+// list's start and the far cells from its end (CacheHeader.near), so that each wave of the update traces one count
+// of rays.
+const float CacheNearReach = 8.0;
+const uint CacheNearRays = 2u;
 // How far a read's guard ray runs above the two surfaces, as a share of the cell's side. A ray that grazes a floor
 // walks the boxes of all its triangles; this one passes over them, and a wall still blocks it.
 const float CacheGuardLift = 0.25;
@@ -85,9 +96,10 @@ struct CacheCell
 
 // The table: the header (x y z the arguments of the update's indirect dispatch, w the active cells; then xyz the eye's
 // place in the cache, w unused; then a quaternion that turns a direction in the camera frame's axes into the cache's
-// axes; then 16 bytes unused), the cells' keys (0 for a free cell), the list of active cells, then the cells. The keys
-// of a bucket fill one line of 64 bytes, so a scan of a bucket reads one line.
-layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheHeader { uvec4 dispatch; vec4 offset; vec4 axes; vec4 unused; };
+// axes; then the counts of the listed near and far cells in x and y, THE NEAR CELLS' RAYS, and 8 bytes unused), the
+// cells' keys (0 for a free cell), the list of active cells, then the cells. The keys of a bucket fill one line of 64
+// bytes, so a scan of a bucket reads one line.
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheHeader { uvec4 dispatch; vec4 offset; vec4 axes; uvec4 near; };
 layout(buffer_reference, std430, buffer_reference_align = 4) buffer CacheWords { uint words[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheCells_ { CacheCell cells[]; };
 const uint CacheHeaderBytes = 64u;
