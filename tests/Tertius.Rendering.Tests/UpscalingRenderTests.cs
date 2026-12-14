@@ -712,7 +712,7 @@ public sealed class UpscalingRenderTests
         int count
     )
     {
-        var frames = new byte[count][];
+        byte[][] frames = new byte[count][];
         for (int i = 0; i < count; i++)
         {
             scene.Time = (startFrame + i) / 60.0;
