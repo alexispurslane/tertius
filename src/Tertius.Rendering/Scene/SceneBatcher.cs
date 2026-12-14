@@ -26,7 +26,19 @@ internal readonly record struct MeshInfo(
     /// and for a mesh without a triangle.
     /// </summary>
     public MeshBox? Box { get; init; }
+
+    /// <summary>
+    /// The anchor of an anchored mesh, the point of mesh space that its vertices on the GPU are relative to, or null for a
+    /// mesh whose vertices are relative to its origin (#97, <see cref="GeometryStore.AnchorExtent"/>). An anchored mesh's
+    /// <see cref="VertexOffset"/> names the range of its vertices less its anchor, and every pass draws it with the place
+    /// of its anchor as its rows' translation. <see cref="Box"/> and <see cref="Radius"/> stay those of the mesh around
+    /// its origin, as the batcher's bounds read them.
+    /// </summary>
+    public Double3? Anchor { get; init; }
 }
+
+/// <summary>Moves the anchors of the anchored meshes to follow the eye (<see cref="SceneBatcher.FollowEye"/>).</summary>
+internal delegate void EyeFollower(ReadOnlySpan<RenderInstance> instances, float alpha, Double3 eye);
 
 /// <summary>
 /// Turns a <see cref="RenderSnapshot"/> into GPU-ready arrays on the render thread: interpolates the camera, the
@@ -117,6 +129,15 @@ internal sealed class SceneBatcher(
     /// <summary>Hooks that edit the visible instances before batching. See <see cref="IInstanceProcessor"/>.</summary>
     public List<IInstanceProcessor> Processors { get; } = [];
 
+    /// <summary>
+    /// Moves the anchors of the anchored meshes before the placement, with the frame's instances, its interpolation and the
+    /// eye in the camera's home (#97): the renderer's <see cref="GeometryStore.FollowEye"/>. Null keeps every anchor.
+    /// </summary>
+    public EyeFollower? FollowEye { get; set; }
+
+    private static bool Double3IsFinite(Double3 v) =>
+        double.IsFinite(v.X) && double.IsFinite(v.Y) && double.IsFinite(v.Z);
+
     /// <param name="snapshot">The tick to draw.</param>
     /// <param name="alpha">Interpolation factor from the previous transforms (0) to the current ones (1).</param>
     /// <param name="highestStops">
@@ -163,6 +184,11 @@ internal sealed class SceneBatcher(
             renderSize: frame.RenderSize,
             outputSize: frame.OutputSize
         );
+
+        // Before the placement, which draws each anchored mesh from its anchor.
+        Double3 eyeInHome = EyeInHome(snapshot, scene.Camera);
+        if (Double3IsFinite(eyeInHome))
+            FollowEye?.Invoke(expansion.Instances, alpha, eyeInHome);
 
         // Before the placement, whose motion rows take the last frame's eye relative to this one.
         DrawnCamera camera = DrawnCameraOf(snapshot, scene.Camera);
@@ -385,7 +411,7 @@ internal sealed class SceneBatcher(
     /// Whether some view may draw the instance: it is visible or casts a shadow, and it has a volume. Every collector
     /// skips an instance without both.
     /// </summary>
-    private static bool MayDraw(in RenderInstance instance)
+    internal static bool MayDraw(in RenderInstance instance)
     {
         bool shown = (instance.Flags & (RenderFlags.Visible | RenderFlags.CastsShadow)) != 0;
         return shown && HasVolume(instance.Scale);
@@ -546,6 +572,7 @@ internal sealed class SceneBatcher(
         CollectLightHolders(snapshot);
         bool fitsMaps = scene.Ambient.TryGetValue(out MapAmbient _);
         var join = new MotionJoin(frame: frame, previousEye: scene.PreviousView.Eye);
+        Double3 eyeInHome = EyeInHome(snapshot, camera);
         for (int index = 0; index < instances.Length; index++)
         {
             ref readonly RenderInstance instance = ref instances[index];
@@ -553,7 +580,14 @@ internal sealed class SceneBatcher(
             int mesh = frameMeshes.MeshOf(index, instance);
             PlacementKey? key = join.Identify(instance);
             if (
-                Place(instance: instance, mesh: mesh, alpha: alpha, meshes: meshes, eye: camera.Offset)
+                Place(
+                    instance: instance,
+                    mesh: mesh,
+                    alpha: alpha,
+                    meshes: meshes,
+                    eye: camera.Offset,
+                    eyeInHome: eyeInHome
+                )
                 is not { } placement
             )
                 continue;
@@ -579,6 +613,10 @@ internal sealed class SceneBatcher(
                 scene.AddVisible() = placed with { Depth = Vector3.Dot(placement.Position, camera.Forward) };
         }
     }
+
+    /// <summary>The eye of <paramref name="camera"/> in the coordinates of the camera's home: the render origin plus the eye's offset.</summary>
+    internal static Double3 EyeInHome(RenderSnapshot snapshot, in CameraView camera) =>
+        snapshot.Home.Origin + (Double3)camera.Offset;
 
     /// <summary>
     /// The place of <paramref name="instance"/> in the camera's home at <paramref name="alpha"/>: its snapshot's place in
@@ -651,13 +689,14 @@ internal sealed class SceneBatcher(
         return join.Place(
             key: key,
             rows: GpuInstance.RowsOf(
-                position: placement.Position,
+                position: placement.AnchorPlace ?? placement.Position,
                 rotation: placement.Rotation,
                 scale: placement.Scale
             ),
             mesh: staticMesh,
             copy: copy,
-            firstVertex: (uint)scene.Meshes[placement.Mesh].VertexOffset
+            firstVertex: (uint)scene.Meshes[placement.Mesh].VertexOffset,
+            anchor: scene.Meshes[placement.Mesh].Anchor
         );
     }
 
@@ -675,7 +714,8 @@ internal sealed class SceneBatcher(
 
     /// <summary>
     /// Where an instance draws, relative to the interpolated <paramref name="eye"/>, at its interpolated scale, with its
-    /// bounding radius and its frame mesh <paramref name="mesh"/>. Null when it draws in no view: neither visible nor a caster, no mesh on the GPU (−1), no
+    /// bounding radius, its frame mesh <paramref name="mesh"/> and its rows' translation, for which an anchored mesh reads
+    /// the eye in the camera's home, <paramref name="eyeInHome"/>. Null when it draws in no view: neither visible nor a caster, no mesh on the GPU (−1), no
     /// volume, or a place that reaches past <see cref="ShaderInput.PositionLimit"/> or is not finite.
     /// </summary>
     private static Placement? Place(
@@ -683,26 +723,73 @@ internal sealed class SceneBatcher(
         int mesh,
         float alpha,
         ReadOnlySpan<MeshInfo> meshes,
-        Vector3 eye
+        Vector3 eye,
+        Double3 eyeInHome
     )
     {
         if (mesh < 0 || !MayDraw(instance))
             return null;
         Vector3 position = Vector3.Lerp(instance.PreviousPosition, instance.Position, alpha) - eye;
         Vector3 scale = InterpolatedScale(instance, alpha);
+        Quaternion rotation = Interpolate(instance.PreviousRotation, instance.Rotation, alpha);
         float radius = BoundingRadius(instance: instance, scale: scale, mesh: meshes[mesh]);
         // The mesh's extent bounds its scaled vertices, which must stay in range also when the bounding radius is set.
         // MathF.Max passes a NaN on.
         return ShaderInput.InPositionRange(position, MathF.Max(radius, MeshExtent(scale, meshes[mesh])))
             ? new Placement(
                 Position: position,
-                Rotation: Interpolate(instance.PreviousRotation, instance.Rotation, alpha),
+                Rotation: rotation,
                 Scale: scale,
                 Radius: radius,
-                Mesh: mesh
+                Mesh: mesh,
+                AnchorPlace: meshes[mesh].Anchor is { } anchor
+                    ? AnchorPlace(
+                        instance: instance,
+                        alpha: alpha,
+                        rotation: rotation,
+                        scale: scale,
+                        anchor: anchor,
+                        eyeInHome: eyeInHome
+                    )
+                    : null
             )
             : null;
     }
+
+    /// <summary>
+    /// The place of the anchor of an anchored mesh relative to the eye at <paramref name="eyeInHome"/>, in doubles before
+    /// the cast (#97): the instance's place in the camera's home at <paramref name="alpha"/>, less the eye, plus the
+    /// anchor turned and scaled by the rows of <paramref name="rotation"/> and <paramref name="scale"/> that the GPU reads.
+    /// So a vertex less the anchor, through those rows, lands where the vertex lands through the instance's place.
+    /// </summary>
+    internal static Vector3 AnchorPlace(
+        in RenderInstance instance,
+        float alpha,
+        Quaternion rotation,
+        Vector3 scale,
+        Double3 anchor,
+        Double3 eyeInHome
+    )
+    {
+        (Vector4 row0, Vector4 row1, Vector4 row2) = GpuInstance.RowsOf(
+            position: Vector3.Zero,
+            rotation: rotation,
+            scale: scale
+        );
+        Double3 place =
+            PositionInHomeOf(instance: instance, alpha: alpha)
+            - eyeInHome
+            + Turned(row0: row0, row1: row1, row2: row2, v: anchor);
+        return place.ToVector3();
+    }
+
+    /// <summary>The 3 × 3 part of the rows (<paramref name="row0"/>, <paramref name="row1"/>, <paramref name="row2"/>) times <paramref name="v"/>, in doubles.</summary>
+    internal static Double3 Turned(Vector4 row0, Vector4 row1, Vector4 row2, Double3 v) =>
+        new(
+            (double)row0.X * v.X + (double)row0.Y * v.Y + (double)row0.Z * v.Z,
+            (double)row1.X * v.X + (double)row1.Y * v.Y + (double)row1.Z * v.Z,
+            (double)row2.X * v.X + (double)row2.Y * v.Y + (double)row2.Z * v.Z
+        );
 
     /// <summary>
     /// The prepared instance of <paramref name="instance"/> at <paramref name="placement"/>, with no depth, which depends on
@@ -720,6 +807,7 @@ internal sealed class SceneBatcher(
         return new()
         {
             Position = placement.Position,
+            AnchorPlace = placement.AnchorPlace,
             Rotation = placement.Rotation,
             Scale = placement.Scale,
             Radius = placement.Radius,
@@ -1146,7 +1234,8 @@ internal sealed class SceneBatcher(
             holdsLight: instance.HoldsLight,
             placedIndex: instance.PlacedIndex,
             hemisphere: instance.Hemisphere,
-            forwardLight: forwardLight
+            forwardLight: forwardLight,
+            translation: instance.Translation
         );
         if (instance.Mesh == currentMesh)
         {
@@ -2005,14 +2094,15 @@ internal sealed class SceneBatcher(
 
     /// <summary>
     /// Where an instance draws relative to the eye, at which rotation and scale, its bounding radius, and the index of its
-    /// mesh on the GPU.
+    /// mesh on the GPU, and the place of its mesh's anchor (<see cref="PreparedInstance.AnchorPlace"/>).
     /// </summary>
     private readonly record struct Placement(
         Vector3 Position,
         Quaternion Rotation,
         Vector3 Scale,
         float Radius,
-        int Mesh
+        int Mesh,
+        Vector3? AnchorPlace
     );
 
     /// <summary>Orders by key, then by visible index, so equal keys keep a deterministic order.</summary>

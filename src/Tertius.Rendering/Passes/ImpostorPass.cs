@@ -124,7 +124,8 @@ internal sealed unsafe class ImpostorPass : RenderPass, IRangeDrawer
                     holdsLight: false,
                     // A capture reads no motion row (mesh_nomotion.vert).
                     placedIndex: 0,
-                    hemisphere: capture.Hemisphere
+                    hemisphere: capture.Hemisphere,
+                    translation: capture.Translation
                 )
             );
             int command = scene.AppendCommand(

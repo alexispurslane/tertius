@@ -202,6 +202,10 @@ internal struct GpuInstance
     /// reads no motion row passes 0. Required, so that no G-buffer draw gives all its instances one place by omission.
     /// </param>
     /// <param name="forwardLight">The slot of the instance's own light, or <see cref="NoForwardLight"/>.</param>
+    /// <param name="translation">
+    /// The translation of the rows, <see cref="PreparedInstance.Translation"/>, or null for <paramref name="position"/>,
+    /// from which the hemisphere's center is.
+    /// </param>
     public static GpuInstance From(
         Vector3 position,
         Quaternion rotation,
@@ -211,10 +215,15 @@ internal struct GpuInstance
         bool holdsLight,
         int placedIndex,
         HemisphereUp hemisphere = default,
-        uint forwardLight = NoForwardLight
+        uint forwardLight = NoForwardLight,
+        Vector3? translation = null
     )
     {
-        (Vector4 row0, Vector4 row1, Vector4 row2) = RowsOf(position: position, rotation: rotation, scale: scale);
+        (Vector4 row0, Vector4 row1, Vector4 row2) = RowsOf(
+            position: translation ?? position,
+            rotation: rotation,
+            scale: scale
+        );
         return new()
         {
             ModelRow0 = row0,

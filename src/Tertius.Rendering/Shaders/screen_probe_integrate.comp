@@ -26,8 +26,8 @@
 // of the cells' weights above the plane (shareAbove in screen_probe.glsl), and the harmonics' light around the
 // dominant direction divides by the share of its cosine lobe above the plane, (1 + cos θ) / 2, with θ the angle
 // between that direction and the normal. A probe on another plane counts by its own shares instead (THE KNOWN SHARE
-// in screen_probe.glsl, addProbe). The diffuse light divides by the same shares over those of the pixel's own plane, so
-// a probe on that plane counts as before. Without the division, a white metal floor of roughness 0.25 under a uniform
+// in screen_probe.glsl, addProbe). The diffuse light divides by the same shares over the share that the pixel's own
+// body leaves open (THE OWN BODY). Without the division, a white metal floor of roughness 0.25 under a uniform
 // sky reflected 0.75 of the sky's light near the horizon (UniformSkyReflectionTests), where the dominant direction
 // grazes the floor and half of its cells lie below.
 // Before #292 the cells held the surface's own light below the plane. On a non-metal that light is not dark, and the
@@ -260,6 +260,21 @@ vec3 probesKept(ivec2 pixel)
     return mix(mix(k00, k10, f.x), mix(k01, k11, f.x), f.y);
 }
 
+// THE OWN BODY (#366). The share of the pixel's diffuse lobe that its own body leaves open, by the rule of the direct
+// light (takesLight in lighting.glsl): a surface takes light only from the side that it faces, so its body hides the share
+// of the lobe below its plane, and a fiber takes light from every side of its card, so its body hides nothing. The
+// diffuse light divides the probes' known share by it. A probe on the pixel's plane knows only the share above that plane
+// (THE SURFACE BELOW in screen_probe_trace.comp), so a surface's light counts as the probe found it, and a fiber's takes
+// the directions below its card to hold the light that the probe knows. Before #366 the division took the share above
+// the plane for a fiber too: under an even sky a hair card turned 40° about its strand read 0.886 of the facing card's
+// light, and turned 69° 0.715, about the shares of their fiber normals' lobes above the cards. The probes' weights
+// still compare each probe with one on the pixel's plane (KnownSharePower), so that a probe of another surface behind a
+// card seen edge-on does not outweigh the card's own probes.
+float ownOpenShare(ShadingInput s)
+{
+    return s.model == ShadingHair ? 1.0 : lobeShare(s.normal, s.geometricNormal);
+}
+
 void addProbe(inout Gathered g, uint n, ProbeRecord q, float weight, ShadingInput s, vec3 dominant, uint cells[9],
     float cellWeights[9], float above, float diffuseOwn)
 {
@@ -391,8 +406,9 @@ void main()
         changes = marked * changesOf(best, diffuseMarks, reflectionMarks);
         markTotal = 1.0;
     }
-    // THE KNOWN SHARE and THE HORIZON. On the pixel's own plane, the diffuse light's known share is diffuseOwn.
-    vec3 known = max(g.known * vec3(1.0 / max(diffuseOwn, LeastShareAbove), 1.0, 1.0), LeastShareAbove * g.total);
+    // THE KNOWN SHARE, THE OWN BODY and THE HORIZON. The diffuse light's known share counts over the share of the lobe
+    // that the pixel's own body leaves open.
+    vec3 known = max(g.known * vec3(1.0 / max(ownOpenShare(s), LeastShareAbove), 1.0, 1.0), LeastShareAbove * g.total);
     vec3 irradiance = harmonicIrradiance(g.c, s.normal) / known.x;
     // THE CORE'S CORRECTION.
     vec3 reflection = mix(g.reflection / known.y, harmonicIrradiance(g.c, dominant) / known.z, harmonicsShare);

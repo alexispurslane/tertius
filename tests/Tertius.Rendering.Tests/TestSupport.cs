@@ -91,7 +91,8 @@ internal static class Gpu
         bool contactOcclusion = false,
         int contactOcclusionSlices = RendererOptions.DefaultContactOcclusionSlices,
         bool screenProbes = false,
-        uint noiseSeed = 0
+        uint noiseSeed = 0,
+        long uploadBudget = RendererOptions.DefaultUploadBudget
     ) =>
         CreateHeadless(
             new()
@@ -121,6 +122,7 @@ internal static class Gpu
                 ContactOcclusionSlices = contactOcclusionSlices,
                 ScreenProbes = screenProbes,
                 NoiseSeed = noiseSeed,
+                UploadBudget = uploadBudget,
             }
         );
 

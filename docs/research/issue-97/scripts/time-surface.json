@@ -1,0 +1,10 @@
+{
+  "scene": "demo-surface",
+  "window": { "width": 1920, "height": 1080 },
+  "steps": [
+    { "do": "run", "ticks": 30 },
+    { "do": "camera", "entity": "apron-camera" },
+    { "do": "run", "ticks": 136 },
+    { "do": "film", "name": "apron", "frames": 120, "every": 1 }
+  ]
+}
