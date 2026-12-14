@@ -710,7 +710,10 @@ public sealed class PlanetGroundPlaceTests
         planet.LevelBuilds.Should().Be(1, "the ray scene builds the ground's level once");
         planet
             .LevelUpdates.Should()
-            .Be(later, $"each rebase after the first frame updates the level (rebases in frames {string.Join(", ", planet.RebaseFrames)})");
+            .Be(
+                later,
+                $"each rebase after the first frame updates the level (rebases in frames {string.Join(", ", planet.RebaseFrames)})"
+            );
     }
 
     /// <summary>
@@ -755,10 +758,14 @@ public sealed class PlanetGroundPlaceTests
         Double3 GroundUnder(Double3 move)
         {
             Double3 eye = EyeAt(site, move);
-            return eye - up * (MeetsGround(globe, eye, -up) ?? throw new InvalidOperationException("No ground under the eye."));
+            return eye
+                - up
+                    * (MeetsGround(globe, eye, -up) ?? throw new InvalidOperationException("No ground under the eye."));
         }
         Double3 middle = GroundUnder(Double3.Zero);
-        var normal = Double3.Cross(GroundUnder(Double3.UnitZ * 100) - middle, GroundUnder(Double3.UnitX * 100) - middle).Normalized();
+        Double3 normal = Double3
+            .Cross(GroundUnder(Double3.UnitZ * 100) - middle, GroundUnder(Double3.UnitX * 100) - middle)
+            .Normalized();
         if (Double3.Dot(normal, up) < 0)
             normal = -normal;
         Double3 ahead = FlightAhead(site);

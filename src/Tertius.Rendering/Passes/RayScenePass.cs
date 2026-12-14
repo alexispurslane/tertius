@@ -409,9 +409,10 @@ internal sealed unsafe class RayScenePass : RenderPass
                 SType = StructureType.AccelerationStructureBuildGeometryInfoKhr,
                 Type = AccelerationStructureTypeKHR.BottomLevelKhr,
                 Flags = FlagsOf(kind, info),
-                Mode = kind == BuildKind.Update
-                    ? BuildAccelerationStructureModeKHR.UpdateKhr
-                    : BuildAccelerationStructureModeKHR.BuildKhr,
+                Mode =
+                    kind == BuildKind.Update
+                        ? BuildAccelerationStructureModeKHR.UpdateKhr
+                        : BuildAccelerationStructureModeKHR.BuildKhr,
                 GeometryCount = 1,
             };
             uint primitives = info.IndexCount / 3;
@@ -422,7 +423,11 @@ internal sealed unsafe class RayScenePass : RenderPass
             {
                 BuildKind.NewStatic => NewStaticLevel(mesh: mesh, info: info, size: sizes.AccelerationStructureSize),
                 BuildKind.Update => UpdatedLevel(mesh: mesh, info: info),
-                BuildKind.Deformed => slot.DeformedLevel(this, i - newStatics - updates, sizes.AccelerationStructureSize),
+                BuildKind.Deformed => slot.DeformedLevel(
+                    this,
+                    i - newStatics - updates,
+                    sizes.AccelerationStructureSize
+                ),
             };
         }
 
