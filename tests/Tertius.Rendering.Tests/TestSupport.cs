@@ -75,7 +75,8 @@ internal static class Gpu
         bool stepTimestamps = false,
         bool contactOcclusion = false,
         int contactOcclusionSlices = RendererOptions.DefaultContactOcclusionSlices,
-        bool screenProbes = false
+        bool screenProbes = false,
+        uint noiseSeed = 0
     ) =>
         CreateHeadless(
             new()
@@ -104,6 +105,7 @@ internal static class Gpu
                 ContactOcclusion = contactOcclusion,
                 ContactOcclusionSlices = contactOcclusionSlices,
                 ScreenProbes = screenProbes,
+                NoiseSeed = noiseSeed,
             }
         );
 

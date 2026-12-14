@@ -371,8 +371,8 @@ public sealed class ContactOcclusionRenderTests
     public void ATiltedFlatFloorSeenAtAGrazingAngleKeepsAllItsDiffuseIndirectLight(int slices)
     {
         // A floor turned by 2° about an axis off the world's axes, so that its normal is no axis and its 16-bit normals
-        // round. The tangent cut keeps it open, as it keeps the level floor; no test yet needs the plane tolerance
-        // (issue #81).
+        // round. The tangent cut keeps it open, as it keeps the level floor. It needs no plane tolerance: the faceted
+        // sphere does (AFacetedSphereWithSmoothNormalsBlocksLittleOfItsOwnLight, issue #81).
         var tilt = Quaternion.CreateFromAxisAngle(Vector3.Normalize(new(1, 0.2f, 0.7f)), 2 * MathF.PI / 180);
         Quaternion camera = Gpu.PitchDown(5 * MathF.PI / 180);
         float[] main = RenderGrazingFloor(contactOcclusion: false, camera: camera, tilt: tilt);
@@ -398,6 +398,75 @@ public sealed class ContactOcclusionRenderTests
                 0.99f,
                 "each neighbor's slab is cut by its own tangent plane, so a flat floor blocks none of its own light"
             );
+    }
+
+    /// <summary>
+    /// A sphere of 12 segments and 6 rings with smooth normals: each facet is flat, but its normals lean toward its
+    /// corners, so the facet rises above the tangent plane of a point near a corner. The plane tolerance of
+    /// contact_occlusion.comp counts that rise as the plane (issue #81). Without it, 66 % of the sphere's pixels kept
+    /// less than 0.99 of their light, in a lattice of the facets. The sphere at 6 m is the one at 1.5 m scaled by 4, and
+    /// the tolerance scales with the view depth as the facets do.
+    /// </summary>
+    [Theory]
+    [InlineData(1.5f)]
+    [InlineData(6f)]
+    public void AFacetedSphereWithSmoothNormalsBlocksLittleOfItsOwnLight(float distance)
+    {
+        const int width = 2 * Width,
+            height = 2 * Height;
+        VulkanRenderer renderer = Gpu.Headless(
+            width: width,
+            height: height,
+            exposure: new FixedExposure(0),
+            screenTrace: ScreenTrace.Default,
+            contactOcclusion: true
+        );
+        try
+        {
+            MeshId sphere = renderer.CreateMesh(Primitives.Sphere(radius: 0.5f, segments: 12, rings: 6));
+            MaterialId white = renderer.CreateMaterial(White);
+            RenderSnapshot scene = Lit(SceneLight.Ambient, Quaternion.Identity);
+            // A radius of a third of the distance: the sphere fills about half the view's height.
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: sphere,
+                    material: white,
+                    position: new(0, 0, -distance),
+                    scale: new(2 * distance / 3),
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 1
+                )
+            );
+            renderer.Render(scene, 1f);
+            float[] share = renderer.ReadOpenShare() ?? throw new InvalidOperationException("The pass is on.");
+
+            // A pixel of the sphere has a history; a sky pixel has none.
+            int spherePixels = 0,
+                darkened = 0;
+            for (int i = 0; i < width * height; i++)
+            {
+                if (share[2 * i + 1] <= 0)
+                    continue;
+                spherePixels++;
+                if (share[2 * i] < 0.99f)
+                    darkened++;
+            }
+
+            TestReport.Write(
+                $"faceted sphere at {distance} m: {darkened} of {spherePixels} pixels with an open share below 0.99"
+            );
+            spherePixels.Should().BeGreaterThan(width * height / 8, "the sphere fills about half the view's height");
+            darkened
+                .Should()
+                .BeLessThan(
+                    spherePixels / 3,
+                    "a facet that rises above a point's tangent plane by less than the tolerance counts as that plane"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
     }
 
     [Fact]

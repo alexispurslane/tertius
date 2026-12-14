@@ -203,9 +203,10 @@ public sealed class WheelCodaTests(CodaRun run) : IClassFixture<CodaRun>
     }
 
     /// <summary>
-    /// The person walks into the stack and through its middle. The top box falls to the floor, and the middle box of the
-    /// floor's row and both boxes on it are pushed or knocked away. The side boxes of the floor's row stand clear of the
-    /// person's way. By the time the person takes the first box to throw, every box of the stack has settled.
+    /// The person walks into the stack and through its middle. The top box falls to the floor, and both boxes on the
+    /// middle box of the floor's row are knocked more than 0.3 m away. The person pushes the middle box more than 0.1 m and
+    /// then climbs over it: 0.17 m to 0.33 m on aleph. The side boxes of the floor's row stand clear of the person's way.
+    /// By the time the person takes the first box to throw, every box of the stack has settled.
     /// </summary>
     [Fact]
     public void ThePersonKnocksTheStackOverAndItsBoxesSettle()
@@ -217,9 +218,32 @@ public sealed class WheelCodaTests(CodaRun run) : IClassFixture<CodaRun>
             Double3
                 .Distance(taking.Stack[moved].Place, run.Start.Stack[moved].Place)
                 .Should()
-                .BeGreaterThan(0.3, $"stack-{moved} is knocked away");
+                .BeGreaterThan(moved == 1 ? 0.1 : 0.3, $"stack-{moved} is knocked away");
         taking.Stack.Max(box => box.Speed).Should().BeLessThan(0.05, "the boxes have settled");
         taking.Stack.Should().OnlyContain(box => Math.Abs(box.Place.Y) < 9.4, "the boxes stay inside the side walls");
+    }
+
+    /// <summary>
+    /// The walk to the stand pushes no box of the fallen stack ahead of it (issue #139): when the person takes the first box
+    /// to throw, every box of the stack lies more than 1 m from the stand along the floor. A box behind the stand stops the
+    /// person, whom a throw's recoil pushes back, and turns it off the lane before the next throw.
+    /// </summary>
+    [Fact]
+    public void NoBoxOfTheStackLiesAtTheStandWhenThePersonTakesTheFirstBox()
+    {
+        CodaSample taking = First(s => s.Play.Value is Taking);
+        for (int i = 0; i < taking.Stack.Length; i++)
+        {
+            Double3 place = taking.Stack[i].Place;
+            double along = Floor.Spinward(WheelCoda.Stand, place),
+                across = place.Y - WheelCoda.Stand.Y;
+            Math.Sqrt(along * along + across * across)
+                .Should()
+                .BeGreaterThan(
+                    1,
+                    $"stack-{i} lies away from the stand, at {along:F2} m spinward and {across:F2} m across"
+                );
+        }
     }
 
     [Fact]

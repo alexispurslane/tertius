@@ -276,6 +276,16 @@ class Bench:
         path.write_text(text)
         return path
 
+    def write_claim(self, name: str, text: str) -> Path:
+        """Writes the claim file of the run with the ticket `name` next to the lock, with the text `text`."""
+        path = self.folder / f"{self.lock.name}.take.{name}"
+        path.write_text(text)
+        return path
+
+    def claims(self) -> list[str]:
+        """The names of the claim files next to the lock."""
+        return sorted(p.name for p in self.folder.iterdir() if p.name.startswith(f"{self.lock.name}.take."))
+
     def leftovers(self) -> list[str]:
         """The lock and every renamed copy of it that is still in the folder."""
         return sorted(p.name for p in self.folder.iterdir() if p.name.startswith("lock"))
@@ -629,11 +639,11 @@ class TheStaleLock(unittest.TestCase):
         bench = Bench(self)
         bench.write_record("\u00b2", NEVER_STARTED)
         env = bench.counting_ps()
-        attempts = bench.folder / "take-attempts"
-        bench.shim("mkdir", f'if [ "$1" = {shlex.quote(str(bench.lock))} ]; then '
-                   f'echo take >> {shlex.quote(str(attempts))}; fi; exec "$real" "$@"')
+        # The waiter sleeps 0.1 s after each look at the lock.
+        polls = bench.folder / "polls"
+        bench.shim("sleep", f'if [ "$1" = 0.1 ]; then echo poll >> {shlex.quote(str(polls))}; fi; exec "$real" "$@"')
         waiter = bench.start("waiter", env=env)
-        self.assertTrue(wait_for(lambda: attempts.exists() and len(attempts.read_text().splitlines()) >= 2))
+        self.assertTrue(wait_for(lambda: polls.exists() and len(polls.read_text().splitlines()) >= 2))
         self.assertFalse(waiter.holds())
         self.assertEqual(bench.ps_calls_about("\u00b2"), 0)
 
@@ -668,7 +678,7 @@ class TheStaleLock(unittest.TestCase):
         waiter.wait_until_it_holds()
         self.assertEqual(waiter.finish(), 0)
 
-    def test_a_lock_without_a_record_is_never_cleared(self):
+    def test_a_lock_without_a_record_or_a_claim_is_never_cleared(self):
         bench = Bench(self)
         bench.lock.mkdir()
         waiter = bench.start("waiter")
@@ -692,6 +702,121 @@ class TheStaleLock(unittest.TestCase):
         self.assertEqual(kinds, ["start", "end", "start", "end"])
         for log in logs:
             self.assertNotIn(NOT_ITS_OWN, log.read_text())
+        self.assertEqual(bench.leftovers(), [])
+
+
+def hold_inside_the_take(bench: Bench, shared: bool, seconds: int = 60) -> tuple[Run, int]:
+    """Starts a run and holds it between the mkdir of the lock and its record for `seconds`: in the rename of its
+    record, or in the mkdir of the folder shared. Returns the run and the pid of the shim that holds it."""
+    pidfile = bench.folder / "shim.pid"
+    hold = f'echo $$ > {shlex.quote(str(pidfile))}; sleep {seconds}'
+    if shared:
+        env = bench.shim("mkdir", f'if [ "$1" = {shlex.quote(str(bench.lock / "shared"))} ]; then {hold}; fi; '
+                                  'exec "$real" "$@"')
+    else:
+        env = bench.shim("mv", f'case "$2" in */holder) {hold};; esac; exec "$real" "$@"')
+    run = bench.start("taker", env=env, shared=shared)
+    if not wait_for(lambda: (read_if_present(pidfile) or "").endswith("\n")):
+        raise AssertionError("the taker did not reach the step between its mkdir and its record")
+    if bench.record() or (bench.lock / "shared").exists():
+        raise AssertionError("the taker's lock already holds a record")
+    return run, int(pidfile.read_text())
+
+
+class TheUnfinishedTake(unittest.TestCase):
+    """A run that dies between the mkdir of the lock and its record leaves a lock without a record. So the oldest waiter
+    writes its claim next to the lock when it finds no lock, before its mkdir: the file <lock>.take.<ticket> with its
+    record. It removes the claim once its record is in the lock, when it finds a lock, or when it is no longer the
+    oldest waiter. The oldest waiter clears a lock without a record when another run's claim is there and every other
+    run's claim names a run that is gone (issue #127). A lock without a record and without such a claim stays,
+    because the helper of 93e46dd7f holds such a lock."""
+
+    def test_the_next_run_takes_a_lock_whose_taker_died_before_its_record(self):
+        # The exclusive taker leaves the lock with holder.new, the shared taker leaves the lock empty.
+        for dead_shared in (False, True):
+            for next_shared in (False, True):
+                with self.subTest(dead_shared=dead_shared, next_shared=next_shared):
+                    bench = Bench(self)
+                    taker, shim = hold_inside_the_take(bench, dead_shared)
+                    # SIGKILL, as a power fault: the helper first, so that it cannot end its take.
+                    taker.process.kill()
+                    taker.process.wait()
+                    os.kill(shim, signal.SIGKILL)
+                    self.assertTrue(bench.lock.is_dir())
+                    following = bench.start("next", shared=next_shared)
+                    following.wait_until_it_holds()
+                    self.assertEqual(bench.claims(), [])
+                    self.assertEqual(following.finish(), 0)
+                    self.assertEqual(bench.leftovers(), [])
+
+    def test_the_next_run_takes_a_lock_whose_taker_is_gone_by_its_start_and_leaves_no_claim(self):
+        # The claim names a live process that started at another time: its pid was reused. ps judges it once a second.
+        bench = Bench(self)
+        reused = bench.sleeper()
+        bench.lock.mkdir()
+        bench.write_claim(f"0000000000000000-{reused.pid}",
+                          f"pid={reused.pid}\nstart={NEVER_STARTED}\ntoken=T\nlabel=a dead taker\n")
+        following = bench.start("next")
+        following.wait_until_it_holds()
+        self.assertEqual(bench.claims(), [])
+        self.assertEqual(following.finish(), 0)
+        self.assertEqual(bench.leftovers(), [])
+
+    def test_a_live_run_inside_its_take_keeps_the_lock(self):
+        # The waiter believes that it is the oldest, as when the taker's ticket appeared late (gpu-lock.sh,
+        # writer_gone). Only the taker's claim keeps the waiter from the lock.
+        for shared in (False, True):
+            with self.subTest(shared=shared):
+                bench = Bench(self)
+                taker, _ = hold_inside_the_take(bench, shared, seconds=3)
+                for ticket in bench.queue.iterdir():
+                    ticket.unlink()
+                waiter = bench.start("waiter")
+                self.assertTrue(wait_for(lambda: len(list(bench.queue.iterdir())) == 1))
+                time.sleep(SETTLE)
+                self.assertEqual(len(bench.claims()), 1)
+                self.assertFalse(waiter.holds())
+                taker.wait_until_it_holds()
+                self.assertFalse(waiter.holds())
+                self.assertEqual(taker.finish(), 0)
+                self.assertNotIn(NOT_ITS_OWN, taker.log_text())
+                waiter.wait_until_it_holds()
+                self.assertEqual(waiter.finish(), 0)
+                self.assertEqual(bench.leftovers(), [])
+
+    def test_a_dead_runs_claim_goes_when_a_waiter_finds_a_lock_with_a_record(self):
+        # A run that died before its mkdir leaves its claim. A later lock without a record is not that run's.
+        bench = Bench(self)
+        dead = bench.dead_pid()
+        bench.write_claim(f"0000000000000000-{dead}", f"pid={dead}\nstart={NEVER_STARTED}\ntoken=T\nlabel=dead\n")
+        holder = bench.sleeper()
+        bench.write_record(holder.pid, start_time(holder.pid))
+        waiter = bench.start("waiter")
+        self.assertTrue(wait_for(lambda: bench.claims() == []))
+        self.assertFalse(waiter.holds())
+        holder.kill()
+        holder.wait()
+        waiter.wait_until_it_holds()
+        self.assertEqual(waiter.finish(), 0)
+        self.assertEqual(bench.leftovers(), [])
+
+    def test_a_waiter_that_dies_while_the_old_helper_holds_the_gpu_leaves_its_lock(self):
+        # The helper of 93e46dd7f holds an empty lock and no ticket. A claim of the dead waiter would make the next
+        # waiter clear that live lock.
+        bench = Bench(self)
+        old = bench.start("old", helper=bench.old_helper())
+        old.wait_until_it_holds()
+        first = bench.start("first")
+        self.assertTrue(wait_for(lambda: len(list(bench.queue.iterdir())) == 1))
+        time.sleep(SETTLE)
+        first.process.kill()
+        first.process.wait()
+        second = bench.start("second")
+        time.sleep(SETTLE)
+        self.assertFalse(second.holds())
+        self.assertEqual(old.finish(), 0)
+        second.wait_until_it_holds()
+        self.assertEqual(second.finish(), 0)
         self.assertEqual(bench.leftovers(), [])
 
 
@@ -1336,6 +1461,23 @@ lock.release()
 print("took")
 """
 
+# A Stryker lock that takes the lock at argv[2] and stops in the rename of its record: it makes the file argv[3] there
+# and sleeps, so that a test can kill it between its mkdir and its record.
+PYTHON_STUCK_TAKE = """
+import importlib.util, os, sys, time
+spec = importlib.util.spec_from_file_location("run", sys.argv[1])
+run = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(run)
+rename = os.rename
+def stuck(source, target, *args, **kwargs):
+    if str(target).endswith("/holder"):
+        open(sys.argv[3], "w").close()
+        time.sleep(60)
+    return rename(source, target, *args, **kwargs)
+os.rename = stuck
+run.Lock(sys.argv[2], poll=0.01, say=lambda _: None).acquire()
+"""
+
 HELD, GONE = "held", "gone"
 
 
@@ -1382,19 +1524,23 @@ class TheSharedRecord(unittest.TestCase):
             return "".join(line for line in text.splitlines(keepends=True) if not line.startswith("start="))
         return text
 
-    def lock_with(self, bench: Bench, text: str | bytes | None):
+    def lock_with(self, bench: Bench, text: str | bytes | None, claims: list[tuple[str, str]]):
         bench.lock.mkdir()
         if text is not None:
             (bench.lock / "holder").write_bytes(text if isinstance(text, bytes) else text.encode())
+        for name, claim in claims:
+            bench.write_claim(name, claim)
 
-    def verdicts(self, text: str | bytes | None, expected: str) -> dict[str, str]:
+    def verdicts(self, text: str | bytes | None, expected: str,
+                 claims: list[tuple[str, str]] = ()) -> dict[str, str]:
         """How the GPU helper and the Stryker lock judge a lock that holds the record `text`, each on a copy of its
-        own: GONE when the GPU helper takes it or the Stryker lock stops with the command that removes it, HELD when
-        each waits. For an `expected` GONE, both get up to 10 s, so that a slow start on a loaded machine still counts.
-        For an expected HELD, both get SETTLE, the time in which a wrong GONE shows."""
+        own, with the claim files `claims` (ticket name, text) next to it: GONE when the GPU helper takes it or the
+        Stryker lock stops with the command that removes it, HELD when each waits. For an `expected` GONE, both get up
+        to 10 s, so that a slow start on a loaded machine still counts. For an expected HELD, both get SETTLE, the time
+        in which a wrong GONE shows."""
         gpu, stryker = Bench(self), Bench(self)
-        self.lock_with(gpu, text)
-        self.lock_with(stryker, text)
+        self.lock_with(gpu, text, list(claims))
+        self.lock_with(stryker, text, list(claims))
         python = stryker.popen([sys.executable, "-I", "-c", PYTHON_LOCK, str(STRYKER_RUN), str(stryker.lock)],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         waiter = gpu.start("judge")
@@ -1426,6 +1572,59 @@ class TheSharedRecord(unittest.TestCase):
                 with self.subTest(writer=writer, case=case):
                     self.assertEqual(self.verdicts(self.written_by(writer, case), expected),
                                      {"bash": expected, "python": expected})
+
+    def test_both_locks_judge_a_lock_without_a_record_by_the_claims_next_to_it(self):
+        dead = subprocess.Popen(["true"])
+        dead.wait()
+        live, start = self.reused.pid, start_time(self.reused.pid)
+
+        def claim(pid, start_text):
+            return f"0000000000000000-{pid}", f"pid={pid}\nstart={start_text}\ntoken=T\nlabel=a taker\n"
+
+        cases = {
+            "the claim of a taker that is gone": ([claim(dead.pid, NEVER_STARTED)], GONE),
+            "the claim of a taker that is gone by its start": ([claim(live, NEVER_STARTED)], GONE),
+            "the claim of a live taker": ([claim(live, start)], HELD),
+            "an empty claim named by a dead pid": ([(f"0000000000000000-{dead.pid}", "")], GONE),
+            "an empty claim named by a live pid": ([(f"0000000000000000-{live}", "")], HELD),
+            "a claim named without a pid": ([("0000000000000000-x", "")], HELD),
+            # A claim without its token is judged by the pid in its name and the start in the file.
+            "a partial claim with another start, named by a live pid":
+                ([(f"0000000000000000-{live}", f"pid={live}\nstart={NEVER_STARTED}\n")], GONE),
+            "a partial claim with the start of its live pid":
+                ([(f"0000000000000000-{live}", f"start={start}\n")], HELD),
+            "a dead taker's claim beside a live one": ([claim(dead.pid, NEVER_STARTED),
+                                                         (f"0000000000000001-{live}", claim(live, start)[1])], HELD),
+        }
+        for case, (claims, expected) in cases.items():
+            with self.subTest(case=case):
+                self.assertEqual(self.verdicts(None, expected, claims), {"bash": expected, "python": expected})
+
+    def claim_of_a_taker_that_died(self, writer: str) -> tuple[str, str]:
+        """The ticket name and the text of the claim that a holder of the lock `writer` ("bash" or "python") leaves when
+        it dies between its mkdir and its record."""
+        bench = Bench(self)
+        if writer == "bash":
+            taker, shim = hold_inside_the_take(bench, shared=False)
+            taker.process.kill()
+            taker.process.wait()
+            os.kill(shim, signal.SIGKILL)
+        else:
+            inside = bench.folder / "inside"
+            process = bench.popen([sys.executable, "-I", "-c", PYTHON_STUCK_TAKE, str(STRYKER_RUN), str(bench.lock),
+                                   str(inside)])
+            self.assertTrue(wait_for(inside.exists))
+            process.kill()
+            process.wait()
+        claims = bench.claims()
+        self.assertEqual(len(claims), 1)
+        return claims[0].removeprefix(f"{bench.lock.name}.take."), (bench.folder / claims[0]).read_text()
+
+    def test_each_lock_judges_the_claim_that_the_other_leaves_as_the_other_does(self):
+        for writer in ["bash", "python"]:
+            with self.subTest(writer=writer):
+                claim = self.claim_of_a_taker_that_died(writer)
+                self.assertEqual(self.verdicts(None, GONE, [claim]), {"bash": GONE, "python": GONE})
 
     def test_both_locks_judge_a_holder_that_kill_cannot_signal_by_its_start_time(self):
         # kill -0 of process 1, which another user runs, fails with "Operation not permitted".

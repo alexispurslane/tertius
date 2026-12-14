@@ -279,6 +279,19 @@ Each tree argument takes `<name>=<path>` or a bare `<path>` (whose basename beco
 
 While the runs execute, `ab_run.sh` logs GPU telemetry every 500 ms to `<out>/out/clocks.csv` from Linux AMD `amdgpu` sysfs (picking the AMD card with the largest VRAM among those with a shader clock sensor, or `AB_AMD_CARD`) or `nvidia-smi` when available. The first AMD sample is taken before the warm-up run, so a short run still has one. An `AB_AMD_CARD` without a clock sensor gives a warning, and the search picks the card. `ab_report.py` subtracts the headless `capture` readback pass from each run's median GPU frame span (ter-fw73), checks whether the two sides' runs are completely separated, and prints the passes that moved most. `tools/test_ab_timing.py` tests both scripts.
 
+A load on the CPU makes the GPU's frames slower. On aleph, `ab_run.sh` therefore writes `<out>/out/loads.csv` with the CPU threads and the 1-minute load average before and after each run, and the line of each run shows the two loads. `ab_report.py` marks a run with `*` when the higher of its two loads passes 2 per CPU thread. It compares the trees only on their runs under that bar, and the per-tree line gives the median of those runs. If the bar leaves fewer than 3 runs on a side, the report does not judge whether every run differs. If one side has no run under the bar, the report compares all runs and prints a warning. Then run the A/B again on a quieter machine. A folder from before this record has no `loads.csv`, so the report counts each of its runs as under the bar.
+
+#82 found the bar on 2026-12-13 with four sessions of 10 runs of `main` on the deck, each session a separate `ab_run.sh` process. The table gives the GPU frame span without the capture pass, in ms:
+
+| Session | Load averages at the start: 1, 5 and 15 minutes (32 threads) | Median of the runs | Runs |
+|---|---|---:|---|
+| 1 | 10, 17, 12 | 8.830 | 8.814 to 9.022 |
+| 2 | 4, 8, 11 | 8.857 | 8.804 to 9.004, and one run of 11.243 |
+| 3 | 43, 46, 37 | 8.864 | 8.822 to 9.190 |
+| 4 | 88, 116, 77 | 12.181 | 8.891 and 9.060, then 11.863 to 12.750 |
+
+The bar lies between the 1-minute loads at the start of sessions 3 and 4: 1.34 and 2.75 per CPU thread. In session 4 the GPU was busy for fewer of the clock samples, its power and its clocks fell, and the clock sampler itself fell behind its 0.1 s interval. So the demo's CPU work could not keep the GPU busy. The slower runs of sessions 1 to 3 have a high p95 and dips of the memory clock below 1258 MHz inside the run. The two modes of the Runpod workbench in #82 held for a whole process at equal clocks. None of the 30 runs at the lower loads showed such a mode.
+
 ## The remotes: GitHub and the knot mirror
 
 `https://github.com/alexispurslane/tertius` is the primary home of the repository, and it is public. The knot, `git@knot.xenolandscapes.com:did:plc:6mfsw4jthsacfcdbfmfetvin`, is a push mirror: it gets every push, but nothing reads from it. Alexis moved the primary from the knot to GitHub on 2026-11-12.
@@ -421,6 +434,10 @@ The required suite of the seven CPU-only .NET test projects runs in Checked on r
 
 For each of Core, Simulation and Physics with changed lines, the script writes `<out>/<module>/stryker-config.json` with `tools/stryker/config.py`. Then it runs Stryker on it with `tools/stryker/run.py`, one module after another. A module's test projects are its own and every other test project whose references reach it, also through `tests/Tertius.Testing`. The script never uses `tests/Tertius.Rendering.Tests` or `tests/Tertius.Host.Tests`, because their GPU tests are slow and depend on the load.
 
+A module's run has two stages (#115). The near stage runs Stryker with the module's own test project only, for example `tests/Tertius.Simulation.Tests` for Simulation, in `<out>/<module>`. The far stage runs only when the near stage leaves mutants Survived or NoCoverage in the spans. It runs Stryker in `<out>/<module>-far` with the other test projects, on the whole lines of those mutants. A carried mutant that a far test ran takes the far run's row, with the id `<module>-far-<id>`. Every other mutant keeps its near row, so a near survivor that no far test reaches stays a survivor. The timeout share and the load check judge the module's merged rows, and the Dubious check judges each stage. A module without a test project of its own has one stage with all its test projects. Stryker.NET 5.0.0 runs every covering test of every test project for each mutant, also after a kill. So in one stage, a mutant of code that every tick runs, which a Simulation test kills, still ran the Physics tests to their limit.
+
+The mutate patterns hold only the changed lines with code. A blank line or a line that starts with `//`, such as a doc comment, gives no pattern. So a module whose changed lines are all comments gets no Stryker run: no initial test run and no coverage capture. A line that starts with `*` or `/*` stays, because CSharpier starts a wrapped line with its operator, such as `* b;`.
+
 Before the runs, the script lists every other changed code file for the `tools/mutate.py` list, with its changed lines and the places of its removed lines. A code file is C#, a shader stage (`.vert`, `.frag`, `.comp`) or a shader include (`.glsl`, `.hlsl`) under `src/` or `analyzers/`. So the list holds Rendering, Host, Demo, the analyzers, and any new module that the official run does not name.
 
 The official settings are in `tools/stryker/config.py`:
@@ -430,7 +447,9 @@ The official settings are in `tools/stryker/config.py`:
 | `coverage-analysis` | `perTest` | Each mutant runs only the tests that reach it. `off` was slower, because every test is slow on the mutated assembly (t9-al5u, "Run time" below). |
 | `configuration` | `Checked` | The same build as `tools/mutate.py` and the pre-commit hook. |
 | `concurrency` | 1 | One test host at a time. At a higher concurrency, Stryker.NET 5.0.0 reports killed mutants as Survived (issue #3832, "Stryker.NET pitfalls"). |
-| xunit threads | 4 per run | `changed.py` sets `DOTNET_PROCESSOR_COUNT` to 4 / concurrency for Stryker and its test hosts. xunit's default runs one test class per processor at once, so the hosts together run at most 4 threads. |
+| xunit threads | a quarter of the CPU threads per run | `run.py` sets `DOTNET_PROCESSOR_COUNT` to (CPU threads // 4) / concurrency for Stryker and its test hosts, from `os.cpu_count()` at run time: 8 on aleph's 32 threads. xunit's default runs one test class per processor at once, so the hosts together run at most a quarter of the threads, and other agents keep the rest. |
+| `stopOnFail` | true | While Stryker runs, `run.py` writes `xunit.runner.json` with `stopOnFail` into each test project's Checked output folder, over the project's own settings, and restores the folder afterwards. A test host then ends a mutant's run at its first failing test. The tests that it cancels count as failed, so the killed-by list of a mutant can name tests that did not fail on their own. The settings come from the project folder, so a `stopOnFail` that a killed run left in the output folder is gone after the next run. |
+| stages | near, then far | See above. A mutant that a test of the module's own project kills never runs the other test projects. |
 | priority | nice 20 | `changed.py` starts Stryker at the lowest priority, and its test hosts inherit it. The builders and GPU captures of other agents go first. |
 | `timeout-ratio`, `additional-timeout` | 2, 300000 ms | A mutant's limit is 2 x its tests' initial time + 300 s. The per-test coverage capture uses 1.5 x a test's initial time + 300 s. |
 | `break-on-initial-test-failure` | true | A test that fails without a mutant stops the run. |
@@ -459,15 +478,15 @@ After each module's run, `run.py` builds its test projects again in Checked. Str
 
 `tools/stryker/run.py` is the only script that starts Stryker. It takes the machine-wide lock `/tmp/tertius-stryker.lock`, a folder, because two Stryker runs at once compete for the CPU and their tests time out. `changed.py` holds the lock over all its modules. The record in the folder, the release rule and the liveness rule are those of every machine lock ("The record of a machine lock"). The record's label is the run's folder. The lock works in this way:
 
-- `os.mkdir` makes the folder for one process only. Right after it, the run writes its record into the folder.
+- Before each `os.mkdir`, the run writes its claim next to the lock ("The claim of a take"). `os.mkdir` makes the folder for one process only. Right after it, the run writes its record into the folder and removes its claim.
 - A second run waits while another run holds the lock, and prints a message every 5 minutes.
 - The run removes the folder after its last module, also on a failure, an exception, Ctrl-C, SIGTERM or SIGHUP. It removes the folder only when the record holds its own token.
-- The run stops if the holder of the record is gone, or if the folder has had no complete record for 60 s. It prints the command that removes the lock. It never clears the lock itself ("The record of a machine lock" gives the reason).
+- The run stops if the holder of the record is gone, or if the folder has no complete record and its taker is gone ("The claim of a take"). A folder without a complete record and without a claim stops the run after 60 s. The run prints the command that removes the lock. It never clears the lock itself ("The record of a machine lock" gives the reason).
 - `run.py` refuses to start Stryker if this run does not hold the lock.
 
 A `run.py` from before ter-s4fg writes the file `owner` (pid, folder, local time) and no record. A current run judges such a lock by `kill -0` of that pid alone. The older `run.py` finds no `owner` file in a lock with a record, so after 60 s it stops and prints the command that removes the lock. If a lock holds a record, do not remove it while its holder runs: `pgrep -fl "stryker/(run|changed)\.py"` lists the runs.
 
-With `--head <commit>`, the script measures a merged range, for example the commits of a closed ticket from its base. The files of the range must be the same in the working tree as at `<commit>`, and the script refuses otherwise. `--concurrency` (1 to 4) and `--additional-timeout` are for a calibration only, and the script marks such a run as not official.
+With `--head <commit>`, the script measures a merged range, for example the commits of a closed ticket from its base. The files of the range must be the same in the working tree as at `<commit>`, and the script refuses otherwise. `--concurrency` (1 to a quarter of the CPU threads, `config.max_test_threads`, so a calibration at a higher concurrency needs at least 8 threads) and `--additional-timeout` are for a calibration only, and the script marks such a run as not official.
 
 #### Run time
 
@@ -484,6 +503,17 @@ The capture is not slow because it runs the tests one at a time. It is slow beca
 - Each mutant's run of the Simulation tests and of the Physics tests reached Stryker's limit, 314 s and 342 s. In those runs, Physics finished 361, 326 and 79 of its 1,492 tests. The initial run finished all of them in less than 33 s.
 - So each Simulation mutant took about 11 minutes, and the 10 mutants would take about 2 hours. Run1 with `perTest` took 64 minutes for the module.
 - The load and the explicit list of tests did not cause it. The initial run ran at the same nice value and a similar load, and it also sent Stryker's explicit list of tests.
+
+#115 measured the cost of a mutant of code that every tick runs, on the changed lines of pull request #110 (`changed.py '1cd803728^1' <out> --head 1cd803728 --modules Simulation`), on aleph on 2026-12-13. Before, the run had one stage with the tests of Core, Physics and Simulation, 4 xunit threads and no `stopOnFail`. After, it had the stages, 8 threads and `stopOnFail`:
+
+| Build-path mutant | Before | After |
+|---|---:|---:|
+| 3571, `TwoTicks.Write` | 488 s: Physics tests to their limit (326 s), then the Simulation tests (162 s) | 28 s |
+| 3572 | 632 s | 40 s |
+| 3573 | 554 s | 38 s |
+
+- Before, the coverage capture of 4,650 tests took 1,803 s. The issue's estimate for all 107 mutants was 8 to 13 hours. The run was stopped after these three mutants.
+- After, all 107 mutants were killed in the near stage, so the far stage did not run. Stryker took 5,072 s: 1,179 s of coverage capture of 2,053 tests and 3,860 s for the 107 mutants, a mean of 36 s each. During it, the 1-minute load of the machine had a mean of 47.8 and a maximum of 250.5 on 32 threads, and the test host ran at nice 19.
 
 Ticket t9-q4qe looks for a way to keep the mutants outside the spans out of the compiled assembly. That would shorten both the capture and the mutants.
 
@@ -544,6 +574,7 @@ These cost time on the vertical slice and on ter-hxca, so the scripts handle the
 - The progress bar shows only on a terminal. `run.py` passes the `-L` flag, which writes the log to `out/logs`, so that you can follow a run in the background.
 - The MTP runner captures per-test coverage one test at a time, in a test host that it reuses. Each test gets a limit of 1.5 x its initial time + `additional-timeout`, at least 30 s. A test whose class fixture does the work, such as `DeterminismTests`, has an initial time near 0, but it took 80 to 90 s alone under the capture. With the default `additional-timeout` of 10 s, Stryker marked such tests Dubious.
 - After such a timeout, Stryker 5.0.0 kills the test host and starts a new one. Then it waits 10 s for the coverage relay of the killed host on every later test of that runner, and it marks each of them Dubious. One slow test can make hundreds of Dubious tests, and every mutant then runs them all.
+- Stryker.NET 5.0.0 under the MTP runner has no bail: for each mutant it runs every covering test of every test project, also after a test failed. 5.2.0 has the same loop (`RunAllTestsAsync` over all assemblies). xunit's `stopOnFail` in `xunit.runner.json` ends a test host's run at its first failure, and the test executable reads that file also when Stryker starts it as `--server`: after #115 a Simulation run of a build-path mutant ended in 28 to 40 s, against 162 s before at half the threads. The test projects then have to stay apart by stage, because each host still runs to its end ("The official Stryker run", #115).
 - Stryker.NET 5.0.0 under the MTP runner reports killed mutants as Survived at a concurrency above 1 ([issue #3832](https://github.com/stryker-mutator/stryker-net/issues/3832), open on 2026-11-01). The count of kills changes from run to run on unchanged code, but Killed + Survived stays the same. The reporter measured kill rates of 70.59% at concurrency 1, 38.45% at 2 and 27.10% at 4, against 70.80% on 4.16.0. `coverage-analysis` off does not help. So the official run uses concurrency 1, and a survivor of a run at a higher concurrency proves nothing.
 - To raise the concurrency when a fixed release comes, run the official command once at concurrency 1 and at least twice at the higher concurrency, on the same spans. The fault is nondeterministic, so one equal run is not enough. Then compare the runs mutant by mutant:
 
@@ -820,7 +851,15 @@ A lock is stale when its record names a holder that is gone. The two locks treat
 - The GPU lock has a queue, in which the waiters take turns in the order in which they came. Exactly one waiter, the oldest live one, can clear a stale lock and take it. So the clear is safe, and the next timed run does not wait for a person. In a shared lock, the oldest waiter removes the record of each shared holder that is gone ("The shared mode").
 - The Stryker lock has no queue, and its runs take hours. On a stale lock, a run stops and prints the command that removes the lock. A person makes sure that no Stryker run goes on and then removes the lock.
 
-The same rules have two implementations, because the GPU helper must stay plain bash that runs outside the dev shell, and its waiter must not fork more often than before. A Python process for each check would break both. `TheSharedRecord` in `tools/test_gpu_lock.py` keeps the two in step. A record that one lock writes, the other lock judges as the writer does: alive, gone by pid, gone by start, an incomplete record, no record and a holder that `kill -0` cannot signal. The same test also gives both locks records at each edge of the format, such as a carriage return in the label, a last line without its newline, a NUL byte, a pid of other digits and a label that is not UTF-8.
+### The claim of a take
+
+A run that dies between its `mkdir` and its record, for example by `SIGKILL` or a power fault, leaves a lock without a record. The lock directory carries no name of its writer, so before issue #127 such a lock waited for a person. Now the run that may make the lock writes its claim first: the file `<lock>.take.<ticket>`, next to the lock, with the run's record. The ticket is the run's start time and its pid, `<time>-<pid>`, as in the GPU lock's queue. The run removes its claim when its record is in the lock. So a dead taker's claim stays beside its unfinished lock, and the liveness rule judges it as it judges a ticket: by its record, or by the pid in its name when the file has no complete record.
+
+A lock without a complete record is stale when another run's claim is next to it and every other run's claim names a run that is gone. The GPU lock's oldest waiter then clears it, and the Stryker lock stops with the command that removes it. A lock without a record and with a live claim is being taken. A lock without a record and without a claim stays as before: a helper from before this rule made it, or the GPU helper of `93e46dd7f` holds it. That older helper holds an empty lock for the whole run. So a rule by age, which clears a lock that has had no record for some time, would clear its live lock.
+
+A run that dies after it wrote its claim and before its `mkdir` leaves a claim that cannot name a later lock. So a run that finds a lock with a live record removes every claim of a run that is gone, and so does a run after its own take. The claim is there only while a `mkdir` can succeed. The GPU helper's oldest waiter writes its claim when it finds no lock, and only a run with its claim makes the lock. It removes its claim when it finds a lock. So a waiter killed while another run holds the lock leaves no claim, and the empty lock of the helper of `93e46dd7f` stays. A waiter for a held lock also does not try `mkdir`, so its wait forks no more often than before. The Stryker lock writes its claim before each `os.mkdir` and removes it when the `mkdir` fails.
+
+The same rules have two implementations, because the GPU helper must stay plain bash that runs outside the dev shell, and its waiter must not fork more often than before. A Python process for each check would break both. `TheSharedRecord` in `tools/test_gpu_lock.py` keeps the two in step. A record that one lock writes, the other lock judges as the writer does: alive, gone by pid, gone by start, an incomplete record, no record and a holder that `kill -0` cannot signal. Each lock also judges a lock without a record by the claims next to it as the other does, also the claim that the other leaves when it dies inside its take. The same test also gives both locks records at each edge of the format, such as a carriage return in the label, a last line without its newline, a NUL byte, a pid of other digits and a label that is not UTF-8.
 
 ## The GPU lock
 
@@ -842,7 +881,7 @@ The helper takes the lock with `mkdir`, and right after it writes the holder's r
 
 The helper follows the release rule of every machine lock when the command ends, when it fails and when INT, TERM or HUP ends the helper. If the lock vanished, or the record of another run is in it, the helper removes nothing. It then writes one line into its log, which starts with `gpu-lock: the lock was not this run's at its release` and ends with `Discard this run's timing.` Discard the timing of such a run, because another run could share the GPU with it. During the take and the release, INT, TERM and HUP only mark the run, and the run ends after that step. So no signal leaves an empty lock or a renamed lock behind.
 
-The stale rule: the oldest live waiter clears a stale lock and takes it. The liveness rule of every machine lock says when a holder is gone. A waiter asks `ps` at most once a second, because a fork every 0.1 s loads the CPU of the measured run. In the other seconds, a holder that `kill -0` finds counts as alive. A lock without a record is never stale: a run takes it at this moment, or the helper before ter-r88x took it.
+The stale rule: the oldest live waiter clears a stale lock and takes it. The liveness rule of every machine lock says when a holder is gone. A waiter asks `ps` at most once a second, because a fork every 0.1 s loads the CPU of the measured run. In the other seconds, a holder that `kill -0` finds counts as alive. A lock without a record is stale only when its taker's claim says that the taker is gone ("The claim of a take").
 
 The waiters take turns in the order in which they came. Each waiter writes a ticket into `/tmp/tertius-gpu-measure.queue`, a file named by its start time and its process id. The ticket holds the waiter's record, the same text that the lock gets when the waiter takes it. The liveness rule judges each ticket, so a ticket whose pid a later process reuses does not block the queue. A ticket without a complete record is judged by the pid in its name and by the start in the ticket, if the ticket has one. Such a ticket is the empty ticket of a helper before ter-s4fg, or the ticket of a waiter that died while it wrote it. A name without a pid in ASCII digits counts as alive. A waiter tries `mkdir`, or clears a stale lock, only while its ticket is the oldest ticket of a live waiter, every 0.1 s. Without the order, a loop of runs that tried every 0.1 s won nearly every release against a waiter that tried every 5 s. On 2026-11-03 that went on for more than 20 minutes. The order also makes the clear safe when two waiters see the same stale lock. Only the oldest waiter clears, and only the oldest waiter takes the lock that the clear freed.
 
@@ -850,7 +889,7 @@ The helper before ter-r88x, as in `93e46dd7f`, makes an empty lock and does not 
 
 Two cases need a person:
 
-- A holder ended by `SIGKILL` between its `mkdir` and its record. Its empty lock stays, and every run waits.
+- A holder of a helper from before issue #127 ended by `SIGKILL` between its `mkdir` and its record. Its lock without a record and without a claim stays, and every run waits.
 - An older helper is the oldest waiter on a stale lock. The stale lock stays, and every run waits.
 
 To unblock the waiters, do these steps:
@@ -914,7 +953,7 @@ Three environment variables give other values, for the tests. Their defaults are
 | `TERTIUS_GPU_QUEUE` | `/tmp/tertius-gpu-measure.queue` |
 | `TERTIUS_GPU_SHARED_CAP` | `3` |
 
-`tools/test_gpu_lock.py` tests the record, the release rule, the stale rule, the queue's tickets, the queue's race on a stale lock, the files without a complete record in the queue and in `shared`, the shared mode, the order across both modes, the exclusion with the helpers of `93e46dd7f` and `8fe7ac7cf` and the record that the helper shares with the Stryker lock. Scripts named `ps` or `mv` in front of `PATH` open the short windows of the take, the release and the clear, so that a test can send a signal or change the lock inside them. Each test uses a new folder under `/private/tmp`, and no test touches the real GPU lock, its queue or the real Stryker lock. Each run of the helper that the bench starts, and each process that a test starts through `Bench.popen`, runs in a process group of its own. At the end of the test, the bench kills each group and waits until no process of it runs, so that no shim or command writes into the folder while the cleanup removes it (issues #141 and #269). A test process that Ctrl-C, SIGTERM or SIGHUP ends runs no cleanup of unittest, so it kills the groups at its exit. It uses the Python standard library only, and it runs in about 90 s on aleph:
+`tools/test_gpu_lock.py` tests the record, the release rule, the stale rule, the claim of a take, the queue's tickets, the queue's race on a stale lock, the files without a complete record in the queue and in `shared`, the shared mode, the order across both modes, the exclusion with the helpers of `93e46dd7f` and `8fe7ac7cf` and the record that the helper shares with the Stryker lock. Scripts named `ps` or `mv` in front of `PATH` open the short windows of the take, the release and the clear, so that a test can send a signal or change the lock inside them. Each test uses a new folder under `/private/tmp`, and no test touches the real GPU lock, its queue or the real Stryker lock. Each run of the helper that the bench starts, and each process that a test starts through `Bench.popen`, runs in a process group of its own. At the end of the test, the bench kills each group and waits until no process of it runs, so that no shim or command writes into the folder while the cleanup removes it (issues #141 and #269). A test process that Ctrl-C, SIGTERM or SIGHUP ends runs no cleanup of unittest, so it kills the groups at its exit. It uses the Python standard library only, and it runs in about 90 s on aleph:
 
 ```bash
 nix develop --command python3 -I tools/test_gpu_lock.py
@@ -1038,6 +1077,88 @@ python3 -I tools/gpu_clock.py compare captures/gpu-base/gpu-timings.json capture
 ```bash
 nix develop --command python3 -I tools/test_gpu_clock.py
 ```
+
+## Path-trace a frame
+
+The scene dump and `tools/pathtrace` compare the renderer's light with a CPU path trace of the same frame (#291). Issues that judge reflections and probe light use them: #242, #247, #268, #281, #284 and their follow-ups. The dump is part of the renderer on `main`, so any branch can dump a test scene or a demo take without a patch.
+
+### Dump a frame
+
+The switch is one environment variable, read when a renderer is made:
+
+```sh
+TERTIUS_SCENE_DUMP=<frames>:<folder>      # for example 100,356:/tmp/dump
+```
+
+`<frames>` lists shown frames, counted from 0. A shown frame is one call of `VulkanRenderer.Render` that drew. In a demo take, it is the still's number. In a test, it is the frame of the test's loop, because each test makes a new renderer. After each listed frame, the renderer waits for the GPU and writes the frame to `<folder>/renderer-<n>/frame-<k>/`. `n` counts the renderers of the process that dump into `<folder>`, from 0 in the order of their first dump. A theory with two cases therefore writes `renderer-0` and `renderer-1`.
+
+Without the variable, `VulkanRenderer.SceneDump` is null, and `Render` checks only that. A test can set the property itself, as `SceneDumpRenderTests` does. A malformed value stops the renderer when it is made.
+
+Every command in this section runs in the dev shell (`nix develop`), which holds .NET, g++ and numpy. A demo take:
+
+```sh
+TERTIUS_SCENE_DUMP=23:/tmp/dump dotnet run -c Release --project src/Tertius.Demo -- --script docs/research/issue-242/scripts/orbitcabin.json --headless --out /tmp/orbit --exposure 0
+```
+
+A test, here the first case of #284's sharpness theory (roughness 0.1). `tools/gpu-lock.sh` writes its log into a folder that must exist:
+
+```sh
+dotnet build tests/Tertius.Rendering.Tests -c Checked
+mkdir -p /tmp/r10
+TERTIUS_SCENE_DUMP=100:/tmp/r10 bash tools/gpu-lock.sh --shared /tmp/r10/lock.log \
+  tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests \
+  -method 'Tertius.Rendering.Tests.GlossyFloorRenderTests+SharpnessAgainstThePathTrace.ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo'
+```
+
+### The dump's files
+
+Each frame's folder holds these files. Every place is relative to the camera, in m, in the camera's frame. Every number is little-endian. Light is in the shaders' units, the scene radiance that the HDR image holds before exposure.
+
+| File | Contents |
+|---|---|
+| `dump.json` | The format's version (1), the frame, the renderer's number, the render size and the count of each record. |
+| `triangles.f32` | 27 floats per triangle of the placed instances, in the order of the instances and of each mesh's indices: the three corners, then per corner its normal and its texture coordinates (5 floats), then the instance's index in `instances.f32`, its material slot and 1 if its mesh deforms. A deformed mesh is at the pose of the frame. |
+| `materials.f32` | The GPU's material records, 16 words each, by slot (`GpuMaterial`): base color rgba 0 to 3, glow 4 to 6, metallic 7, roughness 8, reflectance 9, the texture slots of base color 10, normal map 11 (all ones for none) and metallic-roughness 12, shading model 13, alpha cutoff 14. |
+| `lights.f32` | The GPU's light records, 32 words each (`GpuLight`): place 0 to 2, reach 3, intensity rgb 4 to 6, kind 7 (0 point, 1 spot, 2 tube, 3 rectangle), axis or half width 8 to 10, cos outer 11, cos inner 12, radius 13, half height 16 to 18, shadow slot 20. The sun is the light whose reach passes 10¹². |
+| `instances.f32` | 16 floats per placed instance: place 0 to 2, bounding radius 3, mesh 4, material slot 5, render flags 6, alpha 7 (0 opaque, 1 glass, 2 cutout, 3 fringed), 1 if its entity holds a light 8, map 9, hemisphere 10 to 13 as the shaders read it, placed index 14, 1 if two-sided 15. |
+| `textures.i32`, `texels.u8` | 4 ints per texture slot (first byte in `texels.u8`, width, height, 1 for sRGB), and the RGBA8 texels of each texture's first mip of at most 512 texels a side. |
+| `camera.f32` | 9 float4: right × tan(half width angle), up × tan(half height angle), forward, the render viewport (width, height, 1 / width, 1 / height), the output viewport, and the rows of the near range's view-projection. |
+| `sky.f32` | 4 float4: the hemisphere's sky and ground (0 while the environment map lights the scene), the painted sky, and 1 in x while the environment map is on. |
+| `hdr.f32` | The HDR image, RGBA float per pixel at the render size, rows from the top. |
+| `direct-diffuse.f32`, `direct-specular.f32`, `emission.f32` | The direct pass's light images and the emission, RGBA float. |
+| `normal.f32`, `distance.f32` | The G-buffer's octahedral normals (RGBA float) and the distance from the eye in m (one float, 0 for sky). |
+
+The base color target cannot be copied out, so the dump leaves it out. A script that needs a pixel's albedo traces the pixel's first surface with `pt`.
+
+### Build and run the tracer
+
+```sh
+bash tools/pathtrace/build.sh /tmp/pt          # about 5 s
+/tmp/pt/pt <frame folder> <mode> <input or window> <output> <samples>
+```
+
+The header of `tools/pathtrace/pt.cpp` documents the modes and their outputs: `irr` (E/π at the first surface of each input ray, split by path length, with standard errors), `img`, `hit`, `spec` (#247's GGX reflection) and `cam` (#268's camera image with the renderer's GGX model). An input ray is 6 doubles, an origin and a direction. `cam` takes a window `x0,y0,x1,y1` or `-` and writes the frame's size of RGBA floats: radiance, and the standard error of the luminance in alpha. `pt` uses every core.
+
+A path that meets nothing reads the engine's sky (`missRadiance` in `ray_hit.glsl`): the painted sky while the environment map is on, and otherwise the hemisphere's sky or ground by the up of the surface that it leaves. `NOSKY=1` restores #242's black sky. `NOSUN`, `NOPLANET`, `NOSLOT`, `NODIFFUSE` and `NOSPEC` are in the header. #242's volume modes `cells`, `lobes`, `split` and `rad` read the retired light volume's box, so the tool leaves them out.
+
+The model's limits: glass is left out, cutout and fringed instances are traced as solid (`pt` does not test the alpha cutoff), paths bounce diffusely after the first surface, tube lights stop the program, the stars are left out, and a light that the main view drops still lights the trace. As in the engine, a shadow ray sees only the instances that cast shadows, and every other ray sees only the visible instances.
+
+### Reproduce #284's comparison at roughness 0.1
+
+From `main`, in the dev shell, after the test dump above:
+
+```sh
+bash tools/pathtrace/build.sh /tmp/pt
+/tmp/pt/pt /tmp/r10/renderer-0/frame-100 cam - /tmp/r10/trace.raw 16384
+python3 docs/research/issue-268-path-trace/scripts/measure.py 26 trace=/tmp/r10/trace.raw
+python3 docs/research/issue-268-path-trace/scripts/lampshape.py trace=/tmp/r10/trace.raw
+```
+
+The trace takes about 15 s on aleph. `measure.py`'s `left` is the side edge, and `lampshape.py`'s count above 10 % is the lamps' halo. The test prints the engine's side edge and halo of the walk and of the still pose. The test's `PathTraceSideEdge10` and `PathTraceHalo10` hold the trace's numbers.
+
+### Tests
+
+`SceneDumpRenderTests` checks that a dump reads back to the scene's triangles, materials, lights, image and camera, that dumping leaves every frame as it would be, and that the trace of a white metal floor under an even sky gives the sky's radiance within 1 %. `ProbeLevelRenderTests.TheTraceOfTheDumpedRoomGivesTheCeilingTheGlowThatTheOpeningShows` checks the trace against #242's exact answer for the room with one opening. `SceneDumpSwitchTests` checks the switch. The GPU tests build `pt` once per test process.
 
 ## GPU calibration
 

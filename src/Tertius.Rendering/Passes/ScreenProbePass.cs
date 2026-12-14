@@ -4,7 +4,7 @@ using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 176 bytes.</summary>
+/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 180 bytes, which the struct pads to 184.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ScreenProbePush
 {
@@ -33,6 +33,7 @@ internal struct ScreenProbePush
     public ulong LastHolds;
     public ulong Holds;
     public ulong Coverage;
+    public uint NoiseSeed;
 }
 
 /// <summary>
@@ -393,7 +394,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         Begin(context);
 
         frameIndex++;
-        ScreenProbePush push = PushOf(parity: parity, probesX: probesX, probesY: probesY);
+        ScreenProbePush push = PushOf(
+            parity: parity,
+            probesX: probesX,
+            probesY: probesY,
+            noiseSeed: context.History.NoiseSeed
+        );
         Dispatch(context: context, pipeline: place, push: ref push, x: (probesX + 7) / 8, y: (probesY + 7) / 8);
         context.TimeStep("placement");
 
@@ -429,7 +435,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     }
 
     // The push constants of this frame's dispatches, before the steps that set their own fields.
-    private ScreenProbePush PushOf(int parity, uint probesX, uint probesY) =>
+    private ScreenProbePush PushOf(int parity, uint probesX, uint probesY, uint noiseSeed) =>
         new()
         {
             TopLevel = scene.TopLevel,
@@ -453,6 +459,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             Cache = UsesCache ? CacheTable.Address : 0,
             Flags = (Steering ? FlagSteering : 0) | (Guiding ? FlagGuiding : 0) | (CacheBounces ? FlagBounces : 0),
             Claims = claims.Address,
+            NoiseSeed = noiseSeed,
         };
 
     // THE CUT'S WARM-UP (issue #234, docs/research/issue-234/README.md). A cache that starts over, or a camera that cuts to
