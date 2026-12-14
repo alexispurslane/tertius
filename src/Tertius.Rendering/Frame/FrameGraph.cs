@@ -291,7 +291,7 @@ internal abstract class RenderPass : IDisposable
 /// <see cref="LocalShadowPass"/> under <see cref="LocalShadowAtlas"/>), the environment map's
 /// stages (<see cref="EnvironmentFacePass"/> and <see cref="EnvironmentPrefilterPass"/>, under
 /// <see cref="SceneEnvironmentMap"/>), <see cref="Stage.ImpostorCaptures"/> (<see cref="ImpostorPass"/>, when impostors are on) and
-/// <see cref="Stage.GBuffer"/> through <see cref="Stage.Readback"/>, the screen tracer's passes and the depth pyramid
+/// <see cref="Stage.GBuffer"/> through <see cref="Stage.Readback"/>, the screen tracer's passes and the pixel slabs
 /// (under <see cref="ScreenTrace"/>), the skin scatter (<see cref="SkinScatterPass"/>, under
 /// <see cref="SeparableSubsurface"/>), the exposure pass
 /// (<see cref="ExposurePass"/>, under <see cref="AutoExposure"/>), FSR and the overlay (<see cref="OutlinePass"/>) included. Draws
@@ -332,7 +332,7 @@ internal sealed class FrameGraph : IDisposable
 
         /// <summary>
         /// The back-face pass, under <see cref="ScreenTrace"/>: after the G-buffer pass, whose distance it reads and whose
-        /// depth image it takes over, and before the depth pyramid, whose build will read its back share.
+        /// depth image it takes over, and before the pixel slabs, whose dispatch reads its back share.
         /// </summary>
         BackFaces,
 
@@ -343,10 +343,10 @@ internal sealed class FrameGraph : IDisposable
         SurfaceTest,
 
         /// <summary>
-        /// The depth pyramid, under <see cref="ScreenTrace"/>: after the G-buffer pass and the back-face pass, because it describes the
-        /// G-buffer's distance, so every screen-space reader after it can use it.
+        /// The pixel slabs, under <see cref="ScreenTrace"/>: after the G-buffer pass and the back-face pass, whose distance,
+        /// normals and back share they read, and before contact occlusion, which reads them.
         /// </summary>
-        DepthPyramid,
+        PixelSlabs,
 
         /// <summary>
         /// The direct pass: after the G-buffer pass and the shadow maps, which it reads. It writes the direct light's two

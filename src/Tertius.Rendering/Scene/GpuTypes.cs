@@ -986,9 +986,10 @@ internal struct ScreenTracePushConstants
     /// <summary>The draw's noise index (<see cref="FrameHistory.PendingFrame.NoiseIndex"/>), the second value of every draw.</summary>
     public uint NoiseIndex;
 
-    public uint ReflectionSteps;
+    /// <summary>The probes' frame index (<see cref="RaySceneReads.FrameIndex"/>), which picks the cache's parity.</summary>
+    public uint FrameIndex;
 
-    /// <summary>The ray scene's top level (<see cref="RaySceneReads.TopLevel"/>), which only the hardware reflections read, else 0.</summary>
+    /// <summary>The ray scene's top level (<see cref="RaySceneReads.TopLevel"/>), which only the reflection rays read, else 0.</summary>
     public ulong TopLevel;
 
     /// <summary>The ray scene's instance table (<see cref="RaySceneReads.Instances"/>), or 0.</summary>
@@ -1000,17 +1001,10 @@ internal struct ScreenTracePushConstants
     /// <summary>Always 0: a reflection ray's read of the cache proposes no anchor, so it needs no claims.</summary>
     public ulong Claims;
 
-    /// <summary>The probes' frame index (<see cref="RaySceneReads.FrameIndex"/>), which picks the cache's parity.</summary>
-    public uint FrameIndex;
-
-    /// <summary>Pads the block to 8 bytes.</summary>
-    public uint Unused;
-
     /// <summary>
-    /// The push constants of <paramref name="frame"/> under <paramref name="trace"/>, with the ray scene of
-    /// <paramref name="rays"/>.
+    /// The push constants of <paramref name="frame"/>, with the ray scene of <paramref name="rays"/>.
     /// </summary>
-    public static ScreenTracePushConstants Of(ScreenTrace trace, FrameHistory.PendingFrame frame, RaySceneReads rays) =>
+    public static ScreenTracePushConstants Of(FrameHistory.PendingFrame frame, RaySceneReads rays) =>
         new()
         {
             TopLevel = rays.TopLevel,
@@ -1018,16 +1012,7 @@ internal struct ScreenTracePushConstants
             Cache = rays.Cache,
             FrameIndex = rays.FrameIndex,
             NoiseIndex = frame.NoiseIndex,
-            ReflectionSteps = (uint)trace.ReflectionSteps,
         };
-}
-
-/// <summary>The push constants of the depth pyramid's tail, depth_pyramid_tail.comp (<see cref="PyramidTail"/>).</summary>
-[StructLayout(LayoutKind.Sequential)]
-internal struct PyramidTailPushConstants
-{
-    /// <summary>The mips of the tail, from its first to 1 × 1: 1 to <see cref="PyramidTail.Mips"/>.</summary>
-    public uint MipCount;
 }
 
 /// <summary>

@@ -1,15 +1,18 @@
 namespace Tertius.Rendering.Tests;
 
-internal sealed class ScreenTraceProbe(VulkanRenderer renderer, string shader, ScreenTrace setting) : RenderPass
+internal sealed class ScreenTraceProbe(VulkanRenderer renderer, string shader) : RenderPass
 {
     private ScreenTraceKernel? kernel;
 
     public override string Name => "test screen trace probe";
 
-    /// <summary>Adds a dispatch of <paramref name="shader"/> under the trace's <paramref name="setting"/>, by default <see cref="ScreenTrace.Default"/>.</summary>
-    public static ScreenTraceProbe On(VulkanRenderer renderer, string shader, ScreenTrace? setting = null)
+    /// <summary>
+    /// Adds a dispatch of <paramref name="shader"/>, with the push constants of the tracer's reflection rays, so that a
+    /// probe that defines TERTIUS_REFLECTION_RAYS traces the ray scene as they do.
+    /// </summary>
+    public static ScreenTraceProbe On(VulkanRenderer renderer, string shader)
     {
-        var probe = new ScreenTraceProbe(renderer, shader, setting ?? ScreenTrace.Default);
+        var probe = new ScreenTraceProbe(renderer, shader);
         renderer.Graph.Add(FrameGraph.Stage.ScreenTrace, probe);
         return probe;
     }
@@ -32,19 +35,19 @@ internal sealed class ScreenTraceProbe(VulkanRenderer renderer, string shader, S
             shaders: shaders,
             layouts: context.Layouts,
             images: renderer.ScreenTraceImages,
-            setting: setting,
             constants: renderer.ShadingConstants,
             name: Name,
-            shader: shader
+            shader: shader,
+            rays: () => renderer.ReflectionRayReads
         );
     }
 
     public override void Record(FrameContext context)
     {
         ScreenTraceKernel.DeclareSurfaces(context);
-        PyramidImages pyramid = context.Targets.Pyramid!;
-        context.Barriers.Image(pyramid.Finest, ImageUse.SampledComputeGeneral);
-        context.Barriers.Image(pyramid.Image, ImageUse.SampledComputeGeneral);
+        // A ray's hit that the screen does not show reads the shadow maps, as in the tracer's rays pass.
+        context.Barriers.Image(context.Shadows.Image, ImageUse.SampledFragmentCompute);
+        context.ShadowAtlas?.DeclareSampled(context.Barriers, ImageUse.SampledFragmentCompute);
         foreach (GpuImage image in renderer.ScreenTraceImages.Records)
             context.Barriers.Image(image, ImageUse.StorageCompute);
         context.Barriers.Image(renderer.ScreenTraceImages.HitLight, ImageUse.StorageCompute);

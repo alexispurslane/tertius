@@ -161,8 +161,8 @@ public sealed class ResolveSharedReflectionTests
                         size: new(30, 7, 1)
                     )
                 );
-            ScreenTraceProbe.On(renderer, setup, trace);
-            var resolve = ScreenTraceProbe.On(renderer, "screen_trace_resolve.comp", trace);
+            ScreenTraceProbe.On(renderer, setup);
+            var resolve = ScreenTraceProbe.On(renderer, "screen_trace_resolve.comp");
             renderer.Render(scene, 1f);
             return resolve.Read();
         }

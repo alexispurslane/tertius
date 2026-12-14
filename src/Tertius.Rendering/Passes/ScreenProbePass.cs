@@ -39,11 +39,18 @@ internal struct ScreenProbePush
 /// <summary>
 /// What a shader other than the probes' needs to read the ray scene through ray_hit.glsl in this frame: the top level and
 /// the instance table of <see cref="RayScenePass"/>, and the probes' hash grid cache (0 without it) with the frame index
-/// that picks its parity. <see cref="None"/> holds zeros, for a renderer without the probes.
+/// that picks its parity. <see cref="None"/> holds zeros, for a pass that traces no ray.
 /// </summary>
 internal readonly record struct RaySceneReads(ulong TopLevel, ulong Instances, ulong Cache, uint FrameIndex)
 {
     public static RaySceneReads None => default;
+
+    /// <summary>
+    /// The reads of <paramref name="scene"/> in this frame: with <paramref name="probes"/>, their cache and frame index
+    /// (<see cref="ScreenProbePass.Reads"/>); without them, no cache, and frame index 0, which nothing reads.
+    /// </summary>
+    public static RaySceneReads Of(RayScenePass scene, ScreenProbePass? probes) =>
+        probes?.Reads ?? new(TopLevel: scene.TopLevel, Instances: scene.Instances, Cache: 0, FrameIndex: 0);
 }
 
 /// <summary>
@@ -89,22 +96,6 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     /// <summary>The cells of a probe.</summary>
     public const int Cells = 64;
-
-    /// <summary>
-    /// The half side, in m, of the box around the eye in which the probes keep the lights off the screen (<see cref="KeepsLight"/>).
-    /// The probes' rays hit surfaces off the screen near the camera, so the lights that reach those surfaces must stay in
-    /// the frame. 9.5 m, the half side of the box that the light volume kept its lights for before its removal (issue #226).
-    /// </summary>
-    public const float KeptLightHalfSide = 9.5f;
-
-    /// <summary>
-    /// Whether the batcher keeps a light for the probes' hits: whether its reach sphere, at camera-relative
-    /// <paramref name="center"/> with <paramref name="radius"/> in m, comes within <see cref="KeptLightHalfSide"/> of the
-    /// eye along every axis.
-    /// </summary>
-    public static bool KeepsLight(Vector3 center, float radius) =>
-        MathF.Max(MathF.Abs(center.X), MathF.Max(MathF.Abs(center.Y), MathF.Abs(center.Z)))
-        <= KeptLightHalfSide + radius;
 
     /// <summary>
     /// The passes of the spatial filter, chosen by eye: 2, or TERTIUS_PROBE_FILTER_PASSES. The harmonics gather the rays of
@@ -566,7 +557,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     /// <summary>
     /// The ray scene and the cache as this frame's probes read them, for the passes after this one in the frame: the
-    /// screen tracer's hardware reflections.
+    /// screen tracer's reflection rays.
     /// </summary>
     public RaySceneReads Reads =>
         new(

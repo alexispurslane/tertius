@@ -45,7 +45,7 @@ public sealed class DescriptorLayoutsTests
         Descriptors(storageBuffers: 0, storageImages: 10, sampledImages: 0)
             .Problem(LeastLimits)
             .Should()
-            .Contain("10 storage images", "the pyramid tail's compute stage writes ten mips");
+            .Contain("10 storage images", "a stage that sees ten storage images needs more than four");
 
     [Fact]
     public void ADeviceWithTheSpecsMinimumOfSixteenSampledImagesInAStageCannotBindALayoutWhoseStageSeesEighteen() =>
@@ -141,10 +141,9 @@ public sealed class DescriptorLayoutsTests
             .DescriptorsOf(layouts.ScreenTraceLayout)
             .SampledImages.Most.Should()
             .Be(
-                17,
-                "the compute stage sees the frame set's images with the blue-noise mask, the G-buffer set's with the shadow "
-                    + "maps, and the depth pyramid's two: one above the spec's least, because the screen probes' hit "
-                    + "lighting reads the G-buffer set's shadow maps in the compute stage (issue #223)"
+                15,
+                "the compute stage sees the frame set's images with the blue-noise mask and the G-buffer set's with the "
+                    + "shadow maps, and the tracer's set holds no sampled image since the walk's depth pyramid went (#256)"
             );
     }
 
@@ -233,8 +232,8 @@ public sealed class DescriptorLayoutsTests
             .Should()
             .Be(
                 17,
-                "the screen tracer's compute stage sees seventeen, with the G-buffer set's shadow maps that the screen probes' "
-                    + "hit lighting reads (issue #223)"
+                "the surface test's compute stage sees seventeen: the fifteen of sets 0 to 2, with the G-buffer set's shadow "
+                    + "maps that the screen probes' hit lighting reads (issue #223), and its own set's two"
             );
     }
 

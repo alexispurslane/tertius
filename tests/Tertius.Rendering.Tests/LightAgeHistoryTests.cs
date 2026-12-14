@@ -1759,7 +1759,7 @@ public sealed class LightAgeHistoryTests(ITestOutputHelper output)
     }
 
     /// <summary>One draw's step of the walks: the camera moves 4 cm toward the emitter.</summary>
-    /// <summary>The pixels that a walk can hit in the output of moved_surface_probe.comp.</summary>
+    /// <summary>The pixels that show a surface (<c>hittable</c>) in the output of moved_surface_probe.comp.</summary>
     private static int[] HittablePixels(float[] probe) =>
         [.. Enumerable.Range(0, Width * Height).Where(pixel => probe[4 * pixel] >= 0)];
 
