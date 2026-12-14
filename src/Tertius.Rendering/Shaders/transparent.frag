@@ -13,6 +13,7 @@ layout(location = 3) in vec2 inTexCoord;
 layout(location = 4) flat in uvec4 inInstanceWords;  // x: the material. y: the instance's map. z: GpuInstance.holdsLight. w:
                                                      // the card code (mesh.vert)
 layout(location = 5) flat in vec4 inHemisphere;
+layout(location = 8) flat in uint inForwardLight;  // the slot of the instance's own light (mesh_vertex.glsl)
 
 // Dual-source blending (BlendMode.Transmittance): the target becomes outColor + target · outTransmittance.
 layout(location = 0, index = 0) out vec4 outColor;
@@ -23,7 +24,7 @@ void main()
     vec3 V = towardEye(inPosition);
     // Before the discard below, so implicit derivatives stay defined for the whole quad.
     SurfaceSample s = sampleMaterial(inInstanceWords.x, inTexCoord, inNormal, inTangent, V);
-    ShadingInput shading = forwardShading(s, inPosition, inHemisphere, inInstanceWords.y, V);
+    ShadingInput shading = forwardShading(s, inPosition, inHemisphere, inInstanceWords.y, inForwardLight, V);
 
     // The hardware depth buffer only holds the nearest depth range, so occlusion by opaque surfaces uses the
     // G-buffer distance, which covers all ranges.

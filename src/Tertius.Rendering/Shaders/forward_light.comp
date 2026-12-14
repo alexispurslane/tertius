@@ -1,0 +1,196 @@
+#version 460
+// The forward objects' own light (issue #261, ForwardLightPass.cs; THE OWN LIGHT in forward_light.glsl), in two steps.
+// The rays: one ray per lane, OwnGroups workgroups per instance that the transparent pass draws, then one workgroup per
+// lit puff of the frame. The rays start at the middle of the object's box, in fixed directions across each cell, and
+// each hit is lit as a screen probe's hit is lit. The harmonics: one invocation per instance adds up the shares of its
+// workgroups. Every sum runs in a fixed order, so the same frames give the same light.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+
+// ForwardLightPush in ForwardLightPass.cs. The members that ray_hit.glsl and probe_cache.glsl name come first.
+layout(push_constant, std430) uniform ForwardLightPush
+{
+    uvec2 topLevel;    // the ray scene's top level
+    uvec2 instances;   // the ray scene's instance table
+    uvec2 cache;       // the probes' hash grid cache, 0 without its bounces
+    uvec2 claims;      // always 0: an own ray's read of the cache makes no cell (CacheNone)
+    uint frameIndex;   // the probes' frame index, which picks the cache's parity
+    uint objects;      // the instances' probes, which come first
+    uvec2 probes;      // the instances' boxes, one GpuForwardProbe each
+    uvec2 light;       // the instances' records (forward_light.glsl)
+    uvec2 puffLight;   // the puffs' records
+    uint puffCount;    // the frame's puffs, which follow the instances
+    uint step;         // 0 the rays, 1 the sum of each instance's harmonics
+    uvec2 partials;    // each instance part's share of the harmonics, OwnGroups × 9 vec4 per instance
+} forward;
+
+#define RAY_SCENE_PUSH forward
+#define TERTIUS_RAY_SHADOWS
+#include "gbuffer_surface.glsl"
+#include "sky.glsl"
+#include "ray_hit.glsl"
+#include "forward_light.glsl"
+
+layout(local_size_x = 64) in;
+
+// The rays across each cell of an instance, at the middles of its OwnSubRays × OwnSubRays parts. With one ray per cell, a
+// small bright opening, which covers one or two cells, lit as many cells as their middles saw it through: a fringe in a
+// dark room seen through such an opening took 3.5 times the light of the wall behind it (ForwardOwnLightRenderTests).
+const uint OwnSubRays = 2u;
+const uint OwnRaysPerCell = OwnSubRays * OwnSubRays;
+// The workgroups of one instance: each traces the rays of 64 / OwnRaysPerCell cells, one ray per lane.
+const uint OwnGroups = OwnCellCount * OwnRaysPerCell / 64u;
+
+// GpuForwardProbe.
+struct ForwardProbe
+{
+    vec4 center;
+    vec4 axisX;
+    vec4 axisY;
+    vec4 axisZ;
+    vec4 hemisphere;
+};
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer ForwardProbes { ForwardProbe p[]; };
+
+// Each lane's ray light (rgb, a whether it left the ray scene), then its harmonics' terms, which the workgroup sums.
+shared vec4 rayLight[64];
+shared vec3 terms[64][9];
+
+// How far a ray from the middle of a box along the unit direction d travels before it leaves the box: the nearest of
+// its three pairs of faces. Each of `axes` holds a unit axis in xyz and the half extent along it in w. A flat box, such
+// as a pane's, has a half extent of 0, which the ray leaves at once.
+float exitDistance(vec4 axes[3], vec3 d)
+{
+    float t = 3.0e38;
+    for (int i = 0; i < 3; i++)
+    {
+        float across = abs(dot(d, axes[i].xyz));
+        if (across > 0.0)
+            t = min(t, axes[i].w / across);
+    }
+    return t;
+}
+
+// The light along the unit direction d from the middle of a box: its hit lit as a probe's hit, or the distant
+// environment past the ray scene. a is 1 where the ray left the ray scene.
+vec4 rayLightAlong(vec3 center, vec4 axes[3], vec4 hemisphere, vec3 d, float spread)
+{
+    float start = exitDistance(axes, d) + originOffsetAt(center);
+    RayHit h = traceRayFrom(center, d, start, MissDistance);
+    vec3 light = h.hit
+        ? hitRadiance(h, center, d, spread, CacheNone)
+        : missRadiance(d, hemisphere, center + d * start);
+    return vec4(min(light, vec3(MaxRadiance)), h.hit ? 0.0 : 1.0);
+}
+
+// Sums rayLight and terms over the workgroup's lanes into lane 0's entries, in a fixed tree, so that the same rays give
+// the same sums.
+void sumLanes(uint lane, bool withTerms)
+{
+    for (uint stride = 32u; stride > 0u; stride >>= 1u)
+    {
+        barrier();
+        if (lane < stride)
+        {
+            rayLight[lane] += rayLight[lane + stride];
+            if (withTerms)
+                for (int i = 0; i < 9; i++)
+                    terms[lane][i] += terms[lane + stride][i];
+        }
+    }
+    barrier();
+}
+
+// The rays of one lit puff: one per cell of its map, PuffCells × PuffCells = 64, one per lane. A puff keeps their mean.
+void tracePuff(uint puff, uint lane)
+{
+    GpuPuff q = puffs[puff];
+    // A glow puff takes no light. The branch is the whole workgroup's, so no lane waits at a barrier alone.
+    if (q.colorKind.w < 0.5)
+        return;
+    float r = q.positionRadius.w;
+    vec4 axes[3] = vec4[3](vec4(1.0, 0.0, 0.0, r), vec4(0.0, 1.0, 0.0, r), vec4(0.0, 0.0, 1.0, r));
+    vec3 d = equalAreaDirection((vec2(lane % PuffCells, lane / PuffCells) + 0.5) / float(PuffCells));
+    float spread = sqrt(4.0 * PI / float(PuffCells * PuffCells));
+    rayLight[lane] = rayLightAlong(q.positionRadius.xyz, axes, vec4(0.0), d, spread);
+    sumLanes(lane, false);
+    if (lane == 0u)
+        ProbeVectors(forward.puffLight).v[puff] = vec4(rayLight[0].rgb / float(PuffCells * PuffCells), 0.0);
+}
+
+// The rays of part `part` of an instance's map: 64 / OwnRaysPerCell cells, one ray per lane. The part writes its cells
+// and its share of the harmonics, which the step of the harmonics adds up.
+void traceInstancePart(uint object, uint part, uint lane)
+{
+    ForwardProbe p = ForwardProbes(forward.probes).p[object];
+    vec4 axes[3] = vec4[3](p.axisX, p.axisY, p.axisZ);
+    uint cell = part * (64u / OwnRaysPerCell) + lane / OwnRaysPerCell;
+    uint sub = lane % OwnRaysPerCell;
+    vec2 inCell = (vec2(sub % OwnSubRays, sub / OwnSubRays) + 0.5) / float(OwnSubRays);
+    vec3 d = equalAreaDirection((vec2(cell % OwnCells, cell / OwnCells) + inCell) / float(OwnCells));
+    float solidAngle = 4.0 * PI / float(OwnCellCount * OwnRaysPerCell);
+    vec4 light = rayLightAlong(p.center.xyz, axes, p.hemisphere, d, sqrt(solidAngle));
+    float y[9];
+    harmonicsAt(d, y);
+    for (int i = 0; i < 9; i++)
+        terms[lane][i] = light.rgb * (y[i] * solidAngle);
+    rayLight[lane] = light;
+    barrier();
+    // The first lane of each cell writes the cell's mean, from its rays' lanes in order.
+    if (sub == 0u)
+    {
+        vec4 sum = rayLight[lane];
+        for (uint k = 1u; k < OwnRaysPerCell; k++)
+            sum += rayLight[lane + k];
+        ProbeVectors(forward.light).v[object * OwnRecordVectors + OwnHarmonicVectors + cell] =
+            sum / float(OwnRaysPerCell);
+    }
+    sumLanes(lane, true);
+    if (lane == 0u)
+    {
+        ProbeVectors partials = ProbeVectors(forward.partials);
+        uint at = (object * OwnGroups + part) * 9u;
+        for (uint i = 0u; i < 9u; i++)
+            partials.v[at + i] = vec4(terms[0][i], 0.0);
+    }
+}
+
+// The step of the harmonics: one invocation per instance adds up its parts' shares in order and packs them as
+// screen_probe.glsl packs a probe's.
+void sumHarmonics(uint object)
+{
+    if (object >= forward.objects)
+        return;
+    ProbeVectors partials = ProbeVectors(forward.partials);
+    vec3 c[9];
+    for (uint i = 0u; i < 9u; i++)
+        c[i] = vec3(0.0);
+    for (uint part = 0u; part < OwnGroups; part++)
+        for (uint i = 0u; i < 9u; i++)
+            c[i] += partials.v[(object * OwnGroups + part) * 9u + i].rgb;
+    ProbeVectors records = ProbeVectors(forward.light);
+    uint at = object * OwnRecordVectors;
+    records.v[at + 0u] = vec4(c[0], c[1].x);
+    records.v[at + 1u] = vec4(c[1].yz, c[2].xy);
+    records.v[at + 2u] = vec4(c[2].z, c[3]);
+    records.v[at + 3u] = vec4(c[4], c[5].x);
+    records.v[at + 4u] = vec4(c[5].yz, c[6].xy);
+    records.v[at + 5u] = vec4(c[6].z, c[7]);
+    records.v[at + 6u] = vec4(c[8], 0.0);
+}
+
+void main()
+{
+    uint lane = gl_LocalInvocationID.x;
+    if (forward.step == 1u)
+    {
+        sumHarmonics(gl_GlobalInvocationID.x);
+        return;
+    }
+    uint group = gl_WorkGroupID.x;
+    uint instanceGroups = forward.objects * OwnGroups;
+    if (group < instanceGroups)
+        traceInstancePart(group / OwnGroups, group % OwnGroups, lane);
+    else
+        tracePuff(group - instanceGroups, lane);
+}

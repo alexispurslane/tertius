@@ -77,6 +77,7 @@ bool faceSurfaceAt(ivec2 texel, out ShadingInput s, out vec3 glow)
     s.lobeSkyFraction = 0.0;
     s.reflectionFootprint = 0.0;
     s.map = 0u;
+    s.ownLight = NoForwardLight;
     s.model = uint(positionModel.w) - 1u;
     s.strand = texelFetch(faceSurface, ivec3(texel, FaceStrand), 0).xyz;
     glow = texelFetch(faceSurface, ivec3(texel, FaceGlow), 0).rgb;

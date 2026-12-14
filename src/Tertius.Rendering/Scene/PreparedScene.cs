@@ -555,6 +555,14 @@ internal sealed class PreparedScene
     public int PuffCount;
 
     /// <summary>
+    /// Under the screen probes, the boxes of the instances that the transparent pass draws, whose own light
+    /// <see cref="ForwardLightPass"/> traces, in the order of their slots (<see cref="GpuInstance.ForwardLight"/>).
+    /// </summary>
+    public GpuForwardProbe[] ForwardProbes = new GpuForwardProbe[16];
+
+    public int ForwardProbeCount;
+
+    /// <summary>
     /// The lights of the frame, in the order of the snapshot: those that shine and can reach a view. Instance processors
     /// read them, for example to light impostor captures. <see cref="FrameResources.Write"/> writes their GPU form.
     /// </summary>
@@ -870,6 +878,7 @@ internal sealed class PreparedScene
         foreach (List<TransparentRun> runs in Transparent)
             runs.Clear();
         PuffCount = 0;
+        ForwardProbeCount = 0;
         CascadeSetCount = 0;
         HeldCascades = 0;
         Array.Clear(ShadowCommands);
