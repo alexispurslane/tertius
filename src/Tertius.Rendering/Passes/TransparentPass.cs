@@ -86,6 +86,7 @@ internal sealed unsafe class TransparentPass : RenderPass
         barriers.Buffer(context.Geometry.IndexBuffer, BufferUse.VertexInput);
         barriers.Buffer(context.Materials.Buffer, BufferUse.ShaderRead);
         barriers.Buffer(context.Exposure.Buffer, BufferUse.ShaderRead);
+
         barriers.Image(targets.Distance, ImageUse.SampledFragment);
         barriers.Image(targets.Motion, ImageUse.StorageFragment);
         // The vertex shader of the lit puffs samples the cascades at each puff's center.
