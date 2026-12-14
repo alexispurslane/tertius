@@ -1,9 +1,10 @@
 namespace Tertius.Rendering;
 
 /// <summary>
-/// The spatiotemporal blue-noise mask for the screen tracer and the output's dither, which native/stbn.c writes
-/// (ARCHITECTURE.md, "Randomness and determinism"): <see cref="Frames"/> frames of <see cref="Side"/> ×
-/// <see cref="Side"/> cells, two bytes per texel, a radial number and an angle.
+/// The spatiotemporal blue-noise mask of the screen tracer, contact occlusion, the specular short-history fix and the
+/// output's dither, which native/stbn.c writes (ARCHITECTURE.md, "The blue-noise mask"): <see cref="Frames"/> frames
+/// of <see cref="Side"/> × <see cref="Side"/> cells, two bytes per texel, x and y. Each byte alone is uniform over
+/// [0, 1) and blue noise.
 /// </summary>
 internal sealed class BlueNoiseMask
 {

@@ -32,7 +32,8 @@ during the run (run.py). The exit code is also 1 if Stryker failed.
 
 --head <commit> measures a merged range, for example a ticket's commits from its base: the files must be the same in the
 working tree as at <commit>. --exclude leaves files out by name, for example one that changed since. --concurrency (1 to
-4) and --additional-timeout are for a calibration only, and a run with them is not official. tools/stryker/compare.py
+config.max_test_threads, a quarter of the CPU threads, so a higher concurrency needs at least 8 threads) and
+--additional-timeout are for a calibration only, and a run with them is not official. tools/stryker/compare.py
 compares the per-mutant results of two runs.
 """
 
@@ -69,6 +70,8 @@ MAX_TIMEOUT_SHARE = 0.25
 # evidence that a timeout is a hang.
 MAX_TIMEOUT_LOAD_PER_CORE = 17.5
 RAN = ('killed', 'timeout', 'survived', 'no-coverage')
+# The Stryker statuses of a mutant that the near tests did not catch, which the far stage tests again.
+CARRIED = ('Survived', 'NoCoverage')
 
 
 def _module_of(rel):
@@ -201,6 +204,15 @@ def problems(rows, evidence, load_max=None, cores=None, max_timeout_share=MAX_TI
     return out
 
 
+def staged_problems(module, found, rows, load_max=None, cores=None):
+    """Why a module's run of one or two stages is not valid, each with its fix. found: the name of each stage (module or
+    <module>-far) -> the evidence of its log. The timeout share and the load judge rows, the module's merged rows: the
+    far stage holds only the carried mutants, and it also tests other mutants of their lines that the table leaves out.
+    The Dubious tests count in each stage."""
+    out = [f'{name}: {p}' for name, evidence in found.items() for p in problems([], evidence)]
+    return out + [f'{module}: {p}' for p in problems(rows, {'dubious': 0}, load_max, cores)]
+
+
 def _evidence_text(module, found, result):
     scopes = list(found['scopes'].values())
     counted = [s for s in scopes if s != 'all']
@@ -232,6 +244,64 @@ def print_hand_files(lines, removed):
               + '; '.join(rel + (f':{_places(lines[rel])}' if rel in lines else '')
                           + (f' (removed lines at {", ".join(str(n) for n, _ in removed[rel])})' if rel in removed else '')
                           for rel in hand))
+
+
+def stages(module, tests):
+    """The stages of a module's run, each (name, test projects): first the near stage, the module's own test project,
+    then the far stage, the other test projects, for the mutants that the near tests did not catch. Stryker.NET 5.0.0
+    runs every covering test of every test project for each mutant, so in one stage a mutant that a near test kills
+    still runs the far tests (issue #115). A module without a test project of its own has one stage of all its tests."""
+    near = [t for t in tests if t == module] or list(tests)
+    far = [t for t in tests if t not in near]
+    return [('near', near)] + ([('far', far)] if far else [])
+
+
+def _line_span(source, mutant):
+    """The characters of the whole lines of the mutant in source, as (first, end)."""
+    starts = [0]
+    for line in source.splitlines(keepends=True):
+        starts.append(starts[-1] + len(line))
+    first, last = mutant['location']['start']['line'], mutant['location']['end']['line']
+    return starts[first - 1], starts[min(last, len(starts) - 1)]
+
+
+def carried(report, spans):
+    """The mutants of the near stage's report inside spans that the near tests did not catch (CARRIED), each as (path,
+    the span of its whole lines, mutant)."""
+    return [(path, _line_span(f['source'], m), m) for path, f in sorted(report['files'].items()) for m in f['mutants']
+            if m['status'] in CARRIED and survivors.in_spans(spans, path, f['source'], m)]
+
+
+def far_patterns(moved, project_dir):
+    """The mutate patterns of the far stage: the whole lines of each carried mutant, once per span. Whole lines are the
+    spans that the official run always gives Stryker. The far run also tests the other mutants of those lines, and
+    staged_rows leaves them out."""
+    return sorted({f'**/{os.path.relpath(path, project_dir)}{{{a}..{b}}}' for path, (a, b), _ in moved})
+
+
+def _key(path, mutant):
+    s, e = mutant['location']['start'], mutant['location']['end']
+    return path, s['line'], s['column'], e['line'], e['column'], mutant['mutatorName'], mutant.get('replacement', '')
+
+
+def _keep(report, keep):
+    """A copy of report whose files hold only the mutants for which keep(path, mutant) is true."""
+    files = {path: {**f, 'mutants': [m for m in f['mutants'] if keep(path, m)]} for path, f in report['files'].items()}
+    return {**report, 'files': files}
+
+
+def staged_rows(near, far, spans, module, root):
+    """The rows of a module's run from the near stage's report and the far stage's report (None without a far stage).
+    A mutant that the near tests caught keeps its near row. A carried mutant that a far test ran takes its far row,
+    with the id <module>-far-<Stryker's id in the far run>. A carried mutant that no far test ran keeps its near row: it
+    failed to compile there, or no far test reaches it, and then a near survivor stays a survivor."""
+    if far is None:
+        return survivors.rows(near, spans, module, root)
+    moved = {_key(path, m) for path, _, m in carried(near, spans)}
+    tested = {_key(path, m) for path, f in far['files'].items() for m in f['mutants']
+              if m['status'] in survivors.RESULTS and m['status'] != 'NoCoverage' and _key(path, m) in moved}
+    near_rows = survivors.rows(_keep(near, lambda path, m: _key(path, m) not in tested), spans, module, root)
+    return near_rows + survivors.rows(_keep(far, lambda path, m: _key(path, m) in tested), None, f'{module}-far', root)
 
 
 def planned(root, base, head, exclude, removed, modules=MODULES):
@@ -282,7 +352,8 @@ def main():
     parser.add_argument('out', help='the folder for the configuration, the reports, the logs and results.json')
     parser.add_argument('--head', default='HEAD', help='the last commit of the changes (default HEAD)')
     parser.add_argument('--exclude', nargs='*', default=[], help='file names to leave out, for example Program.cs')
-    parser.add_argument('--concurrency', type=int, default=config.CONCURRENCY, help='calibration only, 1 to 4')
+    parser.add_argument('--concurrency', type=int, default=config.CONCURRENCY,
+                        help='calibration only, 1 to a quarter of the CPU threads')
     parser.add_argument('--additional-timeout', type=int, default=config.ADDITIONAL_TIMEOUT_MS, help='calibration only')
     parser.add_argument('--modules', nargs='+', choices=MODULES, default=list(MODULES),
                         help='run only these modules (default: all three)')
@@ -310,29 +381,41 @@ def main():
         for module, patterns in plans.items():
             if not patterns:
                 continue
-            folder = out / module
-            tests = test_projects(root, module)
-            config.write_config(folder, patterns, tests, args.concurrency, args.additional_timeout)
-            _say(f'{module}: Stryker on {len(patterns)} spans with the tests of {", ".join(tests)}; log in '
-                 f'{folder}/out/logs')
-            result = run.run_module(root, module, folder, lock)
-            load += result['load']
-            all_problems += [f'{module}: {p}' for p in result['problems']]
-            report = folder / 'out/reports/mutation-report.json'
-            if result['code'] != 0 or not report.is_file():
-                all_problems.append(f'{module}: Stryker failed with exit code {result["code"]}, see {folder}/run.out '
-                                    f'and {folder}/out/logs')
-                continue
-            report = json.loads(report.read_text())
-            spans = survivors.spans_of(json.loads((folder / 'stryker-config.json').read_text()))
-            module_rows = survivors.rows(report, spans, module, root)
-            unmutated += survivors.unmutated_lines(report, spans, root)
-            log = '\n'.join(p.read_text(errors='replace') for p in sorted((folder / 'out/logs').glob('log-*.txt')))
-            ids = {r['id'].split('-', 1)[1] for r in module_rows if r['result'] in RAN}
-            found = evidence(log, ids)
-            notes.append(_evidence_text(module, found, result))
-            all_problems += [f'{module}: {p}' for p in problems(module_rows, found, max(result['load'], default=None))]
-            rows += module_rows
+            reports, found_by_stage, module_load = {}, {}, []
+            for stage, tests in stages(module, test_projects(root, module)):
+                if stage == 'far':
+                    moved = carried(reports['near'], spans)
+                    if not moved:
+                        break
+                    patterns = far_patterns(moved, root / 'src' / f'Tertius.{module}')
+                name = module if stage == 'near' else f'{module}-far'
+                folder = out / name
+                config.write_config(folder, patterns, tests, args.concurrency, args.additional_timeout)
+                _say(f'{name}: Stryker on {len(patterns)} spans with the tests of {", ".join(tests)}; log in '
+                     f'{folder}/out/logs')
+                result = run.run_module(root, module, folder, lock)
+                load += result['load']
+                module_load += result['load']
+                all_problems += [f'{name}: {p}' for p in result['problems']]
+                report = folder / 'out/reports/mutation-report.json'
+                if result['code'] != 0 or not report.is_file():
+                    all_problems.append(f'{name}: Stryker failed with exit code {result["code"]}, see '
+                                        f'{folder}/run.out and {folder}/out/logs')
+                    break
+                reports[stage] = json.loads(report.read_text())
+                stage_spans = survivors.spans_of(json.loads((folder / 'stryker-config.json').read_text()))
+                if stage == 'near':
+                    spans = stage_spans
+                    unmutated += survivors.unmutated_lines(reports[stage], spans, root)
+                stage_rows = survivors.rows(reports[stage], stage_spans, name, root)
+                log = '\n'.join(p.read_text(errors='replace') for p in sorted((folder / 'out/logs').glob('log-*.txt')))
+                ids = {r['id'].rsplit('-', 1)[1] for r in stage_rows if r['result'] in RAN}
+                found_by_stage[name] = evidence(log, ids)
+                notes.append(_evidence_text(name, found_by_stage[name], result))
+            if 'near' in reports:
+                module_rows = staged_rows(reports['near'], reports.get('far'), spans, module, root)
+                rows += module_rows
+                all_problems += staged_problems(module, found_by_stage, module_rows, max(module_load, default=None))
     rows += removed_rows(removed, set(plans), args.exclude)
     if print_report(rows, unmutated, notes, all_problems, settings, official, load, time.monotonic() - started, out):
         sys.exit(1)

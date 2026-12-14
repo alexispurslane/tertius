@@ -98,7 +98,7 @@ internal sealed unsafe class ToneMapPass : RenderPass
             EncodeSrgb = context.EncodeSrgb ? 1u : 0u,
             ToneCurve = (uint)curve,
             GlowStrength = glow?.Strength ?? 0,
-            DrawIndex = (uint)context.History.DrawIndex,
+            NoiseIndex = context.History.NoiseIndex,
             Code = code,
             SceneReferred = context.Targets.Upscale is null ? 1u : 0u,
         };
