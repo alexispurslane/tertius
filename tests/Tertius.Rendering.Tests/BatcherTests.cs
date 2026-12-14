@@ -2196,7 +2196,9 @@ public sealed class BatcherTests
     [Fact]
     public void TheFrameConstantsMatchTheShadersFrameBlock()
     {
-        Unsafe.SizeOf<GpuFrameConstants>().Should().Be(3872, "the ray scene's addresses end the block (#325)");
+        Unsafe.SizeOf<GpuFrameConstants>().Should().Be(3888, "the forward objects end the block (#383)");
+        ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.RayScene))).Should().Be(3856);
+        ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.ForwardObjects))).Should().Be(3872);
         ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.ScreenProbes))).Should().Be(3808);
         ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.PreviousTurn))).Should().Be(3824);
         ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.ForwardLight))).Should().Be(3840);
@@ -2233,13 +2235,20 @@ public sealed class BatcherTests
     [Fact]
     public void TheForwardLightStructsMatchItsShader()
     {
-        Unsafe.SizeOf<GpuForwardProbe>().Should().Be(80);
+        Unsafe.SizeOf<GpuForwardProbe>().Should().Be(32);
         ((int)Marshal.OffsetOf<GpuForwardProbe>(nameof(GpuForwardProbe.Previous)))
             .Should()
             .Be(12, "the uint after the vec3 center");
-        Unsafe.SizeOf<ForwardLightPush>().Should().Be(96);
+        ((int)Marshal.OffsetOf<GpuForwardProbe>(nameof(GpuForwardProbe.Object))).Should().Be(16);
+        Unsafe.SizeOf<GpuForwardObject>().Should().Be(96);
+        ((int)Marshal.OffsetOf<GpuForwardObject>(nameof(GpuForwardObject.MiddleProbe)))
+            .Should()
+            .Be(12, "the uint after the vec3 middle");
+        ((int)Marshal.OffsetOf<GpuForwardObject>(nameof(GpuForwardObject.Lattice))).Should().Be(80);
+        Unsafe.SizeOf<ForwardLightPush>().Should().Be(104);
         ((int)Marshal.OffsetOf<ForwardLightPush>(nameof(ForwardLightPush.Partials))).Should().Be(72);
         ((int)Marshal.OffsetOf<ForwardLightPush>(nameof(ForwardLightPush.LastRays))).Should().Be(88);
+        ((int)Marshal.OffsetOf<ForwardLightPush>(nameof(ForwardLightPush.Objects))).Should().Be(96);
     }
 
     [Fact]

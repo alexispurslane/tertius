@@ -569,17 +569,18 @@ internal sealed class PreparedScene
 
     /// <summary>
     /// Under the screen probes, the boxes of the instances that the transparent pass draws, whose own light
-    /// <see cref="ForwardLightPass"/> traces, in the order of their slots (<see cref="GpuInstance.ForwardLight"/>).
+    /// <see cref="ForwardLightPass"/> traces, in the order of their slots (<see cref="GpuInstance.ForwardLight"/>). The pass
+    /// writes their probes.
     /// </summary>
-    public GpuForwardProbe[] ForwardProbes = new GpuForwardProbe[16];
+    public GpuForwardObject[] ForwardObjects = new GpuForwardObject[16];
 
     /// <summary>
-    /// The object of each of <see cref="ForwardProbes"/>, in the same slots: its entity and render part, which name it from
-    /// frame to frame, so that <see cref="ForwardLightPass"/> finds its rays of the last frame.
+    /// The name of each of <see cref="ForwardObjects"/>, in the same slots: its entity and render part, which name it from
+    /// frame to frame, so that <see cref="ForwardLightPass"/> finds its probes and their rays of the last frame.
     /// </summary>
-    public ForwardProbeKey[] ForwardProbeKeys = new ForwardProbeKey[16];
+    public ForwardObjectKey[] ForwardObjectKeys = new ForwardObjectKey[16];
 
-    public int ForwardProbeCount;
+    public int ForwardObjectCount;
 
     /// <summary>
     /// The lights of the frame, in the order of the snapshot: those that shine and can reach a view. Instance processors
@@ -897,7 +898,7 @@ internal sealed class PreparedScene
         foreach (List<TransparentRun> runs in Transparent)
             runs.Clear();
         PuffCount = 0;
-        ForwardProbeCount = 0;
+        ForwardObjectCount = 0;
         CascadeSetCount = 0;
         HeldCascades = 0;
         Array.Clear(ShadowCommands);
@@ -939,6 +940,13 @@ internal interface IInstanceProcessor
 
 /// <summary>
 /// The name of a forward object from frame to frame: the entity of an instance that the transparent pass draws, with its
-/// slot and generation, and which of its render parts it is (<see cref="PreparedScene.ForwardProbeKeys"/>).
+/// slot and generation, and which of its render parts it is (<see cref="PreparedScene.ForwardObjectKeys"/>).
 /// </summary>
-internal readonly record struct ForwardProbeKey(Entity Entity, ushort Part);
+internal readonly record struct ForwardObjectKey(Entity Entity, ushort Part);
+
+/// <summary>
+/// The name of a forward object's probe from frame to frame: its object, the lattice that it belongs to (default for the
+/// middle probe) and its place in that lattice. A probe keeps its rays of the last frame only while all three stay, since
+/// another lattice puts its probes at other places.
+/// </summary>
+internal readonly record struct ForwardProbeKey(ForwardObjectKey Object, LatticeSize Lattice, int Index);
