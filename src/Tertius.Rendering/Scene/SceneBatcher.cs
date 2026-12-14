@@ -1087,13 +1087,7 @@ internal sealed class SceneBatcher(
                     meshes: meshes,
                     instance: in scene.Visible[item.Index],
                     currentMesh: ref currentMesh,
-                    forwardLight: screenProbes
-                        ? AddForwardProbe(
-                            scene: scene,
-                            mesh: in meshes[scene.Visible[item.Index].Mesh],
-                            instance: in scene.Visible[item.Index]
-                        )
-                        : GpuInstance.NoForwardLight
+                    forwardLight: ForwardLightOf(scene: scene, meshes: meshes, instance: in scene.Visible[item.Index])
                 );
         }
 
@@ -1188,6 +1182,15 @@ internal sealed class SceneBatcher(
             FirstInstance = (uint)gpuIndex,
         };
     }
+
+    /// <summary>
+    /// The slot of the own light of the transparent <paramref name="instance"/> under the screen probes, which
+    /// <see cref="AddForwardProbe"/> adds, or <see cref="GpuInstance.NoForwardLight"/> without them.
+    /// </summary>
+    private uint ForwardLightOf(PreparedScene scene, ReadOnlySpan<MeshInfo> meshes, in PreparedInstance instance) =>
+        screenProbes
+            ? AddForwardProbe(scene: scene, mesh: in meshes[instance.Mesh], instance: in instance)
+            : GpuInstance.NoForwardLight;
 
     /// <summary>
     /// Adds the box of <paramref name="instance"/> to <see cref="PreparedScene.ForwardProbes"/>, from which its own light's

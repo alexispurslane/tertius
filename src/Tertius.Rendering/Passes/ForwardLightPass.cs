@@ -42,9 +42,6 @@ internal sealed unsafe class ForwardLightPass : RenderPass
     /// <summary>The cells across an instance's map: forward_light.glsl's OwnCells.</summary>
     internal const int Cells = 16;
 
-    /// <summary>The cells across a puff's map: forward_light.glsl's PuffCells.</summary>
-    internal const int PuffCells = 8;
-
     /// <summary>
     /// The vec4 of an instance's record: its 9 rgb harmonics in 7, then its cells. forward_light.glsl's OwnRecordVectors.
     /// </summary>

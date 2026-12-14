@@ -26,7 +26,7 @@
 // ForwardLightPass.Cells: the cells across an instance's map, 256 in all, each about 0.05 sr, a cone of about 13°.
 const uint OwnCells = 16u;
 const uint OwnCellCount = OwnCells * OwnCells;
-// ForwardLightPass.PuffCells: the cells across a puff's map. A puff keeps only their mean.
+// The cells across a puff's map, one ray each. A puff keeps only their mean.
 const uint PuffCells = 8u;
 const uint OwnHarmonicVectors = 7u;
 // ForwardLightPass.RecordVectors.
