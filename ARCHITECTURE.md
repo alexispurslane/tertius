@@ -1086,7 +1086,7 @@ What it does not do:
 - A lamp that switches on reaches its full halo over about one cycle, 18 draws, as the weight sets.
 - The history holds exposed light, so it lags a change of exposure by about one cycle. The auto exposure adapts over seconds, so the lag is small.
 - A source under a render pixel within 12 px of the image's edge pulses as it does without the history, because a dark draw there drops the history.
-- The worst cases of `SubpixelSourceUnderJitterTests`, sources of radiance 1,000 seen in 4 to 11 of 18 phases, still step by 3 to 5 levels of 255 between frames, against the bound of 1.4 that the user did not see. A weight of 1/72 brings them to 0.7 to 1.0 levels, at a switch-on of about 1.2 s. Those rows are skipped with that reason.
+- The worst cases of `SubpixelSourceUnderJitterTests`, sources of radiance 1,000 that no sample sees in most of the 18 phases, still step by 2.9 to 5.0 levels of 255 between frames and flicker by 2.0 to 3.6, against the visible bounds of 1.4 and 2 (main: steps of 62 to 153 levels). Each draw moves a history of weight 1/18 by 1/18 of the difference between its light and the mean, and for these sources that difference is many times the mean. Those rows bound this residual as a regression check. A weight of 1/72 would bring the steps to 0.7 to 1.0 levels, but a lamp that switches on would take about 1.2 s to reach its halo.
 
 On the rim terminal take (`wheel-terminal-camera`, 1920 × 1080, render scale 2/3, +4.61 stops), the lamp's pixel flicker fell from 5.0 to 1.1 levels and the bulb's from 6.6 to 0.8. A plain wall of the same take flickers 1.1 levels with or without the history. The halo energy's step between frames fell from 4.5 % to 0.2 % and from 7.0 % to 0.4 %.
 

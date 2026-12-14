@@ -62,12 +62,35 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
     private const int SwitchOffDraws = 9;
 
     /// <summary>
-    /// The rows that the history of weight 1 over the phase count does not bring under the bound (issue #6).
+    /// The largest pixel flicker around a source that nobody sees, in levels of 255: the native control flickers by 0.5
+    /// levels (the output's dither), and the same shapes just under white flicker under FSR by 0.7 to 1.4 levels.
     /// </summary>
-    private const string WorstCaseUnderHistory =
-        "Issue #6: bloom's source history of weight 1/18 cuts this worst-case halo's steps from 62 to 153 levels "
-        + "to 2.9 to 4.9 (bound 1.4) and its flicker from 31 and 78 levels to 2.1 and 3.5 (bound 2). A weight of 1/72 "
-        + "brings the steps to 0.7 to 1.0 levels. The weight is the lead's choice.";
+    private const double VisibleFlicker = 2;
+
+    /// <summary>
+    /// Regression bounds, in levels of 255, on what bloom's source history leaves of the worst cases under FSR (issue
+    /// #6): sources of radiance 1,000 that no sample sees in most of the 18 phases. A history of weight 1/18 holds a
+    /// mean of the phases, but each draw still moves that mean by 1/18 of the difference between its own light and the
+    /// mean, and for these sources that difference is many times the mean. Without the history, main's halo steps by
+    /// 105 levels for the caged bulb, 62 for the tiny emitter and 153 for the thin strip, and the tiny emitter and the
+    /// thin strip flicker by 31 and 78 levels. Each bound is the history's worst reading over the seeds 0, 37, 101, 211
+    /// and 503 of <see cref="NoisePhases"/>, which move the jitter's phases, plus one population standard deviation of
+    /// the five, rounded up to 0.01 (2026-12-14):
+    /// <list type="bullet">
+    /// <item>Caged bulb, step: 2.94, 2.96, 2.90, 2.88 and 2.85; deviation 0.04.</item>
+    /// <item>Tiny emitter, step: 2.91, 2.90, 2.72, 2.90 and 2.77; deviation 0.08.</item>
+    /// <item>Thin strip, step: 4.94, 5.05, 5.03, 4.94 and 4.95; deviation 0.05.</item>
+    /// <item>Tiny emitter, flicker: 2.07, 2.00, 2.02, 2.03 and 2.00; deviation 0.03.</item>
+    /// <item>Thin strip, flicker: 3.53, 3.58, 3.63, 3.53 and 3.50; deviation 0.05.</item>
+    /// </list>
+    /// A weight of 1/72 would bring the steps under <see cref="VisibleStep"/>, but a lamp that switches on would then
+    /// take 1.2 s to reach its halo.
+    /// </summary>
+    private const double CagedBulbResidualStep = 3.00,
+        TinyEmitterResidualStep = 2.99,
+        ThinStripResidualStep = 5.10,
+        TinyEmitterResidualFlicker = 2.10,
+        ThinStripResidualFlicker = 3.68;
 
     /// <summary>The kinds of small bright source.</summary>
     public enum Shape
@@ -88,15 +111,21 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData(Shape.CagedBulb, false)]
-    [InlineData(Shape.CagedBulb, true, Skip = WorstCaseUnderHistory)]
-    [InlineData(Shape.TinyEmitter, false)]
-    [InlineData(Shape.TinyEmitter, true, Skip = WorstCaseUnderHistory)]
-    [InlineData(Shape.ThinStrip, false)]
-    [InlineData(Shape.ThinStrip, true, Skip = WorstCaseUnderHistory)]
-    public void ASmallSourceFarBrighterThanWhiteKeepsItsHaloStillOnScreenAtRestUnderJitter(Shape shape, bool temporal)
+    [InlineData(Shape.CagedBulb, false, VisibleStep)]
+    [InlineData(Shape.CagedBulb, true, CagedBulbResidualStep)]
+    [InlineData(Shape.TinyEmitter, false, VisibleStep)]
+    [InlineData(Shape.TinyEmitter, true, TinyEmitterResidualStep)]
+    [InlineData(Shape.ThinStrip, false, VisibleStep)]
+    [InlineData(Shape.ThinStrip, true, ThinStripResidualStep)]
+    public void ASmallSourceFarBrighterThanWhiteKeepsItsHaloStillOnScreenAtRestUnderJitter(
+        Shape shape,
+        bool temporal,
+        double bound
+    ) => NoisePhases.Read(seed => HaloStepAtRest(shape: shape, temporal: temporal, bound: bound, seed: seed));
+
+    private double HaloStepAtRest(Shape shape, bool temporal, double bound, int seed)
     {
-        VulkanRenderer renderer = Headless(temporal);
+        VulkanRenderer renderer = Headless(temporal, seed);
         try
         {
             var stage = new Stage(renderer);
@@ -119,16 +148,17 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
             double mean = energies.Average();
             double energyStep = energies.Zip(energies.Skip(1), (a, b) => Math.Abs(b - a)).Average() / mean;
             output.WriteLine(
-                $"{shape}, temporal {temporal}: largest halo step {step:F2} levels; halo energy {mean:G4}, mean step "
-                    + $"{energyStep:P2}, by draw "
+                $"{shape}, temporal {temporal}, seed {seed}: largest halo step {step:F2} levels; "
+                    + $"halo energy {mean:G4}, mean step {energyStep:P2}, by draw "
                     + string.Join(" ", energies.Select(energy => (energy / mean).ToString("F2")))
             );
             mean.Should().BePositive("the source glows");
             step.Should()
                 .BeLessThan(
-                    VisibleStep,
+                    bound,
                     "the source and the eye are at rest, so the halo on screen must not step visibly between frames"
                 );
+            return step;
         }
         finally
         {
@@ -137,15 +167,21 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData(Shape.CagedBulb, false)]
-    [InlineData(Shape.CagedBulb, true)]
-    [InlineData(Shape.TinyEmitter, false)]
-    [InlineData(Shape.TinyEmitter, true, Skip = WorstCaseUnderHistory)]
-    [InlineData(Shape.ThinStrip, false)]
-    [InlineData(Shape.ThinStrip, true, Skip = WorstCaseUnderHistory)]
-    public void ASmallSourceFarBrighterThanWhiteDoesNotFlickerOnScreenAtRestUnderJitter(Shape shape, bool temporal)
+    [InlineData(Shape.CagedBulb, false, VisibleFlicker)]
+    [InlineData(Shape.CagedBulb, true, VisibleFlicker)]
+    [InlineData(Shape.TinyEmitter, false, VisibleFlicker)]
+    [InlineData(Shape.TinyEmitter, true, TinyEmitterResidualFlicker)]
+    [InlineData(Shape.ThinStrip, false, VisibleFlicker)]
+    [InlineData(Shape.ThinStrip, true, ThinStripResidualFlicker)]
+    public void ASmallSourceFarBrighterThanWhiteDoesNotFlickerOnScreenAtRestUnderJitter(
+        Shape shape,
+        bool temporal,
+        double bound
+    ) => NoisePhases.Read(seed => PixelFlickerAtRest(shape: shape, temporal: temporal, bound: bound, seed: seed));
+
+    private double PixelFlickerAtRest(Shape shape, bool temporal, double bound, int seed)
     {
-        VulkanRenderer renderer = Headless(temporal);
+        VulkanRenderer renderer = Headless(temporal, seed);
         try
         {
             var stage = new Stage(renderer);
@@ -174,14 +210,19 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
 
             double flicker = flickers.Average();
             output.WriteLine(
-                $"{shape}, temporal {temporal}: pixel flicker {flicker:F2} levels, largest {flickers.Max():F2}"
+                $"{shape}, temporal {temporal}, seed {seed}: pixel flicker {flicker:F2} levels, "
+                    + $"largest {flickers.Max():F2}"
             );
-            // Measured on 2026-12-13: the native control flickers by 0.5 levels, the output's dither. Under FSR the
-            // same shapes just under white flicker by 0.7 to 1.4 levels, with single pixels up to 12 levels: FSR's own
-            // response to detail under a render pixel. A plain wall of the rim terminal's take flickers by 1.1 levels.
+            // Measured on 2026-12-13: single pixels of the shapes just under white flicker under FSR by up to 12
+            // levels, FSR's own response to detail under a render pixel. A plain wall of the rim terminal's take
+            // flickers by 1.1 levels.
             flicker
                 .Should()
-                .BeLessThan(2, "the source and the eye are at rest, so the picture around the source does not pulse");
+                .BeLessThan(
+                    bound,
+                    "the source and the eye are at rest, so the picture around the source does not pulse"
+                );
+            return flicker;
         }
         finally
         {
@@ -433,12 +474,14 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// A renderer under a fixed exposure of 0 stops with the default bloom, under FSR at 2/3 or native.
+    /// A renderer under a fixed exposure of 0 stops with the default bloom, under FSR at 2/3 or native, at the noise
+    /// seed <paramref name="seed"/> (<see cref="NoisePhases"/>).
     /// </summary>
-    private static VulkanRenderer Headless(bool temporal) =>
+    private static VulkanRenderer Headless(bool temporal, int seed = 0) =>
         Gpu.CreateHeadless(
             new()
             {
+                NoiseSeed = (uint)seed,
                 Validation = true,
                 Width = Width,
                 Height = Height,
