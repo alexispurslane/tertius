@@ -1,5 +1,7 @@
-// The point that a fragment of the main view samples, for the fragment shaders that draw with the main view's jittered
-// range projections and its eye at the origin: the G-buffer pass and the back-face pass.
+// The point that a fragment of the main view samples, for every fragment shader that draws with the main view's
+// jittered range projections and its eye at the origin: the G-buffer pass, the back-face pass, and the transparent
+// pass's glass, fringes and puffs. The passes of other views, the environment maps' faces and the impostors' captures,
+// keep the interpolated position.
 #ifndef TERTIUS_MAIN_VIEW_POINT_GLSL
 #define TERTIUS_MAIN_VIEW_POINT_GLSL
 

@@ -10,7 +10,6 @@
 #include "motion.glsl"
 #include "main_view_point.glsl"
 
-layout(location = 0) in vec3 inPosition;  // not read: main() takes the point from mainViewPoint()
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec4 inTangent;
 layout(location = 3) in vec2 inTexCoord;
@@ -47,8 +46,8 @@ uvec4 unorm8Codes(vec4 values)
 
 void main()
 {
-    // The pixel's point from the rasterizer's depth, not from the interpolated inPosition, which is off by meters on a
-    // large triangle (main_view_point.glsl). Only the main view draws with this shader.
+    // The pixel's point from the rasterizer's depth, not from the position that mesh_vertex.glsl interpolates, which is
+    // off by meters on a large triangle (main_view_point.glsl). Only the main view draws with this shader.
     vec3 position = mainViewPoint();
     // A surface at the eye has no direction toward it, and one whose vertex normal has no direction faces the eye.
     vec3 V = towardEye(position);
