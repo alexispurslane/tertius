@@ -211,7 +211,7 @@ float planDensity(uint kind)
 // The direction of a ray in this frame: the probe's jitter (cellJitter) placed inside the ray's square of the map.
 vec3 rayDirection(uint ray, uint index)
 {
-    vec2 jitter = cellJitter(probe.frameIndex, index);
+    vec2 jitter = cellJitter(probeNoiseIndex(), index);
     vec2 corner = vec2(cellPlace(ray >> 4));
     uint kind = ray & 3u;
     vec2 square = kind == 0u ? corner + jitter
@@ -353,7 +353,7 @@ void main()
     // guide.share, by a number independent of the rays' places. Every ray then counts by the density of all the rays at
     // its direction (balance heuristic): q = (1 - share) D + 64 share p, where D is the plan's rays per sr there.
     Guide guide = guideOf(probeGuide);
-    uint aimHash = probeHash((index * CellCount + cell) ^ probeHash(probe.frameIndex ^ AimSalt));
+    uint aimHash = probeHash((index * CellCount + cell) ^ probeHash(probeNoiseIndex() ^ AimSalt));
     bool aimed = float(aimHash >> 8) / 16777216.0 < guide.share;
     uint sampleHash = probeHash(aimHash);
     vec3 aim = vec3(float(sampleHash & 0xffffu) / 65536.0, float(sampleHash >> 16) / 65536.0,
@@ -453,7 +453,7 @@ void main()
         total += share * dot(results[j].rgb, vec3(0.2126, 0.7152, 0.0722));
     }
     // A number from 0 to 1 of this cell in this frame, independent of the rays' places (cellJitter).
-    float pick = float(probeHash((index * CellCount + cell) ^ probeHash(probe.frameIndex ^ PickSalt)) >> 8) / 16777216.0;
+    float pick = float(probeHash((index * CellCount + cell) ^ probeHash(probeNoiseIndex() ^ PickSalt)) >> 8) / 16777216.0;
     uint chosen = None;
     float below = 0.0;
     for (uint j = 0u; j < CellCount; j++)
