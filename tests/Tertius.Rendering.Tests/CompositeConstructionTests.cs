@@ -41,6 +41,7 @@ public sealed class CompositeConstructionTests
             // One allocation admits the scene-radiance fallback, then refuses the distance-guide fallback.
             // The shaderless assembly instead fails pipeline preparation after both fallbacks have been made.
             allocator.AllocationsBeforeFailure = failGuideAllocation ? 1 : null;
+            using DescriptorLayouts pools = Gpu.OwnPools(context);
             try
             {
                 Action make = () =>
@@ -48,7 +49,7 @@ public sealed class CompositeConstructionTests
                         device: context.Device,
                         allocator: allocator,
                         shaders: shaders,
-                        layouts: context.Layouts,
+                        layouts: pools,
                         constants: new ShaderConstants(EnvironmentMap: false),
                         scatter: false,
                         tracer: null,
