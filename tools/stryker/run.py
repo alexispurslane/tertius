@@ -16,7 +16,9 @@ The run works in this order:
 2. It starts `dotnet tool run dotnet-stryker` in src/Tertius.<module> at nice 20, so that the test hosts inherit the
    lowest priority, with DOTNET_PROCESSOR_COUNT at config.test_threads of the configuration's concurrency. Stryker
    starts each test host as `dotnet <tests>.dll --server`, with no place for an xunit option such as --max-threads, so
-   the bound goes through the environment that every host inherits.
+   the bound goes through the environment that every host inherits. While Stryker runs, each test project's output
+   folder holds an xunit.runner.json with stopOnFail (stop_on_fail), so a test host ends a run at its first failing
+   test.
 3. Every 15 s, it samples the 1-minute load and the processes of Stryker's process group, with their priority and CPU.
 4. With each sample, it makes sure that each test project's copy of the module assembly holds Stryker's helper class
    MutantControl while Stryker's mutants run. Stryker copies its mutated assembly over each copy before the coverage
