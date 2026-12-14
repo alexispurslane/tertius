@@ -8,8 +8,11 @@ public sealed class UploadQueueBudgetTests
 {
     private const int Side = 16;
 
-    /// <summary>The staging bytes of one texture of <see cref="Side"/> × <see cref="Side"/> RGBA8 texels.</summary>
-    private const long TextureBytes = Side * Side * 4;
+    /// <summary>
+    /// The staging bytes of one texture of <see cref="Side"/> × <see cref="Side"/> RGBA8 texels, with the most padding that
+    /// the alignment of its slice, 16 bytes, adds.
+    /// </summary>
+    private const long TextureBytes = Side * Side * 4 + 15;
 
     private static UploadQueue NewQueue() => new(maxTextureSize: 256, deformBytesLimit: 1L << 27);
 

@@ -858,6 +858,9 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         QueueSubmission.SubmitAlone(device: device, frame: frame);
         frame.Submissions++;
         FinishSlot(frame);
+        // The fence covers every earlier submission of the queue, and the frame has recorded nothing beside its uploads.
+        // So what the uploads retired, such as a geometry buffer that grew, is free now, not after the drawn frame.
+        releases.Collect(FrameNumber);
     }
 
     /// <summary>
@@ -1203,7 +1206,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
                 staging: frame.Staging,
                 barriers: barriers,
                 releases: releases,
-                frame: FrameNumber
+                frame: FrameNumber,
+                waiting: uploads.WaitingGeometry()
             );
             deforms.Upload(
                 commandBuffer: commandBuffer,

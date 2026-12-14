@@ -23,13 +23,14 @@ public sealed class RendererOptions
     /// draws a snapshot that names a resource still in the queue: it first uploads the queue up to that resource in
     /// submissions of at most this size, then draws, and its own commands stage at most one more such batch. So a load's
     /// staging memory grows with the budget, not with the content (issue #359, ARCHITECTURE.md, "GPU memory"). A
-    /// resource larger than the budget goes alone. The default is <see cref="DefaultUploadBudget"/>.
+    /// resource larger than the budget goes alone, in a staging buffer of its own. The default is
+    /// <see cref="DefaultUploadBudget"/>.
     /// </summary>
     public long UploadBudget { get; set; } = DefaultUploadBudget;
 
     /// <summary>
     /// The upload budget unless the options give another: 32 MiB, the largest staging buffer that a frame's arena keeps
-    /// between its frames, so the batches of a load reuse one buffer.
+    /// between its frames. A take counts the padding of each staging slice, so a batch of this budget fits in that buffer.
     /// </summary>
     public const long DefaultUploadBudget = 32L << 20;
 

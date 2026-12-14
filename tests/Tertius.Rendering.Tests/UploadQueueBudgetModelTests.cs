@@ -27,13 +27,16 @@ public sealed class UploadQueueBudgetModelTests
         Model,
     }
 
-    /// <summary>A resource of the model: its kind, its id, the bytes that it stages, and the resources that it names.</summary>
+    /// <summary>A resource of the model: its kind, its id, the bytes that it stages.</summary>
     [SuppressMessage(
         "Tertius.Unions",
         "TU0005",
-        Justification = "The kind says which id space the id counts in. The id, the bytes and the names mean something for every kind."
+        Justification = "The kind says which id space the id counts in. The id and the bytes mean something for every kind."
     )]
-    private sealed record Entry(Kind Kind, int Id, long Bytes, (Kind Kind, int Id)[] Names);
+    private sealed record Entry(Kind Kind, int Id, long Bytes);
+
+    /// <summary>The most padding that a staging slice's alignment of 16 bytes adds, which a take counts for each slice.</summary>
+    private const long SlicePadding = 15;
 
     /// <summary>The naive model: every resource in Add order, and how many of them takes have handed over.</summary>
     private sealed class Model
@@ -122,7 +125,7 @@ public sealed class UploadQueueBudgetModelTests
         int width = 1 << random.Next(0, 8);
         int height = 1 << random.Next(0, 8);
         TextureId id = queue.AddTexture(new(Width: width, Height: height, Rgba: new byte[width * height * 4]));
-        model.Added.Add(new(Kind: Kind.Texture, Id: id.Value, Bytes: (long)width * height * 4, Names: []));
+        model.Added.Add(new(Kind: Kind.Texture, Id: id.Value, Bytes: (long)width * height * 4 + SlicePadding));
     }
 
     private static void AddMesh(UploadQueue queue, Model model, Random random)
@@ -132,9 +135,13 @@ public sealed class UploadQueueBudgetModelTests
                 ? Primitives.Box(new(0.5f))
                 : Primitives.Sphere(radius: 0.5f, segments: random.Next(3, 40), rings: random.Next(2, 20));
         MeshId id = queue.AddMesh(mesh);
-        // A rigid mesh this small takes one range of the vertex buffer (GeometryStore.RangesOf).
-        long bytes = (long)mesh.Vertices.Length * Unsafe.SizeOf<GpuVertex>() + (long)mesh.Indices.Length * sizeof(uint);
-        model.Added.Add(new(Kind: Kind.Mesh, Id: id.Value, Bytes: bytes, Names: []));
+        // A rigid mesh this small takes one range of the vertex buffer (GeometryStore.RangesOf). Its vertices and its
+        // indices take a slice each.
+        long bytes =
+            (long)mesh.Vertices.Length * Unsafe.SizeOf<GpuVertex>()
+            + (long)mesh.Indices.Length * sizeof(uint)
+            + 2 * SlicePadding;
+        model.Added.Add(new(Kind: Kind.Mesh, Id: id.Value, Bytes: bytes));
     }
 
     private static void AddMaterial(UploadQueue queue, Model model, Random random)
@@ -142,8 +149,7 @@ public sealed class UploadQueueBudgetModelTests
         int textures = model.Count(Kind.Texture);
         TextureId map = textures > 0 && random.Next(3) > 0 ? new(random.Next(textures)) : TextureId.None;
         MaterialId id = queue.AddMaterial(MaterialDesc.Color(Vector4.One, 0.5f) with { BaseColorMap = map });
-        (Kind Kind, int Id)[] names = map.IsNone ? [] : [(Kind.Texture, map.Value)];
-        model.Added.Add(new(Kind: Kind.Material, Id: id.Value, Bytes: Unsafe.SizeOf<GpuMaterial>(), Names: names));
+        model.Added.Add(new(Kind: Kind.Material, Id: id.Value, Bytes: Unsafe.SizeOf<GpuMaterial>() + SlicePadding));
     }
 
     private static void AddModel(UploadQueue queue, Model model, Random random)
@@ -153,7 +159,6 @@ public sealed class UploadQueueBudgetModelTests
             return;
         int materials = model.Count(Kind.Material);
         var parts = new ModelPart[random.Next(1, 4)];
-        var names = new List<(Kind Kind, int Id)>();
         for (int part = 0; part < parts.Length; part++)
         {
             var mesh = new MeshId(random.Next(meshes));
@@ -165,13 +170,10 @@ public sealed class UploadQueueBudgetModelTests
                 Scale: Vector3.One,
                 BoundingRadius: 1
             );
-            names.Add((Kind.Mesh, mesh.Value));
-            if (!material.IsNone)
-                names.Add((Kind.Material, material.Value));
         }
 
         ModelId id = queue.AddModel(new([.. parts]));
-        model.Added.Add(new(Kind: Kind.Model, Id: id.Value, Bytes: 0, Names: [.. names]));
+        model.Added.Add(new(Kind: Kind.Model, Id: id.Value, Bytes: 0));
     }
 
     private static void Take(UploadQueue queue, Model model, long budget, int step)
@@ -186,10 +188,20 @@ public sealed class UploadQueueBudgetModelTests
         batch.Materials.Select(m => m.Id.Value).Should().Equal(IdsOf(expected, Kind.Material), because);
         batch.Models.Select(m => m.Id.Value).Should().Equal(IdsOf(expected, Kind.Model), because);
         batch.Deforms.Should().HaveCount(batch.Meshes.Count, because);
-        // The safety of the order: what a resource names has arrived with it or before it.
-        foreach (Entry entry in expected)
-        foreach ((Kind kind, int id) in entry.Names)
-            model.IsQueued(kind, id).Should().BeFalse($"{because}, and {entry.Kind} {entry.Id} names {kind} {id}");
+        // The safety of the order, read from the queue itself: what a handed-over resource names has left the queue
+        // with it or before it.
+        foreach ((MaterialId id, MaterialDesc desc) in batch.Materials)
+        foreach (TextureId texture in (TextureId[])[desc.BaseColorMap, desc.NormalMap, desc.MetallicRoughnessMap])
+            queue.IsQueued(texture).Should().BeFalse($"{because}, and material {id.Value} names texture {texture.Value}");
+        foreach ((ModelId id, ModelDesc desc) in batch.Models)
+        foreach (ModelPart part in desc.Parts)
+        {
+            queue.IsQueued(part.Mesh).Should().BeFalse($"{because}, and model {id.Value} names mesh {part.Mesh.Value}");
+            queue
+                .IsQueued(part.Material)
+                .Should()
+                .BeFalse($"{because}, and model {id.Value} names material {part.Material.Value}");
+        }
     }
 
     private static IEnumerable<int> IdsOf(List<Entry> entries, Kind kind) =>

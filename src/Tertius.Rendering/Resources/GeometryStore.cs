@@ -135,6 +135,8 @@ internal sealed unsafe partial class GeometryStore : IDisposable
     /// <summary>
     /// Records the upload of queued meshes. They are usable by draws recorded after this call. Each deforming mesh of
     /// <paramref name="deforms"/>, at its mesh's index, is placed in <paramref name="deformStore"/>.
+    /// The buffers grow to also hold <paramref name="waiting"/>, the meshes that still wait in the upload queue, so that a
+    /// load spread over several batches grows them once, as a load in one batch does (issue #359).
     /// </summary>
     public void Upload(
         CommandBuffer commandBuffer,
@@ -144,7 +146,8 @@ internal sealed unsafe partial class GeometryStore : IDisposable
         StagingArena staging,
         BarrierBatch barriers,
         DeferredReleases releases,
-        long frame
+        long frame,
+        (long VertexSlots, long Indices) waiting = default
     )
     {
         if (pending.Count == 0)
@@ -160,8 +163,8 @@ internal sealed unsafe partial class GeometryStore : IDisposable
 
         Grow(
             commandBuffer: commandBuffer,
-            vertices: VertexCount + newVertices,
-            indices: IndexCount + newIndices,
+            vertices: VertexCount + newVertices + (ulong)waiting.VertexSlots,
+            indices: IndexCount + newIndices + (ulong)waiting.Indices,
             barriers: barriers,
             releases: releases,
             frame: frame

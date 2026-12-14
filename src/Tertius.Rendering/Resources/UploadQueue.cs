@@ -18,6 +18,12 @@ namespace Tertius.Rendering;
 /// </remarks>
 internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
 {
+    /// <summary>
+    /// The most padding that the alignment of one staging slice adds. A take counts it for every slice of a resource, as
+    /// <see cref="StagingArena.Needed"/> does, so that a full batch fits in one buffer of the budget's size.
+    /// </summary>
+    private const long SlicePadding = (long)StagingArena.SliceAlignment - 1;
+
     private readonly Lock gate = new();
     private Pending batch = new();
     private Pending spare = new();
@@ -25,7 +31,12 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
     /// <summary>The kind and the staging bytes of each queued resource, in the order of its Add call.</summary>
     private readonly Queue<(UploadKind Kind, long Bytes)> order = new();
 
-    private readonly Queue<(MeshId Id, StagedMesh Mesh, PackedDeform? Deform)> meshes = new();
+    /// <summary>The queued meshes, each with the vertex slots that it takes in the geometry store's vertex buffer.</summary>
+    private readonly Queue<(MeshId Id, StagedMesh Mesh, PackedDeform? Deform, long VertexSlots)> meshes = new();
+
+    // The vertex slots and the indices of the queued meshes (WaitingGeometry).
+    private long waitingVertexSlots;
+    private long waitingIndices;
     private readonly Queue<(TextureId Id, TextureData Data)> textures = new();
     private readonly Queue<(MaterialId Id, MaterialDesc Desc)> materials = new();
     private readonly Queue<(ModelId Id, ModelDesc Desc)> models = new();
@@ -62,9 +73,12 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
         foreach (uint index in mesh.Indices)
             if (index >= vertexCount)
                 throw new ArgumentException($"Index {index} is out of range for {vertexCount} vertices.", nameof(mesh));
-        // On the caller's thread, so the render thread never walks a mesh's triangles.
+        // On the caller's thread and outside the lock, so the render thread never walks a mesh's triangles or vertices,
+        // nor waits for a walk.
         var staged = StagedMesh.Of(mesh);
         PackedDeform? deform = MeshDeform.Pack(staged);
+        long slots = (long)staged.Vertices.Length * GeometryStore.RangesOf(staged, deform);
+        long bytes = StagingBytesOf(mesh: staged, deform: deform, vertexSlots: slots);
         lock (gate)
         {
             (long vertexBytes, long deltaBytesAfter) = deform is null
@@ -72,8 +86,10 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
                 : DeformBytesWith(deform);
             var id = new MeshId(Next(ref meshCount, "meshes"));
             (deformVertexBytes, deltaBytes) = (vertexBytes, deltaBytesAfter);
-            meshes.Enqueue((id, staged, deform));
-            order.Enqueue((UploadKind.Mesh, StagingBytesOf(staged, deform)));
+            meshes.Enqueue((id, staged, deform, slots));
+            order.Enqueue((UploadKind.Mesh, bytes));
+            waitingVertexSlots += slots;
+            waitingIndices += staged.Data.Indices.Length;
             return id;
         }
     }
@@ -211,7 +227,7 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
                 );
             var id = new TextureId(Next(ref textureCount, "textures"));
             textures.Enqueue((id, texture));
-            order.Enqueue((UploadKind.Texture, texture.Rgba.Length));
+            order.Enqueue((UploadKind.Texture, texture.Rgba.Length + SlicePadding));
             return id;
         }
     }
@@ -227,7 +243,7 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
             CheckCutoff(material.Alpha);
             var id = new MaterialId(Next(ref materialCount, "materials"));
             materials.Enqueue((id, material));
-            order.Enqueue((UploadKind.Material, Unsafe.SizeOf<GpuMaterial>()));
+            order.Enqueue((UploadKind.Material, Unsafe.SizeOf<GpuMaterial>() + SlicePadding));
             return id;
         }
     }
@@ -363,10 +379,12 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
         switch (kind)
         {
             case UploadKind.Mesh:
-                (MeshId id, StagedMesh mesh, PackedDeform? deform) = meshes.Dequeue();
+                (MeshId id, StagedMesh mesh, PackedDeform? deform, long slots) = meshes.Dequeue();
                 batch.Meshes.Add((id, mesh));
                 batch.Deforms.Add(deform);
                 meshesTaken++;
+                waitingVertexSlots -= slots;
+                waitingIndices -= mesh.Data.Indices.Length;
                 break;
             case UploadKind.Texture:
                 batch.Textures.Add(textures.Dequeue());
@@ -420,17 +438,29 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
     }
 
     /// <summary>
-    /// The bytes that <paramref name="mesh"/> stages: its vertices in each range of the vertex buffer that it takes, its
-    /// indices, and its packed deformation (<see cref="GeometryStore.Upload"/>, <see cref="DeformStore.Upload"/>).
+    /// The vertex slots and the indices that the queued meshes will take in the geometry store. A batch reserves them, so
+    /// that the store grows once for a load, as for a load without a budget (issue #359).
     /// </summary>
-    private static long StagingBytesOf(StagedMesh mesh, PackedDeform? deform)
+    public (long VertexSlots, long Indices) WaitingGeometry()
     {
-        long vertices = (long)mesh.Vertices.Length * GeometryStore.RangesOf(mesh, deform) * Unsafe.SizeOf<GpuVertex>();
-        long indices = (long)mesh.Data.Indices.Length * sizeof(uint);
+        lock (gate)
+            return (VertexSlots: waitingVertexSlots, Indices: waitingIndices);
+    }
+
+    /// <summary>
+    /// The bytes that <paramref name="mesh"/> stages: its <paramref name="vertexSlots"/>, its vertices in each range of
+    /// the vertex buffer that it takes, its indices, and its packed deformation (<see cref="GeometryStore.Upload"/>,
+    /// <see cref="DeformStore.Upload"/>), each with the padding of its slice.
+    /// </summary>
+    private static long StagingBytesOf(StagedMesh mesh, PackedDeform? deform, long vertexSlots)
+    {
+        long vertices = vertexSlots * Unsafe.SizeOf<GpuVertex>() + SlicePadding;
+        long indices = (long)mesh.Data.Indices.Length * sizeof(uint) + SlicePadding;
         long deformBytes = deform is null
             ? 0
             : (long)deform.Vertices.Length * Unsafe.SizeOf<GpuDeformVertex>()
-                + (long)deform.Deltas.Length * Unsafe.SizeOf<GpuMorphDelta>();
+                + (long)deform.Deltas.Length * Unsafe.SizeOf<GpuMorphDelta>()
+                + 2 * SlicePadding;
         return vertices + indices + deformBytes;
     }
 
