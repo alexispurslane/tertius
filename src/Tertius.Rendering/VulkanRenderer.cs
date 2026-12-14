@@ -68,7 +68,7 @@ namespace Tertius.Rendering;
 /// the default material (a white non-metal of roughness 0.5). In a material, a <see cref="TextureId.None"/> slot uses the built-in default for that
 /// slot. These defaults live in slots that no id can name.</para>
 /// </remarks>
-public sealed unsafe class VulkanRenderer : IRenderer
+public sealed unsafe partial class VulkanRenderer : IRenderer
 {
     private readonly VulkanDevice device;
 
@@ -296,6 +296,12 @@ public sealed unsafe class VulkanRenderer : IRenderer
     internal FrameGraph Graph { get; } = new();
 
     internal PreparedScene LastScene { get; } = new();
+
+    /// <summary>
+    /// The scene dump that writes chosen shown frames for the path tracer of tools/pathtrace, or null for none: the one that
+    /// <see cref="SceneDump.Variable"/> asks for, or a test's.
+    /// </summary>
+    internal SceneDump? SceneDump { get; set; } = SceneDump.FromEnvironment();
 
     /// <summary>Textures from <see cref="CreateTexture"/> on the GPU, not counting the built-in defaults.</summary>
     internal int TextureCount => textures.UserCount;
@@ -678,6 +684,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             if (!DrawFrame(snapshot: snapshot, alpha: alpha, step: step, draw: draw, takeCapture: draw == draws - 1))
                 return;
         clock = next;
+        SceneDump?.AfterShownFrame(this);
     }
 
     /// <summary>
@@ -1966,7 +1973,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             // Each word comes back as the bits of a float, which its hook takes apart.
             Format.R32G32Uint => (2, StoredChannel.Float),
             Format.R16G16B16A16SNorm => (4, StoredChannel.Snorm16),
-            Format.R8G8B8A8Uint or Format.R8G8B8A8Unorm => (4, StoredChannel.Uint8),
+            Format.R8G8B8A8Uint or Format.R8G8B8A8Unorm or Format.R8G8B8A8Srgb => (4, StoredChannel.Uint8),
             Format.R8Uint or Format.R8Unorm => (1, StoredChannel.Uint8),
             Format.R16G16B16A16Uint => (4, StoredChannel.Uint16),
             Format.R16Uint => (1, StoredChannel.Uint16),

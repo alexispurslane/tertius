@@ -223,7 +223,7 @@ internal sealed unsafe class RayScenePass : RenderPass
             bool cutout = OpaqueRuns.InCutoutRun(p.Alpha);
             GpuRayInstance ray = RayInstanceOf(
                 p: p,
-                geometry: context.Geometry.AddressesOf(mesh: mesh, level: 0),
+                geometry: context.Geometry.AddressesOf(mesh: mesh),
                 cutout: cutout,
                 back: StepBackOf(p, scene)
             );
@@ -321,7 +321,7 @@ internal sealed unsafe class RayScenePass : RenderPass
             bool isStatic = i < pendingStatics.Count;
             int mesh = isStatic ? pendingStatics[i] : slot.Deformed[i - pendingStatics.Count];
             MeshInfo info = meshes[mesh];
-            (ulong indices, ulong vertices) = context.Geometry.AddressesOf(mesh: info, level: 0);
+            (ulong indices, ulong vertices) = context.Geometry.AddressesOf(mesh: info);
             geometries[i] = TrianglesOf(info, indices, vertices);
             infos[i] = new AccelerationStructureBuildGeometryInfoKHR
             {
