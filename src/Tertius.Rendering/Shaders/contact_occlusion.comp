@@ -108,8 +108,9 @@ vec3 diffuseAlbedoAt(ivec2 texel)
 // that of the pixel under `position`: its surface's plane, through its center point along its geometric normal, cut by
 // the view ray through `position`, and the part of that ray behind it as deep as the pixel's own slab. So the slab lies
 // on the slice's plane, and a flat surface's slab lies on its own tangent. A line from the point passes through the slab
-// within Radius there. Of that part, the end near the eye is the steepest from the point, against the view vector.
-// `normal` is the point's geometric normal, and `tolerance` its plane's tolerance, in m.
+// within Radius there. Of that part, the end near the eye is the steepest from the point, against the view vector, and
+// its first point within the falloff's inner edge is the steepest at full weight. The slab counts at that point. `normal`
+// is the point's geometric normal, and `tolerance` its plane's tolerance, in m.
 float horizonCosine(vec2 position, vec3 point, vec3 normal, float tolerance, vec3 toEye, float low)
 {
     ivec2 texel = ivec2(floor(position));
@@ -127,7 +128,7 @@ float horizonCosine(vec2 position, vec3 point, vec3 normal, float tolerance, vec
     // on the surface, a little off the slice's plane.
     float along = dot(surfaceNormal, ray);
     float frontZ = dot(surfaceNormal, centerRay) * centerZ / along;
-    if (abs(along) <= 1e-6 * length(ray) || !(frontZ > 0.0))
+    if (along * along <= 1e-12 * dot(ray, ray) || !(frontZ > 0.0))
     {
         ray = centerRay;
         frontZ = centerZ;
@@ -144,9 +145,16 @@ float horizonCosine(vec2 position, vec3 point, vec3 normal, float tolerance, vec
     float farZ = min(backZ, (b + root) / a);
     if (nearZ > farZ)
         return low;
-    // A blocker within `tolerance` of the point's tangent plane is that plane, seen through the depths' rounding. The rest
-    // sink by the tolerance, so that a blocker's weight grows from 0 as it rises.
-    vec3 toBlocker = ray * nearZ - point;
+    // The part's first depth within the sphere of full weight, of radius fullRadius, or its depth nearest the point,
+    // b / a, where the ray misses that sphere. Where the slab's front lies within that sphere, that depth is nearZ. Where
+    // the front lies outside it, nearZ lies in the falloff or on the radius, where the weight is low or 0, but the slab's
+    // body can reach close to the point (issue #84).
+    float fullRadius = (1.0 - FalloffShare) * Radius;
+    float fullDisc = disc - a * (Radius * Radius - fullRadius * fullRadius);
+    float fullZ = clamp((b - sqrt(max(fullDisc, 0.0))) / a, nearZ, farZ);
+    // A blocker within `tolerance` of the point's tangent plane counts as that plane (PlaneTolerance). The rest sink by
+    // the tolerance, so that a blocker's weight grows from 0 as it rises.
+    vec3 toBlocker = ray * fullZ - point;
     float height = dot(toBlocker, normal);
     if (height <= tolerance)
         return low;
