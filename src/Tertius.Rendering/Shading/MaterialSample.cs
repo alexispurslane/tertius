@@ -120,7 +120,20 @@ internal readonly record struct MaterialSample(Double3 BaseColor, double Metalli
         bool point = rect.ShadesAsPointOn(normal);
         double solidAngle = rect.PointSolidAngle;
         Double3 toCenter = rect.ToCenter.Normalized();
-        if (point && Roughness >= RectView.PointRoughness)
+        double extent = Math.Max(rect.HalfWidth.Length, rect.HalfHeight.Length);
+        if (
+            point
+            && (
+                Roughness >= RectView.PointRoughness
+                || LobeStrips.IsPoint(
+                    normal: normal,
+                    toView: toView,
+                    toLight: toCenter,
+                    angularRadius: extent / Math.Max(rect.ToCenter.Length, 1e-6),
+                    alpha: Lobe.Alpha
+                )
+            )
+        )
         {
             DirectTerms sphere = ReflectedTerms(
                 normal: normal,
@@ -139,10 +152,23 @@ internal readonly record struct MaterialSample(Double3 BaseColor, double Metalli
             toView: toView,
             inverse: ltc.Sample(roughness: Lobe.Roughness, nDotV: ViewCosine(normal, toView))
         );
-        return new(
-            Diffuse: DiffuseColor / Math.PI * cosine,
-            Specular: CompensatedSpecularAlbedo(normal: normal, toView: toView, tables: tables) * share
+        Double3 ltcShine = CompensatedSpecularAlbedo(normal: normal, toView: toView, tables: tables) * share;
+        LobeStrips.Strips strips = LobeStrips.OverQuad(
+            normal: normal,
+            toView: toView,
+            toCenter: rect.ToCenter,
+            corners: [rect.Corner(0), rect.Corner(1), rect.Corner(2), rect.Corner(3)],
+            alpha: Lobe.Alpha
         );
+        double weight = LobeStrips.Weight(strips: strips, clearance: 1);
+        Double3 lobe = StripsSpecular(
+            normal: normal,
+            toView: toView,
+            toLight: toCenter,
+            integral: strips.Integral,
+            tables: tables
+        );
+        return new(Diffuse: DiffuseColor / Math.PI * cosine, Specular: ltcShine * (1 - weight) + lobe * weight);
     }
 
     /// <summary>
@@ -222,59 +248,68 @@ internal readonly record struct MaterialSample(Double3 BaseColor, double Metalli
 
     /// <summary>
     /// The C# copy of sphereSpecular: the shine of a sphere light per unit irradiance (ARCHITECTURE.md, "Sized lights").
-    /// Where the sphere is wide next to the lobe, it is the compensated specular albedo times the share of the lobe's LTC
-    /// that the sphere covers (<see cref="SphereView.LtcShare"/>), over π sin² ϕ, the sphere's face radiance per unit
-    /// irradiance. Where the lobe changes little across the sphere, it is the point lobe averaged over 4 directions of the
-    /// disk (<see cref="SphereView.DiskDirections"/>), which tends to the point lobe times the solid angle as the sphere
-    /// shrinks. <see cref="SphereView.DiskWeight"/> blends the two (#328).
+    /// It is the lobe integrated over the sphere's disk in strips (<see cref="LobeStrips.OverDisk"/>), and where the
+    /// sphere is wide next to the lobe near its core, the compensated specular albedo times the share of the lobe's LTC
+    /// that the sphere covers (<see cref="SphereView.LtcImage"/>). <see cref="LobeStrips.Weight"/> blends the two, and
+    /// each is over π sin² ϕ, the sphere's face radiance per unit irradiance (#328).
     /// </summary>
     private Double3 SphereSpecular(Double3 normal, Double3 toView, Double3 toLight, double lightSine, BrdfTables tables)
     {
         double sine = Math.Min(lightSine, SphereView.MaxSine);
-        double weight = SphereView.DiskWeight(
+        double radius = sine / Math.Sqrt(Math.Max(1 - sine * sine, 1e-12));
+        if (
+            Double3.Dot(normal, toLight) > 2 * radius
+            && LobeStrips.IsPoint(
+                normal: normal,
+                toView: toView,
+                toLight: toLight,
+                angularRadius: radius,
+                alpha: Lobe.Alpha
+            )
+        )
+        {
+            double lobeAlbedo = tables
+                .SampleDfg(nDotV: ViewCosine(normal, toView), roughness: Lobe.Roughness)
+                .LobeAlbedo;
+            return SingleScatteringLobe(normal: normal, toView: toView, toLight: toLight)
+                * EnergyCompensation(lobeAlbedo)
+                * Double3.Dot(normal, toLight);
+        }
+        LobeStrips.Strips strips = LobeStrips.OverDisk(
             normal: normal,
             toView: toView,
             toLight: toLight,
             sine: sine,
             alpha: Lobe.Alpha
         );
-        Double3 ltc =
-            weight < 1
-                ? LtcSpecular(normal: normal, toView: toView, toLight: toLight, sine: sine, tables: tables)
-                : default;
-        Double3 disk =
-            weight > 0
-                ? DiskSpecular(normal: normal, toView: toView, toLight: toLight, sine: sine, tables: tables)
-                : default;
-        return ltc * (1 - weight) + disk * weight;
-    }
-
-    /// <summary>The LTC's shine of the sphere: W times <see cref="SphereView.LtcShare"/> over π sin² ϕ.</summary>
-    private Double3 LtcSpecular(Double3 normal, Double3 toView, Double3 toLight, double sine, BrdfTables tables)
-    {
-        double share = SphereView.LtcShare(
+        (double share, double clearance) = SphereView.LtcImage(
             normal: normal,
             toView: toView,
             toLight: toLight,
             lightSine: sine,
             inverse: LtcTable.Shared.Sample(roughness: Lobe.Roughness, nDotV: ViewCosine(normal, toView))
         );
-        Double3 weight = CompensatedSpecularAlbedo(normal: normal, toView: toView, tables: tables);
-        return weight * (share / (Math.PI * sine * sine));
+        double weight = LobeStrips.Weight(strips: strips, clearance: clearance);
+        Double3 ltc = CompensatedSpecularAlbedo(normal: normal, toView: toView, tables: tables) * share;
+        Double3 lobe = StripsSpecular(
+            normal: normal,
+            toView: toView,
+            toLight: toLight,
+            integral: strips.Integral,
+            tables: tables
+        );
+        return (ltc * (1 - weight) + lobe * weight) / (Math.PI * sine * sine);
     }
 
-    /// <summary>The point lobe's shine, compensated, times n·l, averaged over <see cref="SphereView.DiskDirections"/>.</summary>
-    private Double3 DiskSpecular(Double3 normal, Double3 toView, Double3 toLight, double sine, BrdfTables tables)
+    /// <summary>
+    /// The compensated lobe integrated over a light's image, from the strips' <paramref name="integral"/>, ∫ D Vis n · l dω:
+    /// times the part of the lobe that changes slowly across it, F · c, at <paramref name="toLight"/>.
+    /// </summary>
+    private Double3 StripsSpecular(Double3 normal, Double3 toView, Double3 toLight, double integral, BrdfTables tables)
     {
+        Double3 halfVector = (toView + toLight).Normalized();
         double lobeAlbedo = tables.SampleDfg(nDotV: ViewCosine(normal, toView), roughness: Lobe.Roughness).LobeAlbedo;
-        Double3 sum = default;
-        foreach (Double3 direction in SphereView.DiskDirections(normal: normal, toLight: toLight, sine: sine))
-        {
-            double nDotL = Double3.Dot(normal, direction);
-            if (nDotL > 0)
-                sum += SingleScatteringLobe(normal: normal, toView: toView, toLight: direction) * nDotL;
-        }
-        return sum * (EnergyCompensation(lobeAlbedo) / 4);
+        return Fresnel(Double3.Dot(toView, halfVector)) * EnergyCompensation(lobeAlbedo) * integral;
     }
 
     /// <summary>D · Vis · F, the GGX lobe with single scattering, per steradian.</summary>

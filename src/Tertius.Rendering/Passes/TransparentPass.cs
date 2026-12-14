@@ -20,19 +20,22 @@ internal sealed unsafe class TransparentPass : RenderPass
     private readonly SidedPipeline pipeline;
     private readonly SidedPipeline fringePipeline;
     private readonly Pipeline puffPipeline;
+    private readonly KeptPositions? kept;
 
     public TransparentPass(
         VulkanDevice device,
         ShaderLibrary shaders,
         DescriptorLayouts layouts,
         ShaderConstants constants,
-        bool sunRays
+        bool sunRays,
+        KeptPositions? kept
     )
     {
+        this.kept = kept;
         var glass = new GraphicsPipelineDesc
         {
             Name = "transparent",
-            VertexShader = "mesh_forward.vert",
+            VertexShader = "mesh_transparent.vert",
             FragmentShader = SunShadowPass.Variant("transparent.frag", sunRays),
             Layout = layouts.SceneLayout,
             ColorFormats = [RenderTargets.HdrFormat],
@@ -71,7 +74,6 @@ internal sealed unsafe class TransparentPass : RenderPass
 
     public override void Record(FrameContext context)
     {
-        CopyOpaque(context);
         PreparedScene scene = context.Scene;
         bool any = false;
         foreach (List<TransparentRun> runs in scene.Transparent)
@@ -87,7 +89,12 @@ internal sealed unsafe class TransparentPass : RenderPass
         barriers.Buffer(context.Geometry.IndexBuffer, BufferUse.VertexInput);
         barriers.Buffer(context.Materials.Buffer, BufferUse.ShaderRead);
         barriers.Buffer(context.Exposure.Buffer, BufferUse.ShaderRead);
+        // After the last drawn frame's deform pass wrote them, which may have no job this frame.
+        if (kept?.Read(context.History.Parity) is { } lastPositions)
+            barriers.Buffer(lastPositions, BufferUse.ShaderRead);
+
         barriers.Image(targets.Distance, ImageUse.SampledFragment);
+        barriers.Image(targets.Motion, ImageUse.StorageFragment);
         // The vertex shader of the lit puffs samples the cascades at each puff's center.
         barriers.Image(context.Shadows.Image, ImageUse.SampledVertexFragment);
         context.ShadowAtlas?.DeclareSampled(barriers, ImageUse.SampledVertexFragment);
@@ -113,30 +120,6 @@ internal sealed unsafe class TransparentPass : RenderPass
         vk.CmdBeginRendering(commandBuffer, &rendering);
         DrawRuns(context: context, scene: scene, vk: vk, commandBuffer: commandBuffer);
         vk.CmdEndRendering(commandBuffer);
-    }
-
-    private static void CopyOpaque(FrameContext context)
-    {
-        if (context.Targets.Upscale is not { } images)
-            return;
-        context.Barriers.Image(context.Targets.Hdr, ImageUse.TransferSource);
-        context.Barriers.Image(images.OpaqueOnly, ImageUse.TransferDestination, discard: true);
-        context.Barriers.Flush(context.Vk, context.CommandBuffer);
-        var copy = new ImageCopy
-        {
-            SrcSubresource = new(aspectMask: ImageAspectFlags.ColorBit, mipLevel: 0, baseArrayLayer: 0, layerCount: 1),
-            DstSubresource = new(aspectMask: ImageAspectFlags.ColorBit, mipLevel: 0, baseArrayLayer: 0, layerCount: 1),
-            Extent = new(context.Extent.Width, context.Extent.Height, 1),
-        };
-        context.Vk.CmdCopyImage(
-            commandBuffer: context.CommandBuffer,
-            srcImage: context.Targets.Hdr.Handle,
-            srcImageLayout: ImageLayout.TransferSrcOptimal,
-            dstImage: images.OpaqueOnly.Handle,
-            dstImageLayout: ImageLayout.TransferDstOptimal,
-            regionCount: 1,
-            pRegions: &copy
-        );
     }
 
     /// <summary>Draws the transparent runs of each depth range, from far to near, in the order of the scene.</summary>

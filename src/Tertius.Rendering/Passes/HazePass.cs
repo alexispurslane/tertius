@@ -5,7 +5,9 @@ namespace Tertius.Rendering;
 /// <summary>
 /// One fullscreen pass over all depth ranges that lays the atmosphere's haze over the opaque surfaces of the HDR image
 /// (https://github.com/alexispurslane/tertius/wiki/atmosphere, "The haze"), through a dual-source blend: the haze's light times (1 − T) plus the image times
-/// T, where T is what the air between the eye and the surface lets through. A frame whose atmosphere has no haze records
+/// T, where T is what the air between the eye and the surface lets through. Because <see cref="BlendMode.Transmittance"/>
+/// combines alpha with <see cref="BlendOp.Max"/> into <c>Hdr.a</c> (FSR's reactive channel), <c>haze.frag</c> must keep
+/// <c>outColor.a = 0.0</c> on every exit path so haze never marks pixels reactive. A frame whose atmosphere has no haze records
 /// nothing, so it costs nothing.
 /// </summary>
 internal sealed class HazePass : RenderPass

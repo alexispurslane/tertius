@@ -23,7 +23,27 @@ internal static class SphereView
     /// <paramref name="lightSine"/> whose center lies along the unit <paramref name="toLight"/>, for a surface of normal
     /// <paramref name="normal"/> seen from <paramref name="toView"/>. The integral is cut at the LTC's own horizon.
     /// </summary>
-    public static double LtcShare(Double3 normal, Double3 toView, Double3 toLight, double lightSine, LtcMatrix inverse)
+    public static double LtcShare(
+        Double3 normal,
+        Double3 toView,
+        Double3 toLight,
+        double lightSine,
+        LtcMatrix inverse
+    ) => LtcImage(normal: normal, toView: toView, toLight: toLight, lightSine: lightSine, inverse: inverse).Share;
+
+    /// <summary>
+    /// <see cref="LtcShare"/>, and the clearance of the sphere's image above the LTC's own horizon: the height of the
+    /// ellipse's center over its half extent in z, in the LTC's space. At 1 or more the horizon cuts none of the image,
+    /// and at −1 or less all of it. Where the horizon cuts the image, the LTC's share is Snyder's cut of a sphere, which
+    /// misses the lobe: a lamp resting on a floor seen at a grazing view gets 0.02 to 33 times the lobe from it.
+    /// </summary>
+    public static (double Share, double Clearance) LtcImage(
+        Double3 normal,
+        Double3 toView,
+        Double3 toLight,
+        double lightSine,
+        LtcMatrix inverse
+    )
     {
         (Double3 first, Double3 second) = RectView.Basis(normal, toView);
         Double3 local = new(Double3.Dot(toLight, first), Double3.Dot(toLight, second), Double3.Dot(toLight, normal));
@@ -38,89 +58,13 @@ internal static class SphereView
         Double3 axisB = inverse.Transform(up * (sine * cosine));
 
         // The ellipse's lowest point lies Hypot(a_z, b_z) below its center: above z = 0 the horizon cuts none of it.
-        bool uncut = center.Z >= Math.Sqrt(axisA.Z * axisA.Z + axisB.Z * axisB.Z);
+        double reach = Math.Sqrt(axisA.Z * axisA.Z + axisB.Z * axisB.Z);
+        bool uncut = center.Z >= reach;
         (double formFactor, double height) = EllipseFormFactor(center, axisA, axisB);
-        return uncut ? formFactor * height : CutSphere(formFactor, height);
-    }
-
-    /// <summary>
-    /// The point lobe's error at which the shine is half the LTC's and half the lobe over the disk (#328): ε of
-    /// <see cref="DiskWeight"/>.
-    /// </summary>
-    internal const double HalfWayError = 0.3;
-
-    /// <summary>The weight below which the shine is the LTC's alone, and above 1 minus which it is the disk lobe's alone.</summary>
-    internal const double WeightCut = 1e-3;
-
-    /// <summary>
-    /// The weight of the lobe averaged over the sphere's disk (<see cref="DiskDirections"/>) against the LTC, from 0 to
-    /// 1, for the lobe of roughness α <paramref name="alpha"/> (#328): 1 / (1 + (ε / <see cref="HalfWayError"/>)⁶) of
-    /// ε, <see cref="PointLobeError"/>. It runs smoothly from the LTC, where the sphere is wide next to the lobe, to the
-    /// disk lobe, where the lobe changes little across the sphere, and reaches 0 and 1 exactly within
-    /// <see cref="WeightCut"/>, so the shader runs one model alone on most pixels.
-    /// </summary>
-    internal static double DiskWeight(Double3 normal, Double3 toView, Double3 toLight, double sine, double alpha)
-    {
-        double ratio =
-            PointLobeError(normal: normal, toView: toView, toLight: toLight, sine: sine, alpha: alpha) / HalfWayError;
-        double weight = 1 / (1 + ratio * ratio * ratio * ratio * ratio * ratio);
-        return Math.Clamp((weight - WeightCut) / (1 - 2 * WeightCut), 0, 1);
-    }
-
-    /// <summary>
-    /// ε, how far the point lobe at the sphere's center misses the lobe integrated over the disk, relative to it: over
-    /// a disk of angular radius r the miss is r² / 8 times the mean of f's second derivatives over f along the disk's
-    /// axes, as the linear part averages out. The lobe f is GGX's D in the half vector h. A step of the light within the
-    /// plane of the view and the light moves h half as far, and a step across that plane moves it 1 / (2 v·h) as far.
-    /// On the sphere of half vectors D depends on θ_h alone. With c = cos θ_h, s = sin θ_h and q = α² c² + s², ln D
-    /// falls by g′ = 4 (1 − α²) c s / q along θ_h, its second derivative there over D is g″ + g′², and across θ_h it
-    /// is g′ c / s. ε sums both, each by the share of the two axes that lies along it.
-    /// </summary>
-    internal static double PointLobeError(Double3 normal, Double3 toView, Double3 toLight, double sine, double alpha)
-    {
-        Double3 half = (toView + toLight).Normalized();
-        double c = Math.Clamp(Double3.Dot(normal, half), 0, 1);
-        double s2 = Math.Max(1 - c * c, 1e-12);
-        double viewHalf = Math.Max(Double3.Dot(toView, half), 1e-4);
-        double a2 = alpha * alpha,
-            spread = 1 - a2;
-        double q = a2 * c * c + s2;
-        double slope = -4 * spread * c * Math.Sqrt(s2) / q;
-        double bend = -4 * spread * ((c * c - s2) * q - 2 * spread * c * c * s2) / (q * q);
-        double along = Math.Abs(bend + slope * slope),
-            around = Math.Abs(4 * spread * c * c / q);
-
-        // β turns the plane's axis from θ_h's direction: cos² β of `along` lies in the plane, sin² β across it.
-        Double3 meridian = (normal - c * half).Normalized();
-        Double3 inPlane = toView - Double3.Dot(toView, half) * half;
-        double cos2 =
-            inPlane.Length > 1e-9 && s2 > 1e-12 ? Math.Pow(Double3.Dot(inPlane.Normalized(), meridian), 2) : 1;
-        double across = 1 / (viewHalf * viewHalf);
-        double alongShare = cos2 + (1 - cos2) * across,
-            aroundShare = 1 - cos2 + cos2 * across;
-        return sine * sine / 32 * (alongShare * along + aroundShare * around);
-    }
-
-    /// <summary>
-    /// The 4 directions of the sphere's disk over which the shine averages the point lobe: ϕ / √2 from the center
-    /// <paramref name="toLight"/>, along the surface and across it, toward and away from <paramref name="normal"/>. The
-    /// rule integrates any cubic over the disk exactly, and a direction below the horizon adds nothing.
-    /// </summary>
-    internal static Double3[] DiskDirections(Double3 normal, Double3 toLight, double sine)
-    {
-        var side = Double3.Cross(toLight, normal);
-        Double3 across = side.Length > 1e-6 ? side.Normalized() : RectView.Basis(toLight).First;
-        var up = Double3.Cross(across, toLight);
-        double angle = Math.Asin(Math.Min(sine, MaxSine)) / Math.Sqrt(2);
-        double along = Math.Cos(angle),
-            aside = Math.Sin(angle);
-        return
-        [
-            along * toLight + aside * across,
-            along * toLight - aside * across,
-            along * toLight + aside * up,
-            along * toLight - aside * up,
-        ];
+        return (
+            Share: uncut ? formFactor * height : CutSphere(formFactor, height),
+            Clearance: center.Z / Math.Max(reach, 1e-12)
+        );
     }
 
     /// <summary>

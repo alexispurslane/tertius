@@ -126,7 +126,27 @@ internal sealed unsafe class DeviceAllocator(IDeviceMemory memory) : IDisposable
     /// while the card's VRAM stays nearly empty (ticket ter-net6). So a type that the driver refuses as out of device
     /// memory passes the allocation to the next type, and only the last type's refusal reaches the caller.
     /// </summary>
-    public MemoryAllocation Allocate(in MemoryRequirements requirements, MemoryUsage usage, bool linear, string name)
+    public MemoryAllocation Allocate(in MemoryRequirements requirements, MemoryUsage usage, bool linear, string name) =>
+        AllocateCore(requirements: requirements, usage: usage, linear: linear, name: name, allowNewBlock: true);
+
+    /// <summary>
+    /// A short-lived allocation for <paramref name="usage"/> that reuses free room in an existing block when it fits, or
+    /// takes a dedicated allocation returned to the driver on <see cref="Free"/> instead of opening a new permanent block.
+    /// </summary>
+    public MemoryAllocation AllocateTransient(
+        in MemoryRequirements requirements,
+        MemoryUsage usage,
+        bool linear,
+        string name
+    ) => AllocateCore(requirements: requirements, usage: usage, linear: linear, name: name, allowNewBlock: false);
+
+    private MemoryAllocation AllocateCore(
+        in MemoryRequirements requirements,
+        MemoryUsage usage,
+        bool linear,
+        string name,
+        bool allowNewBlock
+    )
     {
         int[] types = MemoryTypesOf(requirements: requirements, usage: usage, name: name);
         lock (gate)
@@ -138,10 +158,13 @@ internal sealed unsafe class DeviceAllocator(IDeviceMemory memory) : IDisposable
                 int type = types[candidate];
                 try
                 {
-                    MemoryAllocation granted =
-                        requirements.Size > BlockSize / 2
-                            ? AllocateDedicated(size: requirements.Size, type: type, name: name)
-                            : AllocateInBlock(requirements: requirements, type: type, linear: linear);
+                    MemoryAllocation granted = Reserve(
+                        requirements: requirements,
+                        type: type,
+                        linear: linear,
+                        name: name,
+                        allowNewBlock: allowNewBlock
+                    );
                     // A GpuOnly allocation in mapped memory hides the address, so that a CPU access fails on every driver.
                     return usage == MemoryUsage.GpuOnly ? granted.WithoutAddress() : granted;
                 }
@@ -149,6 +172,25 @@ internal sealed unsafe class DeviceAllocator(IDeviceMemory memory) : IDisposable
                     when (refused.Result == Result.ErrorOutOfDeviceMemory && candidate < types.Length - 1) { }
             }
         }
+    }
+
+    private MemoryAllocation Reserve(
+        in MemoryRequirements requirements,
+        int type,
+        bool linear,
+        string name,
+        bool allowNewBlock
+    )
+    {
+        if (requirements.Size <= BlockSize / 2)
+        {
+            if (TryAllocateInExistingBlock(requirements: requirements, type: type, linear: linear) is { } reused)
+                return reused;
+            if (allowNewBlock)
+                return AllocateInNewBlock(requirements: requirements, type: type, linear: linear);
+        }
+
+        return AllocateDedicated(size: requirements.Size, type: type, name: name);
     }
 
     /// <summary>
@@ -207,7 +249,10 @@ internal sealed unsafe class DeviceAllocator(IDeviceMemory memory) : IDisposable
         allocationsBeforeFailure = granted - 1;
     }
 
-    /// <summary>An allocation of its own <c>VkDeviceMemory</c>, for a resource of more than half a block. Under the gate.</summary>
+    /// <summary>
+    /// An allocation of its own <c>VkDeviceMemory</c>, for resources over half a block or transient allocations that do not
+    /// fit an existing block. Under the gate.
+    /// </summary>
     private MemoryAllocation AllocateDedicated(ulong size, int type, string name)
     {
         var allocation = new Dedicated(
@@ -222,10 +267,10 @@ internal sealed unsafe class DeviceAllocator(IDeviceMemory memory) : IDisposable
     }
 
     /// <summary>
-    /// An allocation in the first block of <paramref name="type"/> and <paramref name="linear"/> with room for it, or in a
-    /// new block. Under the gate.
+    /// An allocation in the first existing block of <paramref name="type"/> and <paramref name="linear"/> with room for
+    /// it, or null when none has room. Under the gate.
     /// </summary>
-    private MemoryAllocation AllocateInBlock(in MemoryRequirements requirements, int type, bool linear)
+    private MemoryAllocation? TryAllocateInExistingBlock(in MemoryRequirements requirements, int type, bool linear)
     {
         ulong alignment = Math.Max(requirements.Alignment, 16);
         foreach (Block block in blocks)
@@ -235,7 +280,13 @@ internal sealed unsafe class DeviceAllocator(IDeviceMemory memory) : IDisposable
                 && block.Space.Allocate(requirements.Size, alignment) is { } offset
             )
                 return InBlock(block: block, offset: offset, size: requirements.Size);
+        return null;
+    }
 
+    /// <summary>An allocation in a new block of <paramref name="type"/> and <paramref name="linear"/>. Under the gate.</summary>
+    private MemoryAllocation AllocateInNewBlock(in MemoryRequirements requirements, int type, bool linear)
+    {
+        ulong alignment = Math.Max(requirements.Alignment, 16);
         var created = new Block(
             memory: AllocateMemory(size: BlockSize, type: type, pointer: out byte* blockPointer),
             mapped: blockPointer,
