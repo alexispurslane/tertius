@@ -221,7 +221,7 @@ public sealed class SphereLightLobeTests
     public void TheSunOnRoughGoldShinesAsTheLobeOverItsDiskDoes()
     {
         ConcurrentBag<string> misses = [];
-        var cases =
+        IEnumerable<(double roughness, double lightZenith, double viewZenith, double azimuth)> cases =
             from roughness in new[] { 0.4, 0.6, 0.8 }
             from lightZenith in new[] { 20.0, 50, 70 }
             from viewZenith in new[] { 0.0, 30, 60, 75, 85 }
@@ -231,7 +231,12 @@ public sealed class SphereLightLobeTests
             cases,
             c =>
             {
-                MaterialSample gold = new(BaseColor: new(1, 0.71, 0.29), Metallic: 1, Roughness: c.roughness, Reflectance: 0.5);
+                MaterialSample gold = new(
+                    BaseColor: new(1, 0.71, 0.29),
+                    Metallic: 1,
+                    Roughness: c.roughness,
+                    Reflectance: 0.5
+                );
                 Double3 toLight = Direction(zenithDegrees: c.lightZenith, azimuthDegrees: 0);
                 Double3 toView = Direction(zenithDegrees: c.viewZenith, azimuthDegrees: c.azimuth);
                 double shine = SphereLobeOracle.Shine(material: gold, toView: toView, toLight: toLight, sine: SunSine);
@@ -282,7 +287,7 @@ public sealed class SphereLightLobeTests
     public void ASphereLightsTailIsTheLobeIntegratedOverTheSphere()
     {
         ConcurrentBag<string> misses = [];
-        var sweeps =
+        IEnumerable<Sweep> sweeps =
             from roughness in new[] { 0.05, 0.1, 0.2, 0.3, 0.5 }
             from viewZenith in new[] { 30.0, 60, 80 }
             from sine in new[] { 1e-4, 1e-3, 0.01, 0.05, 0.2, 0.5 }

@@ -93,10 +93,11 @@ internal static class SphereView
         // β turns the plane's axis from θ_h's direction: cos² β of `along` lies in the plane, sin² β across it.
         Double3 meridian = (normal - c * half).Normalized();
         Double3 inPlane = toView - Double3.Dot(toView, half) * half;
-        double cos2 = inPlane.Length > 1e-9 && s2 > 1e-12 ? Math.Pow(Double3.Dot(inPlane.Normalized(), meridian), 2) : 1;
+        double cos2 =
+            inPlane.Length > 1e-9 && s2 > 1e-12 ? Math.Pow(Double3.Dot(inPlane.Normalized(), meridian), 2) : 1;
         double across = 1 / (viewHalf * viewHalf);
         double alongShare = cos2 + (1 - cos2) * across,
-            aroundShare = (1 - cos2) + cos2 * across;
+            aroundShare = 1 - cos2 + cos2 * across;
         return sine * sine / 32 * (alongShare * along + aroundShare * around);
     }
 
@@ -107,9 +108,9 @@ internal static class SphereView
     /// </summary>
     internal static Double3[] DiskDirections(Double3 normal, Double3 toLight, double sine)
     {
-        Double3 side = Double3.Cross(toLight, normal);
+        var side = Double3.Cross(toLight, normal);
         Double3 across = side.Length > 1e-6 ? side.Normalized() : RectView.Basis(toLight).First;
-        Double3 up = Double3.Cross(across, toLight);
+        var up = Double3.Cross(across, toLight);
         double angle = Math.Asin(Math.Min(sine, MaxSine)) / Math.Sqrt(2);
         double along = Math.Cos(angle),
             aside = Math.Sin(angle);

@@ -405,7 +405,7 @@ public sealed class SceneDumpRenderTests
     [Fact]
     public void TheTraceOfASunlitMetalFloorShowsTheSunsReflection()
     {
-        Vector3 toSun = Vector3.Normalize(new(0, 0.5f, -MathF.Sqrt(3) / 2));
+        var toSun = Vector3.Normalize(new(0, 0.5f, -MathF.Sqrt(3) / 2));
         VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height, exposure: new FixedExposure(0));
         string root = Directory.CreateTempSubdirectory("tertius-dump-").FullName;
         try
@@ -436,7 +436,11 @@ public sealed class SceneDumpRenderTests
             scene.Camera.PreviousRotation = look;
             renderer.Render(scene, 1f);
             string folder = SceneDump.FolderOf(root: root, renderer: 0, frame: 0);
-            float[] trace = PathTracer.RunCamera(dump: folder, samples: 256, window: $"0,{Height / 2},{Width},{Height}");
+            float[] trace = PathTracer.RunCamera(
+                dump: folder,
+                samples: 256,
+                window: $"0,{Height / 2},{Width},{Height}"
+            );
             (double traced, double expected) = SunReflectionSums(dump: SceneDumpFiles.Read(folder), trace: trace);
             traced.Should().BeApproximately(expected, 0.02 * expected, "the floor reflects the Sun by its GGX lobe");
         }
@@ -454,9 +458,11 @@ public sealed class SceneDumpRenderTests
     private static (double Traced, double Expected) SunReflectionSums(SceneDumpFiles dump, float[] trace)
     {
         DumpedLight sun = dump.Lights.MaxBy(light => light.Reach);
-        Vector3 toSun = Vector3.Normalize(sun.Position);
+        var toSun = Vector3.Normalize(sun.Position);
         double irradiance = Luminance(sun.Intensity) / sun.Position.LengthSquared();
-        Vector3 right = Xyz(dump.Camera[0]), up = Xyz(dump.Camera[1]), forward = Xyz(dump.Camera[2]);
+        Vector3 right = Xyz(dump.Camera[0]),
+            up = Xyz(dump.Camera[1]),
+            forward = Xyz(dump.Camera[2]);
         double alpha = Math.Pow(Math.Max(SunlitFloorRoughness, 0.045), 2);
         GgxLobe lobe = new(Math.Sqrt(alpha));
         double traced = 0,
@@ -469,10 +475,9 @@ public sealed class SceneDumpRenderTests
             float nx = (x + 0.5f) * 2f / Width - 1,
                 ny = (y + 0.5f) * 2f / Height - 1;
             Vector3 toView = -Vector3.Normalize(forward + right * nx - up * ny);
-            Vector3 half = Vector3.Normalize(toView + toSun);
+            var half = Vector3.Normalize(toView + toSun);
             double nDotL = toSun.Y;
-            expected +=
-                irradiance * lobe.Distribution(half.Y) * lobe.Visibility(nDotL: nDotL, nDotV: toView.Y) * nDotL;
+            expected += irradiance * lobe.Distribution(half.Y) * lobe.Visibility(nDotL: nDotL, nDotV: toView.Y) * nDotL;
         }
         return (traced, expected);
     }
