@@ -172,9 +172,8 @@ public sealed class SphereLightLtcTests
             double lobe = LobeOverTheSphere(material: floor, toView: toView, toLight: toLight, sine: sine);
             double share = shine / lobe;
             TestReport.Write($"{along} m along, {beside} m beside: the shine is {share:F3} of the lobe over the lamp");
-            bool held = along <= CoreEnd
-                ? Math.Abs(share - 1) <= CoreError
-                : share >= LeastTailShare && share <= MostTailShare;
+            bool held =
+                along <= CoreEnd ? Math.Abs(share - 1) <= CoreError : share is >= LeastTailShare and <= MostTailShare;
             if (!held)
                 misses.Add($"{along} m along, {beside} m beside: shine {shine:G4}, lobe over the sphere {lobe:G4}");
         }
