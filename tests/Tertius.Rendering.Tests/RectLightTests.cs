@@ -300,8 +300,14 @@ public sealed class RectLightTests
             );
     }
 
+    /// <summary>
+    /// A far face on a surface below <see cref="RectView.PointRoughness"/> lights it as a point light, and its shine is
+    /// the lobe integrated over the face. The face is 0.085 rad wide, where the strips take F and the slope's rates from
+    /// its middle, and they give the integral within 2 % (#328): 1.3 % under it on 2026-12-14, where the LTC alone was
+    /// 0.7 % over it.
+    /// </summary>
     [Fact]
-    public void ASmoothSurfaceTakesAFarRectanglesDiffuseLightAsAPointsAndItsShineFromTheLtc()
+    public void ASmoothSurfaceTakesAFarRectanglesDiffuseLightAsAPointsAndItsShineAsTheLobeOverItsFace()
     {
         TestRect rect = CabinLampAt(new(1, 7, 0.5));
         var smooth = new MaterialSample(BaseColor: new(0.8, 0.6, 0.4), Metallic: 0, Roughness: 0.3, Reflectance: 0.5);
@@ -317,20 +323,18 @@ public sealed class RectLightTests
         );
 
         double diffuse = smooth.DiffuseColor.X / Math.PI * rect.Center.Normalized().Y * projected;
-        double shine =
-            smooth.CompensatedSpecularAlbedo(normal: Double3.UnitY, toView: toView, tables: BrdfTables.Shared).X
-            * rect.View.LtcShare(
-                normal: Double3.UnitY,
-                toView: toView,
-                inverse: LtcTable.Shared.Sample(roughness: 0.3, nDotV: toView.Y)
-            );
+        double shine = rect.ShineIntegral(smooth, toView);
         // The half sides come from single-float turns, so the projected solid angle holds to about 10⁻⁷ of itself.
         terms
             .Diffuse.X.Should()
             .BeApproximately(diffuse, 1e-6 * diffuse, "the far face lights the point as a point light would");
         terms
             .Specular.X.Should()
-            .BeApproximately(shine, 1e-12, "a smooth lobe keeps the face's shape, so a mirror still shows a rectangle");
+            .BeApproximately(
+                shine,
+                0.02 * shine,
+                "a smooth lobe keeps the face's shape, so a mirror still shows a rectangle"
+            );
     }
 
     [Fact]

@@ -130,7 +130,7 @@ internal readonly record struct RectView
     /// Corner <paramref name="index"/> of the face relative to the point, from 0 to 3: −w −h, −w +h, +w +h, +w −h, which
     /// winds clockwise about the front, so the edge sum is above 0 seen from the front.
     /// </summary>
-    private Double3 Corner(int index) =>
+    internal Double3 Corner(int index) =>
         index switch
         {
             0 => ToCenter - HalfWidth - HalfHeight,
