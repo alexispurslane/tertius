@@ -94,6 +94,8 @@ internal struct GpuTopInstance
 /// <para>
 /// Per-frame resources (the top level, its instances, the table, the deformed bottom levels and the scratch) belong to
 /// the frame slot, whose fence the renderer waits for before it records the slot again, so the pass reuses them then.
+/// The static levels' builds take a scratch for their frame only, and a grown scratch replaces the old one. The slot
+/// frees both kinds when it records again (ARCHITECTURE.md, "Screen probes").
 /// </para>
 /// </remarks>
 internal sealed unsafe class RayScenePass : RenderPass
@@ -145,6 +147,9 @@ internal sealed unsafe class RayScenePass : RenderPass
 
     /// <summary>The bottom levels of the static meshes that the pass has built.</summary>
     public int StaticLevels => statics.Count;
+
+    /// <summary>The bytes of build scratch that the pass holds over its frame slots. A test hook.</summary>
+    public ulong ScratchBytes => slots.Aggregate(0ul, (sum, slot) => sum + slot.ScratchBytes);
 
     /// <summary>
     /// The ray scene's record of the placed instance <paramref name="p"/>, whose mesh's level 0 lies at
@@ -206,6 +211,8 @@ internal sealed unsafe class RayScenePass : RenderPass
     public override void Prepare(FrameContext context)
     {
         Slot slot = slots[context.Frame.Index];
+        // The renderer has waited for the slot's fence, so the commands of its last frame are done.
+        slot.ReleaseRetired();
         PreparedScene scene = context.Scene;
         ReadOnlySpan<PreparedInstance> placed = scene.PlacedSpan;
         ReadOnlySpan<MeshInfo> meshes = scene.Meshes;
@@ -350,28 +357,49 @@ internal sealed unsafe class RayScenePass : RenderPass
                 targets[i] = slot.DeformedLevel(this, i - pendingStatics.Count, sizes.AccelerationStructureSize);
         }
 
-        ulong scratchTotal = 0;
-        foreach (ulong size in scratchSizes)
-            scratchTotal += Align(size);
-        ulong scratch = slot.EnsureScratch(
-            device: device,
-            allocator: allocator,
-            size: scratchTotal,
-            alignment: ScratchAlignment
-        );
+        // The static levels are built once, so their scratch lives for this frame only. The deformed levels are built
+        // again in every frame, in the scratch that the slot keeps. Each build's region starts at its offset in the
+        // scratch of its kind.
+        ulong[] offsets = new ulong[builds];
+        ulong staticTotal = 0;
+        ulong deformedTotal = 0;
+        for (int i = 0; i < builds; i++)
+        {
+            ref ulong total = ref i < pendingStatics.Count ? ref staticTotal : ref deformedTotal;
+            offsets[i] = total;
+            total += Align(scratchSizes[i]);
+        }
+
+        ulong staticScratch =
+            staticTotal == 0
+                ? 0
+                : slot.OneFrameScratch(
+                    device: device,
+                    allocator: allocator,
+                    size: staticTotal,
+                    alignment: ScratchAlignment
+                );
+        ulong deformedScratch =
+            deformedTotal == 0
+                ? 0
+                : slot.EnsureScratch(
+                    device: device,
+                    allocator: allocator,
+                    size: deformedTotal,
+                    alignment: ScratchAlignment
+                );
         fixed (AccelerationStructureGeometryKHR* geometryPointer = geometries)
         fixed (AccelerationStructureBuildGeometryInfoKHR* infoPointer = infos)
         fixed (AccelerationStructureBuildRangeInfoKHR* rangePointer = ranges)
         {
             AccelerationStructureBuildRangeInfoKHR** rangePointers =
                 stackalloc AccelerationStructureBuildRangeInfoKHR*[builds];
-            ulong offset = 0;
             for (int i = 0; i < builds; i++)
             {
+                ulong scratch = i < pendingStatics.Count ? staticScratch : deformedScratch;
                 infoPointer[i].PGeometries = geometryPointer + i;
                 infoPointer[i].DstAccelerationStructure = targets[i].Handle;
-                infoPointer[i].ScratchData = new DeviceOrHostAddressKHR { DeviceAddress = scratch + offset };
-                offset += Align(scratchSizes[i]);
+                infoPointer[i].ScratchData = new DeviceOrHostAddressKHR { DeviceAddress = scratch + offsets[i] };
                 rangePointers[i] = rangePointer + i;
             }
 
@@ -585,8 +613,22 @@ internal sealed unsafe class RayScenePass : RenderPass
         public GpuBuffer? RayTable { get; private set; }
         public GpuBuffer? TopBuffer { get; private set; }
         private GpuBuffer? scratch;
+
+        /// <summary>The buffers that the slot's last frame used for the last time, which it frees after its fence.</summary>
+        private readonly List<GpuBuffer> retired = [];
         private Level? top;
         private int capacity;
+
+        /// <summary>The bytes of build scratch that the slot holds.</summary>
+        public ulong ScratchBytes => retired.Aggregate(scratch?.Size ?? 0, (sum, buffer) => sum + buffer.Size);
+
+        /// <summary>Frees the buffers that the slot's last frame used for the last time. Call it after the slot's fence.</summary>
+        public void ReleaseRetired()
+        {
+            foreach (GpuBuffer buffer in retired)
+                buffer.Dispose();
+            retired.Clear();
+        }
 
         /// <summary>The ray table and the top level's instances, grown to hold at least <paramref name="count"/> instances.</summary>
         public (GpuBuffer Table, GpuBuffer Tops) EnsureHostBuffers(
@@ -620,12 +662,17 @@ internal sealed unsafe class RayScenePass : RenderPass
             return (RayTable, TopBuffer);
         }
 
-        /// <summary>The address of a scratch region of at least <paramref name="size"/> bytes, aligned to <paramref name="alignment"/>.</summary>
+        /// <summary>
+        /// The address of a scratch region of at least <paramref name="size"/> bytes, aligned to <paramref name="alignment"/>,
+        /// that the slot keeps for the builds of later frames. A larger one replaces it, and the builds that this frame
+        /// recorded before keep the old one until the slot's fence.
+        /// </summary>
         public ulong EnsureScratch(VulkanDevice device, DeviceAllocator allocator, ulong size, ulong alignment)
         {
             if (scratch is null || scratch.Size < size + alignment)
             {
-                scratch?.Dispose();
+                if (scratch is not null)
+                    retired.Add(scratch);
                 scratch = GpuBuffer.Create(
                     device: device,
                     allocator: allocator,
@@ -637,6 +684,24 @@ internal sealed unsafe class RayScenePass : RenderPass
             }
 
             return (scratch.Address + alignment - 1) / alignment * alignment;
+        }
+
+        /// <summary>
+        /// The address of a scratch region of <paramref name="size"/> bytes, aligned to <paramref name="alignment"/>, for
+        /// this frame's builds only: the slot frees it after its fence.
+        /// </summary>
+        public ulong OneFrameScratch(VulkanDevice device, DeviceAllocator allocator, ulong size, ulong alignment)
+        {
+            GpuBuffer buffer = GpuBuffer.Create(
+                device: device,
+                allocator: allocator,
+                size: size + alignment,
+                usage: BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit,
+                memoryUsage: MemoryUsage.GpuOnly,
+                name: "ray scene static scratch"
+            );
+            retired.Add(buffer);
+            return (buffer.Address + alignment - 1) / alignment * alignment;
         }
 
         public Level DeformedLevel(RayScenePass pass, int index, ulong size)
@@ -684,6 +749,7 @@ internal sealed unsafe class RayScenePass : RenderPass
             RayTable?.Dispose();
             TopBuffer?.Dispose();
             scratch?.Dispose();
+            ReleaseRetired();
         }
     }
 }

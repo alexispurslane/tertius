@@ -112,6 +112,9 @@ public sealed unsafe class VulkanRenderer : IRenderer
 
     /// <summary>The screen probe gather under <see cref="RendererOptions.ScreenProbes"/> (issue #223), or null.</summary>
     private ScreenProbePass? screenProbes;
+
+    /// <summary>The ray scene that the screen probes trace, or null without them.</summary>
+    private RayScenePass? rayScene;
     private readonly BarrierBatch barriers = new();
     private readonly GpuTimer timer;
     private readonly ExposureSetting exposureSetting;
@@ -1407,6 +1410,11 @@ public sealed unsafe class VulkanRenderer : IRenderer
         return light;
     }
 
+    /// <summary>The bytes of build scratch that the ray scene holds over its frame slots (issue #8). A test hook.</summary>
+    /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+    internal ulong RaySceneScratchBytes =>
+        (rayScene ?? throw new InvalidOperationException("The screen probes are off.")).ScratchBytes;
+
     /// <summary>
     /// The count of the hash grid cache's active cells that the last frame's sweep listed (issue #227). A test hook: it
     /// waits for the device to be idle and submits its own copy.
@@ -2657,6 +2665,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
     private void AddScreenProbePasses(ShaderLibrary shaders, RendererOptions options, ContactOcclusionPass? contact)
     {
         var rays = new RayScenePass(device: device, allocator: Allocator, framesInFlight: options.FramesInFlight);
+        rayScene = rays;
         Graph.Add(FrameGraph.Stage.ScreenTrace, rays);
         screenProbes = new ScreenProbePass(
             device: device,
