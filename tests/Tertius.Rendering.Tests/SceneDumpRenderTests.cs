@@ -1,4 +1,5 @@
 using System.Numerics;
+using Tertius.Assets;
 using Tertius.Testing;
 
 namespace Tertius.Rendering.Tests;
@@ -141,6 +142,96 @@ public sealed class SceneDumpRenderTests
             for (int channel = 0; channel < 4; channel++)
                 ((int)texel[channel]).Should().BeCloseTo(block[channel], 1, $"channel {channel} of texel ({x}, {y})");
         }
+    }
+
+    /// <summary>
+    /// The renderer draws a box whose base color map is BC7 in sRGB and whose normal map is BC5, the cooked cart maps of
+    /// <see cref="BlockCompressedTextureTests"/>, and dumps the frame. The dump holds both maps decoded to RGBA8, the
+    /// base color marked sRGB and the normal map not, and their texels are the source maps' within the blocks' error.
+    /// The normal map holds x and y in R and G, and 0 in B, which the tracer never reads (#360).
+    /// </summary>
+    [Fact]
+    public void ADumpedFrameHoldsEachBlockCompressedTextureDecodedToRgba8()
+    {
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height, exposure: new FixedExposure(0));
+        string root = Directory.CreateTempSubdirectory("tertius-dump-").FullName;
+        SceneDumpFiles dump;
+        try
+        {
+            renderer.SceneDump = new SceneDump(root: root, frames: [0]);
+            MaterialId material = renderer.CreateMaterial(
+                Plain with
+                {
+                    BaseColorMap = renderer.CreateTexture(
+                        BlockCompressedTextureTests.Read(
+                            CookedTexture.FromDds(
+                                BlockCompressedTextureTests.Fixture("cart-base.dds"),
+                                MapRole.BaseColor
+                            )
+                        )
+                    ),
+                    NormalMap = renderer.CreateTexture(
+                        BlockCompressedTextureTests.Read(
+                            CookedTexture.FromDds(
+                                BlockCompressedTextureTests.Fixture("cart-normal.dds"),
+                                MapRole.Normal
+                            )
+                        )
+                    ),
+                }
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: renderer.CreateMesh(Primitives.Box(new(0.5f))),
+                    material: material,
+                    position: new(0, 0, -3),
+                    scale: Vector3.One,
+                    rotation: Quaternion.Identity,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+            renderer.Render(scene, 1f);
+            dump = SceneDumpFiles.Read(SceneDump.FolderOf(root: root, renderer: 0, frame: 0));
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+            Directory.Delete(root, recursive: true);
+        }
+
+        DumpedMaterial dumped = dump.Materials[dump.Instances[0].Material];
+        AssertDecoded(
+            dump: dump,
+            slot: dumped.BaseColorMap,
+            png: "cart-base.png",
+            role: MapRole.BaseColor,
+            channels: 3
+        );
+        AssertDecoded(dump: dump, slot: dumped.NormalMap, png: "cart-normal.png", role: MapRole.Normal, channels: 2);
+        DumpedTexture normal = dump.Textures[dumped.NormalMap];
+        dump.Texels[(normal.Offset + 2)..(normal.Offset + 4 * normal.Width * normal.Height)]
+            .Where((_, i) => i % 4 == 0)
+            .Should()
+            .OnlyContain(b => b == 0, "BC5 has no blue channel");
+    }
+
+    /// <summary>
+    /// The dumped texture in <paramref name="slot"/> is the 128 × 128 source <paramref name="png"/>, in its role's color
+    /// space: its first <paramref name="channels"/> channels differ from the source's by at most 4 codes on average.
+    /// </summary>
+    private static void AssertDecoded(SceneDumpFiles dump, uint slot, string png, MapRole role, int channels)
+    {
+        DumpedTexture map = dump.Textures[slot];
+        TextureData source = BlockCompressedTextureTests.Read(
+            CookedTexture.FromImage(BlockCompressedTextureTests.Fixture(png), role)
+        );
+        (map.Width, map.Height, map.Srgb).Should().Be((128, 128, source.Srgb), $"{png} at its full size");
+        double difference = 0;
+        for (int texel = 0; texel < 128 * 128; texel++)
+        for (int channel = 0; channel < channels; channel++)
+            difference += Math.Abs(dump.Texels[map.Offset + 4 * texel + channel] - source.Texels[4 * texel + channel]);
+        (difference / (128 * 128 * channels)).Should().BeLessThan(4, $"{png} decodes to its source within BC's error");
     }
 
     /// <summary>
@@ -608,7 +699,7 @@ public sealed class SceneDumpRenderTests
         for (int y = 0; y < height; y++)
         for (int x = 0; x < width; x++)
             BlockColor(blockX: x / 2, blockY: y / 2).CopyTo(rgba, 4 * (y * width + x));
-        return new(Width: width, Height: height, Rgba: rgba);
+        return new(Width: width, Height: height, Texels: rgba);
     }
 
     /// <summary>The color of the block of 2 × 2 texels at (<paramref name="blockX"/>, <paramref name="blockY"/>) of <see cref="Blocks"/>.</summary>

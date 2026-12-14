@@ -80,11 +80,11 @@ public sealed class ResourceTests
                 .Should()
                 .ThrowExactly<ArgumentException>("a mesh needs vertices");
             FluentActions
-                .Invoking(() => renderer.CreateTexture(new(Width: 2, Height: 2, Rgba: new byte[15])))
+                .Invoking(() => renderer.CreateTexture(new(Width: 2, Height: 2, Texels: new byte[15])))
                 .Should()
                 .ThrowExactly<ArgumentException>("2 × 2 RGBA8 is 16 bytes");
             FluentActions
-                .Invoking(() => renderer.CreateTexture(new(Width: 0, Height: 2, Rgba: [])))
+                .Invoking(() => renderer.CreateTexture(new(Width: 0, Height: 2, Texels: [])))
                 .Should()
                 .ThrowExactly<ArgumentOutOfRangeException>();
             // A material may name only None or textures this renderer created. Texture 0 does not exist yet, and a
@@ -149,15 +149,15 @@ public sealed class ResourceTests
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             // Magenta everywhere but in the last slot, which is green.
             for (int i = 0; i < TextureStore.UserCapacity - 1; i++)
-                renderer.CreateTexture(new(Width: 1, Height: 1, Rgba: [255, 0, 255, 255]));
-            TextureId green = renderer.CreateTexture(new(Width: 1, Height: 1, Rgba: [0, 255, 0, 255]));
+                renderer.CreateTexture(new(Width: 1, Height: 1, Texels: [255, 0, 255, 255]));
+            TextureId green = renderer.CreateTexture(new(Width: 1, Height: 1, Texels: [0, 255, 0, 255]));
             green.Value.Should().Be(TextureStore.UserCapacity - 1);
             TextureStore
                 .Slot(green)
                 .Should()
                 .Be(TextureStore.Capacity - 1, "the last texture takes the last slot of the array");
             FluentActions
-                .Invoking(() => renderer.CreateTexture(new(Width: 1, Height: 1, Rgba: [0, 0, 0, 255])))
+                .Invoking(() => renderer.CreateTexture(new(Width: 1, Height: 1, Texels: [0, 0, 0, 255])))
                 .Should()
                 .ThrowExactly<InvalidOperationException>();
 
