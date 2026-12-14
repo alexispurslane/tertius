@@ -1,0 +1,218 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+
+namespace Tertius.Rendering.Tests;
+
+/// <summary>
+/// A model check of the upload queue under a staging budget (issue #359). Random runs of Add calls and takes go to the
+/// queue and to a naive model: one list of every resource in the order of its Add call, and the count of the resources
+/// that takes handed over. After each step the queue must agree with the model:
+/// <list type="bullet">
+/// <item>a take hands over the next resources of the list: the longest run whose staging bytes fit in the budget, and at
+/// least one when any waits;</item>
+/// <item>the batch holds each kind of resource in id order, so every resource arrives once, in a deterministic order;</item>
+/// <item>a resource is queued exactly when the queue made it and no take has handed it over;</item>
+/// <item>a material arrives with or after its textures, and a model with or after its meshes and materials.</item>
+/// </list>
+/// No GPU needed.
+/// </summary>
+public sealed class UploadQueueBudgetModelTests
+{
+    private enum Kind
+    {
+        Texture,
+        Mesh,
+        Material,
+        Model,
+    }
+
+    /// <summary>A resource of the model: its kind, its id, the bytes that it stages, and the resources that it names.</summary>
+    [SuppressMessage(
+        "Tertius.Unions",
+        "TU0005",
+        Justification = "The kind says which id space the id counts in. The id, the bytes and the names mean something for every kind."
+    )]
+    private sealed record Entry(Kind Kind, int Id, long Bytes, (Kind Kind, int Id)[] Names);
+
+    /// <summary>The naive model: every resource in Add order, and how many of them takes have handed over.</summary>
+    private sealed class Model
+    {
+        public readonly List<Entry> Added = [];
+        public int Taken;
+
+        public int Count(Kind kind) => Added.Count(entry => entry.Kind == kind);
+
+        public bool IsQueued(Kind kind, int id) =>
+            Added.FindIndex(entry => entry.Kind == kind && entry.Id == id) is var at && at >= Taken;
+
+        /// <summary>The next take: from the first waiting resource on, while the bytes fit, and at least one.</summary>
+        public List<Entry> Take(long budget)
+        {
+            var batch = new List<Entry>();
+            long bytes = 0;
+            while (Taken < Added.Count)
+            {
+                Entry next = Added[Taken];
+                if (batch.Count > 0 && bytes + next.Bytes > budget)
+                    break;
+                batch.Add(next);
+                bytes += next.Bytes;
+                Taken++;
+            }
+
+            return batch;
+        }
+    }
+
+    private static UploadQueue NewQueue() => new(maxTextureSize: 256, deformBytesLimit: 1L << 27);
+
+    public static TheoryData<int> Seeds => new(1, 2, 3, 5, 8, 13, 21, 34);
+
+    [Theory]
+    [MemberData(nameof(Seeds))]
+    public void TheQueueHandsOverEveryResourceInAddOrderWithinTheBudget(int seed)
+    {
+        var random = new Random(seed);
+        UploadQueue queue = NewQueue();
+        var model = new Model();
+        for (int step = 0; step < 400; step++)
+        {
+            switch (random.Next(10))
+            {
+                case 0 or 1:
+                    AddTexture(queue, model, random);
+                    break;
+                case 2 or 3:
+                    AddMesh(queue, model, random);
+                    break;
+                case 4:
+                    AddMaterial(queue, model, random);
+                    break;
+                case 5:
+                    AddModel(queue, model, random);
+                    break;
+                default:
+                    Take(queue: queue, model: model, budget: BudgetOf(random), step: step);
+                    break;
+            }
+
+            CheckQueued(queue, model, step);
+        }
+
+        // Takes empty the queue: no resource is lost.
+        while (model.Taken < model.Added.Count)
+            Take(queue: queue, model: model, budget: 1, step: -1);
+        CheckQueued(queue, model, step: -1);
+        queue.Take(long.MaxValue).IsEmpty.Should().BeTrue("every resource was handed over once");
+    }
+
+    /// <summary>A budget from 1 byte to past the whole queue, so that takes hand over one, some or all.</summary>
+    private static long BudgetOf(Random random) =>
+        random.Next(4) switch
+        {
+            0 => 1,
+            1 => random.Next(1, 4096),
+            2 => random.Next(4096, 1 << 18),
+            _ => long.MaxValue,
+        };
+
+    private static void AddTexture(UploadQueue queue, Model model, Random random)
+    {
+        int width = 1 << random.Next(0, 8);
+        int height = 1 << random.Next(0, 8);
+        TextureId id = queue.AddTexture(new(Width: width, Height: height, Rgba: new byte[width * height * 4]));
+        model.Added.Add(new(Kind: Kind.Texture, Id: id.Value, Bytes: (long)width * height * 4, Names: []));
+    }
+
+    private static void AddMesh(UploadQueue queue, Model model, Random random)
+    {
+        MeshData mesh =
+            random.Next(2) == 0
+                ? Primitives.Box(new(0.5f))
+                : Primitives.Sphere(radius: 0.5f, segments: random.Next(3, 40), rings: random.Next(2, 20));
+        MeshId id = queue.AddMesh(mesh);
+        // A rigid mesh this small takes one range of the vertex buffer (GeometryStore.RangesOf).
+        long bytes = (long)mesh.Vertices.Length * Unsafe.SizeOf<GpuVertex>() + (long)mesh.Indices.Length * sizeof(uint);
+        model.Added.Add(new(Kind: Kind.Mesh, Id: id.Value, Bytes: bytes, Names: []));
+    }
+
+    private static void AddMaterial(UploadQueue queue, Model model, Random random)
+    {
+        int textures = model.Count(Kind.Texture);
+        TextureId map = textures > 0 && random.Next(3) > 0 ? new(random.Next(textures)) : TextureId.None;
+        MaterialId id = queue.AddMaterial(MaterialDesc.Color(Vector4.One, 0.5f) with { BaseColorMap = map });
+        (Kind Kind, int Id)[] names = map.IsNone ? [] : [(Kind.Texture, map.Value)];
+        model.Added.Add(new(Kind: Kind.Material, Id: id.Value, Bytes: Unsafe.SizeOf<GpuMaterial>(), Names: names));
+    }
+
+    private static void AddModel(UploadQueue queue, Model model, Random random)
+    {
+        int meshes = model.Count(Kind.Mesh);
+        if (meshes == 0)
+            return;
+        int materials = model.Count(Kind.Material);
+        var parts = new ModelPart[random.Next(1, 4)];
+        var names = new List<(Kind Kind, int Id)>();
+        for (int part = 0; part < parts.Length; part++)
+        {
+            var mesh = new MeshId(random.Next(meshes));
+            MaterialId material = materials > 0 && random.Next(2) == 0 ? new(random.Next(materials)) : MaterialId.None;
+            parts[part] = new(
+                Mesh: mesh,
+                Material: material,
+                Offset: Pose.Identity,
+                Scale: Vector3.One,
+                BoundingRadius: 1
+            );
+            names.Add((Kind.Mesh, mesh.Value));
+            if (!material.IsNone)
+                names.Add((Kind.Material, material.Value));
+        }
+
+        ModelId id = queue.AddModel(new([.. parts]));
+        model.Added.Add(new(Kind: Kind.Model, Id: id.Value, Bytes: 0, Names: [.. names]));
+    }
+
+    private static void Take(UploadQueue queue, Model model, long budget, int step)
+    {
+        List<Entry> expected = model.Take(budget);
+
+        UploadQueue.Pending batch = queue.Take(budget);
+
+        string because = $"step {step} took with a budget of {budget} bytes";
+        batch.Textures.Select(t => t.Id.Value).Should().Equal(IdsOf(expected, Kind.Texture), because);
+        batch.Meshes.Select(m => m.Id.Value).Should().Equal(IdsOf(expected, Kind.Mesh), because);
+        batch.Materials.Select(m => m.Id.Value).Should().Equal(IdsOf(expected, Kind.Material), because);
+        batch.Models.Select(m => m.Id.Value).Should().Equal(IdsOf(expected, Kind.Model), because);
+        batch.Deforms.Should().HaveCount(batch.Meshes.Count, because);
+        // The safety of the order: what a resource names has arrived with it or before it.
+        foreach (Entry entry in expected)
+            foreach ((Kind kind, int id) in entry.Names)
+                model.IsQueued(kind, id).Should().BeFalse($"{because}, and {entry.Kind} {entry.Id} names {kind} {id}");
+    }
+
+    private static IEnumerable<int> IdsOf(List<Entry> entries, Kind kind) =>
+        entries.Where(entry => entry.Kind == kind).Select(entry => entry.Id);
+
+    /// <summary>Every id that the queue made, one past them and None: queued exactly when the model says so.</summary>
+    private static void CheckQueued(UploadQueue queue, Model model, int step)
+    {
+        queue.Waiting.Should().Be(model.Added.Count - model.Taken, "after step {0}", step);
+        foreach (Kind kind in Enum.GetValues<Kind>())
+        {
+            for (int id = 0; id <= model.Count(kind); id++)
+                IsQueued(queue, kind, id).Should().Be(model.IsQueued(kind, id), "{0} {1} after step {2}", kind, id, step);
+            IsQueued(queue, kind, -1).Should().BeFalse("None is never queued");
+        }
+    }
+
+    private static bool IsQueued(UploadQueue queue, Kind kind, int id) =>
+        kind switch
+        {
+            Kind.Texture => queue.IsQueued(id < 0 ? TextureId.None : new TextureId(id)),
+            Kind.Mesh => queue.IsQueued(id < 0 ? MeshId.None : new MeshId(id)),
+            Kind.Material => queue.IsQueued(id < 0 ? MaterialId.None : new MaterialId(id)),
+            Kind.Model => queue.IsQueued(id < 0 ? ModelId.None : new ModelId(id)),
+        };
+}

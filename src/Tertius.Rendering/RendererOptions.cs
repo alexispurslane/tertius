@@ -19,6 +19,21 @@ public sealed class RendererOptions
     public int FramesInFlight { get; set; } = 2;
 
     /// <summary>
+    /// The most bytes of queued meshes, textures and materials that one submission stages, at least 1. A frame never
+    /// draws a snapshot that names a resource still in the queue: it first uploads the queue up to that resource in
+    /// submissions of at most this size, then draws, and its own commands stage at most one more such batch. So a load's
+    /// staging memory grows with the budget, not with the content (issue #359, ARCHITECTURE.md, "GPU memory"). A
+    /// resource larger than the budget goes alone. The default is <see cref="DefaultUploadBudget"/>.
+    /// </summary>
+    public long UploadBudget { get; set; } = DefaultUploadBudget;
+
+    /// <summary>
+    /// The upload budget unless the options give another: 32 MiB, the largest staging buffer that a frame's arena keeps
+    /// between its frames, so the batches of a load reuse one buffer.
+    /// </summary>
+    public const long DefaultUploadBudget = 32L << 20;
+
+    /// <summary>
     /// Whether a captured frame stays in flight. False: <see cref="VulkanRenderer.Render"/> waits for the captured frame
     /// and hands its pixels to the sink before it returns, so the GPU idles until the next frame. True: the renderer hands
     /// them over when it draws the frame's slot again or at <see cref="VulkanRenderer.FinishCaptures"/>, so a run of

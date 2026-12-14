@@ -26,10 +26,10 @@ public sealed class StagingArenaTests
         using var plumbing = new RecordingPlumbing();
         using var arena = new StagingArena(plumbing.Device, plumbing.Allocator, "test");
         Stage(arena, 100 * MiB);
-        arena.Reset(frame: 0);
+        arena.Reset(submission: 0);
 
         Stage(arena, MiB);
-        arena.Reset(frame: 2);
+        arena.Reset(submission: 2);
 
         arena
             .Capacity.Should()
@@ -43,7 +43,7 @@ public sealed class StagingArenaTests
         using var arena = new StagingArena(plumbing.Device, plumbing.Allocator, "test");
         Stage(arena, 100 * MiB);
 
-        arena.Reset(frame: 0);
+        arena.Reset(submission: 0);
 
         arena
             .Capacity.Should()
@@ -59,7 +59,7 @@ public sealed class StagingArenaTests
         using var plumbing = new RecordingPlumbing();
         using var arena = new StagingArena(plumbing.Device, plumbing.Allocator, "test");
         Stage(arena, 10 * MiB);
-        arena.Reset(frame: 0);
+        arena.Reset(submission: 0);
         ulong capacity = arena.Capacity;
 
         Stage(arena, 10 * MiB);
@@ -73,9 +73,9 @@ public sealed class StagingArenaTests
         using var plumbing = new RecordingPlumbing();
         using var arena = new StagingArena(plumbing.Device, plumbing.Allocator, "test");
         Stage(arena, 10 * MiB);
-        arena.Reset(frame: 0);
+        arena.Reset(submission: 0);
         GpuBuffer buffer = Stage(arena, 6 * MiB).Buffer;
-        arena.Reset(frame: 2);
+        arena.Reset(submission: 2);
 
         GpuBuffer next = Stage(arena, 10 * MiB).Buffer;
 
@@ -88,10 +88,10 @@ public sealed class StagingArenaTests
         using var plumbing = new RecordingPlumbing();
         using var arena = new StagingArena(plumbing.Device, plumbing.Allocator, "test");
         Stage(arena, 20 * MiB);
-        arena.Reset(frame: 0);
+        arena.Reset(submission: 0);
         ulong capacity = arena.Capacity;
 
-        arena.Reset(frame: 0);
+        arena.Reset(submission: 0);
 
         arena
             .Capacity.Should()

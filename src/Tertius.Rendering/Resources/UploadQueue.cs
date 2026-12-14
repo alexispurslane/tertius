@@ -1,12 +1,15 @@
+using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 
 namespace Tertius.Rendering;
 
 /// <summary>
-/// Receives meshes, textures, materials and models from any thread and hands them to the render thread in one batch per
-/// frame. Ids are dense and assigned under the same lock that queues the data, so a batch never holds a material
-/// whose textures are missing from it or from an earlier batch.
+/// Receives meshes, textures, materials and models from any thread and hands them to the render thread in batches of at
+/// most a staging budget (issue #359). Ids are dense and assigned under the same lock that queues the data, and a take
+/// hands the resources over in the order of their Add calls. A resource names only resources that were added before it,
+/// so a batch never holds a material whose textures are missing from it or from an earlier batch, nor a model whose
+/// meshes or materials are.
 /// </summary>
 /// <remarks>
 /// Each kind of id counts from 0. The built-in default textures and the default material live in slots that no id
@@ -16,8 +19,22 @@ namespace Tertius.Rendering;
 internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
 {
     private readonly Lock gate = new();
-    private Pending pending = new();
+    private Pending batch = new();
     private Pending spare = new();
+
+    /// <summary>The kind and the staging bytes of each queued resource, in the order of its Add call.</summary>
+    private readonly Queue<(UploadKind Kind, long Bytes)> order = new();
+
+    private readonly Queue<(MeshId Id, StagedMesh Mesh, PackedDeform? Deform)> meshes = new();
+    private readonly Queue<(TextureId Id, TextureData Data)> textures = new();
+    private readonly Queue<(MaterialId Id, MaterialDesc Desc)> materials = new();
+    private readonly Queue<(ModelId Id, ModelDesc Desc)> models = new();
+
+    // How many resources of each kind takes have handed over: the first id of each kind that waits.
+    private int meshesTaken;
+    private int texturesTaken;
+    private int materialsTaken;
+    private int modelsTaken;
     private int meshCount;
     private int textureCount;
     private int materialCount;
@@ -55,8 +72,8 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
                 : DeformBytesWith(deform);
             var id = new MeshId(Next(ref meshCount, "meshes"));
             (deformVertexBytes, deltaBytes) = (vertexBytes, deltaBytesAfter);
-            pending.Meshes.Add((id, staged));
-            pending.Deforms.Add(deform);
+            meshes.Enqueue((id, staged, deform));
+            order.Enqueue((UploadKind.Mesh, StagingBytesOf(staged, deform)));
             return id;
         }
     }
@@ -193,7 +210,8 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
                     $"The bindless texture array is full ({TextureStore.UserCapacity} textures besides the defaults)."
                 );
             var id = new TextureId(Next(ref textureCount, "textures"));
-            pending.Textures.Add((id, texture));
+            textures.Enqueue((id, texture));
+            order.Enqueue((UploadKind.Texture, texture.Rgba.Length));
             return id;
         }
     }
@@ -208,7 +226,8 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
             CheckTexture(material.MetallicRoughnessMap, nameof(material.MetallicRoughnessMap));
             CheckCutoff(material.Alpha);
             var id = new MaterialId(Next(ref materialCount, "materials"));
-            pending.Materials.Add((id, material));
+            materials.Enqueue((id, material));
+            order.Enqueue((UploadKind.Material, Unsafe.SizeOf<GpuMaterial>()));
             return id;
         }
     }
@@ -237,7 +256,9 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
             foreach (ModelPart part in model.Parts)
                 CheckPartIds(part);
             var id = new ModelId(Next(ref modelCount, "models"));
-            pending.Models.Add((id, model));
+            models.Enqueue((id, model));
+            // A model is a description that the renderer keeps in a list, and it stages nothing.
+            order.Enqueue((UploadKind.Model, 0));
             return id;
         }
     }
@@ -306,18 +327,115 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
             throw new ArgumentException($"{slot} refers to {texture}, which this renderer did not create.", slot);
     }
 
-    /// <summary>Takes everything queued so far. The returned batch is valid until the next call.</summary>
-    public Pending Drain()
+    /// <summary>
+    /// Takes the oldest queued resources, in the order of their Add calls, while their staging bytes fit in
+    /// <paramref name="budget"/>, and at least one when any waits. So a resource larger than the budget goes alone. The
+    /// returned batch is valid until the next call.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="budget"/> is less than 1 byte.</exception>
+    public Pending Take(long budget)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(budget, 1);
+        (batch, spare) = (spare, batch);
+        batch.Clear();
         lock (gate)
         {
-            (pending, spare) = (spare, pending);
-            pending.Clear();
-            return spare;
+            long bytes = 0;
+            int taken = 0;
+            while (order.TryPeek(out (UploadKind Kind, long Bytes) next))
+            {
+                // Subtracted, so that a budget near long.MaxValue cannot overflow the sum.
+                if (taken > 0 && next.Bytes > budget - bytes)
+                    break;
+                order.Dequeue();
+                bytes += next.Bytes;
+                taken++;
+                TakeNext(next.Kind);
+            }
+
+            return batch;
         }
     }
 
-    /// <summary>One frame's worth of queued resources, each list in id order.</summary>
+    /// <summary>Moves the oldest queued resource of <paramref name="kind"/> into the batch. Under the lock.</summary>
+    private void TakeNext(UploadKind kind)
+    {
+        switch (kind)
+        {
+            case UploadKind.Mesh:
+                (MeshId id, StagedMesh mesh, PackedDeform? deform) = meshes.Dequeue();
+                batch.Meshes.Add((id, mesh));
+                batch.Deforms.Add(deform);
+                meshesTaken++;
+                break;
+            case UploadKind.Texture:
+                batch.Textures.Add(textures.Dequeue());
+                texturesTaken++;
+                break;
+            case UploadKind.Material:
+                batch.Materials.Add(materials.Dequeue());
+                materialsTaken++;
+                break;
+            case UploadKind.Model:
+                batch.Models.Add(models.Dequeue());
+                modelsTaken++;
+                break;
+            default:
+                throw new UnreachableException($"Upload kind {kind} has no queue.");
+        }
+    }
+
+    /// <summary>The ids that wait for a take now. Ids that later Add calls make are not in it.</summary>
+    public WaitingIds Waits()
+    {
+        lock (gate)
+            return new(
+                Meshes: new(First: meshesTaken, End: meshCount),
+                Textures: new(First: texturesTaken, End: textureCount),
+                Materials: new(First: materialsTaken, End: materialCount),
+                Models: new(First: modelsTaken, End: modelCount)
+            );
+    }
+
+    /// <summary>Whether this queue made <paramref name="mesh"/> and no take has handed it over yet.</summary>
+    public bool IsQueued(MeshId mesh) => Waits().Holds(mesh);
+
+    /// <summary>Whether this queue made <paramref name="texture"/> and no take has handed it over yet.</summary>
+    public bool IsQueued(TextureId texture) => Waits().Holds(texture);
+
+    /// <summary>Whether this queue made <paramref name="material"/> and no take has handed it over yet.</summary>
+    public bool IsQueued(MaterialId material) => Waits().Holds(material);
+
+    /// <summary>Whether this queue made <paramref name="model"/> and no take has handed it over yet.</summary>
+    public bool IsQueued(ModelId model) => Waits().Holds(model);
+
+    /// <summary>The resources that wait for a take.</summary>
+    public int Waiting
+    {
+        get
+        {
+            lock (gate)
+                return order.Count;
+        }
+    }
+
+    /// <summary>
+    /// The bytes that <paramref name="mesh"/> stages: its vertices in each range of the vertex buffer that it takes, its
+    /// indices, and its packed deformation (<see cref="GeometryStore.Upload"/>, <see cref="DeformStore.Upload"/>).
+    /// </summary>
+    private static long StagingBytesOf(StagedMesh mesh, PackedDeform? deform)
+    {
+        long vertices = (long)mesh.Vertices.Length * GeometryStore.RangesOf(mesh, deform) * Unsafe.SizeOf<GpuVertex>();
+        long indices = (long)mesh.Data.Indices.Length * sizeof(uint);
+        long deformBytes =
+            deform is null
+                ? 0
+                : (long)deform.Vertices.Length * Unsafe.SizeOf<GpuDeformVertex>()
+                    + (long)deform.Deltas.Length * Unsafe.SizeOf<GpuMorphDelta>();
+        return vertices + indices + deformBytes;
+    }
+
+    /// <summary>One batch of queued resources, each list in id order.</summary>
     public sealed class Pending
     {
         public readonly List<(MeshId Id, StagedMesh Mesh)> Meshes = [];
@@ -339,4 +457,44 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
             Deforms.Clear();
         }
     }
+}
+
+/// <summary>The kinds of resource that the upload queue hands over.</summary>
+internal enum UploadKind
+{
+    Mesh,
+    Texture,
+    Material,
+    Model,
+}
+
+/// <summary>The ids of one kind that wait in the upload queue: from <paramref name="First"/> up to, not with, <paramref name="End"/>.</summary>
+internal readonly record struct WaitingRange(int First, int End)
+{
+    public bool IsEmpty => First == End;
+
+    public bool Holds(int id) => id >= First && id < End;
+}
+
+/// <summary>
+/// The ids of each kind that wait in the upload queue at one moment (<see cref="UploadQueue.Waits"/>). The queue makes the
+/// ids of each kind in order and hands them over in order, so the waiting ids of a kind are one range. None and an id
+/// that the queue did not make never wait.
+/// </summary>
+internal readonly record struct WaitingIds(
+    WaitingRange Meshes,
+    WaitingRange Textures,
+    WaitingRange Materials,
+    WaitingRange Models
+)
+{
+    public bool IsEmpty => Meshes.IsEmpty && Textures.IsEmpty && Materials.IsEmpty && Models.IsEmpty;
+
+    public bool Holds(MeshId mesh) => !mesh.IsNone && Meshes.Holds(mesh.Value);
+
+    public bool Holds(TextureId texture) => !texture.IsNone && Textures.Holds(texture.Value);
+
+    public bool Holds(MaterialId material) => !material.IsNone && Materials.Holds(material.Value);
+
+    public bool Holds(ModelId model) => !model.IsNone && Models.Holds(model.Value);
 }
