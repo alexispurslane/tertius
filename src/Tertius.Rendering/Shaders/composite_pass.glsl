@@ -119,8 +119,10 @@ void main()
         outColor = vec4(directDiffuse + directSpecular, 0.0);
     else if (frame.screenProbes.w == 4u)
         outColor = vec4(indirect.diffuse, 0.0);
-    // Scene-referred diffuse radiance and the mask of skin pixels that the scatter passes spread.
-    bool skin = s.model == ShadingSkin;
+    // Scene-referred diffuse radiance and the mask of skin pixels that the scatter passes spread. Composite debug
+    // views (1, 2 and 4) leave the mask zero so skin scatter does not mix direct or albedo-multiplied light into them.
+    bool skin = s.model == ShadingSkin && frame.screenProbes.w != 1u && frame.screenProbes.w != 2u &&
+                frame.screenProbes.w != 4u;
     writeDiffuse(skin ? vec4(directDiffuse + indirectDiffuse, 1.0) : vec4(0.0));
 }
 

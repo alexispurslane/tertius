@@ -117,7 +117,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     /// <summary>
     /// The composite's debug view (TERTIUS_PROBE_VIEW): 0 for the full image, 1 for the probes' diffuse light alone, 2 for
-    /// the direct light alone, 4 for the probes' irradiance over π alone (E / π, #248).
+    /// the direct light alone, 3 to skip the hit light loop for timing, and 4 for the probes' E / π alone (#248).
     /// </summary>
     public uint DebugView { get; set; } =
         uint.TryParse(Environment.GetEnvironmentVariable("TERTIUS_PROBE_VIEW"), out uint view) ? view : 0u;

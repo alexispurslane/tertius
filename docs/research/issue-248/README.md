@@ -258,8 +258,9 @@ we read `E/π` directly with `TERTIUS_PROBE_VIEW=4`.
 
 ### Boil and yellow-baffle trade on a1192ad30
 
-Each build rendered 120-frame films with auto exposure. Boil is each pixel's display luma, blurred by a 3 px Gaussian,
-against its 61-frame centered running mean, in display levels from 0 to 255.
+Each build rendered 120-frame films at 1920 × 1080 with auto exposure, and the `pictures/*.png` heatmaps use that same
+1920 × 1080 output frame. Boil is each pixel's display luma, blurred by a 3 px Gaussian, against its 61-frame centered
+running mean, in display levels from 0 to 255.
 
 | Scene and region | `main` (`0.443 / 0.8`) | `point` (`0.0 / 0.0`) | `point-p0c8` (`0.0 / 0.8`) |
 |---|---|---|---|

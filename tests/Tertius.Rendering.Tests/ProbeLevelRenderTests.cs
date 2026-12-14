@@ -183,22 +183,25 @@ public sealed partial class ProbeLevelRenderTests
     }
 
     /// <summary>
-    /// A tinted matte floor lies open under an even sky of radiance L, with no lamp and no star (#248). Debug view 1
-    /// shows the floor's diffuse color times the probes' E / π, so each channel reflects its tint. Debug view 4
-    /// (TERTIUS_PROBE_VIEW=4) shows the probes' E / π alone, without multiplying by the surface's diffuse color, so every
-    /// channel reads L directly.
+    /// A tinted glowing matte floor lies open under an even sky of radiance L and an overhead lamp (#248). View 0
+    /// includes the lamp's direct light and the floor's glow. Debug view 1 shows the floor's diffuse color times the
+    /// probes' E / π without direct light or glow. Debug view 4 (TERTIUS_PROBE_VIEW=4) shows the probes' E / π alone,
+    /// without diffuse color, direct light, or glow, so every channel reads L directly.
     /// </summary>
     [Fact]
     public void ProbeDebugViewFourShowsIrradianceOverPiWithoutTheSurfacesDiffuseColor()
     {
         const float sky = 0.5f;
         Vector4 tint = new(x: 0.25f, y: 0.50f, z: 0.80f, w: 1);
-        (Vector3 ViewOne, Vector3 ViewFour) result = WithRenderer(renderer =>
+        Vector3 glow = new(0.4f, 0.2f, 0.1f);
+        (Vector3 ViewZero, Vector3 ViewOne, Vector3 ViewFour) result = WithRenderer(renderer =>
         {
             renderer.ScreenProbeCacheBounces = false;
             renderer.ScreenProbeSteering = false;
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
-            MaterialId tinted = renderer.CreateMaterial(new(BaseColor: tint, Roughness: 1, Reflectance: 0));
+            MaterialId tinted = renderer.CreateMaterial(
+                new(BaseColor: tint, Roughness: 1, Reflectance: 0, Emissive: glow)
+            );
             RenderSnapshot scene = Gpu.DarkSnapshot();
             scene.Ambient = new()
             {
@@ -206,16 +209,37 @@ public sealed partial class ProbeLevelRenderTests
                 GroundColor = new(sky),
                 Intensity = 1,
             };
+            Vector3 lampAt = new(0, 2, 0);
+            var down = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2);
+            scene.Lights.Add(
+                new RectRenderLight(
+                    EntityIndex: Gpu.LampEntity,
+                    EntityGeneration: 0,
+                    Position: lampAt,
+                    PreviousPosition: lampAt,
+                    Rotation: down,
+                    PreviousRotation: down,
+                    Color: Vector3.One,
+                    Power: 400,
+                    Width: 1,
+                    Height: 1,
+                    CastsShadow: false,
+                    ChainDepth: TestChains.CamerasFrame
+                )
+            );
             scene.Instances.Add(
                 Slab(box: box, material: tinted, min: new(-40, -1.1f, -40), max: new(40, -1, 40), entity: 1)
             );
             Look(scene: scene, position: new(0, 0.5f, 0), yaw: 0, pitchUp: -90);
+            renderer.ScreenProbeDebugView = 0;
+            Vector3 viewZero = MeanPatchColor(renderer: renderer, scene: scene, settle: 20, frames: 10);
             renderer.ScreenProbeDebugView = 1;
-            Vector3 viewOne = MeanPatchColor(renderer: renderer, scene: scene, settle: 20, frames: 30);
+            Vector3 viewOne = MeanPatchColor(renderer: renderer, scene: scene, settle: 4, frames: 30);
             renderer.ScreenProbeDebugView = 4;
             Vector3 viewFour = MeanPatchColor(renderer: renderer, scene: scene, settle: 4, frames: 30);
-            return (ViewOne: viewOne, ViewFour: viewFour);
+            return (ViewZero: viewZero, ViewOne: viewOne, ViewFour: viewFour);
         });
+        result.ViewZero.X.Should().BeGreaterThan(sky + glow.X, "view 0 includes the lamp's direct light and the glow");
         result.ViewOne.X.Should().BeApproximately(sky * tint.X, 0.03f * sky, "view 1 multiplies E / π by red albedo");
         result.ViewOne.Y.Should().BeApproximately(sky * tint.Y, 0.03f * sky, "view 1 multiplies E / π by green albedo");
         result.ViewOne.Z.Should().BeApproximately(sky * tint.Z, 0.03f * sky, "view 1 multiplies E / π by blue albedo");

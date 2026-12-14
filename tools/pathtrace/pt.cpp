@@ -40,7 +40,7 @@
 //   CONE=<rad>   a path's first surface reads its textures as a screen probe ray's hit does (hitTexture in ray_hit.glsl):
 //                trilinear, at the level of a cone of <rad> across the hit's distance. 0.443 is a probe ray's cone
 //                (CellSpread in screen_probe_trace.comp). Without it, every surface reads the nearest texel (#248).
-//   CONE_LATER=<rad>   with CONE, the surfaces after the first read by a cone of <rad>. 0.8 is the cone of the cache's
+//   CONE_LATER=<rad>   the surfaces after the first read by a cone of <rad>. 0.8 is the cone of the cache's
 //                rays (CacheRaySpread in screen_probe_cache.comp), which give the probes' later bounces.
 //   TEXTURE_FILE=<slot>:<file>:<width>:<height>   puts the raw RGBA8 texels of <file> in texture slot <slot>, in
 //                place of the dump's copy of at most 512 texels a side, so that a trace can read a texture at its full
@@ -773,7 +773,13 @@ static void load(const string& folder)
             fprintf(stderr, "pt: TEXTURE_FILE is <slot>:<path>:<width>:<height>\n");
             exit(2);
         }
-        vector<uint8_t> raw = readFile<uint8_t>(path, false);
+        if (slot < 0 || slot >= textureCount() || w <= 0 || h <= 0)
+        {
+            fprintf(stderr, "pt: TEXTURE_FILE has invalid slot %d (count %d) or size %d x %d\n", slot, textureCount(),
+                    w, h);
+            exit(2);
+        }
+        vector<uint8_t> raw = readFile<uint8_t>(path, true);
         if ((long)raw.size() != 4l * w * h)
         {
             fprintf(stderr, "pt: %s holds %zu bytes, not %d x %d x 4\n", path, raw.size(), w, h);
@@ -787,12 +793,13 @@ static void load(const string& folder)
         texels.insert(texels.end(), raw.begin(), raw.end());
     }
     if (const char* cone = getenv("CONE"))
-    {
         coneSpread = atof(cone);
-        if (const char* later = getenv("CONE_LATER"))
-            coneLater = atof(later);
+    if (const char* later = getenv("CONE_LATER"))
+        coneLater = atof(later);
+    if (coneSpread > 0 || coneLater > 0)
+    {
         buildChains();
-        fprintf(stderr, "pt: first surfaces read their textures by a cone of %g rad\n", coneSpread);
+        fprintf(stderr, "pt: textures read by cone %g rad (first) and %g rad (later)\n", coneSpread, coneLater);
     }
     vector<float> sky = readFile<float>(file("sky.f32"));
     ambientSky = V(sky[0], sky[1], sky[2]);
