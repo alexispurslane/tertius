@@ -249,7 +249,10 @@ internal sealed unsafe class DeviceAllocator(IDeviceMemory memory) : IDisposable
         allocationsBeforeFailure = granted - 1;
     }
 
-    /// <summary>An allocation of its own <c>VkDeviceMemory</c>, for a resource of more than half a block. Under the gate.</summary>
+    /// <summary>
+    /// An allocation of its own <c>VkDeviceMemory</c>, for resources over half a block or transient allocations that do not
+    /// fit an existing block. Under the gate.
+    /// </summary>
     private MemoryAllocation AllocateDedicated(ulong size, int type, string name)
     {
         var allocation = new Dedicated(

@@ -33,6 +33,9 @@ public sealed class RaySceneScratchTests
         Emissive: new(4, 4, 4)
     );
 
+    /// <summary>Seeds for the stateless property check of <see cref="RayScenePass.PlanStaticScratch"/>.</summary>
+    public static TheoryData<int> PlanSeeds => new(1, 2, 3, 5, 8, 13, 21, 34);
+
     private static VulkanRenderer Renderer(long uploadBudget = RendererOptions.DefaultUploadBudget) =>
         Gpu.Headless(
             width: Width,
@@ -50,9 +53,6 @@ public sealed class RaySceneScratchTests
 
     /// <summary>A sphere of 16,384 triangles used to pack several static builds into one frame.</summary>
     private static MeshData MediumSphere() => Primitives.Sphere(0.45f, segments: 128, rings: 64);
-
-    /// <summary>Seeds for the stateless property check of <see cref="RayScenePass.PlanStaticScratch"/>.</summary>
-    public static TheoryData<int> PlanSeeds => new(1, 2, 3, 5, 8, 13, 21, 34);
 
     /// <summary>
     /// <see cref="RayScenePass.PlanStaticScratch"/> packs arbitrary builds in order into non-overlapping aligned batches
@@ -190,12 +190,12 @@ public sealed class RaySceneScratchTests
         // Holds two spheres' static builds per batch, forcing 3 batches for 5 spheres.
         long budget = (long)(singleStatic * 2 + 65_536);
 
-        (ulong[] unconstrainedScratch, float[] unconstrainedHdr) = MultiSphereBuild(
+        (ulong[] unconstrainedScratch, float[] unconstrainedFirstHdr, float[] unconstrainedFinalHdr) = MultiSphereBuild(
             sphere: sphere,
             sphereCount: 5,
             uploadBudget: RendererOptions.DefaultUploadBudget
         );
-        (ulong[] boundedScratch, float[] boundedHdr) = MultiSphereBuild(
+        (ulong[] boundedScratch, float[] boundedFirstHdr, float[] boundedFinalHdr) = MultiSphereBuild(
             sphere: sphere,
             sphereCount: 5,
             uploadBudget: budget
@@ -213,9 +213,15 @@ public sealed class RaySceneScratchTests
         boundedScratch[^1]
             .Should()
             .Be(unconstrainedScratch[^1], "once the build slot records again, only persistent scratch stays");
-        boundedHdr
+        boundedFirstHdr
             .Should()
-            .Equal(unconstrainedHdr, "batched static builds in the first frame must render the exact same frame");
+            .Equal(
+                unconstrainedFirstHdr,
+                "batched static builds in the first frame must render the exact same frame 0"
+            );
+        boundedFinalHdr
+            .Should()
+            .Equal(unconstrainedFinalHdr, "later frames after batched static builds must also stay identical");
     }
 
     /// <summary>
@@ -231,12 +237,12 @@ public sealed class RaySceneScratchTests
         singleStatic.Should().BeGreaterThan(1ul << 20, "the dense sphere needs more than 1 MiB of scratch");
 
         long tinyBudget = 64L << 10;
-        (ulong[] unconstrainedScratch, float[] unconstrainedHdr) = MultiSphereBuild(
+        (ulong[] unconstrainedScratch, float[] unconstrainedFirstHdr, float[] unconstrainedFinalHdr) = MultiSphereBuild(
             sphere: sphere,
             sphereCount: 2,
             uploadBudget: (long)(singleStatic * 4)
         );
-        (ulong[] boundedScratch, float[] boundedHdr) = MultiSphereBuild(
+        (ulong[] boundedScratch, float[] boundedFirstHdr, float[] boundedFinalHdr) = MultiSphereBuild(
             sphere: sphere,
             sphereCount: 2,
             uploadBudget: tinyBudget
@@ -245,22 +251,32 @@ public sealed class RaySceneScratchTests
         ulong unconstrainedPeakStatic = unconstrainedScratch.Max() - unconstrainedScratch[^1];
         ulong boundedPeakStatic = boundedScratch.Max() - boundedScratch[^1];
 
-        unconstrainedPeakStatic.Should().BeGreaterThanOrEqualTo(singleStatic * 2 - 4096);
         boundedPeakStatic
             .Should()
             .BeLessThanOrEqualTo(
-                singleStatic + 4096,
+                singleStatic,
                 "a single oversized static mesh sets the shared scratch size instead of summing all builds"
             );
-        boundedHdr.Should().Equal(unconstrainedHdr);
+        unconstrainedPeakStatic
+            .Should()
+            .BeGreaterThanOrEqualTo(
+                boundedPeakStatic * 2 - 256,
+                "without batching, two oversized static meshes sum their build scratch"
+            );
+        boundedFirstHdr.Should().Equal(unconstrainedFirstHdr);
+        boundedFinalHdr.Should().Equal(unconstrainedFinalHdr);
     }
 
     /// <summary>
     /// Renders a floor and <paramref name="sphereCount"/> distinct static meshes of <paramref name="sphere"/> (the last
     /// one glowing so probe rays test its bottom level) for <see cref="BuildFrames"/> + <see cref="FramesInFlight"/>
-    /// frames under <paramref name="uploadBudget"/>, returning each frame's scratch bytes and the final HDR pixels.
+    /// frames under <paramref name="uploadBudget"/>, returning each frame's scratch bytes and frame 0 and final HDR pixels.
     /// </summary>
-    private static (ulong[] Scratch, float[] Hdr) MultiSphereBuild(MeshData sphere, int sphereCount, long uploadBudget)
+    private static (ulong[] Scratch, float[] FirstHdr, float[] FinalHdr) MultiSphereBuild(
+        MeshData sphere,
+        int sphereCount,
+        long uploadBudget
+    )
     {
         VulkanRenderer renderer = Renderer(uploadBudget: uploadBudget);
         try
@@ -287,13 +303,16 @@ public sealed class RaySceneScratchTests
             }
 
             ulong[] scratch = new ulong[BuildFrames + FramesInFlight];
+            float[] firstHdr = [];
             for (int frame = 0; frame < scratch.Length; frame++)
             {
                 renderer.Render(scene, 1f);
                 scratch[frame] = renderer.RaySceneScratchBytes;
+                if (frame == 0)
+                    firstHdr = renderer.ReadHdr();
             }
 
-            return (scratch, renderer.ReadHdr());
+            return (scratch, firstHdr, renderer.ReadHdr());
         }
         finally
         {

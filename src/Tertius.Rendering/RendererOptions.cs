@@ -23,8 +23,8 @@ public sealed class RendererOptions
     /// draws a snapshot that names a resource still in the queue: it first uploads the queue up to that resource in
     /// submissions of at most this size, then draws, and its own commands stage at most one more such batch. So a load's
     /// staging memory grows with the budget, not with the content (issue #359, ARCHITECTURE.md, "GPU memory"). A
-    /// resource larger than the budget goes alone, in a staging buffer of its own. The default is
-    /// <see cref="DefaultUploadBudget"/>.
+    /// A resource larger than the budget goes alone, in a staging buffer of its own. The same budget bounds the ray scene's
+    /// one-frame static build scratch (#393). The default is <see cref="DefaultUploadBudget"/>.
     /// </summary>
     public long UploadBudget { get; set; } = DefaultUploadBudget;
 

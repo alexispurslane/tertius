@@ -408,7 +408,6 @@ internal sealed unsafe class RayScenePass : RenderPass
 
     private void BuildBottomLevels(FrameContext context, Slot slot, PreparedScene scene)
     {
-        ReadOnlySpan<MeshInfo> meshes = scene.Meshes;
         int builds = pendingStatics.Count + slot.Deformed.Count;
         if (builds == 0)
         {
@@ -416,34 +415,13 @@ internal sealed unsafe class RayScenePass : RenderPass
             return;
         }
 
-        var geometries = new AccelerationStructureGeometryKHR[builds];
-        var infos = new AccelerationStructureBuildGeometryInfoKHR[builds];
-        var ranges = new AccelerationStructureBuildRangeInfoKHR[builds];
-        ulong[] scratchSizes = new ulong[builds];
-        var targets = new Level[builds];
-        for (int i = 0; i < builds; i++)
-        {
-            bool isStatic = i < pendingStatics.Count;
-            int mesh = isStatic ? pendingStatics[i] : slot.Deformed[i - pendingStatics.Count];
-            MeshInfo info = meshes[mesh];
-            (ulong indices, ulong vertices) = context.Geometry.AddressesOf(mesh: info);
-            geometries[i] = TrianglesOf(info, indices, vertices);
-            infos[i] = new AccelerationStructureBuildGeometryInfoKHR
-            {
-                SType = StructureType.AccelerationStructureBuildGeometryInfoKhr,
-                Type = AccelerationStructureTypeKHR.BottomLevelKhr,
-                Flags = isStatic
-                    ? BuildAccelerationStructureFlagsKHR.PreferFastTraceBitKhr
-                    : BuildAccelerationStructureFlagsKHR.PreferFastBuildBitKhr,
-                Mode = BuildAccelerationStructureModeKHR.BuildKhr,
-                GeometryCount = 1,
-            };
-            uint primitives = info.IndexCount / 3;
-            ranges[i] = new AccelerationStructureBuildRangeInfoKHR { PrimitiveCount = primitives };
-            AccelerationStructureBuildSizesInfoKHR sizes = SizesOf(ref infos[i], ref geometries[i], primitives);
-            scratchSizes[i] = sizes.BuildScratchSize;
-            targets[i] = TargetOf(slot: slot, build: i, mesh: mesh, info: info, size: sizes.AccelerationStructureSize);
-        }
+        (
+            AccelerationStructureGeometryKHR[] geometries,
+            AccelerationStructureBuildGeometryInfoKHR[] infos,
+            AccelerationStructureBuildRangeInfoKHR[] ranges,
+            ulong[] scratchSizes,
+            Level[] targets
+        ) = PrepareBottomLevelBuilds(context: context, slot: slot, meshes: scene.Meshes, builds: builds);
 
         // The static levels are built once, in batches sharing one one-frame scratch buffer bounded by
         // staticScratchBudget (ARCHITECTURE.md, "Screen probes").
@@ -484,10 +462,57 @@ internal sealed unsafe class RayScenePass : RenderPass
         ResolveReferences(slot);
     }
 
+    private (
+        AccelerationStructureGeometryKHR[] Geometries,
+        AccelerationStructureBuildGeometryInfoKHR[] Infos,
+        AccelerationStructureBuildRangeInfoKHR[] Ranges,
+        ulong[] ScratchSizes,
+        Level[] Targets
+    ) PrepareBottomLevelBuilds(FrameContext context, Slot slot, ReadOnlySpan<MeshInfo> meshes, int builds)
+    {
+        var geometries = new AccelerationStructureGeometryKHR[builds];
+        var infos = new AccelerationStructureBuildGeometryInfoKHR[builds];
+        var ranges = new AccelerationStructureBuildRangeInfoKHR[builds];
+        ulong[] scratchSizes = new ulong[builds];
+        var targets = new Level[builds];
+
+        for (int i = 0; i < builds; i++)
+        {
+            bool isStatic = i < pendingStatics.Count;
+            int mesh = isStatic ? pendingStatics[i] : slot.Deformed[i - pendingStatics.Count];
+            MeshInfo info = meshes[mesh];
+            (ulong indices, ulong vertices) = context.Geometry.AddressesOf(mesh: info);
+            geometries[i] = TrianglesOf(info, indices, vertices);
+            infos[i] = new AccelerationStructureBuildGeometryInfoKHR
+            {
+                SType = StructureType.AccelerationStructureBuildGeometryInfoKhr,
+                Type = AccelerationStructureTypeKHR.BottomLevelKhr,
+                Flags = isStatic
+                    ? BuildAccelerationStructureFlagsKHR.PreferFastTraceBitKhr
+                    : BuildAccelerationStructureFlagsKHR.PreferFastBuildBitKhr,
+                Mode = BuildAccelerationStructureModeKHR.BuildKhr,
+                GeometryCount = 1,
+            };
+
+            uint primitives = info.IndexCount / 3;
+            ranges[i] = new AccelerationStructureBuildRangeInfoKHR { PrimitiveCount = primitives };
+            AccelerationStructureBuildSizesInfoKHR sizes = SizesOf(ref infos[i], ref geometries[i], primitives);
+            scratchSizes[i] = sizes.BuildScratchSize;
+            targets[i] = TargetOf(slot: slot, build: i, mesh: mesh, info: info, size: sizes.AccelerationStructureSize);
+        }
+
+        return (geometries, infos, ranges, scratchSizes, targets);
+    }
+
     /// <summary>
     /// Packs static builds of scratch <paramref name="sizes"/> into contiguous batches that share one scratch buffer within
     /// <paramref name="budget"/> bytes (including alignment padding), or of the largest single build when one exceeds it.
     /// </summary>
+    /// <param name="sizes">Unaligned scratch sizes, in bytes, of each static build in submission order.</param>
+    /// <param name="budget">Byte limit on the shared scratch buffer, including its base alignment padding.</param>
+    /// <param name="offsets">Receives each build's 256-byte-aligned offset within its batch; length at least <paramref name="sizes"/>.</param>
+    /// <param name="batches">Receives contiguous (Start, Count) batch ranges; length at least <paramref name="sizes"/>.</param>
+    /// <returns>The usable scratch bytes needed and the number of batches written to <paramref name="batches"/>.</returns>
     internal static (ulong ScratchBytes, int BatchCount) PlanStaticScratch(
         ReadOnlySpan<ulong> sizes,
         ulong budget,
