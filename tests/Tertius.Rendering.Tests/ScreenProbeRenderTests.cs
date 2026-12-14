@@ -345,18 +345,21 @@ public sealed class ScreenProbeRenderTests
     /// <see cref="TheFirstFrameAfterATeleportIntoARoomLitByItsBouncesHoldsTheSettledLight"/> (issue #237). The world does
     /// not change: the box and the eye keep their places. When the camera boards a frame under its frame, as it boards the
     /// shuttle on the surface, its home changes. When its home's origin shifts, its place in the home changes. Either way
-    /// the probes keep their cache, so the probe pass at the change costs what it costs on the frames before it. A cache
-    /// that started over would warm up, and the warm-up's 32 cache frames and 8 traces take many times one frame's rays.
+    /// the probes keep their cache, so the draw of the change runs the probes' one frame, as the draws before it do. A
+    /// cache that started over would warm up first: the first draw, whose cache starts from nothing, runs the warm-up's
+    /// 32 cache frames before its own. The test counts the frames and does not time them: a run on a GPU that other runs
+    /// share once timed a change without a warm-up at 2.2 times the frames before it (#387).
     /// </summary>
     [Theory]
     [InlineData(CoordinateChange.Boarding)]
     [InlineData(CoordinateChange.HomeShift)]
     [InlineData(CoordinateChange.TurnedBoarding)]
-    public void AChangeOfTheCoordinatesAroundAStillCameraCostsTheProbesNoMoreThanTheFramesBeforeIt(
+    public void AChangeOfTheCoordinatesAroundAStillCameraRunsTheProbesNoMoreFramesThanTheDrawsBeforeIt(
         CoordinateChange change
     )
     {
-        // Without the first still's warm-up draws, draw k is the k-th call of Render, so the timings name the change's draw.
+        // Without the first still's warm-up draws, draw k is the k-th call of Render, so the stats of the first call
+        // are those of the first, cold draw.
         VulkanRenderer renderer = Gpu.Headless(
             width: Width,
             height: Height,
@@ -367,30 +370,27 @@ public sealed class ScreenProbeRenderTests
         try
         {
             RenderSnapshot scene = GlowingBoxInTheSurfaceFrame(renderer);
-            var probeMilliseconds = new Dictionary<long, double>();
-            long frame = 0;
+            var probeFrames = new List<int>();
             void Film(int frames)
             {
-                for (int i = 0; i < frames; i++, frame++)
+                for (int i = 0; i < frames; i++)
                 {
                     scene.Time += FrameHistoryTesting.FilmStep;
                     renderer.Render(scene, 1f);
-                    if (renderer.LastFrameStats.GpuTimings is { } timings)
-                        foreach (PassTiming pass in timings.Passes.Span)
-                            if (pass.Pass == "screen probes")
-                                probeMilliseconds[timings.Frame] = pass.Milliseconds;
+                    probeFrames.Add(renderer.LastFrameStats.ScreenProbeFrames);
                 }
             }
 
             Film(30);
-            long changed = frame;
+            int changed = probeFrames.Count;
             Change(scene, change);
             Film(6);
 
-            double before = Enumerable.Range(1, 6).Max(back => probeMilliseconds[changed - back]);
-            probeMilliseconds[changed]
+            probeFrames[0].Should().BeGreaterThan(1, "the first draw warms the cache from nothing");
+            probeFrames[changed - 1].Should().Be(1, "the draws before the change run the probes' own frame alone");
+            probeFrames[changed]
                 .Should()
-                .BeLessThan(2 * before, "the cache holds its cells across the change and does not warm up again");
+                .Be(probeFrames[changed - 1], "the cache holds its cells across the change and does not warm up again");
         }
         finally
         {
@@ -400,9 +400,10 @@ public sealed class ScreenProbeRenderTests
 
     /// <summary>
     /// The light of the still camera's view across the change of coordinates of
-    /// <see cref="AChangeOfTheCoordinatesAroundAStillCameraCostsTheProbesNoMoreThanTheFramesBeforeIt"/>. The world does not
-    /// change, so the settled light that the probes and their cache give the box's faces holds: the frame of the change
-    /// shows what the frame before it showed, within the 1% that the probes' rays vary by from frame to frame.
+    /// <see cref="AChangeOfTheCoordinatesAroundAStillCameraRunsTheProbesNoMoreFramesThanTheDrawsBeforeIt"/>. The world
+    /// does not change, so the settled light that the probes and their cache give the box's faces holds: the frame of
+    /// the change shows what the frame before it showed, within the 1% that the probes' rays vary by from frame to
+    /// frame.
     /// </summary>
     [Theory]
     [InlineData(CoordinateChange.Boarding)]
