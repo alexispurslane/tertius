@@ -42,6 +42,9 @@ internal struct ForwardLightPush
 /// frame took 0.33 ms on the deck. The kept rays live in two buffers that change roles each traced frame.</para>
 /// <para>Each frame in flight has its own buffers, so a frame's rays never write the light that an earlier frame's
 /// forward passes still read.</para>
+/// <para>The count of traced frames and the last traced frame's slots change only in <see cref="Drew"/>, after the
+/// frame's submission (#379). A frame that throws before it leaves them as they were, so its retry reads the same kept
+/// rays and writes the same buffer.</para>
 /// </remarks>
 internal sealed unsafe class ForwardLightPass : RenderPass
 {
@@ -70,17 +73,21 @@ internal sealed unsafe class ForwardLightPass : RenderPass
     /// <summary>The kept rays: <c>rays[traced &amp; 1]</c> takes this frame's, the other holds the last traced frame's.</summary>
     private readonly GpuBuffer[] rays = new GpuBuffer[2];
     private int raysCapacity = 1;
+
+    /// <summary>The traced frames that were submitted.</summary>
     private long traced;
 
-    /// <summary>
-    /// Whether the frame being recorded traces the kept rays. Only <see cref="Drew"/> counts its trace and swaps the slots,
-    /// so a frame that throws before its submission leaves them to its retry (ARCHITECTURE.md, "A frame that throws").
-    /// </summary>
-    private bool tracing;
-
-    /// <summary>The slots of the last traced frame's objects, and of this frame's, which the next frame reads.</summary>
+    /// <summary>The slots of the last submitted traced frame's objects, and of this frame's, which the next frame reads.</summary>
     private Dictionary<ForwardProbeKey, int> lastSlots = [];
     private Dictionary<ForwardProbeKey, int> slotsNow = [];
+
+    // Whether this frame traced its rays, and whether it keeps none of the last traced frame's: after a cut, a turn of the
+    // axes or new buffers of kept rays.
+    private bool tracedNow;
+    private bool forgetsLast;
+
+    // Whether the kept rays' buffers are new since the last submitted frame, so that they hold no last frame.
+    private bool raysNew;
     private uint objects;
     private uint puffs;
 
@@ -124,15 +131,14 @@ internal sealed unsafe class ForwardLightPass : RenderPass
     {
         PreparedScene scene = context.Scene;
         Slot slot = slots[context.Frame.Index];
-        tracing = false;
         objects = (uint)scene.ForwardProbeCount;
         puffs = (uint)scene.PuffCount;
         slot.Ensure(objectCount: scene.ForwardProbeCount, puffCount: scene.PuffCount);
         EnsureRays(objectCount: scene.ForwardProbeCount, frame: context.Number);
 
         // A cut moves the eye, and a turn of the axes turns every cell's direction: no kept ray then holds its cell's light.
-        if (context.History.Reset || !context.History.KeepsTheLastAxes)
-            lastSlots.Clear();
+        tracedNow = false;
+        forgetsLast = context.History.Reset || !context.History.KeepsTheLastAxes || raysNew;
         MatchLastSlots(scene);
         scene
             .ForwardProbes.AsSpan(0, scene.ForwardProbeCount)
@@ -180,19 +186,9 @@ internal sealed unsafe class ForwardLightPass : RenderPass
             Barrier(context: context, readers: PipelineStageFlags2.ComputeShaderBit);
             Dispatch(context: context, push: push with { Step = 1 }, groups: (objects + 63) / 64);
         }
-        tracing = true;
+        tracedNow = true;
         // The transparent pass's vertex and fragment stages read the records.
         Barrier(context: context, readers: PipelineStageFlags2.VertexShaderBit | PipelineStageFlags2.FragmentShaderBit);
-    }
-
-    /// <summary>The frame that traced is submitted: its kept rays and its objects' slots become the last traced frame's.</summary>
-    public override void Drew()
-    {
-        if (!tracing)
-            return;
-        tracing = false;
-        traced++;
-        (lastSlots, slotsNow) = (slotsNow, lastSlots);
     }
 
     private void Dispatch(FrameContext context, ForwardLightPush push, uint groups)
@@ -250,7 +246,24 @@ internal sealed unsafe class ForwardLightPass : RenderPass
             releases.Retire(rays[i], frame);
             rays[i] = RaysBuffer(device: device, allocator: allocator, count: raysCapacity, index: i);
         }
-        lastSlots.Clear();
+        raysNew = true;
+    }
+
+    /// <summary>
+    /// The frame is submitted: a traced frame's slots become the last traced frame's, and its kept rays the ones that the
+    /// next traced frame reads.
+    /// </summary>
+    public override void Drew()
+    {
+        if (tracedNow)
+        {
+            traced++;
+            (lastSlots, slotsNow) = (slotsNow, lastSlots);
+        }
+        else if (forgetsLast)
+            lastSlots.Clear();
+        tracedNow = false;
+        raysNew = false;
     }
 
     /// <summary>
@@ -263,9 +276,8 @@ internal sealed unsafe class ForwardLightPass : RenderPass
         for (int i = 0; i < scene.ForwardProbeCount; i++)
         {
             ForwardProbeKey key = scene.ForwardProbeKeys[i];
-            scene.ForwardProbes[i].Previous = lastSlots.TryGetValue(key, out int last)
-                ? (uint)last
-                : GpuForwardProbe.NoPrevious;
+            scene.ForwardProbes[i].Previous =
+                !forgetsLast && lastSlots.TryGetValue(key, out int last) ? (uint)last : GpuForwardProbe.NoPrevious;
             slotsNow.TryAdd(key, i);
         }
     }

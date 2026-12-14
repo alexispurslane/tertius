@@ -120,6 +120,9 @@ public sealed class FrameRetryTests
                 snapshot.Time = tick / 60.0;
                 if (tick == NewResourcesTick)
                     AddNewTexturedMesh(renderer, snapshot);
+                // The camera moves, so that each frame's light differs from the last and a retry that reads a stale history shows.
+                snapshot.Camera.PreviousPosition = snapshot.Camera.Position;
+                snapshot.Camera.Position = new(x: 0.05f * tick, y: 0, z: 0);
                 if (throwing.Contains(tick))
                 {
                     thrower.Armed = true;
