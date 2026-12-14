@@ -89,9 +89,9 @@ internal sealed class ScreenTraceImages : IDisposable
     public GpuImage OwnRay { get; private set; }
 
     /// <summary>
-    /// The hit light (ticket ter-67y3): at each pixel that a walk can hit, the light that leaves it
-    /// toward a ray of the kind, which the leaving light pass writes and a ray's hit reads. With a precise specular
-    /// history, alpha holds the pixel's moved mark, 1 where its surface moved since the last draw, which a hit carries
+    /// The hit light (ticket ter-67y3): at each pixel that shows a surface (screen_trace.glsl, <c>hittable</c>), the light
+    /// that leaves it toward a ray of the kind, which the leaving light pass writes and a ray's hit reads. With a precise
+    /// specular history, alpha holds the pixel's moved mark, 1 where its surface moved since the last draw, which a hit carries
     /// into its ray's record (https://github.com/alexispurslane/tertius/wiki/bounce-light-confidence, section 8.4).
     /// Otherwise alpha is 0.
     /// </summary>

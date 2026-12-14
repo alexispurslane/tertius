@@ -298,12 +298,15 @@ struct TracingPixel
     vec3 normal;            // the normal of the rays' lobes: the shading normal, a hair pixel's fiber normal
     vec3 V;                 // toward the eye
     vec3 point;             // the surface point, camera-relative
-    vec3 origin;            // the rays' start: the surface point off the geometric surface, as today's trace starts
+    vec3 origin;            // the point from which the resolve rebuilds a ray's hit: the surface point off the geometric
+                            // surface by originOffset. The ray itself starts at originOffsetAt (ray_hit.glsl), and #340
+                            // makes the two one origin.
     float viewDepth;
     float alpha;            // the floored roughness squared
 };
 
-// How far a ray's origin lies off a surface at viewDepth, in pixel footprints and as the most share of the view depth.
+// How far TracingPixel.origin lies off a surface at viewDepth, in pixel footprints and as the most share of the view
+// depth.
 const float OriginOffsetPixels = 2.0;
 const float MostOriginOffsetShare = 0.5;
 

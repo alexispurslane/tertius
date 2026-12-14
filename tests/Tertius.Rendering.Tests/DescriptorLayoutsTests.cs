@@ -232,8 +232,8 @@ public sealed class DescriptorLayoutsTests
             .Should()
             .Be(
                 17,
-                "the screen tracer's compute stage sees seventeen, with the G-buffer set's shadow maps that the screen probes' "
-                    + "hit lighting reads (issue #223)"
+                "the surface test's compute stage sees seventeen: the fifteen of sets 0 to 2, with the G-buffer set's shadow "
+                    + "maps that the screen probes' hit lighting reads (issue #223), and its own set's two"
             );
     }
 

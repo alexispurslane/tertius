@@ -2514,14 +2514,24 @@ public sealed unsafe class VulkanRenderer : IRenderer
             )
         );
 
-    /// <summary>The batcher of <paramref name="options"/>, which fits the cascade boxes of <see cref="ShadowMap"/>.</summary>
+    /// <summary>
+    /// The batcher of <paramref name="options"/>, which fits the cascade boxes of <see cref="ShadowMap"/>, and keeps the
+    /// lights near the eye when rays trace the ray scene.
+    /// </summary>
     private SceneBatcher CreateBatcher(RendererOptions options) =>
         new(
             cascadedLights: options.CascadedLights,
             shadowMapSize: ShadowMap.Size,
             depthRangeScale: ShadowMap.DepthRangeScale,
-            screenProbes: options.ScreenProbes
+            raysLeaveTheScreen: TracesTheRayScene(options)
         );
+
+    /// <summary>
+    /// Whether rays trace the ray scene under <paramref name="options"/>: the screen probes' rays, the screen tracer's
+    /// reflection rays, or both.
+    /// </summary>
+    private static bool TracesTheRayScene(RendererOptions options) =>
+        options.ScreenProbes || options.ScreenTrace is ScreenTrace;
 
     /// <summary>The environment map that <paramref name="options"/> ask for, which the renderer owns, or null for none.</summary>
     private EnvironmentMap? CreateEnvironmentMap(RendererOptions options) =>
@@ -2653,7 +2663,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
     /// </summary>
     private RayScenePass? AddRayScene(RendererOptions options)
     {
-        if (!options.ScreenProbes && options.ScreenTrace is not ScreenTrace)
+        if (!TracesTheRayScene(options))
             return null;
         rayScene = new RayScenePass(device: device, allocator: Allocator, framesInFlight: options.FramesInFlight);
         Graph.Add(FrameGraph.Stage.ScreenTrace, rayScene);

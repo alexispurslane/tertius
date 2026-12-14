@@ -97,22 +97,6 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     public const int Cells = 64;
 
     /// <summary>
-    /// The half side, in m, of the box around the eye in which the probes keep the lights off the screen (<see cref="KeepsLight"/>).
-    /// The probes' rays hit surfaces off the screen near the camera, so the lights that reach those surfaces must stay in
-    /// the frame. 9.5 m, the half side of the box that the light volume kept its lights for before its removal (issue #226).
-    /// </summary>
-    public const float KeptLightHalfSide = 9.5f;
-
-    /// <summary>
-    /// Whether the batcher keeps a light for the probes' hits: whether its reach sphere, at camera-relative
-    /// <paramref name="center"/> with <paramref name="radius"/> in m, comes within <see cref="KeptLightHalfSide"/> of the
-    /// eye along every axis.
-    /// </summary>
-    public static bool KeepsLight(Vector3 center, float radius) =>
-        MathF.Max(MathF.Abs(center.X), MathF.Max(MathF.Abs(center.Y), MathF.Abs(center.Z)))
-        <= KeptLightHalfSide + radius;
-
-    /// <summary>
     /// The passes of the spatial filter, chosen by eye: 2, or TERTIUS_PROBE_FILTER_PASSES. The harmonics gather the rays of
     /// the probes as many tiles around, with a tent of weights that equals those of the filter's passes at 2. A test sets 0 to read the raw rays in
     /// <see cref="RawCells"/>.
