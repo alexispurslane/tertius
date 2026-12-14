@@ -1,0 +1,3 @@
+dump4-0 ceiling: E/pi 0.5354 sd over frames 0.0049 se 0.0010 n 27
+dump4-0 floor: E/pi 0.0005 sd over frames 0.0000 se 0.0000 n 27
+/tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-7201d491-618d282af5095afe/d1389768-df38-44b2-bd66-2a042d086978/scratchpad/248/take-def0/orbitcabin: view 0.4314  E/pi 0.5366 se 0.0005 (blocks 4); frames 8-23 E/pi 0.5362

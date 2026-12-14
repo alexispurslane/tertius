@@ -1,0 +1,4 @@
+/tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-7201d491-618d282af5095afe/d1389768-df38-44b2-bd66-2a042d086978/scratchpad/248/take-on/orbitcabin: view 1.1399  E/pi 1.4179 se 0.0011 (blocks 13); frames 8-23 E/pi 1.4400
+/tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-7201d491-618d282af5095afe/d1389768-df38-44b2-bd66-2a042d086978/scratchpad/248/take-off/orbitcabin: view 0.4310  E/pi 0.5362 se 0.0003 (blocks 13); frames 8-23 E/pi 0.5362
+/tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-7201d491-618d282af5095afe/d1389768-df38-44b2-bd66-2a042d086978/scratchpad/248/take-uni/orbitcabin: view 0.3978  E/pi 0.4949 se 0.0010 (blocks 4); frames 8-23 E/pi 0.4995
+/tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-7201d491-618d282af5095afe/d1389768-df38-44b2-bd66-2a042d086978/scratchpad/248/take-uni3/orbitcabin: view 0.3978  E/pi 0.4949 se 0.0010 (blocks 4); frames 8-23 E/pi 0.4995

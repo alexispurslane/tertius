@@ -1,0 +1,6 @@
+tris 81911 nodes 52643 sun 0 dir 6.44687e-07 1 0.000567699 E 1372.25 box 0 0 0 1
+back wall {} points 186 normal y mean -0.12
+all 1.1047 se 0.0165  one surface 0.0650  up to two 0.3044  later 1.0397  direct 0.0037
+tris 744 nodes 529 sun 0 dir 6.44687e-07 1 0.000567699 E 1372.25 box 0 0 0 1
+back wall {'NOPLANET': '1'} points 186 normal y mean -0.12
+all 0.0205 se 0.0024  one surface 0.0042  up to two 0.0088  later 0.0163  direct 0.0037

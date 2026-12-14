@@ -1,0 +1,9 @@
+tris 81911 nodes 52643 sun 0 dir 6.44687e-07 1 0.000567699 E 1372.25 box 0 0 0 1
+ceiling {} points 306 normal y mean -1.00
+all 1.3489 se 0.0139  one surface 0.5248  up to two 0.5369  later 0.8241  direct 0.0000
+tris 81911 nodes 52643 sun 0 dir 6.44687e-07 1 0.000567699 E 1372.25 box 0 0 0 1
+floor {} points 560 normal y mean 1.00
+all 0.8637 se 0.0082  one surface 0.0005  up to two 0.2676  later 0.8632  direct 0.0136
+tris 81911 nodes 52643 sun 0 dir 6.44687e-07 1 0.000567699 E 1372.25 box 0 0 0 1
+back wall {} points 186 normal y mean -0.12
+all 1.3647 se 0.0184  one surface 0.0698  up to two 0.3218  later 1.2949  direct 0.0037

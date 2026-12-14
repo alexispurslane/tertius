@@ -1,0 +1,18 @@
+tris 81911 nodes 52643 sun 0 dir 6.44687e-07 1 0.000567699 E 1372.25 box 0 0 0 1
+ceiling {} points 306 normal y mean -1.00
+all 1.1707 se 0.0131  one surface 0.5309  up to two 0.5428  later 0.6399  direct 0.0000
+tris 744 nodes 529 sun 0 dir 6.44687e-07 1 0.000567699 E 1372.25 box 0 0 0 1
+ceiling {'NOPLANET': '1'} points 306 normal y mean -1.00
+all 0.0238 se 0.0018  one surface 0.0113  up to two 0.0122  later 0.0125  direct 0.0000
+tris 81911 nodes 52643 sun 0 dir 6.44687e-07 1 0.000567699 E 1372.25 box 0 0 0 1
+floor {} points 560 normal y mean 1.00
+all 0.6899 se 0.0074  one surface 0.0005  up to two 0.2668  later 0.6894  direct 0.0136
+tris 744 nodes 529 sun 0 dir 6.44687e-07 1 0.000567699 E 1372.25 box 0 0 0 1
+floor {'NOPLANET': '1'} points 560 normal y mean 1.00
+all 0.0180 se 0.0012  one surface 0.0005  up to two 0.0069  later 0.0175  direct 0.0136
+tris 81911 nodes 52643 sun 0 dir 6.44687e-07 1 0.000567699 E 1372.25 box 0 0 0 1
+back wall {} points 207 normal y mean -0.06
+all nan se nan  one surface nan  up to two nan  later nan  direct nan
+tris 744 nodes 529 sun 0 dir 6.44687e-07 1 0.000567699 E 1372.25 box 0 0 0 1
+back wall {'NOPLANET': '1'} points 207 normal y mean -0.11
+all nan se nan  one surface nan  up to two nan  later nan  direct nan

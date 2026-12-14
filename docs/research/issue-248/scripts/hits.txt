@@ -1,0 +1,9 @@
+tris 81911 nodes 52643 sun 0 dir 6.44687e-07 1 0.000567699 E 1372.25 box 0 0 0 1
+tris 81911 nodes 52643 sun 0 dir 6.44687e-07 1 0.000567699 E 1372.25 box 0 0 0 1
+all	pixels 14138	engine dd 0.0049	trace 0.0049	ratio 1.0003	engine dd/base 0.0061	trace direct E/pi 0.0061
+floor (normal up)	pixels 6047	engine dd 0.0094	trace 0.0094	ratio 1.0004	engine dd/base 0.0117	trace direct E/pi 0.0117
+floor, sunlit	pixels 6047	engine dd 0.0094	trace 0.0094	ratio 1.0004	engine dd/base 0.0117	trace direct E/pi 0.0117
+far (earth) none
+far, sunlit none
+near, sunlit, not floor	pixels 4024	engine dd 0.0029	trace 0.0029	ratio 0.9994	engine dd/base 0.0036	trace direct E/pi 0.0036
+sunlit floor ratio per pixel: median 0.9998 p10 0.9939 p90 1.0064

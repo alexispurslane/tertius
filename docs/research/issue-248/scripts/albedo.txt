@@ -1,0 +1,3 @@
+floor base luma mean 0.8008 min 0.8008 max 0.8008  rgb [0.8   0.8   0.823]  raw byte mean [231.1 231.1 234.  251.1]
+back wall base luma mean 0.7224 min 0.0000 max 0.8008  rgb [0.721 0.721 0.742]  raw byte mean [208.4 208.4 211.1 226.4]
+ceiling base luma mean 0.8008 min 0.8008 max 0.8008  rgb [0.799 0.799 0.823]  raw byte mean [231. 231. 234. 251.]

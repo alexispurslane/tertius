@@ -1,0 +1,3 @@
+floor	frames 8-23 0.0099 sd 0.0000	settled 0.0099 se 0.0000 (blocks 13, block sd 0.0000, min 0.0099, max 0.0099)	frame sd 0.0000
+back wall	frames 8-23 0.0561 sd 0.0018	settled 0.0562 se 0.0001 (blocks 13, block sd 0.0003, min 0.0557, max 0.0568)	frame sd 0.0022
+ceiling	frames 8-23 0.4310 sd 0.0038	settled 0.4310 se 0.0002 (blocks 13, block sd 0.0008, min 0.4294, max 0.4321)	frame sd 0.0048

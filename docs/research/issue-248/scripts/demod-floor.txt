@@ -1,0 +1,2 @@
+/tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-7201d491-618d282af5095afe/d1389768-df38-44b2-bd66-2a042d086978/scratchpad/248/take-on/orbitcabin: view 0.7503  E/pi 0.9324 se 0.0012 (blocks 13); frames 8-23 E/pi 0.9470
+/tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-7201d491-618d282af5095afe/d1389768-df38-44b2-bd66-2a042d086978/scratchpad/248/take-off/orbitcabin: view 0.0099  E/pi 0.0123 se 0.0000 (blocks 13); frames 8-23 E/pi 0.0123

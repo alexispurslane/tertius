@@ -1,0 +1,9 @@
+floor	frames 8-23 0.0099 sd 0.0000	settled 0.0099 se 0.0000 (blocks 4, block sd 0.0000, min 0.0099, max 0.0099)	frame sd 0.0000
+back wall	frames 8-23 0.0319 sd 0.0035	settled 0.0306 se 0.0003 (blocks 4, block sd 0.0005, min 0.0302, max 0.0314)	frame sd 0.0029
+ceiling	frames 8-23 0.4016 sd 0.0097	settled 0.3978 se 0.0008 (blocks 4, block sd 0.0016, min 0.3962, max 0.3998)	frame sd 0.0115
+tris 81911 nodes 52643 sun 0 dir 6.44687e-07 1 0.000567699 E 1372.25 box 0 0 0 1
+ceiling: 80 frames, 167 probes in frame 40
+E/pi by the rays, engine 0.5907 se 0.0086 | trace along the same rays 0.5314 se 0.0090 | ratio 1.1116
+  of which planet rays: engine 0.5699 se 0.0084 | trace 0.5209 se 0.0089 | ratio 1.0939
+  planet rays: 3797, mean light engine 69.02 trace 64.40
+  other rays: engine 0.0209 trace 0.0105

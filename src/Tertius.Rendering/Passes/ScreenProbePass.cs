@@ -554,6 +554,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// </summary>
     internal GpuBuffer RawCells => radiance[0];
 
+    internal GpuBuffer CellPoints => points;
+
     /// <summary>The hash grid cache: its header, keys, list of active cells and cells (probe_cache.glsl).</summary>
     internal GpuBuffer CacheTable { get; }
 
