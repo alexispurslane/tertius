@@ -117,6 +117,8 @@ void main()
         outColor = vec4(indirectDiffuse, 0.0);
     else if (frame.screenProbes.w == 2u)
         outColor = vec4(directDiffuse + directSpecular, 0.0);
+    else if (frame.screenProbes.w == 4u)
+        outColor = vec4(indirect.diffuse, 0.0);
     // Scene-referred diffuse radiance and the mask of skin pixels that the scatter passes spread.
     bool skin = s.model == ShadingSkin;
     writeDiffuse(skin ? vec4(directDiffuse + indirectDiffuse, 1.0) : vec4(0.0));
