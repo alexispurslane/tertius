@@ -9,12 +9,12 @@ namespace Tertius.Rendering;
 /// P₂₂(s) = α² / (π (α² + |s|²)²), and D(h) = P₂₂(s) (1 + |s|²)². The light's directions l = (c + q) / |c + q| lie on
 /// the plane through c, the direction to its center, at the coordinates q, where a sphere is a disk of radius tan ϕ and
 /// a rectangle a quadrilateral. Near c the slope is linear in q, s ≈ s₀ + J q. Along a line of that plane, then, D
-/// integrates in closed form, and so do its first and second moments. The image is cut into chords: a disk along the
-/// axis where the slope moves fastest or slowest, a quadrilateral along whichever pair of its sides, and the twist of
-/// its perspective, leaves it narrower across in the slope's plane. 3 chords across the narrow axis sum the strips.
+/// integrates in closed form, and so does its first moment. The image is cut into chords: a disk along J's right
+/// singular vector of the larger rate, a quadrilateral along whichever pair of its sides has the larger rate in the
+/// slope's plane. 3 chords across the narrow axis sum the strips.
 /// Each chord's line in the slope's plane goes through its exact slope at its point nearest s = 0, so a chord far from
-/// the lobe keeps the lobe's tail. The rest of the integrand, Vis n · l dω / dq, is sampled at D's mean ± its standard
-/// deviation along the chord, and the horizon cuts the chord. F and the energy compensation change slowly, and the
+/// the lobe keeps the lobe's tail. The rest of the integrand, Vis n · l dω / dq, is sampled at D's mean along the
+/// chord, and the horizon cuts the chord. F and the energy compensation change slowly, and the
 /// caller takes them at c. Where the image is wide next to the lobe or large near the lobe's core, 3 chords do not
 /// resolve it, and the LTC takes over (<see cref="Weight"/>).
 /// </remarks>
@@ -41,14 +41,36 @@ internal static class LobeStrips
     /// <summary>Below it the shine is the LTC's alone, above 1 minus it the strips' alone.</summary>
     internal const double WeightCut = 1e-3;
 
+    /// <summary>
+    /// Whether an image of angular half-extent <paramref name="angularRadius"/> spans less than √0.002 (4.5 %) of the
+    /// lobe's scale in slope space, so the point lobe toward <paramref name="toLight"/> is already exact within 0.2 %.
+    /// </summary>
+    internal static bool IsPoint(Double3 normal, Double3 toView, Double3 toLight, double angularRadius, double alpha)
+    {
+        if (angularRadius >= 0.05)
+            return false;
+        Double3 sum = toView + toLight;
+        double sumLength = sum.Length;
+        if (sumLength <= 1e-6)
+            return false;
+        Double3 half = sum / sumLength;
+        double c = Double3.Dot(normal, half),
+            vh = Double3.Dot(toView, half);
+        if (c <= 1e-4 || vh <= 1e-4)
+            return false;
+        double c2 = c * c,
+            a2 = alpha * alpha;
+        return angularRadius * angularRadius < 0.008 * c2 * vh * vh * (a2 * c2 + (1 - c2));
+    }
+
     /// <summary>The 3 nodes of Gauss–Legendre and Gauss–Chebyshev quadrature on [−1, 1], symmetric about 0.</summary>
     private static readonly double LegendreNode = Math.Sqrt(0.6),
         ChebyshevNode = Math.Sqrt(0.5);
 
     /// <summary>
     /// ∫ D Vis n · l dω over a sphere's disk of directions, of radius tan ϕ about <paramref name="toLight"/>, and the
-    /// image's width and tail for <see cref="Weight"/>. The chords run along J's right singular vector of the larger or
-    /// the smaller rate, whichever leaves the image narrower, and 3 Gauss–Chebyshev chords across sum them.
+    /// image's width and tail for <see cref="Weight"/>. The chords run along J's right singular vector of the larger
+    /// rate, and 3 Gauss–Chebyshev chords across sum them.
     /// </summary>
     public static Strips OverDisk(Double3 normal, Double3 toView, Double3 toLight, double sine, double alpha)
     {
@@ -57,21 +79,13 @@ internal static class LobeStrips
         if (!lens.Valid)
             return Strips.None;
         (Flat fast, Flat slow) = lens.Singular();
-        Axes byFast = lens.AxesFor(
-                middle: default,
-                along: fast * radius,
-                across: slow * radius,
-                twist: default,
-                alpha: alpha
-            ),
-            bySlow = lens.AxesFor(
-                middle: default,
-                along: slow * radius,
-                across: fast * radius,
-                twist: default,
-                alpha: alpha
-            );
-        Axes axes = byFast.Width <= bySlow.Width ? byFast : bySlow;
+        Axes axes = lens.AxesFor(
+            middle: default,
+            along: fast * radius,
+            across: slow * radius,
+            twist: default,
+            alpha: alpha
+        );
         double sum = 0;
         foreach ((double node, double weight) in Chebyshev)
         {
@@ -107,9 +121,10 @@ internal static class LobeStrips
             width = (plane[2] + plane[3] - plane[0] - plane[1]) * 0.25,
             height = (plane[1] + plane[2] - plane[0] - plane[3]) * 0.25,
             twist = (plane[0] + plane[2] - plane[1] - plane[3]) * 0.25;
-        Axes byWidth = lens.AxesFor(middle: middle, along: width, across: height, twist: twist, alpha: alpha),
-            byHeight = lens.AxesFor(middle: middle, along: height, across: width, twist: twist, alpha: alpha);
-        Axes axes = byWidth.Width <= byHeight.Width ? byWidth : byHeight;
+        bool alongWidth = lens.RateLengthSquared(width) >= lens.RateLengthSquared(height);
+        Axes axes = alongWidth
+            ? lens.AxesFor(middle: middle, along: width, across: height, twist: twist, alpha: alpha)
+            : lens.AxesFor(middle: middle, along: height, across: width, twist: twist, alpha: alpha);
         double sum = 0;
         foreach ((double node, double weight) in Legendre)
         {
@@ -206,7 +221,7 @@ internal static class LobeStrips
 
     /// <summary>
     /// The slope of the half vector over the plane through <paramref name="Center"/>, spanned by <paramref name="First"/>
-    /// and <paramref name="Second"/>: <paramref name="Slope"/> at the center, and its rates along the two, J's columns.
+    /// and <paramref name="Second"/>: its rates along the two, J's columns.
     /// The slope is measured along <paramref name="Tangent"/> and <paramref name="Bitangent"/>. Not
     /// <paramref name="Valid"/> where the half vector at the center lies on or below the surface.
     /// </summary>
@@ -218,7 +233,6 @@ internal static class LobeStrips
         Double3 Second,
         Double3 Tangent,
         Double3 Bitangent,
-        Flat Slope,
         Flat RateFirst,
         Flat RateSecond,
         double ViewCosine,
@@ -231,6 +245,8 @@ internal static class LobeStrips
             (Double3 tangent, Double3 bitangent) = RectView.Basis(normal);
             Double3 sum = toView + center;
             double length = sum.Length;
+            if (length <= 1e-6)
+                return default;
             Double3 half = sum / length;
             double rise = Double3.Dot(half, normal);
             if (rise <= 1e-6)
@@ -254,7 +270,6 @@ internal static class LobeStrips
                 Second: second,
                 Tangent: tangent,
                 Bitangent: bitangent,
-                Slope: slope,
                 RateFirst: Rate(first),
                 RateSecond: Rate(second),
                 ViewCosine: Math.Clamp(Double3.Dot(normal, toView), MaterialSample.MinViewCosine, 1),
@@ -265,11 +280,14 @@ internal static class LobeStrips
         /// <summary>J q, the slope's change along <paramref name="q"/> of the plane.</summary>
         private Flat Rate(Flat q) => RateFirst * q.X + RateSecond * q.Y;
 
+        /// <summary>|J q|², to pick the longer chord axis of a quadrilateral without evaluating both orientations.</summary>
+        public double RateLengthSquared(Flat q) => Rate(q).LengthSquared;
+
         /// <summary>The exact slope of the half vector toward the direction at <paramref name="q"/> of the plane.</summary>
         private Flat SlopeAt(Flat q)
         {
             Double3 toLight = (Center + First * q.X + Second * q.Y).Normalized();
-            Double3 half = (View + toLight).Normalized();
+            Double3 half = View + toLight;
             double rise = Math.Max(Double3.Dot(half, Normal), 1e-6);
             return new(Double3.Dot(half, Tangent) / rise, Double3.Dot(half, Bitangent) / rise);
         }
@@ -281,10 +299,10 @@ internal static class LobeStrips
         /// <summary>
         /// The image of <paramref name="middle"/> and the half extents <paramref name="along"/> its chords and
         /// <paramref name="across"/> them. Its width sums how far 3 chords are from resolving the integrand across the
-        /// image. D's part is half the image's extent across the chords in the slope's plane and the slope's bends over
-        /// the half extents, squared, over α² plus the squared distance from s = 0 to the image's middle: across the
-        /// chords, and along them beyond their ends. Where s = 0 lies past the chords' ends, the lobe changes across them
-        /// as slowly as its tail does. The rest's part is the larger half extent squared over <see cref="SizeScale"/>².
+        /// image. D's part is half the image's extent across the chords in the slope's plane, squared, over α² plus the
+        /// squared distance from s = 0 to the image's middle: across the chords, and along them beyond their ends.
+        /// Where s = 0 lies past the chords' ends, the lobe changes across them as slowly as its tail does. The rest's
+        /// part is the larger half extent squared over <see cref="SizeScale"/>².
         /// </summary>
         public Axes AxesFor(Flat middle, Flat along, Flat across, Flat twist, double alpha)
         {
@@ -295,12 +313,10 @@ internal static class LobeStrips
             double width = Math.Abs(Flat.Cross(acrossRate, direction));
             double reach = alongLength + Math.Abs(Flat.Dot(acrossRate, direction));
 
-            Flat center = Slope + Rate(middle);
+            Flat center = SlopeAt(middle);
             double beyond = Math.Max(Math.Abs(Flat.Dot(center, direction)) - reach, 0),
                 aside = Math.Max(Math.Abs(Flat.Cross(center, direction)) - width, 0);
 
-            double alongBend = Bend(middle: middle, step: along),
-                acrossBend = Bend(middle: middle, step: across);
             double scale = alpha * alpha + beyond * beyond + aside * aside;
             return new(
                 Middle: middle,
@@ -308,15 +324,10 @@ internal static class LobeStrips
                 Across: across,
                 Twist: twist,
                 Tail: (beyond * beyond + aside * aside) / (alpha * alpha),
-                Width: (width * width + alongBend * alongBend + acrossBend * acrossBend) / scale
+                Width: width * width / scale
                     + Math.Max(along.LengthSquared, across.LengthSquared) / (SizeScale * SizeScale)
             );
         }
-
-        /// <summary>How far the exact slope bends from linear over <paramref name="step"/> to either side of
-        /// <paramref name="middle"/>: half its second difference's length.</summary>
-        private double Bend(Flat middle, Flat step) =>
-            0.5 * Math.Sqrt((SlopeAt(middle + step) + SlopeAt(middle - step) - SlopeAt(middle) * 2).LengthSquared);
 
         /// <summary>The right singular vectors of J, of the larger rate first.</summary>
         public (Flat Fast, Flat Slow) Singular()
@@ -324,52 +335,44 @@ internal static class LobeStrips
             double a = RateFirst.LengthSquared,
                 b = Flat.Dot(RateFirst, RateSecond),
                 c = RateSecond.LengthSquared;
-            double angle = 0.5 * Math.Atan2(2 * b, a - c);
-            return (new(Math.Cos(angle), Math.Sin(angle)), new(-Math.Sin(angle), Math.Cos(angle)));
+            double diff = a - c,
+                disc = Math.Sqrt(diff * diff + 4 * b * b);
+            Flat v = a >= c ? new(0.5 * (diff + disc), b) : new(b, 0.5 * (-diff + disc));
+            double lenSq = v.LengthSquared;
+            Flat fast = lenSq > 1e-24 ? v * (1 / Math.Sqrt(lenSq)) : new(1, 0);
+            return (fast, new(-fast.Y, fast.X));
         }
 
         /// <summary>
         /// ∫ D Vis n · l dω along <paramref name="chord"/>, per unit offset across it. The chord's line in the slope's
-        /// plane runs along J's rate, through the exact slope at its point nearest s = 0, which two Gauss–Newton steps
-        /// from its middle find. Along that line D's integral and its first and second moments in y have closed forms
-        /// (<see cref="OverLine"/>). The rest of the integrand, Vis n · l dω / dq times the image's area per unit τ,
-        /// is sampled at D's mean ± its standard deviation along the chord, which integrates it exactly while it is a
-        /// quadratic in y. The samples are the integrand's own values, so a Vis n · l that saturates near the horizon
-        /// keeps its shape, where a fit through the chord's ends and middle missed by up to 8 %.
+        /// plane runs along J's rate, through the exact slope at its point nearest s = 0, which one Gauss–Newton step
+        /// from the linear estimate finds. Along that line D's integral and its first moment in y have closed forms
+        /// (<see cref="OverLine"/>). The rest of the integrand, Vis n · l dω / dq times the image's area per unit τ, is
+        /// sampled at D's mean along the chord, clamped to its ends.
         /// </summary>
         public double Along(Axes axes, Chord chord, double alpha)
         {
             if (chord.Most <= chord.Least)
                 return 0;
-            Flat Point(double tau) =>
-                axes.Middle + axes.Across * chord.Offset + (axes.Along + axes.Twist * chord.Offset) * tau;
-            Flat rate = Rate(axes.Along + axes.Twist * chord.Offset);
+            Flat basePoint = axes.Middle + axes.Across * chord.Offset,
+                stepAlong = axes.Along + axes.Twist * chord.Offset;
+            Flat Point(double tau) => basePoint + stepAlong * tau;
+            Flat rate = Rate(stepAlong);
             double speed = Math.Sqrt(Math.Max(rate.LengthSquared, 1e-12));
             Flat direction = rate * (1 / speed);
-            double nearest = 0.5 * (chord.Least + chord.Most);
-            for (int step = 0; step < 2; step++)
-            {
-                double miss = Flat.Dot(SlopeAt(Point(nearest)), direction) / speed;
-                nearest = Math.Clamp(nearest - miss, chord.Least, chord.Most);
-            }
+            double nearest = Math.Clamp(-Flat.Dot(SlopeAt(basePoint), direction) / speed, chord.Least, chord.Most);
+            double miss = Flat.Dot(SlopeAt(Point(nearest)), direction) / speed;
+            nearest = Math.Clamp(nearest - miss, chord.Least, chord.Most);
             Flat foot = SlopeAt(Point(nearest));
             double footAlong = Flat.Dot(foot, direction);
             double least = footAlong + (chord.Least - nearest) * speed,
                 most = footAlong + (chord.Most - nearest) * speed;
-            (double density, double moment, double second) = OverLine(
-                alpha: alpha,
-                aside: Math.Max(foot.LengthSquared - footAlong * footAlong, 0),
-                least: least,
-                most: most
-            );
-            // Vis n · l dω / dq times the image's area per unit τ, at the D-weighted mean ± one standard deviation.
-            double mean = moment / density,
-                spread = Math.Sqrt(Math.Max(second / density - mean * mean, 0));
+            double aside = Math.Max(foot.LengthSquared - footAlong * footAlong, 0);
+            (double density, double moment) = OverLine(alpha: alpha, aside: aside, least: least, most: most);
             double toTau = 1 / speed,
                 offset = nearest - footAlong * toTau;
-            double atLow = AreaShine(axes: axes, chord: chord, tau: offset + (mean - spread) * toTau, alpha: alpha),
-                atHigh = AreaShine(axes: axes, chord: chord, tau: offset + (mean + spread) * toTau, alpha: alpha);
-            return 0.5 * (atLow + atHigh) * density * toTau;
+            double mean = Math.Clamp(moment / Math.Max(density, 1e-30), least, most);
+            return AreaShine(axes: axes, chord: chord, tau: offset + mean * toTau, alpha: alpha) * density * toTau;
         }
 
         /// <summary>
@@ -409,19 +412,11 @@ internal static class LobeStrips
         }
 
         /// <summary>
-        /// ∫ D dy, ∫ y D dy and ∫ y² D dy from <paramref name="least"/> to <paramref name="most"/> along a line of the
-        /// slope's plane whose squared distance from s = 0 is <paramref name="aside"/>, with y measured from its point
-        /// nearest s = 0. D = α² (b + y²)² / (π (a² + y²)²) there, with b = 1 + p² and a² = α² + p², so with
-        /// k = b − a² = 1 − α² the integrand splits into 1 + 2 k / (a² + y²) + k² / (a² + y²)², each in closed form. The
-        /// differences of the arctangents and of the fractions are taken as single terms, so a short chord far in the
-        /// tail keeps its precision in float.
+        /// ∫ D dy and ∫ y D dy from <paramref name="least"/> to <paramref name="most"/> along a line of the slope's
+        /// plane whose squared distance from s = 0 is <paramref name="aside"/>, with y measured from its point nearest
+        /// s = 0.
         /// </summary>
-        private static (double Density, double Moment, double Second) OverLine(
-            double alpha,
-            double aside,
-            double least,
-            double most
-        )
+        private static (double Density, double Moment) OverLine(double alpha, double aside, double least, double most)
         {
             double squared = alpha * alpha + aside,
                 root = Math.Sqrt(squared),
@@ -433,14 +428,12 @@ internal static class LobeStrips
             double angle = Math.Atan2(root * span, squared + least * most);
             double fraction = span * (squared - least * most) / (atLeast * atMost);
             double inverseSquare = fraction / (2 * squared) + angle / (2 * squared * root);
-            double squares = span * (least + most),
-                cubes = span * (least * least + least * most + most * most);
+            double squares = span * (least + most);
 
             double density = span + 2 * k * angle / root + k * k * inverseSquare;
             double moment = 0.5 * squares + k * Math.Log(atMost / atLeast) + k * k * squares / (2 * atLeast * atMost);
-            double second = cubes / 3 + 2 * k * (span - root * angle) + k * k * (angle / (2 * root) - 0.5 * fraction);
             double scale = alpha * alpha / Math.PI;
-            return (scale * density, scale * moment, scale * second);
+            return (scale * density, scale * moment);
         }
 
         /// <summary><paramref name="chord"/> cut to where τ a + b ≥ 0 along it.</summary>

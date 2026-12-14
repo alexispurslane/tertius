@@ -120,7 +120,20 @@ internal readonly record struct MaterialSample(Double3 BaseColor, double Metalli
         bool point = rect.ShadesAsPointOn(normal);
         double solidAngle = rect.PointSolidAngle;
         Double3 toCenter = rect.ToCenter.Normalized();
-        if (point && Roughness >= RectView.PointRoughness)
+        double extent = Math.Max(rect.HalfWidth.Length, rect.HalfHeight.Length);
+        if (
+            point
+            && (
+                Roughness >= RectView.PointRoughness
+                || LobeStrips.IsPoint(
+                    normal: normal,
+                    toView: toView,
+                    toLight: toCenter,
+                    angularRadius: extent / Math.Max(rect.ToCenter.Length, 1e-6),
+                    alpha: Lobe.Alpha
+                )
+            )
+        )
         {
             DirectTerms sphere = ReflectedTerms(
                 normal: normal,
@@ -243,6 +256,25 @@ internal readonly record struct MaterialSample(Double3 BaseColor, double Metalli
     private Double3 SphereSpecular(Double3 normal, Double3 toView, Double3 toLight, double lightSine, BrdfTables tables)
     {
         double sine = Math.Min(lightSine, SphereView.MaxSine);
+        double radius = sine / Math.Sqrt(Math.Max(1 - sine * sine, 1e-12));
+        if (
+            Double3.Dot(normal, toLight) > 2 * radius
+            && LobeStrips.IsPoint(
+                normal: normal,
+                toView: toView,
+                toLight: toLight,
+                angularRadius: radius,
+                alpha: Lobe.Alpha
+            )
+        )
+        {
+            double lobeAlbedo = tables
+                .SampleDfg(nDotV: ViewCosine(normal, toView), roughness: Lobe.Roughness)
+                .LobeAlbedo;
+            return SingleScatteringLobe(normal: normal, toView: toView, toLight: toLight)
+                * EnergyCompensation(lobeAlbedo)
+                * Double3.Dot(normal, toLight);
+        }
         LobeStrips.Strips strips = LobeStrips.OverDisk(
             normal: normal,
             toView: toView,
