@@ -110,6 +110,41 @@ public sealed class ProbeDiffuseMovedHistoryRenderTests(ITestOutputHelper output
             );
     }
 
+    /// <summary>
+    /// A large dark slab covering a substantial share of the far wall's cosine-weighted hemisphere in a lit room, without
+    /// occluding the ceiling skylight, must cut diffuse history through the solid-angle blocker floor (#403), including
+    /// across ray-steered merged 2 × 2 blocks.
+    /// </summary>
+    [Fact]
+    public void ALargeDarkBlockerInALitRoomCutsTheFarWallsDiffuseHistoryThroughSolidAngle()
+    {
+        float meanFrames = MeasureRoomWithLargeLitRoomBlocker();
+        Report($"large dark blocker in lit room: far wall diffuse history {meanFrames:F1} frames");
+        meanFrames
+            .Should()
+            .BeLessThanOrEqualTo(
+                FollowHistoryCeiling,
+                "a large dark blocker covering a substantial share of the hemisphere in a lit room must cut diffuse history"
+            );
+    }
+
+    /// <summary>
+    /// A nearby glowing deforming cylinder whose rigid root stands completely still (zero root step back) must still cut
+    /// diffuse history on the close wall through RayDeformed and DeformedMargin (#403).
+    /// </summary>
+    [Fact]
+    public void ANearbyDeformingMeshWithAStillRootCutsTheCloseWallsDiffuseHistory()
+    {
+        float meanFrames = MeasureCloseWallWithStillRootDeformingMesh();
+        Report($"nearby still-root deforming mesh: close wall diffuse history {meanFrames:F1} frames");
+        meanFrames
+            .Should()
+            .BeLessThanOrEqualTo(
+                FollowHistoryCeiling,
+                "a close-up deforming mesh with a still root must register through RayDeformed and DeformedMargin"
+            );
+    }
+
     private static (float MeanFrames, float Boil) MeasureRoomWithDarkBody(bool deformed)
     {
         VulkanRenderer renderer = Demo();
@@ -313,6 +348,132 @@ public sealed class ProbeDiffuseMovedHistoryRenderTests(ITestOutputHelper output
         }
     }
 
+    private static float MeasureRoomWithLargeLitRoomBlocker()
+    {
+        VulkanRenderer renderer = Demo();
+        try
+        {
+            (RenderSnapshot scene, MeshId box) = BuildCorridor(renderer);
+            MaterialId dark = renderer.CreateMaterial(
+                MaterialDesc.Color(new(x: 0.02f, y: 0.02f, z: 0.02f, w: 1), roughness: 1)
+            );
+            // Settle with the skylight lit (e.x > 0), then place a large dark slab 2.2 m in front of the far wall,
+            // below the skylight and clear of the upper-wall pixels measured in rows 60..115.
+            for (int frame = 0; frame < SettlingFrames; frame++)
+                Step(renderer, scene);
+
+            int slabIndex = scene.Instances.Count;
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: box,
+                    material: dark,
+                    position: new(0, -0.55f, FarWallZ + 2.2f),
+                    scale: new(7.0f, 1.9f, 0.2f),
+                    radius: 4.0f,
+                    entity: 23,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+
+            float minFrames = float.MaxValue;
+            for (int frame = 1; frame <= 8; frame++)
+            {
+                // Move slab slightly along X at 0.35 m/frame so it stays fast after its spawn frame too.
+                float xNow = 0.35f * (frame - 4);
+                float xPrev = 0.35f * (frame - 5);
+                RenderInstance slab = scene.Instances[slabIndex];
+                slab.Position = new(xNow, -0.55f, FarWallZ + 2.2f);
+                slab.PositionInHome = slab.Position;
+                slab.PreviousPosition = new(xPrev, -0.55f, FarWallZ + 2.2f);
+                scene.Instances[slabIndex] = slab;
+                Step(renderer, scene);
+                if (frame >= 2)
+                    minFrames = MathF.Min(
+                        minFrames,
+                        MeanRegionFrames(
+                            frames: renderer.ReadScreenProbeDiffuseFrames(),
+                            top: 70,
+                            bottom: 120,
+                            left: 220,
+                            right: 420
+                        )
+                    );
+            }
+
+            return minFrames;
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    private static float MeasureCloseWallWithStillRootDeformingMesh()
+    {
+        VulkanRenderer renderer = Demo();
+        try
+        {
+            (RenderSnapshot scene, _) = BuildCorridor(renderer);
+            // Stand 2.0 m from the far wall so max(t, length(position)) <= 2.2 m and DeformedMargin reaches FollowFull.
+            Vector3 closeEye = new(0, 0.5f, FarWallZ + 2.0f);
+            scene.Camera.Position = closeEye;
+            scene.Camera.PreviousPosition = closeEye;
+
+            MeshData cylinderData = Primitives.BendingCylinder(radius: 0.35f, length: 1.7f);
+            MeshId cylinderMesh = renderer.CreateMesh(cylinderData);
+            Rig rig = cylinderData.Rigging!.Rig;
+            int cylinderIndex = scene.Instances.Count;
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: cylinderMesh,
+                    material: Glow(renderer, new(25, 25, 25)),
+                    position: new(-0.85f, -0.35f, FarWallZ + 1.0f),
+                    scale: Vector3.One,
+                    radius: 1.2f,
+                    entity: 24,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+
+            for (int frame = 0; frame < SettlingFrames; frame++)
+            {
+                PoseBentCylinder(scene: scene, instanceIndex: cylinderIndex, rig: rig, frame: frame);
+                Step(renderer, scene);
+            }
+
+            double framesSum = 0;
+            const int measureFrames = 20;
+            for (int frame = 0; frame < measureFrames; frame++)
+            {
+                PoseBentCylinder(scene: scene, instanceIndex: cylinderIndex, rig: rig, frame: SettlingFrames + frame);
+                Step(renderer, scene);
+                framesSum += MeanWallFrames(renderer.ReadScreenProbeDiffuseFrames());
+            }
+
+            return (float)(framesSum / measureFrames);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    private static void PoseBentCylinder(RenderSnapshot scene, int instanceIndex, Rig rig, int frame)
+    {
+        scene.RigPoses.Clear();
+        scene.JointPoses.Clear();
+        scene.MorphWeights.Clear();
+        RigPose nowPose = BentTipPose(rig, angle: 0.3f * MathF.Sin(frame * MathF.Tau / 60f));
+        RigPose prevPose = BentTipPose(rig, angle: 0.3f * MathF.Sin((frame - 1) * MathF.Tau / 60f));
+        scene.AddRigPose(
+            instance: instanceIndex,
+            joints: nowPose.Joints.AsSpan(),
+            previousJoints: prevPose.Joints.AsSpan(),
+            weights: nowPose.Weights.AsSpan(),
+            previousWeights: prevPose.Weights.AsSpan()
+        );
+    }
+
     /// <summary>
     /// A matte corridor 8 m wide, 4 m tall and 20 m long ending at <see cref="FarWallZ"/>, lit indirectly through one
     /// narrow glowing skylight panel in the ceiling (2 m × 0.8 m at z = −12 m).
@@ -353,12 +514,15 @@ public sealed class ProbeDiffuseMovedHistoryRenderTests(ITestOutputHelper output
         return (scene, box);
     }
 
-    private static float MeanWallFrames(float[] frames)
+    private static float MeanWallFrames(float[] frames) =>
+        MeanRegionFrames(frames: frames, top: WallTop, bottom: WallBottom, left: WallLeft, right: WallRight);
+
+    private static float MeanRegionFrames(float[] frames, int top, int bottom, int left, int right)
     {
         double sum = 0;
         int count = 0;
-        for (int y = WallTop; y <= WallBottom; y++)
-        for (int x = WallLeft; x <= WallRight; x++)
+        for (int y = top; y <= bottom; y++)
+        for (int x = left; x <= right; x++)
         {
             sum += frames[(y * Width) + x];
             count++;

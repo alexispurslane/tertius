@@ -160,8 +160,8 @@ vec2 cellJitter(uint frameIndex, uint index)
 //  - words 0 and 1: bit c is cell c, marked (change over LongCap reaches FollowFrom).
 //  - words 2 and 3: bit c is cell c, fast (change over LongCap reaches FollowFull).
 //  - word 4: as a float's bits, the band change: the fastest change per frame of marked cells that are not fast.
-//  - word 5: packUnorm2x16 of (diffuseImpact, diffuseSpeed): how much of the probe's diffuse irradiance or cosine-weighted
-//    upper hemisphere moved, and the impact-weighted mean smoothstep speed of those moved diffuse cells.
+//  - word 5: packUnorm2x16 of (diffuseShare, diffuseSpeed): the probe's larger of its moved irradiance share and its
+//    moved cosine-weighted solid-angle share, and the impact-weighted mean smoothstep speed of those moved cells.
 const uint MovedWords = 6u;
 
 bool cellMoved(uvec2 mask, uint cell)
@@ -186,7 +186,7 @@ float bandChangeOf(uint index)
     return uintBitsToFloat(ProbeUints(probe.moved).u[MovedWords * index + 4u]);
 }
 
-// The probe's diffuse moved impact (x) and smoothstep speed (y), each from 0 to 1 (MOVED CELLS).
+// The probe's diffuse moved share (x) and smoothstep speed (y), each from 0 to 1 (MOVED CELLS).
 vec2 diffuseMovedOf(uint index)
 {
     return unpackUnorm2x16(ProbeUints(probe.moved).u[MovedWords * index + 5u]);

@@ -283,18 +283,12 @@ void readInstanceUnder(vec3 position, uint claimSlot)
 // walking character 6.75 m away stays below FollowFull and a far wall 16 m from the eye stays below FollowFrom.
 const float DeformedMargin = 0.015;
 
-// THE DIFFUSE IMPACT (#403). A probe's diffuse light follows moved cells in proportion to the larger of two cosine-
-// weighted upper-hemisphere shares, so a small dark mover in front of a dark corridor does not collapse the room's
-// diffuse history while a bright mover, a dark body stepping across a bright opening, or a large nearby blocker still
-// follows immediately:
+// THE DIFFUSE IMPACT (#403). Each probe writes its diffuse moved share (x) and speed (y) into word 5 of probe.moved:
 //  - Irradiance share: sum of max(newLum, lastLum) * facing over moved cells, divided by the sum over all cells.
 //  - Large-blocker solid-angle floor: sum of facing over moved cells, divided by the sum of facing over all cells.
-// On an 8 × 8 octahedral probe, one single cell straight ahead (cos = 1) covers 1 / 16 = 6.25 % of the cosine-weighted
-// hemisphere. Starting the ramp at DiffuseImpactFrom (10 %) keeps any single grazing cell in front of an average or
-// dark surface at 0 impact, while reaching DiffuseImpactFull (25 %) follows in full even when half the probes see it
-// (and reaches full follow across all probes at 17.5 % through MovedFull = 0.5).
-const float DiffuseImpactFrom = 0.10;
-const float DiffuseImpactFull = 0.25;
+// A merged 2 × 2 block (kinds == 2u) shares one ray across its 4 cells (THE BLOCK'S SPREAD), so its moved change
+// applies across all 4 cells of the block. The trace stores the linear max(irradianceShare, blockerShare) so
+// screen_probe_integrate.comp averages it across the 5 × 5 probe tent before applying the DiffuseImpactFrom..Full ramp.
 
 // The change per frame, as a share of itself, of the light at `hit`, `t` m along the ray of the probe at `position`, on
 // ray instance `index` (THE MOVED HITS). It reads the instance's flags and step back alone, and the trace asks it
@@ -512,7 +506,16 @@ void main()
     }
     float cellFacing = max(dot(equalAreaDirection(center), r.normal), 0.0);
     float cellEnergy = max(total / CellSolidAngle, importance[cell]) * cellFacing;
-    float cellChange = uintBitsToFloat(rayCounts[cell]);
+    // A merged 2 × 2 block's single ray represents all 4 cells of the block (THE BLOCK'S SPREAD), so propagate its
+    // moved change across the whole block to keep numerator and denominator aligned.
+    uint rawChange = rayCounts[cell];
+    if (kinds[cell] == 2u)
+    {
+        uint first = blockFirstCell(blockOf(cell));
+        rawChange = max(max(rayCounts[first], rayCounts[first + 1u]),
+            max(rayCounts[first + ProbeCells], rayCounts[first + ProbeCells + 1u]));
+    }
+    float cellChange = uintBitsToFloat(rawChange);
     bool cellIsMoved = cellChange > 0.0;
     float cellSpeed = cellIsMoved ? smoothstep(FollowFrom, FollowFull, LongCap * cellChange) : 0.0;
     barrier();
@@ -536,8 +539,8 @@ void main()
         float blockerShare = f.x / max(e.w, 1e-6);
         float irradianceSpeed = e.y > 0.0 ? e.z / e.y : (f.x > 0.0 ? f.y / f.x : 0.0);
         float blockerSpeed = f.x > 0.0 ? f.y / f.x : 0.0;
-        float impact = smoothstep(DiffuseImpactFrom, DiffuseImpactFull, max(irradianceShare, blockerShare));
+        float diffuseShare = clamp(max(irradianceShare, blockerShare), 0.0, 1.0);
         float speed = irradianceShare >= blockerShare ? irradianceSpeed : blockerSpeed;
-        ProbeUints(probe.moved).u[MovedWords * index + 5u] = packUnorm2x16(vec2(impact, speed));
+        ProbeUints(probe.moved).u[MovedWords * index + 5u] = packUnorm2x16(vec2(diffuseShare, speed));
     }
 }

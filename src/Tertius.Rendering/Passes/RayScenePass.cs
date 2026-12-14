@@ -198,13 +198,13 @@ internal sealed unsafe class RayScenePass : RenderPass
     /// </summary>
     private static GpuRayInstance RayInstanceOf(
         in PreparedInstance p,
+        (Vector4 Row0, Vector4 Row1, Vector4 Row2) rows,
         (ulong Indices, ulong Vertices) geometry,
         bool cutout,
         bool deformed,
         StepBack? back
     )
     {
-        (Vector4 row0, Vector4 row1, Vector4 row2) = GpuInstance.RowsOf(p.Translation, p.Rotation, p.Scale);
         uint flags =
             (p.HoldsLight ? GpuRayInstance.HoldsLightFlag : 0)
             | (cutout ? GpuRayInstance.CutoutFlag : 0)
@@ -220,9 +220,9 @@ internal sealed unsafe class RayScenePass : RenderPass
         };
         return new GpuRayInstance
         {
-            Row0 = row0,
-            Row1 = row1,
-            Row2 = row2,
+            Row0 = rows.Row0,
+            Row1 = rows.Row1,
+            Row2 = rows.Row2,
             Indices = geometry.Indices,
             Vertices = geometry.Vertices,
             InverseScaleSquared = new(
@@ -243,10 +243,11 @@ internal sealed unsafe class RayScenePass : RenderPass
     /// The step back of <paramref name="p"/>'s rigid root since the last frame, or null for a new instance or one whose
     /// transform does not invert (#258, #403, <see cref="StepBack"/>).
     /// </summary>
-    private static StepBack? StepBackOf(in PreparedInstance p, PreparedScene scene) =>
-        scene
-            .Motions[p.PlacedIndex]
-            .StepBackSinceLastFrame(GpuInstance.RowsOf(p.Translation, p.Rotation, p.Scale), scene.PreviousView.Eye);
+    private static StepBack? StepBackOf(
+        in PreparedInstance p,
+        (Vector4 Row0, Vector4 Row1, Vector4 Row2) rows,
+        PreparedScene scene
+    ) => scene.Motions[p.PlacedIndex].StepBackSinceLastFrame(rows, scene.PreviousView.Eye);
 
     public override void Prepare(FrameContext context)
     {
@@ -291,12 +292,14 @@ internal sealed unsafe class RayScenePass : RenderPass
                 continue;
             bool cutout = OpaqueRuns.InCutoutRun(p.Alpha);
             bool isDeformed = scene.IsDeformed(p.Mesh);
+            (Vector4 Row0, Vector4 Row1, Vector4 Row2) rows = GpuInstance.RowsOf(p.Translation, p.Rotation, p.Scale);
             GpuRayInstance ray = RayInstanceOf(
                 p: p,
+                rows: rows,
                 geometry: context.Geometry.AddressesOf(mesh: mesh),
                 cutout: cutout,
                 deformed: isDeformed,
-                back: StepBackOf(p, scene)
+                back: StepBackOf(p: p, rows: rows, scene: scene)
             );
             slot.Rays.Add(ray);
             // Culling stays off: the shaders read each hit's side themselves, and a back-face hit returns black.

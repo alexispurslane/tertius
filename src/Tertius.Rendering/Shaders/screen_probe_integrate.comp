@@ -123,11 +123,14 @@ const float KnownSharePower = 4.0;
 // marked then.
 const float MovedReach = 2.0 * float(ProbeTile);
 
-// THE FOLLOW WEIGHT (#270, #277). How fast a light of the pixel follows its fresh light depends on two things: how many of
-// its probes see the light change, its moved share, and how fast it changes, the mean of the marking probes' changes of
-// the cells that the light reads (changesOf) over the long history's LongCap frames. The follow weight is
-// min(share / MovedFull, 1) times smoothstep(FollowFrom, FollowFull, change), from 0 to 1, and the temporal filter blends
-// by it (screen_probe_temporal.comp, THE MOTION).
+// THE FOLLOW WEIGHT (#270, #277, #403). How fast a light of the pixel follows its fresh light depends on two things:
+// how much of its probes' light moved, and how fast it changes (reflectionChangeOf for reflection, diffuseMovedOf.y for
+// diffuse). For reflection, the follow weight is min(share / MovedFull, 1) times smoothstep(FollowFrom, FollowFull,
+// change). For diffuse light, the 5 × 5 probe-averaged moved share passes through smoothstep(DiffuseImpactFrom,
+// DiffuseImpactFull, share) times the share-weighted diffuse speed, so a small dark mover in front of a dark corridor
+// averages below DiffuseImpactFrom (10 %) and stays at 0 even when one ray hits it inside a merged 2 × 2 block, while a
+// bright mover, an occluded opening, or a large nearby blocker (>= 25 %) follows in full. The temporal filter blends by
+// the weight (screen_probe_temporal.comp, THE MOTION).
 //  - The share's part keeps the edge of an object's reflection, where only some of the probes see the object, following.
 //    When one number, the share times the change, met the ramp, the reflection of a block that slid over a floor of
 //    roughness 0.38 lagged it by 0.90 frames, against 0.46 with the two parts. MovedFull, by eye on the deck (#270) and
@@ -146,6 +149,8 @@ const float MovedReach = 2.0 * float(ProbeTile);
 // The weighting of #277's first draft, the change against the fresh light's noise, could not part the two turns: where
 // the light moves fast the box caps the long history's error at its half width, about twice the noise of the moved blend.
 const float MovedFull = 0.5;
+const float DiffuseImpactFrom = 0.10;
+const float DiffuseImpactFull = 0.25;
 
 // The cells of `mask` that lie in the hemisphere around `direction`.
 uvec2 cellsFacing(uvec2 mask, vec3 direction)
@@ -187,6 +192,20 @@ bool holdsAny(uvec2 mask, uvec2 cells)
 float reflectionChangeOf(uint n, uvec2 reflectionMarks)
 {
     return holdsAny(fastMaskOf(n), reflectionMarks) ? FollowFull / LongCap : bandChangeOf(n);
+}
+
+// Folds probe `n` (of geometric normal `probeNormal`) into the pixel's diffuse and reflection mark accumulators at
+// weight `markWeight`.
+void addProbeMarks(uint n, vec3 probeNormal, vec3 surfaceNormal, uvec2 reflectionMarks, float markWeight,
+    inout vec2 marked, inout vec2 changes)
+{
+    uvec2 mask = movedMaskOf(n);
+    vec2 diffuse = diffuseMovedOf(n);
+    float diffuseWeight = markWeight * max(dot(probeNormal, surfaceNormal), 0.0) * diffuse.x;
+    float reflectionWeight = markWeight * float(holdsAny(mask, reflectionMarks));
+    marked += vec2(diffuseWeight, reflectionWeight);
+    changes += vec2(diffuseWeight * diffuse.y,
+        reflectionWeight > 0.0 ? reflectionWeight * reflectionChangeOf(n, reflectionMarks) : 0.0);
 }
 
 // The 3 × 3 cells around a direction's cell on the probes' octahedral map, and their weights by the angle between the
@@ -379,13 +398,7 @@ void main()
             float markWeight = place * reach.x * reach.y;
             if (marks)
             {
-                uvec2 mask = movedMaskOf(n);
-                vec2 diffuse = diffuseMovedOf(n);
-                float diffuseWeight = markWeight * max(dot(q.normal, s.normal), 0.0) * diffuse.x;
-                float reflectionWeight = markWeight * float(holdsAny(mask, reflectionMarks));
-                marked += vec2(diffuseWeight, reflectionWeight);
-                changes += vec2(diffuseWeight * diffuse.y,
-                    reflectionWeight > 0.0 ? reflectionWeight * reflectionChangeOf(n, reflectionMarks) : 0.0);
+                addProbeMarks(n, q.normal, s.normal, reflectionMarks, markWeight, marked, changes);
                 markTotal += markWeight;
             }
             if (abs(dx) > 1 || abs(dy) > 1)
@@ -405,13 +418,10 @@ void main()
         }
         ProbeRecord bestProbe = readProbe(probe.probeRecords, best);
         addProbe(g, best, bestProbe, 1.0, s, dominant, cells, cellWeights, above, diffuseOwn);
-        uvec2 mask = movedMaskOf(best);
-        vec2 diffuse = diffuseMovedOf(best);
-        float diffuseWeight = max(dot(bestProbe.normal, s.normal), 0.0) * diffuse.x;
-        float reflectionWeight = float(holdsAny(mask, reflectionMarks));
-        marked = vec2(diffuseWeight, reflectionWeight);
-        changes = vec2(diffuseWeight * diffuse.y,
-            reflectionWeight > 0.0 ? reflectionWeight * reflectionChangeOf(best, reflectionMarks) : 0.0);
+        marked = vec2(0.0);
+        changes = vec2(0.0);
+        if (marks)
+            addProbeMarks(best, bestProbe.normal, s.normal, reflectionMarks, 1.0, marked, changes);
         markTotal = 1.0;
     }
     // THE KNOWN SHARE, THE OWN BODY and THE HORIZON. The diffuse light's known share counts over the share of the lobe
@@ -432,7 +442,9 @@ void main()
     // THE FOLLOW WEIGHT.
     vec2 shares = markTotal > 0.0 ? marked / markTotal : vec2(0.0);
     float diffuseMotion = marked.x > 0.0 ? changes.x / marked.x : 0.0;
+    float diffuseFollow = smoothstep(DiffuseImpactFrom, DiffuseImpactFull, shares.x) * diffuseMotion;
     float reflectionMotion = smoothstep(FollowFrom, FollowFull, LongCap * changes.y / max(marked.y, 1e-6));
+    float reflectionFollow = min(shares.y / MovedFull, 1.0) * reflectionMotion;
     out_.v[at] = withFollowWeights(vec4(storedLight(irradiance), uintBitsToFloat(packSharedExponent(storedLight(reflection)))),
-        min(shares / MovedFull, 1.0) * vec2(diffuseMotion, reflectionMotion));
+        vec2(diffuseFollow, reflectionFollow));
 }
