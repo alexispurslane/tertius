@@ -5,8 +5,7 @@
 // rays do (ray_hit.glsl): its direct light, its glow, and the cache's own light at the hit from the last frame. A ray
 // that misses reads the distant environment, as a probe's ray does. So the irradiance that the rays carry back holds
 // one bounce more than the cache held before, and the frames add the bounces one by one. The cell blends the new
-// irradiance into its last one, at 1 / the samples, up to CacheMaxSamples, or CacheLongSamples in a cell of
-// CacheLongSide m or more (THE LONG MEAN), and writes it to this frame's parity.
+// irradiance into its last one, at 1 / the samples, up to CacheMaxSamples, and writes it to this frame's parity.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -210,14 +209,6 @@ void main()
         return;
     vec3 irradiance = sum / float(rays);
     vec4 last = cells.cells[at].light[1u - cacheWriteParity()];
-    // THE LONG MEAN (#345). With the rays by demand, the far walls of the standing orbit hallway still drifted by
-    // 1.67% on the mean of five seeds and 2.15% at the worst. Their cells are 1 m and more, and each traces about 3
-    // rays per update, so the drift is the noise of the running mean over 2 * CacheMaxSamples frames. A cell of
-    // CacheLongSide m or more averages up to CacheLongSamples updates, so its light follows a change over up to
-    // about 2 * CacheLongSamples frames. By CacheCellPerMeter, such a cell lies 16 m or more from the eye. Where the
-    // eye comes nearer, the reads key a smaller cell, and the cell itself falls back to CacheMaxSamples at once.
-    float side = cacheCellSize(placeOfCache(cells.cells[at].anchor.xyz));
-    float most = side >= CacheLongSide ? CacheLongSamples : CacheMaxSamples;
-    float samples = cacheWarmUp ? CacheMaxSamples : min(last.a + 1.0, most);
+    float samples = cacheWarmUp ? CacheMaxSamples : min(last.a + 1.0, CacheMaxSamples);
     cells.cells[at].light[cacheWriteParity()] = vec4(cacheWarmUp ? irradiance : mix(last.rgb, irradiance, 1.0 / samples), samples);
 }
