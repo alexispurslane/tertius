@@ -639,7 +639,7 @@ public static partial class DemoScenes
             (rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]) = (shade, shade, shade, (byte)Math.Round(255 * alpha));
         }
 
-        return new(Width: StrandImageWidth, Height: StrandImageHeight, Rgba: rgba);
+        return new(Width: StrandImageWidth, Height: StrandImageHeight, Texels: rgba);
     }
 
     /// <summary>

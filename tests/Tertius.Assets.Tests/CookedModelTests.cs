@@ -378,7 +378,7 @@ public sealed class CookedModelTests
         CookedModel model = Read(glb.Build());
 
         int map = model.Materials.Single().BaseColorMap!.Value;
-        model.Textures[map].Should().BeEquivalentTo(new TextureData(Width: 2, Height: 2, Rgba: rgba, Srgb: true));
+        model.Textures[map].Should().BeEquivalentTo(new TextureData(Width: 2, Height: 2, Texels: rgba, Srgb: true));
     }
 
     [Fact]
@@ -406,7 +406,7 @@ public sealed class CookedModelTests
         model.Textures[read.BaseColorMap!.Value].Srgb.Should().BeTrue();
         model.Textures[read.NormalMap!.Value].Srgb.Should().BeFalse();
         model.Textures[read.MetallicRoughnessMap!.Value].Srgb.Should().BeFalse();
-        model.Textures[read.MetallicRoughnessMap!.Value].Rgba.Should().Equal(0, 200, 255, 255);
+        model.Textures[read.MetallicRoughnessMap!.Value].Texels.Should().Equal(0, 200, 255, 255);
     }
 
     [Fact]
@@ -430,6 +430,136 @@ public sealed class CookedModelTests
 
         model.Textures.Should().ContainSingle();
         model.Materials.Select(m => m.BaseColorMap).Should().Equal(0, 0);
+    }
+
+    /// <summary>
+    /// Adds to <paramref name="glb"/> one triangle whose material has a base color, a metallic-roughness and a normal map,
+    /// and gives the file.
+    /// </summary>
+    private static byte[] ThreeMaps(GlbBuilder glb, int baseColor, int metallicRoughness, int normal)
+    {
+        int material = glb.Material(
+            new JsonObject
+            {
+                ["normalTexture"] = new JsonObject { ["index"] = normal },
+                ["pbrMetallicRoughness"] = new JsonObject
+                {
+                    ["baseColorTexture"] = new JsonObject { ["index"] = baseColor },
+                    ["metallicRoughnessTexture"] = new JsonObject { ["index"] = metallicRoughness },
+                },
+            }
+        );
+        glb.Root(new JsonObject { ["name"] = "hull" }, glb.Mesh(glb.Triangle(material)));
+        return glb.Build();
+    }
+
+    /// <summary>The texels of a 6 × 5 texture's three levels in a block format: 2 × 2, 1 × 1 and 1 × 1 blocks.</summary>
+    private static byte[] ThreeLevelsOfBlocks() => [.. Enumerable.Range(0, 16 * (4 + 1 + 1)).Select(i => (byte)i)];
+
+    [Fact]
+    public void EachCookedMapReadsAsTheBlockLevelsOfItsRolesFormat()
+    {
+        byte[] png = GlbBuilder.Png([200, 100, 50, 255], width: 1, height: 1);
+        var glb = new GlbBuilder();
+        int color = glb.CookedTexture(
+            png,
+            GlbBuilder.Dds(dxgiFormat: 99, width: 6, height: 5, levels: 3, texels: ThreeLevelsOfBlocks())
+        );
+        int metal = glb.CookedTexture(
+            png,
+            GlbBuilder.Dds(dxgiFormat: 98, width: 6, height: 5, levels: 3, texels: ThreeLevelsOfBlocks())
+        );
+        int normal = glb.CookedTexture(
+            png,
+            GlbBuilder.Dds(dxgiFormat: 83, width: 6, height: 5, levels: 3, texels: ThreeLevelsOfBlocks())
+        );
+        CookedModel model = Read(ThreeMaps(glb: glb, baseColor: color, metallicRoughness: metal, normal: normal));
+        CookedMaterial read = model.Materials.Single();
+
+        TextureData[] maps =
+        [
+            model.Textures[read.BaseColorMap!.Value],
+            model.Textures[read.MetallicRoughnessMap!.Value],
+            model.Textures[read.NormalMap!.Value],
+        ];
+        maps.Select(t => (t.Format, t.Srgb, t.Width, t.Height, t.Levels))
+            .Should()
+            .Equal(
+                (TextureFormat.Bc7, true, 6, 5, 3),
+                (TextureFormat.Bc7, false, 6, 5, 3),
+                (TextureFormat.Bc5, false, 6, 5, 3)
+            );
+        maps[0].Texels.Should().Equal(ThreeLevelsOfBlocks(), "the renderer uploads the cooked blocks as they are");
+    }
+
+    [Fact]
+    public void ACookedMapInAnotherFormatThanItsRolesIsMalformed()
+    {
+        // A base color map in linear BC7 would be drawn too dark: its role names BC7 sRGB.
+        byte[] png = GlbBuilder.Png([200, 100, 50, 255], width: 1, height: 1);
+        var glb = new GlbBuilder();
+        int color = glb.CookedTexture(
+            png,
+            GlbBuilder.Dds(dxgiFormat: 98, width: 6, height: 5, levels: 3, texels: ThreeLevelsOfBlocks())
+        );
+        byte[] file = ThreeMaps(
+            glb: glb,
+            baseColor: color,
+            metallicRoughness: glb.Texture(png),
+            normal: glb.Texture(png)
+        );
+
+        CookedModel
+            .Parse(file, Path)
+            .Problem.Should()
+            .BeOfType<MalformedModel>()
+            .Which.Reason.Should()
+            .Contain("format");
+    }
+
+    [Fact]
+    public void ACookedMapWithFewerBytesThanItsLevelsIsMalformed()
+    {
+        byte[] png = GlbBuilder.Png([200, 100, 50, 255], width: 1, height: 1);
+        var glb = new GlbBuilder();
+        byte[] fewer = ThreeLevelsOfBlocks()[..^16];
+        int color = glb.CookedTexture(
+            png,
+            GlbBuilder.Dds(dxgiFormat: 99, width: 6, height: 5, levels: 3, texels: fewer)
+        );
+        byte[] file = ThreeMaps(
+            glb: glb,
+            baseColor: color,
+            metallicRoughness: glb.Texture(png),
+            normal: glb.Texture(png)
+        );
+
+        CookedModel.Parse(file, Path).Problem.Should().BeOfType<MalformedModel>();
+    }
+
+    [Fact]
+    public void ASourceNormalMapReadsAsUnitNormals()
+    {
+        // The shader rebuilds z from x and y (ARCHITECTURE.md, "Material textures"), which needs a unit normal. The texel
+        // (200, 128, 200) is 0.8 long and points halfway between +x and +z, which (218, 128, 218) encodes at unit length.
+        var glb = new GlbBuilder();
+        int color = glb.Texture(GlbBuilder.Png([200, 100, 50, 255], width: 1, height: 1));
+        int normal = glb.Texture(GlbBuilder.Png([200, 128, 200, 255], width: 1, height: 1));
+        CookedModel model = Read(ThreeMaps(glb: glb, baseColor: color, metallicRoughness: color, normal: normal));
+
+        model.Textures[model.Materials.Single().NormalMap!.Value].Texels.Should().Equal(218, 128, 218, 255);
+    }
+
+    [Fact]
+    public void ATextureWithOtherExtensionsButNoCookedImageReadsItsSourceImage()
+    {
+        // Regression: an extensions object without MSFT_texture_dds threw InvalidOperationException (#360).
+        var glb = new GlbBuilder();
+        int color = glb.Texture(GlbBuilder.Png([200, 100, 50, 255], width: 1, height: 1));
+        glb.Json["textures"]![color]!["extensions"] = new JsonObject { ["KHR_texture_transform"] = new JsonObject() };
+        CookedModel model = Read(ThreeMaps(glb: glb, baseColor: color, metallicRoughness: color, normal: color));
+
+        model.Textures[model.Materials.Single().BaseColorMap!.Value].Texels.Should().Equal(200, 100, 50, 255);
     }
 
     [Fact]

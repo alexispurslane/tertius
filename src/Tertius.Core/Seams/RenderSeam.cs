@@ -544,8 +544,56 @@ public readonly record struct RenderRigPose(
     int WeightCount
 );
 
-/// <summary>RGBA8 pixels, row-major, top row first.</summary>
-public sealed record TextureData(int Width, int Height, byte[] Rgba, bool Srgb = true);
+/// <summary>How the texels of a <see cref="TextureData"/> lie in its bytes.</summary>
+public enum TextureFormat
+{
+    /// <summary>Four bytes per texel: red, green, blue and alpha.</summary>
+    Rgba8,
+
+    /// <summary>BC7: 16 bytes per block of 4 × 4 texels, with red, green, blue and alpha.</summary>
+    Bc7,
+
+    /// <summary>BC5: 16 bytes per block of 4 × 4 texels, with red and green only. It has no sRGB form.</summary>
+    Bc5,
+}
+
+/// <summary>
+/// A texture's texels (ARCHITECTURE.md, "Material textures"): <paramref name="Levels"/> mip levels from
+/// <paramref name="Width"/> × <paramref name="Height"/> down, each side halved and rounded down to at least 1, one after
+/// another in <paramref name="Texels"/>. A level is row-major with its top row first. In a block format a level is rows
+/// of 4 × 4 blocks, and the blocks at its right and bottom edges reach past it. The renderer makes the rest of the chain
+/// of an RGBA8 texture of one level. Nothing can make the levels of a block format on the GPU, so a block-compressed
+/// texture brings every level that it has.
+/// </summary>
+public sealed record TextureData(
+    int Width,
+    int Height,
+    byte[] Texels,
+    bool Srgb = true,
+    TextureFormat Format = TextureFormat.Rgba8,
+    int Levels = 1
+)
+{
+    /// <summary>The levels of a full chain from <paramref name="width"/> × <paramref name="height"/> down to 1 × 1.</summary>
+    public static int FullChain(int width, int height) => BitOperations.Log2((uint)Math.Max(width, height)) + 1;
+
+    /// <summary>The bytes of a level of <paramref name="width"/> × <paramref name="height"/> texels in <paramref name="format"/>.</summary>
+    public static long LevelBytes(TextureFormat format, int width, int height) =>
+        format == TextureFormat.Rgba8 ? 4L * width * height : 16L * ((width + 3) / 4) * ((height + 3) / 4);
+
+    /// <summary>The bytes that <see cref="Levels"/> levels of this size and format take.</summary>
+    public long ExpectedBytes()
+    {
+        long bytes = 0;
+        for (int level = 0; level < Levels; level++)
+            bytes += LevelBytes(
+                format: Format,
+                width: Math.Max(1, Width >> level),
+                height: Math.Max(1, Height >> level)
+            );
+        return bytes;
+    }
+}
 
 /// <summary>
 /// A metallic-roughness material (https://github.com/alexispurslane/tertius/wiki/pbr-brdf). Colors are linear RGB. A map left at its default is no map.

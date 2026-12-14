@@ -1,6 +1,5 @@
 using System.IO.Compression;
 using System.Numerics;
-using StbImageSharp;
 using Tertius.Assets;
 
 namespace Tertius.Demo;
@@ -30,15 +29,24 @@ internal static class EarthMaterial
             return null;
 
         using ZipArchive archive = ZipFile.OpenRead(PathIn(content));
-        TextureId Map(string name, bool srgb)
+        byte[] Entry(ZipArchiveEntry entry)
         {
-            ZipArchiveEntry entry = archive.GetEntry(name) ?? throw new InvalidDataException(name);
-            byte[] png = new byte[entry.Length];
+            byte[] bytes = new byte[entry.Length];
             using Stream stream = entry.Open();
-            stream.ReadExactly(png);
-            var image = ImageResult.FromMemory(png, ColorComponents.RedGreenBlueAlpha);
-            return resources.CreateTexture(new(Width: image.Width, Height: image.Height, Rgba: image.Data, Srgb: srgb));
+            stream.ReadExactly(bytes);
+            return bytes;
         }
+
+        // The cooked DDS image of the texture cook, or the PNG source of a zip that an older setup wrote.
+        TextureId Map(string name, MapRole role) =>
+            resources.CreateTexture(
+                archive.GetEntry(name + ".dds") is { } cooked
+                    ? CookedTexture.FromDds(Entry(cooked), role)
+                    : CookedTexture.FromImage(
+                        Entry(archive.GetEntry(name + ".png") ?? throw new InvalidDataException(name)),
+                        role
+                    )
+            );
 
         // The ocean covers most of the globe. Its refractive index of 1.33 gives F0 ≈ 0.020.
         return resources.CreateMaterial(
@@ -46,9 +54,9 @@ internal static class EarthMaterial
                 BaseColor: Vector4.One,
                 Roughness: 1,
                 Reflectance: 0.355f,
-                BaseColorMap: Map("color.png", srgb: true),
-                NormalMap: Map("normal.png", srgb: false),
-                MetallicRoughnessMap: Map("roughness.png", srgb: false)
+                BaseColorMap: Map("color", MapRole.BaseColor),
+                NormalMap: Map("normal", MapRole.Normal),
+                MetallicRoughnessMap: Map("roughness", MapRole.MetallicRoughness)
             )
         );
     }

@@ -144,7 +144,7 @@ public static partial class DemoScenes
                 BaseColor: Vector4.One,
                 Roughness: 0.64f,
                 Model: new StandardShading(0.25f),
-                BaseColorMap: resources.CreateTexture(new(Width: size, Height: size, Rgba: pixels)),
+                BaseColorMap: resources.CreateTexture(new(Width: size, Height: size, Texels: pixels)),
                 NormalMap: resources.CreateTexture(ReliefMap(size, heights))
             );
         }
@@ -180,6 +180,6 @@ public static partial class DemoScenes
             rgba[i + 2] = (byte)MathF.Round(127.5f * (n.Z + 1));
             rgba[i + 3] = 255;
         }
-        return new(Width: size, Height: size, Rgba: rgba, Srgb: false);
+        return new(Width: size, Height: size, Texels: rgba, Srgb: false);
     }
 }

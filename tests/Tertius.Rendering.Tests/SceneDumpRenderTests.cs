@@ -515,7 +515,7 @@ public sealed class SceneDumpRenderTests
         for (int y = 0; y < height; y++)
         for (int x = 0; x < width; x++)
             BlockColor(blockX: x / 2, blockY: y / 2).CopyTo(rgba, 4 * (y * width + x));
-        return new(Width: width, Height: height, Rgba: rgba);
+        return new(Width: width, Height: height, Texels: rgba);
     }
 
     /// <summary>The color of the block of 2 × 2 texels at (<paramref name="blockX"/>, <paramref name="blockY"/>) of <see cref="Blocks"/>.</summary>

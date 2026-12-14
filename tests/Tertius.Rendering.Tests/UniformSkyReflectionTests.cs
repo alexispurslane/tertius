@@ -504,7 +504,7 @@ public sealed class UniformSkyReflectionTests(ITestOutputHelper output)
         float angle = TiltDegrees * MathF.PI / 180;
         static byte Code(float v) => (byte)MathF.Round((v + 1) / 2 * 255);
         return renderer.CreateTexture(
-            new(Width: 1, Height: 1, Rgba: [128, Code(MathF.Sin(angle)), Code(MathF.Cos(angle)), 255], Srgb: false)
+            new(Width: 1, Height: 1, Texels: [128, Code(MathF.Sin(angle)), Code(MathF.Cos(angle)), 255], Srgb: false)
         );
     }
 

@@ -170,7 +170,7 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
     public TextureId AddTexture(TextureData texture)
     {
         ArgumentNullException.ThrowIfNull(texture);
-        ArgumentNullException.ThrowIfNull(texture.Rgba);
+        ArgumentNullException.ThrowIfNull(texture.Texels);
         if (
             texture.Width <= 0
             || texture.Height <= 0
@@ -181,9 +181,18 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
                 nameof(texture),
                 $"Texture size must be 1 to {maxTextureSize} pixels per side."
             );
-        if (texture.Rgba.Length != texture.Width * texture.Height * 4)
+        int chain = TextureData.FullChain(texture.Width, texture.Height);
+        if (texture.Levels < 1 || texture.Levels > chain)
             throw new ArgumentException(
-                $"Expected {texture.Width * texture.Height * 4} bytes of RGBA8, got {texture.Rgba.Length}.",
+                $"A {texture.Width} × {texture.Height} texture has 1 to {chain} levels, not {texture.Levels}.",
+                nameof(texture)
+            );
+        // Vulkan has no sRGB form of BC5.
+        if (texture.Format == TextureFormat.Bc5 && texture.Srgb)
+            throw new ArgumentException("A BC5 texture holds data, so it cannot be sRGB.", nameof(texture));
+        if (texture.Texels.Length != texture.ExpectedBytes())
+            throw new ArgumentException(
+                $"Expected {texture.ExpectedBytes()} bytes of {texture.Format} in {texture.Levels} levels, got {texture.Texels.Length}.",
                 nameof(texture)
             );
         lock (gate)

@@ -136,12 +136,15 @@ public sealed class ShadingNormalTests
     }
 
     [Fact]
-    public void ANormalMapDecodesItsTexelAsTwiceTheValueMinusOne()
+    public void ANormalMapDecodesRedAndGreenAsTwiceTheValueMinusOneAndRebuildsTheUnitNormal()
     {
-        // (132, 126, 255) leans the normal by 35 mrad along the tangent and −12 mrad along the bitangent. A decode that
-        // took 128 to 0, (t − 128) / 127, would lean it 4 mrad less along the tangent, 15 px away.
-        byte[] texel = [132, 126, 255, 255];
-        Double3 tangentSpace = new Double3(texel[0], texel[1], texel[2]) / 255 * 2 - new Double3(1, 1, 1);
+        // (132, 126) leans the normal by 35 mrad along the tangent and −12 mrad along the bitangent. A decode that took
+        // 128 to 0, (t − 128) / 127, would lean it 4 mrad less along the tangent, 15 px away. The blue channel is not
+        // read: a BC5 map has none (ARCHITECTURE.md, "Material textures"), and 0 there would turn the normal around.
+        byte[] texel = [132, 126, 0, 255];
+        double x = texel[0] / 255.0 * 2 - 1,
+            y = texel[1] / 255.0 * 2 - 1;
+        Double3 tangentSpace = new(x, y, Math.Sqrt(1 - x * x - y * y));
         Vertex corner = Primitives.Plane(1f).Vertices[0];
         Double3 normal = Vector3.Transform(corner.Normal, Facing);
         Double3 tangent = Vector3.Transform(corner.Tangent.AsVector3(), Facing);
@@ -150,7 +153,7 @@ public sealed class ShadingNormalTests
 
         Vector2 highlight = HighlightOnAMirror(
             toSun: Vector3.UnitZ,
-            normalMap: new(Width: 1, Height: 1, Rgba: texel, Srgb: false),
+            normalMap: new(Width: 1, Height: 1, Texels: texel, Srgb: false),
             name: "normal-mapped"
         );
 
