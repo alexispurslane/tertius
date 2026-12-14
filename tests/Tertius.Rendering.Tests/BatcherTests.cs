@@ -2316,15 +2316,12 @@ public sealed class BatcherTests
     }
 
     [Fact]
-    public void GpuVertexIsTheVertexWithItsCardNumberBehindIt()
+    public void GpuVertexHasTheLayoutOfVertex()
     {
-        Unsafe.SizeOf<GpuVertex>().Should().Be(52, "deform.comp writes 13 words per vertex");
+        Unsafe.SizeOf<GpuVertex>().Should().Be(48, "deform.comp writes 12 words per vertex");
         ((int)Marshal.OffsetOf<GpuVertex>(nameof(GpuVertex.TexCoord)))
             .Should()
             .Be((int)Marshal.OffsetOf<Vertex>(nameof(Vertex.TexCoord)), "the fields of Vertex keep their offsets");
-        ((int)Marshal.OffsetOf<GpuVertex>(nameof(GpuVertex.Card)))
-            .Should()
-            .Be(48, "deform.comp writes the card as word 12");
     }
 
     [Theory]

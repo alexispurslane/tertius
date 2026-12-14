@@ -4,9 +4,8 @@ using System.Numerics;
 namespace Tertius.Rendering;
 
 /// <summary>
-/// A mesh with its vertices as the global vertex buffer holds them: each vertex <see cref="GeometryStore.Staged"/>, with
-/// the number of its card (<see cref="MeshCards.Number"/>). <see cref="Of"/> builds both from the mesh, so every vertex
-/// of the mesh has its GPU vertex and no caller pairs a card with a vertex by hand.
+/// A mesh with its vertices as the global vertex buffer holds them: each vertex <see cref="GeometryStore.Staged"/>.
+/// <see cref="Of"/> builds them from the mesh, so every vertex of the mesh has its GPU vertex.
 /// </summary>
 internal sealed class StagedMesh
 {
@@ -41,10 +40,9 @@ internal sealed class StagedMesh
     public static StagedMesh Of(MeshData mesh)
     {
         ImmutableArray<MeshLod> lods = mesh.Lods ?? MeshLods.Build(mesh);
-        uint[] cards = MeshCards.Number(mesh.Vertices, mesh.Indices);
         var vertices = new GpuVertex[mesh.Vertices.Length];
         for (int i = 0; i < vertices.Length; i++)
-            vertices[i] = GpuVertex.Of(GeometryStore.Staged(mesh.Vertices[i]), cards[i]);
+            vertices[i] = GpuVertex.Of(GeometryStore.Staged(mesh.Vertices[i]));
         var positions = new Vector3[mesh.Vertices.Length];
         for (int i = 0; i < positions.Length; i++)
             positions[i] = mesh.Vertices[i].Position;

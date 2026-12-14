@@ -57,8 +57,8 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Ra
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RayIndices { uint indices[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RayVertexWords { uint words[]; };
 
-// GpuVertex: 13 words, the position at 0, the normal at 3, the tangent at 6 and the texture coordinate at 10.
-const uint RayVertexStride = 13u;
+// GpuVertex: 12 words, the position at 0, the normal at 3, the tangent at 6 and the texture coordinate at 10.
+const uint RayVertexStride = 12u;
 
 // The share of a ray's distance by which a shadow ray stops short of a light's center, and the offset of every
 // secondary ray's origin from its surface: a fixed part and a part that grows with the distance from the eye, in m.

@@ -193,28 +193,6 @@ public sealed class DeformationGpuTests
     }
 
     [Fact]
-    public void ADeformedCopyCarriesTheCardNumbersOfItsMesh()
-    {
-        // Two cylinders 0.5 m apart in one mesh, with one skin: two cards.
-        MeshData one = Cylinder();
-        MeshSkin skin = one.Rigging!.Skin!;
-        var two = new MeshData(
-            [.. one.Vertices, .. one.Vertices.Select(v => v with { Position = v.Position + new Vector3(0.5f, 0, 0) })],
-            [.. one.Indices, .. one.Indices.Select(index => index + (uint)one.Vertices.Length)]
-        )
-        {
-            Rigging = one.Rigging with { Skin = skin with { Vertices = [.. skin.Vertices, .. skin.Vertices] } },
-        };
-        Rig rig = two.Rigging.Rig;
-        uint[] cards = MeshCards.Number(two.Vertices, two.Indices);
-        cards.Distinct().Should().HaveCount(2, "the test needs a mesh of two cards");
-
-        (GpuVertex[] shown, _) = DeformOne(two, BentTip(rig.Rest, rig, angle: 0.7f));
-
-        shown.Select(v => v.Card).Should().Equal(cards, "a morph or a skin never moves a vertex to another card");
-    }
-
-    [Fact]
     public void TwoInstancesOfOneMeshDeformApart()
     {
         VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height);

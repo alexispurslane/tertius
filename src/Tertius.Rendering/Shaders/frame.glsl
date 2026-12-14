@@ -27,17 +27,9 @@ struct GpuInstance
     // 1 when the instance's entity holds a light, whose face its glow is, else 0 (GpuInstance.HoldsLight).
     uint holdsLight;
     // The instance's place among the frame's placed instances, the same in every view and depth range that draws it,
-    // which its hair pixels' card codes mix in (GpuInstance.PlacedIndex).
+    // which picks its motion row (GpuInstance.PlacedIndex).
     uint placedIndex;
 };                            // std430: 92 bytes of members, a stride of 96
-
-// A hair pixel's card code (https://github.com/alexispurslane/tertius/wiki/skin-and-hair, "The card number"): the number of its card in its mesh, mixed
-// with its instance's place into 13 bits. 5063, about 2^13 / φ and odd, puts neighbor instances' codes far apart, and the
-// cards of one instance take distinct codes up to 2^13 cards. CardCode.Of is the C# twin.
-uint cardCode(uint card, uint placedIndex)
-{
-    return (card + placedIndex * 5063u) & 0x1FFFu;
-}
 
 // The glow that a surface sends to other surfaces as their light: its emission, or none where its entity holds a light. An
 // entity sends its power once (user, 2026-10-27): one that holds a light sends it through that light, and its glow is the
@@ -76,13 +68,11 @@ const uint ShadingHair = 2u;
 // reaches, because only a hair material draws both sides.
 layout(constant_id = 3) const bool dropsFibers = false;
 
-// The shading target's B and A (https://github.com/alexispurslane/tertius/wiki/skin-and-hair, "The shading target"): bit 0 of B is the light mark, bits 0
-// and 1 of A the model's code, and the 13 bits above them, 7 of B and 6 of A, a hair pixel's card code, 0 for another
-// model. CardCode (Channels, Read, LightMarkOf and ModelOf) holds the C# twins.
-uvec2 lightModelAndCardWords(uint holdsLight, uint model, uint cardCode)
+// The shading target's B and A (https://github.com/alexispurslane/tertius/wiki/skin-and-hair, "The shading target"): B is the light mark, 1 where
+// the entity holds a light, and A the model's code.
+uvec2 lightAndModelWords(uint holdsLight, uint model)
 {
-    uint written = model == ShadingHair ? cardCode : 0u;
-    return uvec2(holdsLight | ((written & 0x7Fu) << 1), model | ((written >> 7) << 2));
+    return uvec2(holdsLight, model);
 }
 
 uint lightMarkOfWord(uint b)
@@ -93,14 +83,6 @@ uint lightMarkOfWord(uint b)
 uint modelOfWord(uint a)
 {
     return a & 3u;
-}
-
-// NoCard: the card code of a pixel that is not hair, which no 13-bit code equals.
-const uint NoCard = 0xFFFFFFFFu;
-
-uint cardOfWords(uint b, uint a)
-{
-    return modelOfWord(a) == ShadingHair ? (b >> 1) | ((a >> 2) << 7) : NoCard;
 }
 
 // The shadow slot of a light in GpuLight.shadow.x (GpuLight.*Slot in GpuTypes.cs).

@@ -31,8 +31,8 @@ public sealed class DeformRegionTests
         // The spec's least maxStorageBufferRange, 2^27 bytes.
         int largest = GeometryStore.MaxRegion(1u << 27);
 
-        largest.Should().Be(2_581_056, "2^27 / 52 is 2,581,110.15, and the multiple of 64 below it is 2,581,056");
-        ((long)largest * 52).Should().BeLessThanOrEqualTo(1L << 27);
+        largest.Should().Be(2_796_160, "2^27 / 48 is 2,796,202.67, and the multiple of 64 below it is 2,796,160");
+        ((long)largest * 48).Should().BeLessThanOrEqualTo(1L << 27);
     }
 
     [Fact]
