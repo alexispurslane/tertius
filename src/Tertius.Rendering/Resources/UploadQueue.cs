@@ -34,9 +34,10 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
     /// <summary>The queued meshes, each with the vertex slots that it takes in the geometry store's vertex buffer.</summary>
     private readonly Queue<(MeshId Id, StagedMesh Mesh, PackedDeform? Deform, long VertexSlots)> meshes = new();
 
-    // The vertex slots and the indices of the queued meshes (WaitingGeometry).
+    // The vertex slots, the indices and the deformed-copy vertices of the queued meshes (WaitingGeometry).
     private long waitingVertexSlots;
     private long waitingIndices;
+    private long waitingDeformVertices;
     private readonly Queue<(TextureId Id, TextureData Data)> textures = new();
     private readonly Queue<(MaterialId Id, MaterialDesc Desc)> materials = new();
     private readonly Queue<(ModelId Id, ModelDesc Desc)> models = new();
@@ -90,6 +91,7 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
             order.Enqueue((UploadKind.Mesh, bytes));
             waitingVertexSlots += slots;
             waitingIndices += staged.Data.Indices.Length;
+            waitingDeformVertices += deform?.Deform.VertexCount ?? 0;
             return id;
         }
     }
@@ -203,22 +205,7 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
     public TextureId AddTexture(TextureData texture)
     {
         ArgumentNullException.ThrowIfNull(texture);
-        ArgumentNullException.ThrowIfNull(texture.Rgba);
-        if (
-            texture.Width <= 0
-            || texture.Height <= 0
-            || texture.Width > maxTextureSize
-            || texture.Height > maxTextureSize
-        )
-            throw new ArgumentOutOfRangeException(
-                nameof(texture),
-                $"Texture size must be 1 to {maxTextureSize} pixels per side."
-            );
-        if (texture.Rgba.Length != texture.Width * texture.Height * 4)
-            throw new ArgumentException(
-                $"Expected {texture.Width * texture.Height * 4} bytes of RGBA8, got {texture.Rgba.Length}.",
-                nameof(texture)
-            );
+        CheckTexels(texture, maxTextureSize);
         lock (gate)
         {
             if (textureCount >= TextureStore.UserCapacity)
@@ -227,9 +214,34 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
                 );
             var id = new TextureId(Next(ref textureCount, "textures"));
             textures.Enqueue((id, texture));
-            order.Enqueue((UploadKind.Texture, texture.Rgba.Length + SlicePadding));
+            order.Enqueue((UploadKind.Texture, texture.Texels.Length + SlicePadding));
             return id;
         }
+    }
+
+    /// <summary>
+    /// Throws unless <paramref name="texture"/> has a size of 1 to <paramref name="maxSize"/> texels per side, 1 to its
+    /// full chain of levels, and exactly the texels of its levels.
+    /// </summary>
+    private static void CheckTexels(TextureData texture, int maxSize)
+    {
+        ArgumentNullException.ThrowIfNull(texture.Texels);
+        if (texture.Width <= 0 || texture.Height <= 0 || texture.Width > maxSize || texture.Height > maxSize)
+            throw new ArgumentOutOfRangeException(
+                nameof(texture),
+                $"Texture size must be 1 to {maxSize} pixels per side."
+            );
+        int chain = TextureData.FullChain(texture.Width, texture.Height);
+        if (texture.Levels < 1 || texture.Levels > chain)
+            throw new ArgumentException(
+                $"A {texture.Width} × {texture.Height} texture has 1 to {chain} levels, not {texture.Levels}.",
+                nameof(texture)
+            );
+        if (texture.Texels.Length != texture.ExpectedBytes())
+            throw new ArgumentException(
+                $"Expected {texture.ExpectedBytes()} bytes of {texture.Format} in {texture.Levels} levels, got {texture.Texels.Length}.",
+                nameof(texture)
+            );
     }
 
     public MaterialId AddMaterial(MaterialDesc material)
@@ -385,6 +397,7 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
                 meshesTaken++;
                 waitingVertexSlots -= slots;
                 waitingIndices -= mesh.Data.Indices.Length;
+                waitingDeformVertices -= deform?.Deform.VertexCount ?? 0;
                 break;
             case UploadKind.Texture:
                 batch.Textures.Add(textures.Dequeue());
@@ -438,13 +451,13 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
     }
 
     /// <summary>
-    /// The vertex slots and the indices that the queued meshes will take in the geometry store. A batch reserves them, so
-    /// that the store grows once for a load, as for a load without a budget (issue #359).
+    /// What the queued meshes will take in the geometry store. A batch reserves it, so that the store grows once for a
+    /// load, as for a load without a budget (issues #359 and #388).
     /// </summary>
-    public (long VertexSlots, long Indices) WaitingGeometry()
+    public QueuedGeometry WaitingGeometry()
     {
         lock (gate)
-            return (VertexSlots: waitingVertexSlots, Indices: waitingIndices);
+            return new(VertexSlots: waitingVertexSlots, Indices: waitingIndices, DeformVertices: waitingDeformVertices);
     }
 
     /// <summary>
@@ -527,3 +540,10 @@ internal readonly record struct WaitingIds(
 
     public bool Holds(ModelId model) => !model.IsNone && Models.Holds(model.Value);
 }
+
+/// <summary>
+/// What meshes take in the geometry store: <paramref name="VertexSlots"/> of the static vertex buffer, with each range of
+/// an anchored mesh, <paramref name="Indices"/>, and <paramref name="DeformVertices"/>, the vertices of one deformed copy
+/// of each deforming mesh among them.
+/// </summary>
+internal readonly record struct QueuedGeometry(long VertexSlots, long Indices, long DeformVertices);

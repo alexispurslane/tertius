@@ -50,6 +50,7 @@ ShadingInput materialAt(ivec2 pixel)
     vec4 baseColor = texelFetch(gbufferBaseColor, pixel, 0);
     s.baseColor = baseColor.rgb;
     s.map = mapOfCode(baseColor.a);
+    s.ownLight = NoForwardLight;
     vec4 normals = texelFetch(gbufferNormal, pixel, 0);
     s.normal = octDecode(normals.rg);
     s.geometricNormal = octDecode(normals.ba);

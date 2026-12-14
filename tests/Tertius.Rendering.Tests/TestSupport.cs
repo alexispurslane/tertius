@@ -92,7 +92,8 @@ internal static class Gpu
         int contactOcclusionSlices = RendererOptions.DefaultContactOcclusionSlices,
         bool screenProbes = false,
         uint noiseSeed = 0,
-        long uploadBudget = RendererOptions.DefaultUploadBudget
+        long uploadBudget = RendererOptions.DefaultUploadBudget,
+        bool rayShadows = true
     ) =>
         CreateHeadless(
             new()
@@ -123,6 +124,9 @@ internal static class Gpu
                 ScreenProbes = screenProbes,
                 NoiseSeed = noiseSeed,
                 UploadBudget = uploadBudget,
+                // Set here, so that TERTIUS_RAY_SHADOWS in the environment does not switch the tests' path. The tests of
+                // the cascades' own rules turn it off (#325).
+                RayShadows = rayShadows,
             }
         );
 
@@ -606,7 +610,7 @@ internal static class TestTextures
             rgba[i + 3] = 255;
         }
 
-        return new(Width: size, Height: size, Rgba: rgba, Srgb: true);
+        return new(Width: size, Height: size, Texels: rgba, Format: TextureFormat.Rgba8Srgb);
     }
 
     /// <summary>
@@ -641,7 +645,7 @@ internal static class TestTextures
             rgba[i + 3] = 255;
         }
 
-        return new(Width: size, Height: size, Rgba: rgba, Srgb: false);
+        return new(Width: size, Height: size, Texels: rgba, Format: TextureFormat.Rgba8Unorm);
     }
 }
 

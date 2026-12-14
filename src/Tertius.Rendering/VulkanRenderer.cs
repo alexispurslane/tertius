@@ -114,10 +114,19 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     private ScreenProbePass? screenProbes;
 
     /// <summary>
-    /// The ray scene under <see cref="RendererOptions.ScreenProbes"/> or <see cref="ScreenTrace"/>, whose rays trace it,
-    /// or null.
+    /// Whether ray shadows take the cascades' place (#325): under <see cref="RendererOptions.RayShadows"/> on a device with
+    /// ray queries and with at least one cascaded light. Without ray queries the cascades stay.
+    /// </summary>
+    private readonly bool rayShadows;
+
+    /// <summary>
+    /// The ray scene under <see cref="RendererOptions.ScreenProbes"/>, <see cref="ScreenTrace"/> or
+    /// <see cref="rayShadows"/>, whose rays trace it, or null.
     /// </summary>
     private RayScenePass? rayScene;
+
+    /// <summary>The trace and the filter of the ray shadows, under <see cref="rayShadows"/>, or null.</summary>
+    private SunShadowPass? sunShadows;
     private readonly BarrierBatch barriers = new();
     private readonly GpuTimer timer;
     private readonly ExposureSetting exposureSetting;
@@ -193,6 +202,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             var historyMode = SpecularHistoryMode.Selected();
             var instrumentation = HistoryInstrumentation.Selected();
             CheckOptionsOnDevice(options, device);
+            rayShadows = options.RayShadows && device.RayQuery && options.CascadedLights > 0;
             Allocator = Own(new DeviceAllocator(device));
             releases = Own(new DeferredReleases());
             ShaderLibrary shaders = device.Objects.Shaders(ShaderLibrary.EngineShaders);
@@ -797,19 +807,28 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
                 FinishSlot(frame);
         }
 
-        LastFrameStats = StatsOf(
+        LastFrameStats = DrawnFrameStats(uploadSubmissions);
+        return true;
+    }
+
+    /// <summary>
+    /// What the frame that the renderer just submitted drew, after <paramref name="uploadSubmissions"/> submissions of
+    /// uploads alone.
+    /// </summary>
+    private RenderStats DrawnFrameStats(int uploadSubmissions) =>
+        StatsOf(
             scene: LastScene,
             impostors: Impostors,
             indirectDrawCalls: context.IndirectDrawCalls,
             gpuTimings: timer.Latest,
-            exposure: Exposure.Latest
+            exposure: Exposure.Latest,
+            rayShadows: rayShadows
         ) with
         {
             UploadsWaiting = uploads.Waiting,
             UploadSubmissions = uploadSubmissions,
+            ScreenProbeFrames = screenProbes?.FramesRun ?? 0,
         };
-        return true;
-    }
 
     /// <summary>
     /// Takes the batch of uploads that the frame of <paramref name="snapshot"/> records: one budget of the queue
@@ -1234,7 +1253,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
                 barriers: barriers,
                 releases: releases,
                 frame: FrameNumber,
-                waiting: uploads.WaitingGeometry()
+                waiting: uploads.WaitingGeometry(),
+                reserveDeformCopies: deformation
             );
             deforms.Upload(
                 commandBuffer: commandBuffer,
@@ -1263,14 +1283,15 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
 
     /// <summary>
     /// What a frame drew, from its prepared scene, its impostors and the indirect draws that its passes recorded, with the
-    /// GPU timings and the exposure of the last frame that finished.
+    /// GPU timings and the exposure of the last frame that finished. Under <paramref name="rayShadows"/> no cascade is drawn.
     /// </summary>
     internal static RenderStats StatsOf(
         PreparedScene scene,
         ImpostorManager? impostors,
         int indirectDrawCalls,
         GpuTimings? gpuTimings,
-        ExposureReading? exposure
+        ExposureReading? exposure,
+        bool rayShadows = false
     ) =>
         new()
         {
@@ -1282,9 +1303,10 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             NearCommands = scene.Opaque[DepthRanges.Near].Count,
             TransparentCommands = scene.TransparentCommandCount,
             ShadowCommands = ShadowCommandsOf(scene),
-            ShadowCascades =
-                scene.CascadeSetCount * ShadowCascades.Count
-                - System.Numerics.BitOperations.PopCount((uint)scene.HeldCascades),
+            ShadowCascades = rayShadows
+                ? 0
+                : scene.CascadeSetCount * ShadowCascades.Count
+                    - System.Numerics.BitOperations.PopCount((uint)scene.HeldCascades),
             CascadeSets = scene.CascadeSetCount,
             ShadowCasters = scene.ShadowCasters,
             ShadowInstances = scene.ShadowInstances,
@@ -1361,6 +1383,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
 
         ScatterImages?.Resize(targets);
         keyFillImages?.Resize(targets);
+        sunShadows?.Resize(targets);
         // Before the composite, whose light set binds the open share.
         contactOcclusion?.Resize(targets, surfaceHistory);
         screenProbes?.Resize(targets, surfaceHistory);
@@ -1571,6 +1594,31 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             if (i % 4 != 3)
                 light[i] /= scale;
         return light;
+    }
+
+    /// <summary>The bytes of build scratch that the ray scene holds over its frame slots (issue #8). A test hook.</summary>
+    /// <exception cref="InvalidOperationException">The ray scene is off.</exception>
+    internal ulong RaySceneScratchBytes =>
+        (rayScene ?? throw new InvalidOperationException("The ray scene is off.")).ScratchBytes;
+
+    /// <summary>
+    /// The screen probes' reflection per render pixel of the last frame, as two shared-exponent words each
+    /// (shared_exponent.glsl): the frame's light before the temporal filter and the long history
+    /// (screen_probe_temporal.comp). Both hold the light times the exposure scale of the frame that wrote it (THE
+    /// STORED UNIT in screen_probe.glsl). Rows run from the top at the last frame's render width. A test hook: it waits for
+    /// the device to be idle and submits its own copies.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+    internal (uint[] Fresh, uint[] Long) ReadScreenProbeReflectionWords()
+    {
+        ScreenProbePass pass = screenProbes ?? throw new InvalidOperationException("The screen probes are off.");
+        ulong bytes = 16ul * pass.WrittenSize.Width * pass.WrittenSize.Height;
+        return (
+            Lane(ReadBufferWords(pass.FreshLight, offset: 0, bytes: bytes), 3),
+            Lane(ReadBufferWords(pass.WrittenHistory, offset: 0, bytes: bytes), 3)
+        );
+
+        static uint[] Lane(uint[] words, int lane) => [.. words.Where((_, i) => i % 4 == lane)];
     }
 
     /// <summary>
@@ -2500,7 +2548,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             );
         Graph.Add(
             FrameGraph.Stage.ShadowMaps,
-            new ShadowPass(device: device, shaders: shaders, layouts: layouts, map: ShadowMap)
+            new ShadowPass(device: device, shaders: shaders, layouts: layouts, map: ShadowMap, rays: rayShadows)
         );
         LocalShadowPass? localShadowPass = null;
         if (shadowAtlas is { } atlas)
@@ -2519,7 +2567,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
                     shaders: shaders,
                     layouts: layouts,
                     map: map,
-                    constants: FaceConstants
+                    constants: FaceConstants,
+                    sunRays: rayShadows
                 )
             );
             Graph.Add(
@@ -2612,7 +2661,9 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     /// <summary>
     /// The cascades' shadow map and, under <see cref="LocalShadowAtlas"/>, the local shadow atlas with its bounds, which the
     /// renderer owns, written into the G-buffer set once: no image changes, and resizing rewrites only the other G-buffer
-    /// bindings. Without the atlas its two bindings stay empty: they are partially bound.
+    /// bindings. Without the atlas its two bindings stay empty: they are partially bound. Under ray shadows nothing draws
+    /// or reads the cascades, but their binding is not partially bound, so the map takes the least size: 1 MiB per
+    /// cascaded light in place of 64 MiB at the default size.
     /// </summary>
     private (ShadowMap Map, ShadowAtlas? Atlas) CreateShadowImages(RendererOptions options)
     {
@@ -2620,7 +2671,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             new ShadowMap(
                 device: device,
                 allocator: Allocator,
-                size: options.ShadowMapSize,
+                size: rayShadows ? ShadowMap.MinimumSize : options.ShadowMapSize,
                 sets: options.CascadedLights
             )
         );
@@ -2691,9 +2742,12 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     private SceneBatcher CreateBatcher(RendererOptions options) =>
         new(
             cascadedLights: options.CascadedLights,
-            shadowMapSize: ShadowMap.Size,
+            // The option, not the map's size: under ray shadows the map is a placeholder, and the boxes stay those of
+            // the cascades that the option asks for.
+            shadowMapSize: options.ShadowMapSize,
             depthRangeScale: ShadowMap.DepthRangeScale,
-            raysLeaveTheScreen: TracesTheRayScene(options)
+            raysLeaveTheScreen: TracesTheRayScene(options),
+            screenProbes: options.ScreenProbes
         );
 
     /// <summary>
@@ -2799,7 +2853,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         );
         // Before the probes, whose integration reads its open share. The graph runs it after the pixel slabs.
         ContactOcclusionPass? contact = CreateContactOcclusionPass(shaders);
-        // First in its stage: the probes' rays and the tracer's reflection rays trace it.
+        // After the deform pass, in its stage: the ray shadows', the probes' and the reflections' rays trace it.
         RayScenePass? rays = AddRayScene(options);
         // Before the tracer's passes, in their stage, and the composite: the tracer's leaving light and misses and the
         // composite read the probes' light of this frame.
@@ -2807,7 +2861,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             AddScreenProbePasses(
                 shaders: shaders,
                 contact: contact,
-                scene: rays ?? throw new UnreachableException("The probes make the ray scene.")
+                scene: rays ?? throw new UnreachableException("The probes make the ray scene."),
+                framesInFlight: options.FramesInFlight
             );
         // Before the composite, which reads the tracer's signals.
         ScreenTraceImages? trace = AddScreenTracePasses(shaders: shaders, setting: options.ScreenTrace);
@@ -2828,15 +2883,21 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     }
 
     /// <summary>
-    /// The ray scene in <see cref="FrameGraph.Stage.ScreenTrace"/>, after the deform pass, whose meshes it builds, under
-    /// the screen probes or the screen tracer, whose rays trace it. Null without both.
+    /// The ray scene in <see cref="FrameGraph.Stage.Deformation"/>, after the deform pass, whose meshes it builds, and
+    /// before every pass that traces a ray: the environment faces and the direct light under <see cref="rayShadows"/>,
+    /// the screen probes and the screen tracer's reflection rays. Null without all three.
     /// </summary>
     private RayScenePass? AddRayScene(RendererOptions options)
     {
-        if (!TracesTheRayScene(options))
+        if (!TracesTheRayScene(options) && !rayShadows)
             return null;
-        rayScene = new RayScenePass(device: device, allocator: Allocator, framesInFlight: options.FramesInFlight);
-        Graph.Add(FrameGraph.Stage.ScreenTrace, rayScene);
+        rayScene = new RayScenePass(
+            device: device,
+            allocator: Allocator,
+            framesInFlight: options.FramesInFlight,
+            shadows: rayShadows
+        );
+        Graph.Add(FrameGraph.Stage.Deformation, rayScene);
         return rayScene;
     }
 
@@ -2852,10 +2913,15 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         );
 
     /// <summary>
-    /// The screen probe gather (issue #223) in <see cref="FrameGraph.Stage.ScreenTrace"/>, after the ray scene, the
-    /// shadow maps and the G-buffer, which it reads.
+    /// The screen probe gather (issue #223) and the forward objects' own light (issue #261) in
+    /// <see cref="FrameGraph.Stage.ScreenTrace"/>, after the ray scene, the shadow maps and the G-buffer, which they read.
     /// </summary>
-    private void AddScreenProbePasses(ShaderLibrary shaders, ContactOcclusionPass? contact, RayScenePass scene)
+    private void AddScreenProbePasses(
+        ShaderLibrary shaders,
+        ContactOcclusionPass? contact,
+        RayScenePass scene,
+        int framesInFlight
+    )
     {
         screenProbes = new ScreenProbePass(
             device: device,
@@ -2869,6 +2935,19 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             contact: contact
         );
         Graph.Add(FrameGraph.Stage.ScreenTrace, screenProbes);
+        Graph.Add(
+            FrameGraph.Stage.ScreenTrace,
+            new ForwardLightPass(
+                device: device,
+                allocator: Allocator,
+                shaders: shaders,
+                layouts: layouts,
+                constants: ShadingConstants,
+                probes: screenProbes,
+                releases: releases,
+                framesInFlight: framesInFlight
+            )
+        );
     }
 
     /// <summary>
@@ -3040,11 +3119,30 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         ContactOcclusionPass? contact
     )
     {
+        // First in the direct pass's stage: the corner pass of key and fill and the direct pass read its shares.
+        if (rayShadows)
+        {
+            sunShadows = new SunShadowPass(
+                device: device,
+                allocator: Allocator,
+                shaders: shaders,
+                layouts: layouts,
+                targets: targets,
+                lights: options.CascadedLights
+            );
+            Graph.Add(FrameGraph.Stage.DirectLight, sunShadows);
+        }
         CompositePass composite = AddLightingPasses(shaders: shaders, tracer: tracer, contact: contact);
         Graph.Add(FrameGraph.Stage.Haze, new HazePass(device: device, shaders: shaders, layouts: layouts));
         Graph.Add(
             FrameGraph.Stage.Transparent,
-            new TransparentPass(device: device, shaders: shaders, layouts: layouts, constants: ShadingConstants)
+            new TransparentPass(
+                device: device,
+                shaders: shaders,
+                layouts: layouts,
+                constants: ShadingConstants,
+                sunRays: rayShadows
+            )
         );
         if (options.Exposure is AutoExposure auto)
         {

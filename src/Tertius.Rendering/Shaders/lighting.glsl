@@ -15,7 +15,8 @@
 // shades as the standard model, with metallic 0. The ambient light comes from one ambient source,
 // the scene environment map while it is on and the hemisphere while it is off, which gives a diffuse and a specular
 // term (https://github.com/alexispurslane/tertius/wiki/environment-map, "The one source of the ambient light"). The forward passes read the ambient
-// light through ambientTerms, with every direction open. The deferred surfaces take their indirect light from the
+// light through ambientTerms, with every direction open. Under the screen probes, glass and fringes read their own light
+// there instead, and the lit puffs in scatteredLight (forward_light.glsl, #261), because the map holds only the sky. The deferred surfaces take their indirect light from the
 // screen tracer's signals, or from the closed form of temporal.glsl (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, section 9).
 // lobesRadiance adds scene light before display exposure.
 //
@@ -31,6 +32,7 @@
 #include "exposure.glsl"
 #include "atmosphere.glsl"
 #include "environment.glsl"
+#include "forward_light.glsl"
 
 // How a view samples every light's shadow maps (https://github.com/alexispurslane/tertius/wiki/environment-map, "The shadow maps in a face").
 const uint ShadowMapsNone = 0u;       // far shadows only: the impostor capture
@@ -48,6 +50,48 @@ const uint EveryLightView = 0xFFFFFFFEu;
 // Defined in ray_hit.glsl: the visibility of a light at a hit, with the arguments of lightVisibility.
 float rayLightVisibility(GpuLight light, vec3 position, vec3 L, float d, vec3 geometricNormal, float sinTheta);
 #endif
+
+// Ray shadows of the cascaded lights (#325, RendererOptions.RayShadows): a cascaded light draws no cascade, and each
+// surface takes its shadow from a hardware ray toward the light's center. The ray scene's pass writes the frame's
+// rayScene only then.
+bool raySunShadowsOn()
+{
+    return frame.rayScene.xy != uvec2(0u);
+}
+
+#ifdef TERTIUS_SCREEN_SUN_SHADOWS
+// The direct pass and the corner pass of key and fill (#325): the render pixel whose surface they shade, whose
+// penumbra-filtered ray shadow (sun_shadow_filter.comp) stands for the cascaded light's ray. (-1, -1) for none.
+ivec2 sunShadowPixel = ivec2(-1);
+#endif
+
+#ifdef TERTIUS_SUN_RAYS
+#include "shadow_rays.glsl"
+#endif
+
+// The share of the cascaded light of cascade set `set` that reaches `position` under ray shadows: the direct pass's
+// filtered result at its pixel, or else one hard ray toward the light's center, at distance d along L, from 1 cm plus
+// 1 mm per meter off the surface along its geometric normal. A shader that shades a cascaded light under ray shadows
+// defines TERTIUS_SCREEN_SUN_SHADOWS or TERTIUS_SUN_RAYS, and VulkanRenderer creates the others' pipelines only with
+// the cascades (SunShadowPass.Variant, and the SunRayShader items of Tertius.Rendering.csproj).
+float sunRayShadow(uint set, vec3 position, vec3 L, float d, vec3 geometricNormal)
+{
+#ifdef TERTIUS_SCREEN_SUN_SHADOWS
+    if (sunShadowPixel.x >= 0)
+        return texelFetch(sunShadowScreen, ivec3(sunShadowPixel, int(set)), 0).r;
+#endif
+#ifdef TERTIUS_SUN_RAYS
+    float offset = originOffsetAt(position);
+    float reach = min(d, FarShadowReach) - offset;
+    return reach <= 0.0
+            || rayIsClearIn(frame.rayScene.xy, frame.rayScene.zw, position + geometricNormal * offset, L, reach,
+                RayCasterMask)
+        ? 1.0
+        : 0.0;
+#else
+    return 1.0;
+#endif
+}
 
 // LightUnits.NearestDistance: the floor of the distance, in m, by which a light of radius 0 divides its irradiance.
 const float NearestDistance = 0.01;
@@ -74,6 +118,7 @@ struct ShadingInput
     float lobeSkyFraction;    // s_l, the lobe's sky share (lobeSkyFraction in hemisphere.glsl)
     float reflectionFootprint; // f, in rad, at least p: how far d moves to a neighboring pixel, set by the caller
     uint map;                 // the environment map that lights the surface, root first; only the map's ambient light reads it
+    uint ownLight;            // the slot of a forward surface's own light (forward_light.glsl), or NoForwardLight
     uint model;               // the shading model's code: ShadingStandard, ShadingSkin or ShadingHair
     vec3 strand;              // T, a hair's unit strand from root to tip; 0 for the other models
 };
@@ -747,12 +792,14 @@ float lightVisibility(GpuLight light, vec3 position, vec3 L, float d, vec3 geome
     {
         float visibility = farShadowVisibility(position, L, angularRadius, light.occluders, beyondShadowMaps(position));
         if (visibility > 0.0)
-            visibility *= cascadeShadow(set, position, geometricNormal, sinTheta);
+            visibility *= raySunShadowsOn() ? sunRayShadow(set, position, L, d, geometricNormal)
+                                            : cascadeShadow(set, position, geometricNormal, sinTheta);
         return visibility;
     }
     float visibility = farShadowVisibility(position, L, angularRadius, light.occluders, beyondShadowMapsHolding(set, position));
     if (visibility > 0.0)
-        visibility *= cascadeShadowHolding(set, position, geometricNormal, sinTheta);
+        visibility *= raySunShadowsOn() ? sunRayShadow(set, position, L, d, geometricNormal)
+                                        : cascadeShadowHolding(set, position, geometricNormal, sinTheta);
     return visibility;
 }
 
@@ -802,12 +849,33 @@ AmbientTerms environmentAmbient(ShadingInput s, SurfaceLobes lobes, vec3 V)
     return terms;
 }
 
-// The ambient light of a surface point in its two terms, with every direction open, from the frame's ambient source:
-// the map while it is on and the hemisphere while it is off (https://github.com/alexispurslane/tertius/wiki/environment-map, "The one source of the
-// ambient light"). ambientLight reads the ambient light only through this function. V points from the surface to the
-// eye.
+// A forward surface's own light as the ambient source (forward_light.glsl, issue #261): the diffuse term from the
+// harmonics' irradiance at the normal, the specular term from the cells around d. With the map, the cells hold the
+// stars' mean where their rays left the ray scene (missRadiance), so the reflection swaps in the stars that its lobe
+// resolves at the pixel's footprint, as the map's reflection adds them. Without the map, a miss holds no stars.
+AmbientTerms ownLightAmbient(ShadingInput s, SurfaceLobes lobes, vec3 V)
+{
+    vec3 c[9];
+    ownHarmonics(s.ownLight, c);
+    AmbientTerms terms;
+    terms.diffuse = lobes.diffuseColor * harmonicIrradiance(c, s.normal);
+    vec3 d = ambientSpecularDirection(s, V);
+    vec4 reflection = ownReflection(s.ownLight, c, d, lobes.alpha);
+    vec3 stars = environmentMapOn
+        ? reflectedStars(d, starWidth(s.reflectionFootprint, lobes.alpha)) - starMeanRadiance(d)
+        : vec3(0.0);
+    terms.specular = specularWeight(lobes) * max(reflection.rgb + reflection.a * stars, vec3(0.0));
+    return terms;
+}
+
+// The ambient light of a surface point in its two terms, with every direction open: a forward surface's own light while
+// the forward light pass runs, else the frame's ambient source, the map while it is on and the hemisphere while it is
+// off (https://github.com/alexispurslane/tertius/wiki/environment-map, "The one source of the ambient light").
+// ambientLight reads the ambient light only through this function. V points from the surface to the eye.
 AmbientTerms ambientTerms(ShadingInput s, SurfaceLobes lobes, vec3 V)
 {
+    if (s.ownLight != NoForwardLight && ownLightOn())
+        return ownLightAmbient(s, lobes, V);
     return environmentMapOn ? environmentAmbient(s, lobes, V) : hemisphereAmbient(s, lobes);
 }
 
@@ -1094,12 +1162,17 @@ vec3 directRadiance(ShadingInput s, vec3 emission, vec3 V, uint shadowMaps, uint
 // its source: its map's without the stars, or the mean of the sky and the ground color, whose shares average one half. A
 // light's visibility samples its maps with L as the normal, which needs no normal offset.
 // Only the main view draws puffs, and a puff's center can lie outside its frustum, so the puff takes only the lights that
-// the main view keeps.
-vec3 scatteredLight(vec3 albedo, vec3 position, uint map)
+// the main view keeps. Under the forward light pass, the mean light around the puff's own place stands for the ambient
+// light's source (forward_light.glsl, issue #261).
+vec3 scatteredLight(vec3 albedo, vec3 position, uint puff, uint map)
 {
-    vec3 meanAmbient = environmentMapOn
-        ? environmentMeanRadiance(map)
-        : 0.5 * (frame.ambientSky.rgb + frame.ambientGround.rgb);
+    vec3 meanAmbient;
+    if (ownLightOn())
+        meanAmbient = ownPuffLight(puff);
+    else
+        meanAmbient = environmentMapOn
+            ? environmentMeanRadiance(map)
+            : 0.5 * (frame.ambientSky.rgb + frame.ambientGround.rgb);
     vec3 irradiance = vec3(0.0);
     for (uint i = 0u; i < frame.counts.x; i++)
     {
@@ -1134,7 +1207,7 @@ vec3 scatteredLight(vec3 albedo, vec3 position, uint map)
 // screen derivatives, so the caller calls this before any discard.
 // The sky shares serve the hemisphere alone, and are 0 while the environment map is on. A forward surface is not in the
 // G-buffer that the screen tracer reads, so it takes the ambient light with every direction open.
-ShadingInput forwardShading(SurfaceSample s, vec3 position, vec4 hemisphere, uint map, vec3 V)
+ShadingInput forwardShading(SurfaceSample s, vec3 position, vec4 hemisphere, uint map, uint ownLight, vec3 V)
 {
     ShadingInput shading;
     shading.position = position;
@@ -1145,6 +1218,7 @@ ShadingInput forwardShading(SurfaceSample s, vec3 position, vec4 hemisphere, uin
     shading.roughness = s.roughness;
     shading.reflectance = s.reflectance;
     shading.map = map;
+    shading.ownLight = ownLight;
     shading.reflectionFootprint = reflectionFootprint(ambientSpecularDirection(shading, V));
     shading.skyFraction = environmentMapOn ? 0.0 : skyFraction(hemisphere, position, s.normal);
     shading.lobeSkyFraction = environmentMapOn ? 0.0 : lobeSkyFraction(hemisphere, position, s.normal, V, s.roughness);

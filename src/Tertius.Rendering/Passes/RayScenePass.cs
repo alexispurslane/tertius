@@ -147,11 +147,18 @@ internal sealed unsafe class RayScenePass : RenderPass
     private readonly DeferredReleases retired = new();
     private readonly Slot[] slots;
     private readonly List<int> pendingStatics = [];
+    private readonly bool shadows;
 
-    public RayScenePass(VulkanDevice device, DeviceAllocator allocator, int framesInFlight)
+    /// <param name="shadows">
+    /// True under <see cref="RendererOptions.RayShadows"/>: the pass writes the addresses of the frame's top level and
+    /// table into <see cref="GpuFrameConstants.RayScene"/>, where every shader that shadows a cascaded light with a ray reads
+    /// them (#325).
+    /// </param>
+    public RayScenePass(VulkanDevice device, DeviceAllocator allocator, int framesInFlight, bool shadows)
     {
         this.device = device;
         this.allocator = allocator;
+        this.shadows = shadows;
         api =
             device.AccelerationStructures
             ?? throw new NotSupportedException($"{device.DeviceName} has no hardware ray queries.");
@@ -162,7 +169,7 @@ internal sealed unsafe class RayScenePass : RenderPass
 
     public override string Name => "ray scene";
 
-    /// <summary>The device address of this frame's top level, after <see cref="Record"/>.</summary>
+    /// <summary>The device address of this frame's top level, after <see cref="Prepare"/>, which allocates it.</summary>
     public ulong TopLevel { get; private set; }
 
     /// <summary>The device address of this frame's table of <see cref="GpuRayInstance"/>, after <see cref="Prepare"/>.</summary>
@@ -173,6 +180,9 @@ internal sealed unsafe class RayScenePass : RenderPass
 
     /// <summary>The bottom levels of the static meshes that the pass has built.</summary>
     public int StaticLevels => statics.Count;
+
+    /// <summary>The bytes of build scratch that the pass holds over its frame slots. A test hook.</summary>
+    public ulong ScratchBytes => slots.Aggregate(0ul, (sum, slot) => sum + slot.ScratchBytes);
 
     /// <summary>
     /// The ray scene's record of the placed instance <paramref name="p"/>, whose mesh's level 0 lies at
@@ -234,6 +244,8 @@ internal sealed unsafe class RayScenePass : RenderPass
     public override void Prepare(FrameContext context)
     {
         Slot slot = slots[context.Frame.Index];
+        // The renderer has waited for the slot's fence, so the commands of its last frame are done.
+        slot.ReleaseRetired();
         PreparedScene scene = context.Scene;
         ReadOnlySpan<PreparedInstance> placed = scene.PlacedSpan;
         ReadOnlySpan<MeshInfo> meshes = scene.Meshes;
@@ -291,6 +303,15 @@ internal sealed unsafe class RayScenePass : RenderPass
         (GpuBuffer table, _) = slot.EnsureHostBuffers(device, allocator, Math.Max(InstanceCount, 1));
         CollectionsMarshal.AsSpan(slot.Rays).CopyTo(new Span<GpuRayInstance>(table.Mapped, slot.Rays.Count));
         Instances = table.Address;
+        // Here and not in Record, so that the frame constants, which every shading pass reads, hold the top level's address.
+        TopLevel = PrepareTopLevel(slot).Address;
+        if (shadows)
+            context.Scene.Constants.RayScene = new UInt4(
+                X: (uint)TopLevel,
+                Y: (uint)(TopLevel >> 32),
+                Z: (uint)Instances,
+                W: (uint)(Instances >> 32)
+            );
     }
 
     public override void Record(FrameContext context)
@@ -323,7 +344,10 @@ internal sealed unsafe class RayScenePass : RenderPass
             context: context,
             sourceStage: PipelineStageFlags2.AccelerationStructureBuildBitKhr,
             sourceAccess: AccessFlags2.AccelerationStructureWriteBitKhr,
-            targetStage: PipelineStageFlags2.ComputeShaderBit,
+            // The puffs' vertex stage, the faces', the forward passes' and the direct pass's fragments trace it too (#325).
+            targetStage: PipelineStageFlags2.ComputeShaderBit
+                | PipelineStageFlags2.VertexShaderBit
+                | PipelineStageFlags2.FragmentShaderBit,
             targetAccess: AccessFlags2.AccelerationStructureReadBitKhr | AccessFlags2.ShaderReadBit
         );
     }
@@ -389,25 +413,28 @@ internal sealed unsafe class RayScenePass : RenderPass
             targets[i] = TargetOf(slot: slot, build: i, mesh: mesh, info: info, size: sizes.AccelerationStructureSize);
         }
 
-        ulong scratch = slot.EnsureScratch(
-            device: device,
-            allocator: allocator,
-            size: scratchSizes.Aggregate(0ul, (total, size) => total + Align(size)),
-            alignment: ScratchAlignment
+        // The static levels are built once, so their scratch lives for this frame only
+        // (ARCHITECTURE.md, "Screen probes").
+        int statics = pendingStatics.Count;
+        Span<ulong> scratches = stackalloc ulong[builds];
+        PlaceScratch(
+            slot: slot,
+            oneFrame: true,
+            sizes: scratchSizes.AsSpan(0, statics),
+            addresses: scratches[..statics]
         );
+        PlaceScratch(slot: slot, oneFrame: false, sizes: scratchSizes.AsSpan(statics), addresses: scratches[statics..]);
         fixed (AccelerationStructureGeometryKHR* geometryPointer = geometries)
         fixed (AccelerationStructureBuildGeometryInfoKHR* infoPointer = infos)
         fixed (AccelerationStructureBuildRangeInfoKHR* rangePointer = ranges)
         {
             AccelerationStructureBuildRangeInfoKHR** rangePointers =
                 stackalloc AccelerationStructureBuildRangeInfoKHR*[builds];
-            ulong offset = 0;
             for (int i = 0; i < builds; i++)
             {
                 infoPointer[i].PGeometries = geometryPointer + i;
                 infoPointer[i].DstAccelerationStructure = targets[i].Handle;
-                infoPointer[i].ScratchData = new DeviceOrHostAddressKHR { DeviceAddress = scratch + offset };
-                offset += Align(scratchSizes[i]);
+                infoPointer[i].ScratchData = new DeviceOrHostAddressKHR { DeviceAddress = scratches[i] };
                 rangePointers[i] = rangePointer + i;
             }
 
@@ -420,6 +447,32 @@ internal sealed unsafe class RayScenePass : RenderPass
         }
 
         ResolveReferences(slot);
+    }
+
+    /// <summary>
+    /// Lays builds of scratch <paramref name="sizes"/> one after another in one scratch buffer of the slot and writes each
+    /// build's scratch address into <paramref name="addresses"/>. The buffer lives for this frame only when
+    /// <paramref name="oneFrame"/> is set, and the slot keeps it otherwise. Builds that need no scratch take no buffer.
+    /// </summary>
+    private void PlaceScratch(Slot slot, bool oneFrame, ReadOnlySpan<ulong> sizes, Span<ulong> addresses)
+    {
+        ulong total = 0;
+        foreach (ulong size in sizes)
+            total += Align(size);
+        if (total == 0)
+        {
+            addresses.Clear();
+            return;
+        }
+
+        ulong address = oneFrame
+            ? slot.OneFrameScratch(device: device, allocator: allocator, size: total, alignment: ScratchAlignment)
+            : slot.EnsureScratch(device: device, allocator: allocator, size: total, alignment: ScratchAlignment);
+        for (int i = 0; i < sizes.Length; i++)
+        {
+            addresses[i] = address;
+            address += Align(sizes[i]);
+        }
     }
 
     /// <summary>
@@ -449,38 +502,62 @@ internal sealed unsafe class RayScenePass : RenderPass
         }
     }
 
+    /// <summary>The geometry and the build info of a top level over the instances in <paramref name="topBuffer"/>.</summary>
+    private static (
+        AccelerationStructureGeometryKHR Geometry,
+        AccelerationStructureBuildGeometryInfoKHR Info
+    ) TopLevelBuild(GpuBuffer topBuffer) =>
+        (
+            new AccelerationStructureGeometryKHR
+            {
+                SType = StructureType.AccelerationStructureGeometryKhr,
+                GeometryType = GeometryTypeKHR.InstancesKhr,
+                Geometry = new AccelerationStructureGeometryDataKHR
+                {
+                    Instances = new AccelerationStructureGeometryInstancesDataKHR
+                    {
+                        SType = StructureType.AccelerationStructureGeometryInstancesDataKhr,
+                        ArrayOfPointers = false,
+                        Data = new DeviceOrHostAddressConstKHR { DeviceAddress = topBuffer.Address },
+                    },
+                },
+            },
+            new AccelerationStructureBuildGeometryInfoKHR
+            {
+                SType = StructureType.AccelerationStructureBuildGeometryInfoKhr,
+                Type = AccelerationStructureTypeKHR.TopLevelKhr,
+                Flags = BuildAccelerationStructureFlagsKHR.PreferFastTraceBitKhr,
+                Mode = BuildAccelerationStructureModeKHR.BuildKhr,
+                GeometryCount = 1,
+            }
+        );
+
+    /// <summary>
+    /// Grows the top level of <paramref name="slot"/> to hold this frame's instances and keeps the sizes of its build, so
+    /// that its address is known before any pass records.
+    /// </summary>
+    private Level PrepareTopLevel(Slot slot)
+    {
+        (_, GpuBuffer topBuffer) = slot.EnsureHostBuffers(device, allocator, Math.Max(slot.Tops.Count, 1));
+        (AccelerationStructureGeometryKHR geometry, AccelerationStructureBuildGeometryInfoKHR info) = TopLevelBuild(
+            topBuffer
+        );
+        slot.TopSizes = SizesOf(ref info, ref geometry, (uint)slot.Tops.Count);
+        return slot.TopLevel(this, slot.TopSizes.AccelerationStructureSize);
+    }
+
     private void BuildTopLevel(FrameContext context, Slot slot)
     {
         uint count = (uint)slot.Tops.Count;
         (_, GpuBuffer topBuffer) = slot.EnsureHostBuffers(device, allocator, Math.Max(slot.Tops.Count, 1));
-        var geometry = new AccelerationStructureGeometryKHR
-        {
-            SType = StructureType.AccelerationStructureGeometryKhr,
-            GeometryType = GeometryTypeKHR.InstancesKhr,
-            Geometry = new AccelerationStructureGeometryDataKHR
-            {
-                Instances = new AccelerationStructureGeometryInstancesDataKHR
-                {
-                    SType = StructureType.AccelerationStructureGeometryInstancesDataKhr,
-                    ArrayOfPointers = false,
-                    Data = new DeviceOrHostAddressConstKHR { DeviceAddress = topBuffer.Address },
-                },
-            },
-        };
-        var info = new AccelerationStructureBuildGeometryInfoKHR
-        {
-            SType = StructureType.AccelerationStructureBuildGeometryInfoKhr,
-            Type = AccelerationStructureTypeKHR.TopLevelKhr,
-            Flags = BuildAccelerationStructureFlagsKHR.PreferFastTraceBitKhr,
-            Mode = BuildAccelerationStructureModeKHR.BuildKhr,
-            GeometryCount = 1,
-        };
-        AccelerationStructureBuildSizesInfoKHR sizes = SizesOf(ref info, ref geometry, count);
-        Level top = slot.TopLevel(this, sizes.AccelerationStructureSize);
+        (AccelerationStructureGeometryKHR geometry, AccelerationStructureBuildGeometryInfoKHR info) = TopLevelBuild(
+            topBuffer
+        );
+        Level top = slot.TopLevel(this, slot.TopSizes.AccelerationStructureSize);
         ulong scratch = slot.EnsureScratch(
             device: device,
             allocator: allocator,
-            size: Align(sizes.BuildScratchSize),
+            size: Align(slot.TopSizes.BuildScratchSize),
             alignment: ScratchAlignment
         );
         info.PGeometries = &geometry;
@@ -494,7 +571,6 @@ internal sealed unsafe class RayScenePass : RenderPass
             pInfos: &info,
             ppBuildRangeInfos: &rangePointer
         );
-        TopLevel = top.Address;
     }
 
     private static AccelerationStructureGeometryKHR TrianglesOf(in MeshInfo mesh, ulong indices, ulong vertices) =>
@@ -642,8 +718,25 @@ internal sealed unsafe class RayScenePass : RenderPass
         public GpuBuffer? RayTable { get; private set; }
         public GpuBuffer? TopBuffer { get; private set; }
         private GpuBuffer? scratch;
+
+        /// <summary>The buffers that the slot's last frame used for the last time, which it frees after its fence.</summary>
+        private readonly List<GpuBuffer> retired = [];
         private Level? top;
+
+        /// <summary>The sizes of this frame's top level build, which <see cref="PrepareTopLevel"/> found.</summary>
+        public AccelerationStructureBuildSizesInfoKHR TopSizes { get; set; }
         private int capacity;
+
+        /// <summary>The bytes of build scratch that the slot holds.</summary>
+        public ulong ScratchBytes => retired.Aggregate(scratch?.Size ?? 0, (sum, buffer) => sum + buffer.Size);
+
+        /// <summary>Frees the buffers that the slot's last frame used for the last time. Call it after the slot's fence.</summary>
+        public void ReleaseRetired()
+        {
+            foreach (GpuBuffer buffer in retired)
+                buffer.Dispose();
+            retired.Clear();
+        }
 
         /// <summary>The ray table and the top level's instances, grown to hold at least <paramref name="count"/> instances.</summary>
         public (GpuBuffer Table, GpuBuffer Tops) EnsureHostBuffers(
@@ -677,12 +770,16 @@ internal sealed unsafe class RayScenePass : RenderPass
             return (RayTable, TopBuffer);
         }
 
-        /// <summary>The address of a scratch region of at least <paramref name="size"/> bytes, aligned to <paramref name="alignment"/>.</summary>
+        /// <summary>
+        /// The address of a scratch region of at least <paramref name="size"/> bytes, aligned to <paramref name="alignment"/>,
+        /// that the slot keeps for later frames. A larger one retires the old one.
+        /// </summary>
         public ulong EnsureScratch(VulkanDevice device, DeviceAllocator allocator, ulong size, ulong alignment)
         {
             if (scratch is null || scratch.Size < size + alignment)
             {
-                scratch?.Dispose();
+                if (scratch is not null)
+                    retired.Add(scratch);
                 scratch = GpuBuffer.Create(
                     device: device,
                     allocator: allocator,
@@ -694,6 +791,24 @@ internal sealed unsafe class RayScenePass : RenderPass
             }
 
             return (scratch.Address + alignment - 1) / alignment * alignment;
+        }
+
+        /// <summary>
+        /// The address of a retired scratch region of <paramref name="size"/> bytes, aligned to
+        /// <paramref name="alignment"/>, for this frame's builds only.
+        /// </summary>
+        public ulong OneFrameScratch(VulkanDevice device, DeviceAllocator allocator, ulong size, ulong alignment)
+        {
+            var buffer = GpuBuffer.Create(
+                device: device,
+                allocator: allocator,
+                size: size + alignment,
+                usage: BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit,
+                memoryUsage: MemoryUsage.GpuOnly,
+                name: "ray scene static scratch"
+            );
+            retired.Add(buffer);
+            return (buffer.Address + alignment - 1) / alignment * alignment;
         }
 
         public Level DeformedLevel(RayScenePass pass, int index, ulong size)
@@ -741,6 +856,7 @@ internal sealed unsafe class RayScenePass : RenderPass
             RayTable?.Dispose();
             TopBuffer?.Dispose();
             scratch?.Dispose();
+            ReleaseRetired();
         }
     }
 }

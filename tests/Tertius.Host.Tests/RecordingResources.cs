@@ -26,7 +26,7 @@ internal sealed class RecordingResources : IRenderResources
     public TextureId CreateTexture(TextureData texture)
     {
         var id = new TextureId(next++);
-        Textures[id] = (texture.Srgb, texture.Rgba[0]);
+        Textures[id] = (texture.Srgb, texture.Texels[0]);
         return id;
     }
 
