@@ -805,13 +805,14 @@ public sealed class ContactOcclusionRenderTests
     }
 
     /// <summary>
-    /// A clamp that takes its neighbors' shares only inside the pass's groups of 8 × 8 pixels gives a pixel on a group's
-    /// edge 6 shares and one in a corner 4, where a pixel inside gets 9. A narrower range pulls a still history to one
-    /// draw's noise more often, which shows as a lattice of flicker with a step of 8 pixels. So the mean change of a still
-    /// shadow's share from one draw to the next must be as small in the groups' edge columns and rows (x or y modulo 8 of 0
-    /// or 7) as in the columns and rows beside them (1 or 6), which see nearly the same shadow. The scene is drawn at twice
-    /// the test size: at the test size, the shadow held too few pixels, and shifts of the box by 1 to 3 cm moved the ratio
-    /// of the two means from 1.02 to 1.10 without a clamp in groups (issue #84). At twice the size it lay from 0.95 to 1.01.
+    /// A clamp that takes its neighbors' shares only inside the pass's groups of 8 × 8 pixels gives a pixel on a
+    /// group's edge 6 shares and one in a corner 4, where a pixel inside gets 9. A narrower range pulls a still history
+    /// to one draw's noise more often, which shows as a lattice of flicker with a step of 8 pixels. So the mean change
+    /// of a still shadow's share from one draw to the next must be as small in the groups' edge columns and rows (x or
+    /// y modulo 8 of 0 or 7) as in the columns and rows beside them (1 or 6), which see nearly the same shadow. The
+    /// scene is drawn at twice the test size: at the test size, the shadow held too few pixels, and shifts of the box
+    /// by 1 to 3 cm moved the ratio of the two means from 1.02 to 1.10 without a clamp in groups (issue #84). At twice
+    /// the size it lay from 0.95 to 1.01.
     /// </summary>
     [Fact]
     public void AStillContactShadowChangesAsLittleOnTheEdgesOfThePassesGroupsAsBesideThem()
