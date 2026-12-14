@@ -455,8 +455,11 @@ static V shadingNormal(const Hit& h, V n)
     double fu = u - floor(u), fv = v - floor(v);
     int px = min(w - 1, (int)(fu * w)), py = min(hh - 1, (int)(fv * hh));
     const uint8_t* p = &texels[offset + 4 * (py * w + px)];
-    for (int c = 0; c < 3; c++)
+    // R and G hold x and y of the unit tangent-space normal, and z is rebuilt, as material.glsl does (ARCHITECTURE.md,
+    // "Material textures"). B is never read: a BC5 map that the dump decoded holds 0 there.
+    for (int c = 0; c < 2; c++)
         tn[c] = p[c] / 255. * 2 - 1;
+    tn[2] = sqrt(max(1 - tn[0] * tn[0] - tn[1] * tn[1], 0.));
     double du1 = t.uv[2] - t.uv[0], dv1 = t.uv[3] - t.uv[1], du2 = t.uv[4] - t.uv[0], dv2 = t.uv[5] - t.uv[1];
     double det = du1 * dv2 - du2 * dv1;
     V tangent = (t.e1 * dv2 - t.e2 * dv1) * (det != 0 ? 1 / det : 0.);

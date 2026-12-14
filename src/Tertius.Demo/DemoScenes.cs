@@ -1120,7 +1120,7 @@ public static partial class DemoScenes
                 : ((byte)35, (byte)85, (byte)170, (byte)255);
         }
 
-        return new(Width: width, Height: height, Rgba: rgba);
+        return new(Width: width, Height: height, Texels: rgba);
     }
 
     /// <summary>

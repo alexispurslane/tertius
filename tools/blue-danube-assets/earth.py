@@ -65,12 +65,19 @@ def polar_border(image, normal):
     return extended
 
 
-def cook(source_record, cache, dest, staging, fetch, force):
+# The role of each map in the material, which names its block format in the texture cook (textures.py).
+ROLES = {"color": "baseColor", "normal": "normal", "roughness": "metallicRoughness"}
+
+
+def cook(source_record, cache, dest, staging, fetch, textures, force):
+    """Writes the zip of the maps: each as a PNG, the source, and as a DDS of its block format, which the demo uploads."""
     source = json.loads(source_record.read_text())
     fetch.check_approval(source)
     for name, entry in source["files"].items():
         fetch.ensure_file(entry, cache / name, staging, fetch.http_download)
-    digest = hashlib.sha256(source_record.read_bytes() + Path(__file__).read_bytes()).hexdigest().encode()
+    digest = hashlib.sha256(source_record.read_bytes() + Path(__file__).read_bytes()
+                            + Path(textures.__file__).read_bytes() + textures.encoder_identity().encode())
+    digest = digest.hexdigest().encode()
     if not force and dest.exists():
         try:
             with zipfile.ZipFile(dest) as archive:
@@ -106,6 +113,9 @@ def cook(source_record, cache, dest, staging, fetch, force):
             archive.comment = digest
             archive.writestr(zipfile.ZipInfo("sources.json"), source_record.read_bytes())
             for name, image in images.items():
+                bordered = polar_border(image, normal=name == "normal")
                 with archive.open(zipfile.ZipInfo(name + ".png"), "w") as png:
-                    polar_border(image, normal=name == "normal").save(png, format="PNG")
+                    bordered.save(png, format="PNG")
+                rgba = np.asarray(bordered.convert("RGBA"))
+                archive.writestr(zipfile.ZipInfo(name + ".dds"), textures.cook_image(rgba, ROLES[name]))
         os.replace(temporary, dest)

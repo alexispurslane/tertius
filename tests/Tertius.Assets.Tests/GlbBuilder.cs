@@ -91,6 +91,44 @@ internal sealed class GlbBuilder
         return Add("textures", new JsonObject { ["source"] = image });
     }
 
+    /// <summary>
+    /// A texture with its source <paramref name="png"/> and the DDS image <paramref name="dds"/> that the texture cook adds
+    /// through MSFT_texture_dds.
+    /// </summary>
+    public int CookedTexture(byte[] png, byte[] dds)
+    {
+        int texture = Texture(png);
+        int image = Add("images", new JsonObject { ["bufferView"] = View(dds), ["mimeType"] = "image/vnd-ms.dds" });
+        Json["textures"]![texture]!["extensions"] = new JsonObject
+        {
+            ["MSFT_texture_dds"] = new JsonObject { ["source"] = image },
+        };
+        return texture;
+    }
+
+    /// <summary>
+    /// A DDS file with the DX10 header, as the texture cook writes one: a 2D texture of <paramref name="levels"/> levels in
+    /// the DXGI format <paramref name="dxgiFormat"/>, whose blocks hold <paramref name="texels"/>.
+    /// </summary>
+    public static byte[] Dds(int dxgiFormat, int width, int height, int levels, byte[] texels)
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        writer.Write("DDS "u8);
+        foreach (uint value in (uint[])[124, 0xA1007, (uint)height, (uint)width, 0, 0, (uint)levels])
+            writer.Write(value);
+        writer.Write(new byte[44]);
+        foreach (uint value in (uint[])[32, 4])
+            writer.Write(value);
+        writer.Write("DX10"u8);
+        writer.Write(new byte[20]);
+        foreach (uint value in (uint[])[0x401008, 0, 0, 0, 0, (uint)dxgiFormat, 3, 0, 1, 0])
+            writer.Write(value);
+        writer.Write(texels);
+        writer.Flush();
+        return stream.ToArray();
+    }
+
     /// <summary>Adds a node that is no scene root, such as a child, and returns its index.</summary>
     public int Node(JsonObject node, int? mesh = null)
     {

@@ -1572,6 +1572,11 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         return light;
     }
 
+    /// <summary>The bytes of build scratch that the ray scene holds over its frame slots (issue #8). A test hook.</summary>
+    /// <exception cref="InvalidOperationException">The ray scene is off.</exception>
+    internal ulong RaySceneScratchBytes =>
+        (rayScene ?? throw new InvalidOperationException("The ray scene is off.")).ScratchBytes;
+
     /// <summary>
     /// The count of the hash grid cache's active cells that the last frame's sweep listed (issue #227). A test hook: it
     /// waits for the device to be idle and submits its own copy.
@@ -2692,7 +2697,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             cascadedLights: options.CascadedLights,
             shadowMapSize: ShadowMap.Size,
             depthRangeScale: ShadowMap.DepthRangeScale,
-            raysLeaveTheScreen: TracesTheRayScene(options)
+            raysLeaveTheScreen: TracesTheRayScene(options),
+            screenProbes: options.ScreenProbes
         );
 
     /// <summary>
@@ -2806,7 +2812,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             AddScreenProbePasses(
                 shaders: shaders,
                 contact: contact,
-                scene: rays ?? throw new UnreachableException("The probes make the ray scene.")
+                scene: rays ?? throw new UnreachableException("The probes make the ray scene."),
+                framesInFlight: options.FramesInFlight
             );
         // Before the composite, which reads the tracer's signals.
         ScreenTraceImages? trace = AddScreenTracePasses(shaders: shaders, setting: options.ScreenTrace);
@@ -2851,10 +2858,15 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         );
 
     /// <summary>
-    /// The screen probe gather (issue #223) in <see cref="FrameGraph.Stage.ScreenTrace"/>, after the ray scene, the
-    /// shadow maps and the G-buffer, which it reads.
+    /// The screen probe gather (issue #223) and the forward objects' own light (issue #261) in
+    /// <see cref="FrameGraph.Stage.ScreenTrace"/>, after the ray scene, the shadow maps and the G-buffer, which they read.
     /// </summary>
-    private void AddScreenProbePasses(ShaderLibrary shaders, ContactOcclusionPass? contact, RayScenePass scene)
+    private void AddScreenProbePasses(
+        ShaderLibrary shaders,
+        ContactOcclusionPass? contact,
+        RayScenePass scene,
+        int framesInFlight
+    )
     {
         screenProbes = new ScreenProbePass(
             device: device,
@@ -2868,6 +2880,19 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             contact: contact
         );
         Graph.Add(FrameGraph.Stage.ScreenTrace, screenProbes);
+        Graph.Add(
+            FrameGraph.Stage.ScreenTrace,
+            new ForwardLightPass(
+                device: device,
+                allocator: Allocator,
+                shaders: shaders,
+                layouts: layouts,
+                constants: ShadingConstants,
+                probes: screenProbes,
+                releases: releases,
+                framesInFlight: framesInFlight
+            )
+        );
     }
 
     /// <summary>

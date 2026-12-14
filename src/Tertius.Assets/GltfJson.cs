@@ -123,6 +123,7 @@ internal sealed record GltfPbr(
 
 internal sealed record GltfTextureRef(int Index);
 
-internal sealed record GltfTexture(int? Source);
+/// <summary>A texture: its source image, and in Extensions the DDS image of MSFT_texture_dds that the texture cook adds.</summary>
+internal sealed record GltfTexture(int? Source, Dictionary<string, JsonElement>? Extensions);
 
 internal sealed record GltfImage(int? BufferView, string? MimeType);

@@ -5,14 +5,15 @@
 #include "gbuffer_inputs.glsl"
 #include "material.glsl"
 #include "lighting.glsl"
+#include "main_view_point.glsl"
 
-layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec4 inTangent;
 layout(location = 3) in vec2 inTexCoord;
 layout(location = 4) flat in uvec3 inInstanceWords;  // x: the material. y: the instance's map. z: GpuInstance.holdsLight
                                                      // (mesh_vertex.glsl)
 layout(location = 5) flat in vec4 inHemisphere;
+layout(location = 8) flat in uint inForwardLight;  // the slot of the instance's own light (mesh_vertex.glsl)
 
 // Dual-source blending (BlendMode.Transmittance): the target becomes outColor + target · outTransmittance.
 layout(location = 0, index = 0) out vec4 outColor;
@@ -20,15 +21,17 @@ layout(location = 0, index = 1) out vec4 outTransmittance;
 
 void main()
 {
-    vec3 V = towardEye(inPosition);
+    // The fragment's point from the rasterizer's depth, as the G-buffer's (main_view_point.glsl).
+    vec3 position = mainViewPoint();
+    vec3 V = towardEye(position);
     // Before the discard below, so implicit derivatives stay defined for the whole quad.
     SurfaceSample s = sampleMaterial(inInstanceWords.x, inTexCoord, inNormal, inTangent, V);
-    ShadingInput shading = forwardShading(s, inPosition, inHemisphere, inInstanceWords.y, V);
+    ShadingInput shading = forwardShading(s, position, inHemisphere, inInstanceWords.y, inForwardLight, V);
 
     // The hardware depth buffer only holds the nearest depth range, so occlusion by opaque surfaces uses the
     // G-buffer distance, which covers all ranges.
     float opaqueDistance = texelFetch(gbufferDistance, ivec2(gl_FragCoord.xy), 0).r;
-    float distanceToEye = length(inPosition - draw.eye.xyz);
+    float distanceToEye = length(position);
     if (opaqueDistance > 0.0 && distanceToEye > opaqueDistance)
         discard;
 
@@ -43,6 +46,6 @@ void main()
     // arbitrary transmittance blends finite; it is independent of exposure and display compression.
     vec3 radiance = min(lobesRadiance(shading, lobes, s.emissive, V, ShadowMapsMainView),
         SceneRadianceLimit * (1.0 - transmittance));
-    outColor = vec4(throughAir(radiance, 1.0 - transmittance, inPosition, frame.atmosphere.haze.rgb), 0.0);
+    outColor = vec4(throughAir(radiance, 1.0 - transmittance, position, frame.atmosphere.haze.rgb), 0.0);
     outTransmittance = vec4(transmittance, 0.0);
 }
