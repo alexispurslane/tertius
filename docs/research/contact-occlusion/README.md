@@ -34,14 +34,14 @@ The first runs found one fault in the tests. The two films of the contact tests 
 | S01 | `contact_occlusion.comp:42` | radius 0.25 to 0.5 m | survived | killed | ABoxFartherThanTheRadiusDoesNotDarkenAFloorPoint |
 | S02 | `contact_occlusion.comp:45` | falloff over the whole radius | killed | killed | AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight |
 | S03 | `contact_occlusion.comp:50` | 1 step per side | killed | killed | AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight |
-| S04 | `contact_occlusion.comp:53` | no plane tolerance | survived | survived | Judgment: no test floor needs the tolerance, axis-aligned or tilted by 2°. Issue #81 proves or removes it. |
+| S04 | `contact_occlusion.comp:53` | no plane tolerance | survived | killed | AFacetedSphereWithSmoothNormalsBlocksLittleOfItsOwnLight, since #81 (see "The plane tolerance (#81)") |
 | S05 | `contact_occlusion.comp:55` | history of 64 draws | survived | killed | AContactShadowFadesWithinTwentyFourDrawsAfterItsBlockerMovesAway |
 | S06 | `contact_occlusion.comp:55` | no history | survived | killed | AStillContactShadowChangesLittleFromOneDrawToTheNext, TheFootOfABoxDarkensAlikeWhenTheViewRollsEitherWay |
 | S07 | `contact_occlusion.comp:90` | no fallback to the center ray | survived | survived | Judgment: the fallback guards a division by a near-zero dot product, a texel plane along the ray. Without it the slab's depth lands far off the sphere and the step reads no blocker, nearly what the fallback gives; no test scene has such a texel. |
 | S08 | `contact_occlusion.comp:95` | slabs without a back | survived | survived | Judgment: the falloff gives a slab whose front lies outside the radius almost no weight, because the line from the point enters it at the radius, so the back changes the share only through the tolerance's sink. |
 | S09 | `contact_occlusion.comp:103` | slab front ignored | killed | killed | AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight, AnOpenFlatWallHasAnOpenShareOfOne |
-| S10 | `contact_occlusion.comp:111` | tolerance not a plane | survived | survived | Judgment: as S04, issue #81. |
-| S11 | `contact_occlusion.comp:113` | blockers do not sink | survived | survived | Judgment: as S04, issue #81. |
+| S10 | `contact_occlusion.comp:111` | tolerance not a plane | survived | survived | Judgment: see T02 in "The plane tolerance (#81)". |
+| S11 | `contact_occlusion.comp:113` | blockers do not sink | survived | killed | AFacetedSphereWithSmoothNormalsBlocksLittleOfItsOwnLight, since #81 (see "The plane tolerance (#81)") |
 | S12 | `contact_occlusion.comp:117` | no falloff at the edge | survived | survived | Judgment: the falloff only smooths a blocker that crosses the radius over time. A still image at the tests' points changes by less than 1 %, and a film of a blocker crossing the edge would test the absence of a pop, which no image metric here measures reliably. |
 | S13 | `contact_occlusion.comp:126` | view vector of the camera, not the point | survived | survived | Judgment: the camera's forward vector stands in for the vector to the point; at the tests' points, within about 30° of the view's center, the two give shares within the tests' 1 % to 3 %. |
 | S14 | `contact_occlusion.comp:130` | half the screen radius | killed | killed | AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight |
@@ -84,6 +84,6 @@ Issue #81 asked for a scene that needs the plane tolerance, or for its removal. 
 | T02 (S10) | a blocker up to the tolerance is no plane, but still sinks | 2,254 and 3,231 (14 % and 20 %) | survived |
 | T03 (S11) | blockers do not sink | 5,805 and 7,842 (36 % and 49 %) | killed |
 
-T02 is a judgment call. A blocker that sinks below the plane mostly gives a direction below the point's tangent, which sets no horizon. Off the slice's plane, such a direction can still lie above the tangent's cosine to the view vector, so T02 darkens about 1.5 times as many pixels. A bound tight enough to fail it would sit within 4 points of the unmutated 16 % at 6 m.
+T02 is a judgment call. A blocker that sinks below the plane mostly gives a direction below the point's tangent, which sets no horizon. Off the slice's plane, such a direction can still lie above the tangent's cosine to the view vector, so T02 darkens 1.5 times as many pixels at 1.5 m and 1.3 times as many at 6 m. A bound tight enough to fail it would sit within 4 points of the unmutated 16 % at 6 m.
 
 A finer sphere has fewer dark pixels with the tolerance: 77 of 16,676 at 24 segments and 36 of 16,896 at 48 segments, at 1.5 m. Most of those lie at the outline.
