@@ -1529,6 +1529,9 @@ public sealed unsafe class VulkanRenderer : IRenderer
         return CreateSignal(shaders: shaders, parameters: parameters, name: name, parts: parts);
     }
 
+    /// <summary>The number of parts that the signals' shared scratch holds images for. A test hook.</summary>
+    internal int SignalScratchParts => signalScratch.Parts;
+
     /// <summary>A signal as <see cref="CreateSignal(SignalParameters, string, int)"/> makes it, from <paramref name="shaders"/>.</summary>
     private TemporalSignal CreateSignal(ShaderLibrary shaders, SignalParameters parameters, string name, int parts) =>
         Own(
