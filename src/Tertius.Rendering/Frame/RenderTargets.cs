@@ -152,6 +152,7 @@ internal sealed class RenderTargets : IDisposable
             GlowSources[i] = layouts.AllocateGlowSourceSet();
         bool glowHistory = glowLevels > 0 && Upscale is not null;
         GlowHistory = glowHistory ? new GpuImage[2] : [];
+        GlowHistorySource = glowHistory ? new GpuImage[2] : [];
         GlowHistorySets = glowHistory ? [layouts.AllocateGlowHistorySet(), layouts.AllocateGlowHistorySet()] : [];
         if (pixelSlabs)
             SlabSet = layouts.AllocatePixelSlabSet();
@@ -239,8 +240,15 @@ internal sealed class RenderTargets : IDisposable
     public GpuImage[] GlowHistory { get; }
 
     /// <summary>
+    /// Where the light of each texel of <see cref="GlowHistory"/> comes from, by the same parity: the offset to its
+    /// brightest source texel and that texel's distance from the eye. Empty with <see cref="GlowHistory"/>.
+    /// </summary>
+    public GpuImage[] GlowHistorySource { get; }
+
+    /// <summary>
     /// The sets that the prefilter of a draw of parity p reads, by p: the last draw's history, image 1 - p of
-    /// <see cref="GlowHistory"/>, and the motion target.
+    /// <see cref="GlowHistory"/>, the motion target, image 1 - p of <see cref="GlowHistorySource"/> and the G-buffer
+    /// distance.
     /// </summary>
     public DescriptorSet[] GlowHistorySets { get; }
 
@@ -416,12 +424,20 @@ internal sealed class RenderTargets : IDisposable
 
         layouts.WriteImage(set: PostSet, binding: 1, arrayElement: 0, image: Glow[0]);
         for (int parity = 0; parity < GlowHistory.Length; parity++)
+        {
             GlowHistory[parity] = ColorTarget(
                 extent: Glow[0].Extent,
                 format: GlowFormat,
                 name: $"bloom source history {parity}",
                 readable: true
             );
+            GlowHistorySource[parity] = ColorTarget(
+                extent: Glow[0].Extent,
+                format: GlowFormat,
+                name: $"bloom source history places {parity}",
+                readable: true
+            );
+        }
         for (int parity = 0; parity < GlowHistorySets.Length; parity++)
         {
             layouts.WriteImage(
@@ -431,6 +447,13 @@ internal sealed class RenderTargets : IDisposable
                 image: GlowHistory[1 - parity]
             );
             layouts.WriteImage(set: GlowHistorySets[parity], binding: 1, arrayElement: 0, image: Motion);
+            layouts.WriteImage(
+                set: GlowHistorySets[parity],
+                binding: 2,
+                arrayElement: 0,
+                image: GlowHistorySource[1 - parity]
+            );
+            layouts.WriteImage(set: GlowHistorySets[parity], binding: 3, arrayElement: 0, image: Distance);
         }
     }
 
@@ -561,6 +584,8 @@ internal sealed class RenderTargets : IDisposable
             level?.Dispose();
         foreach (GpuImage? history in GlowHistory)
             history?.Dispose();
+        foreach (GpuImage? places in GlowHistorySource)
+            places?.Dispose();
         GBuffer = [];
     }
 

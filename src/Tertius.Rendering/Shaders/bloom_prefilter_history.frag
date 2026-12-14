@@ -8,12 +8,17 @@
 // coordinates into this draw's jittered source and interpolates four thresholded texels. One draw sees a source under a
 // render pixel only in some phases of the jitter cycle, so the level blends this draw into the source history, the last
 // draw's level 0 before the up chain, moved by the motion of the brightest source texel. A history texel's alpha holds
-// how many draws in a row saw almost none of its light and the speed of the light that it holds.
+// how many draws in a row saw almost none of its light and the speed of the light that it holds. Its source image holds
+// where that light's source is: rg the motion of the brightest source texel among the taps, b its distance from the eye
+// and a the offset from the texel to it.
 
 layout(set = 2, binding = 0) uniform texture2D lastHistory;
 layout(set = 2, binding = 1) uniform texture2D motionImage;
+layout(set = 2, binding = 2) uniform texture2D lastSource;
+layout(set = 2, binding = 3) uniform texture2D distanceImage; // the G-buffer distance to the eye, 0 for sky
 
 layout(location = 1) out vec4 outHistory;
+layout(location = 2) out vec4 outSource;
 
 // The speed codes per output pixel of motion per draw, and the largest code: speeds from 0 to 15.75 px.
 const float SpeedSteps = 4.0;
@@ -29,13 +34,17 @@ const float DarkShare = 1.0 / 16.0;
 // quarter of the larger speed: the light at a place that a moving source left keeps that source's speed.
 const float SpeedSlack = 1.0;
 
-// How near the edge of the image, in output pixels, a texel's history can hold light of a source that has left the
-// screen. No draw sees such a source again, so a texel this near the edge drops its history at its first dark draw
-// instead of after bloom.darkLimit draws. The taps reach 3.5 px, and each bilinear read of the moved history spreads
-// its light further. A reach of 8 px left a glow of 3.7 levels of 255 after a lamp left the screen at 1 px a draw
-// (SubpixelSourceUnderJitterTests); 12 px leaves 0.2. A source under a render pixel this near the edge pulses as it
-// would without the history.
-const float EdgeReach = 12.0;
+// A surface hides the history's source when its distance is below this share of the source's. The cage bars of a
+// lamp stand a few percent nearer than its bulb, and a sample that falls between them must not count as a hiding one.
+const float HiddenShare = 0.9;
+
+// The source offset in half output pixels per axis, packed as x + OffsetCodes * y from -8 to 7.5 px; NoSource where
+// no tap held light or the source lies farther. Half floats hold every integer to 2,048. At render scales from 0.5 the
+// taps reach a source at most 6 output pixels from the texel's center, with the push past an edge, so only the
+// history's own spread puts light farther from its source, and that light has no source to keep it.
+const float OffsetSteps = 2.0;
+const float OffsetCodes = 32.0;
+const float NoSource = -1.0;
 
 // The brightest thresholded texel of the taps, and where it is: the motion of the light that this texel gathers.
 float brightest = 0.0;
@@ -80,6 +89,26 @@ float brightnessOf(vec3 light)
     return max(light.r, max(light.g, light.b));
 }
 
+// The output place of a source texel's center.
+vec2 outputPlaceOf(ivec2 texel)
+{
+    return (vec2(texel) + 0.5 + vec2(bloom.jitterX, bloom.jitterY)) / vec2(bloom.scaleX, bloom.scaleY);
+}
+
+float packedOffset(vec2 offset)
+{
+    vec2 code = round(offset * OffsetSteps) + OffsetCodes / 2.0;
+    if (any(lessThan(code, vec2(0.0))) || any(greaterThan(code, vec2(OffsetCodes - 1.0))))
+        return NoSource;
+    return code.x + OffsetCodes * code.y;
+}
+
+vec2 unpackedOffset(float code)
+{
+    float y = floor(code / OffsetCodes);
+    return (vec2(code - OffsetCodes * y, y) - OffsetCodes / 2.0) / OffsetSteps;
+}
+
 void main()
 {
     vec2 center = 2.0 * gl_FragCoord.xy;
@@ -103,24 +132,52 @@ void main()
     ivec2 levelSize = textureSize(lastHistory, 0);
     vec2 lastPlace = gl_FragCoord.xy / vec2(levelSize) + motion;
 
+    // This draw's source: the brightest texel's place and distance, or none.
+    // A texel on the active rectangle's border can hold light of a source that the edge cuts, so its source lies one
+    // render pixel past the edge: a dark draw after that source has left finds it out of view.
+    vec2 outward = vec2(equal(brightestTexel, lastTexel)) - vec2(equal(brightestTexel, ivec2(0)));
+    vec4 source = brightestTexel.x >= 0
+        ? vec4(motion, texelFetch(distanceImage, brightestTexel, 0).r,
+            packedOffset(outputPlaceOf(brightestTexel) + outward / vec2(bloom.scaleX, bloom.scaleY) - center))
+        : vec4(motion, 0.0, NoSource);
+
     vec3 result = light;
     float dark = 0.0;
     if (bloom.keepHistory != 0u && all(greaterThanEqual(lastPlace, vec2(0.0)))
         && all(lessThanEqual(lastPlace, vec2(1.0))))
     {
         vec3 last = textureLod(sampler2D(lastHistory, linearClamp), lastPlace, 0.0).rgb;
-        float code = texelFetch(lastHistory, min(ivec2(lastPlace * vec2(levelSize)), levelSize - 1), 0).a;
+        ivec2 historyTexel = min(ivec2(lastPlace * vec2(levelSize)), levelSize - 1);
+        float code = texelFetch(lastHistory, historyTexel, 0).a;
         float lastSpeedCode = floor(code / DarkCodes);
         float lastDark = code - DarkCodes * lastSpeedCode;
         float lastSpeed = lastSpeedCode / SpeedSteps;
         bool sameMotion = abs(speed - lastSpeed) <= SpeedSlack + 0.25 * max(speed, lastSpeed);
         dark = brightnessOf(light) >= DarkShare * brightnessOf(last) ? 0.0 : lastDark + 1.0;
-        bool nearEdge = any(lessThan(center, vec2(EdgeReach))) || any(greaterThan(center, outputSize - EdgeReach));
-        if (sameMotion && dark <= (nearEdge ? 0.0 : bloom.darkLimit))
+        bool keep = sameMotion && dark <= bloom.darkLimit;
+        if (keep && dark > 0.0)
+        {
+            // No sample of this draw saw the light. The jitter misses a source under a render pixel for a few draws in
+            // a row, so the history stays while its source is in view and nothing nearer hides it. The source moved by
+            // its own motion, which the source image keeps, from the last texel's center.
+            vec4 lastSourceAt = texelFetch(lastSource, historyTexel, 0);
+            vec2 sourcePlace = (vec2(historyTexel) + 0.5) * outputSize / vec2(levelSize)
+                + unpackedOffset(lastSourceAt.a) - lastSourceAt.rg * outputSize;
+            ivec2 sourceTexel = ivec2(floor(sourcePlace * vec2(bloom.scaleX, bloom.scaleY)
+                - vec2(bloom.jitterX, bloom.jitterY)));
+            bool inView = all(greaterThanEqual(sourceTexel, ivec2(0))) && all(lessThanEqual(sourceTexel, lastTexel));
+            float distanceThere = inView ? texelFetch(distanceImage, sourceTexel, 0).r : 0.0;
+            bool hidden = distanceThere > 0.0 && distanceThere < HiddenShare * lastSourceAt.b;
+            keep = lastSourceAt.a != NoSource && inView && !hidden;
+            if (keep)
+                source = vec4(lastSourceAt.rg, lastSourceAt.b, packedOffset(sourcePlace - center));
+        }
+        if (keep)
             result = mix(last, light, bloom.historyWeight);
         else
             dark = 0.0;
     }
     outColor = vec4(result, 1.0);
     outHistory = vec4(result, dark + DarkCodes * round(speed * SpeedSteps));
+    outSource = source;
 }

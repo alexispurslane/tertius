@@ -311,7 +311,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         GBufferSet = CreateGBufferSetLayout(ShadowSampler);
         PostSet = CreatePostSetLayout(LinearClampSampler);
         GlowSourceSet = CreateImagesLayout(images: 1, sampler: LinearClampSampler, name: "glow source set");
-        GlowHistorySet = CreateImagesLayout(images: 2, sampler: LinearClampSampler, name: "glow history set");
+        GlowHistorySet = CreateImagesLayout(images: 4, sampler: LinearClampSampler, name: "glow history set");
         AtlasSampler = CreateTrilinearClampSampler("impostor atlas sampler");
         AtlasSet = CreateImagesLayout(images: 2, sampler: AtlasSampler, name: "impostor atlas set");
         FaceSurfaceSet = CreateFaceSurfaceSetLayout();
@@ -396,8 +396,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public DescriptorSetLayout GlowSourceSet { get; }
 
     /// <summary>
-    /// The bloom source history of the last draw and the motion target, which the prefilter under temporal upscaling
-    /// reads, with the linear clamp sampler.
+    /// The bloom source history of the last draw, the motion target, the history's source places and the G-buffer
+    /// distance, which the prefilter under temporal upscaling reads, with the linear clamp sampler.
     /// </summary>
     public DescriptorSetLayout GlowHistorySet { get; }
 
@@ -1061,7 +1061,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             // history set.
             new(DescriptorType.Sampler, 3 * frames + 3 + EnvironmentPrefilterSets + glowSourceSets + GlowHistorySets),
             // 21 for the G-buffer, post and atlas sets, six per frame set for the three tables, the blue-noise mask, the
-            // specular map and the irradiance cube, one per glow source set, two per glow history set, two for the meter
+            // specular map and the irradiance cube, one per glow source set, four per glow history set, two for the meter
             // set, one for the pixel slab set, two for each prefilter set (the radiance map and the eye-independent light
             // cube), one for the shadow bounds set, two for each surface test set, two for each signal set, one for the
             // face surface set and four for the key fill tiles set.
@@ -1072,7 +1072,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                     + 4
                     + 6 * frames
                     + glowSourceSets
-                    + 2 * GlowHistorySets
+                    + 4 * GlowHistorySets
                     + 2
                     + 1
                     + 2 * EnvironmentPrefilterSets

@@ -92,6 +92,14 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
         TinyEmitterResidualFlicker = 2.10,
         ThinStripResidualFlicker = 3.68;
 
+    /// <summary>
+    /// How far the light of the halo below a source near the top edge may lie from that of the same source at the
+    /// image's center, as a share of the latter, and how much more its mean step between draws may be, as a share of
+    /// its light.
+    /// </summary>
+    private const double EdgeEnergyShare = 0.05,
+        EdgePulseSlack = 0.01;
+
     /// <summary>The kinds of small bright source.</summary>
     public enum Shape
     {
@@ -263,16 +271,23 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData(6f, 90f, 31)]
-    [InlineData(1f, 240f, 33)]
-    public void ALampThatLeavesTheScreenUnderAMovingCameraLeavesNoGlowAlongTheEdge(float step, float start, int gone)
+    [InlineData(6f, 90f, 31, 2 / 3f)]
+    [InlineData(1f, 240f, 33, 2 / 3f)]
+    [InlineData(1f, 240f, 33, 0.5f)]
+    public void ALampThatLeavesTheScreenUnderAMovingCameraLeavesNoGlowAlongTheEdge(
+        float step,
+        float start,
+        int gone,
+        float renderScale
+    )
     {
         // The scene rises step output pixels a draw, as under a camera that tilts down, and the lamp starts start px
         // above the image's center. Draw gone is the first that holds none of the lamp: 6 px a draw from 90 px gives
         // draw 31, and 1 px a draw from 240 px gives draw 33 (main shows the lamp's last row in draw 32, 45 levels
         // over the dark take, and 0.1 levels in draw 33). The same take with the lamp dark gives the edge as it is
         // without the lamp. Before the bloom history dropped dark light near the edge at once, the slow row kept a
-        // glow of 185 levels that took 10 draws to fall under the bound (issue #6).
+        // glow of 185 levels that took 10 draws to fall under the bound (issue #6). At render scale 0.5 the jitter
+        // cycle has 32 phases, and a rule tuned to 2/3 would not hold there.
         const int draws = 48,
             band = 16;
         List<Capture> lit = Rising(lit: true),
@@ -295,7 +310,7 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
 
         List<Capture> Rising(bool lit)
         {
-            VulkanRenderer renderer = Headless(temporal: true);
+            VulkanRenderer renderer = Headless(temporal: true, renderScale: renderScale);
             try
             {
                 var stage = new Stage(renderer);
@@ -313,6 +328,142 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
                                     risePixels: start + step * draw
                                 ),
                                 name: "rising-lamp"
+                            )
+                        ),
+                ];
+            }
+            finally
+            {
+                Gpu.DisposeAndAssertClean(renderer);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(Shape.CagedBulb, 4)]
+    [InlineData(Shape.CagedBulb, 7)]
+    [InlineData(Shape.CagedBulb, 10)]
+    [InlineData(Shape.TinyEmitter, 4)]
+    [InlineData(Shape.TinyEmitter, 7)]
+    [InlineData(Shape.TinyEmitter, 10)]
+    public void ASmallSourceNearTheTopEdgeGlowsAndStaysAsStillAsAtTheCenter(Shape shape, int rowFromTop)
+    {
+        // The same source at rest near the image's center and rowFromTop px below the top edge, under FSR at 2/3.
+        // The two rows differ by a whole number of 6 output pixels, 4 render pixels and 3 texels of level 0, so the
+        // jitter's samples and the level's texels fall on both sources alike. The measure is the bloom's source
+        // history, level 0 before the up chain, around the source. The up chain's levels clamp at the edge, which adds
+        // light near it whatever the history holds.
+        int centerRow = rowFromTop + 6 * ((Height / 2 - rowFromTop) / 6);
+        (double centerEnergy, double centerPulse) = HistoryAtRest(shape: shape, rowFromTop: centerRow);
+        (double edgeEnergy, double edgePulse) = HistoryAtRest(shape: shape, rowFromTop: rowFromTop);
+        output.WriteLine(
+            $"{shape} {rowFromTop} px from the top edge: history energy {edgeEnergy:G4} against "
+                + $"{centerEnergy:G4} at the center ({edgeEnergy / centerEnergy:P1}); mean step between draws "
+                + $"{edgePulse:P2} against {centerPulse:P2}"
+        );
+        (edgeEnergy / centerEnergy)
+            .Should()
+            .BeInRange(1 - EdgeEnergyShare, 1 + EdgeEnergyShare, "a source near the edge glows as one at the center");
+        edgePulse
+            .Should()
+            .BeLessThan(centerPulse + EdgePulseSlack, "a source near the edge pulses no more than one at the center");
+    }
+
+    /// <summary>
+    /// The light of the source history around a source at rest <paramref name="rowFromTop"/> px below the top edge
+    /// (<see cref="EnergyAround"/>): its mean over two jitter cycles after two, and the mean step between draws as a
+    /// share of that mean.
+    /// </summary>
+    private static (double Energy, double Pulse) HistoryAtRest(Shape shape, int rowFromTop)
+    {
+        VulkanRenderer renderer = Headless(temporal: true);
+        try
+        {
+            var stage = new Stage(renderer);
+            var energies = new List<double>();
+            for (int draw = 0; draw < WarmUpDraws + MeasuredDraws; draw++)
+            {
+                Gpu.RenderAndCapture(
+                    renderer: renderer,
+                    snapshot: stage.Scene(shape: shape, draw: draw, risePixels: Height / 2 - rowFromTop),
+                    name: "subpixel-near-edge"
+                );
+                if (draw >= WarmUpDraws)
+                    energies.Add(EnergyAround(renderer.ReadGlowHistory(), centerX: Width / 2, centerY: rowFromTop));
+            }
+
+            double mean = energies.Average();
+            return (mean, energies.Zip(energies.Skip(1), (a, b) => Math.Abs(b - a)).Average() / mean);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void ALampThatANearerPillarHidesAsTheCameraMovesLeavesNoHaloOverThePillar()
+    {
+        // The camera moves left, so the scene moves right by its parallax: the caged bulb, 3 m away, 2 px a draw, the
+        // backdrop twice as far 1 px, and a dark pillar 80 px wide and half as far 4 px. The pillar's right edge
+        // reaches the bulb's place in draw hidden and moves over it by 2 px a draw, so from the next draw on it covers
+        // the whole bulb, which ends 1.6 px right of that place. In that draw FSR's own history still shows the bulb
+        // over the pillar's edge, 18 levels over the dark take on main too, so the halo counts from draw hidden + 2.
+        // The same take with the bulb dark gives the scene without its light.
+        const int draws = 56,
+            hidden = 40,
+            measured = 12,
+            speed = 2;
+        List<Capture> lit = Passing(lit: true),
+            dark = Passing(lit: false);
+        double[] differences =
+        [
+            .. Enumerable
+                .Range(hidden - 4, measured + 6)
+                .Select(draw =>
+                    LargestRingDifference(
+                        frame: lit[draw],
+                        reference: dark[draw],
+                        centerX: Width / 2 + (int)Bulb(draw),
+                        centerY: Height / 2
+                    )
+                ),
+        ];
+        output.WriteLine(
+            $"Largest difference around the bulb by draw from draw {hidden - 4} on; the pillar covers it from draw "
+                + $"{hidden + 1}: "
+                + string.Join(" ", differences.Select(d => d.ToString("F1")))
+        );
+        differences
+            .Skip(6)
+            .Max()
+            .Should()
+            .BeLessThan(VisibleStep, "a lamp that a pillar hides leaves no halo over the pillar");
+
+        float Bulb(int draw) => speed * (draw - 48);
+
+        List<Capture> Passing(bool lit)
+        {
+            VulkanRenderer renderer = Headless(temporal: true);
+            try
+            {
+                var stage = new Stage(renderer);
+                return
+                [
+                    .. Enumerable
+                        .Range(0, draws)
+                        .Select(draw =>
+                            Gpu.RenderAndCapture(
+                                renderer: renderer,
+                                snapshot: stage.Scene(
+                                    shape: Shape.CagedBulb,
+                                    draw: draw,
+                                    offsetPixels: Bulb(draw),
+                                    lit: lit,
+                                    backdropPixels: Bulb(draw) / 2,
+                                    pillarEdgePixels: Bulb(draw) + speed * (draw - hidden)
+                                ),
+                                name: "hidden-bulb"
                             )
                         ),
                 ];
@@ -407,10 +558,16 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
     /// The largest root-mean-square step between consecutive <paramref name="frames"/> of the mean of a 5 × 5 box
     /// around a pixel of the halo's ring (<see cref="BoxLuma"/>), in levels of 255.
     /// </summary>
-    private static double LargestHaloStep(List<Capture> frames)
+    private static double LargestHaloStep(List<Capture> frames) => LargestStep(frames, Ring());
+
+    /// <summary>
+    /// The largest root-mean-square step between consecutive <paramref name="frames"/> of the mean of a 5 × 5 box
+    /// around one of <paramref name="pixels"/> (<see cref="BoxLuma"/>), in levels of 255.
+    /// </summary>
+    private static double LargestStep(List<Capture> frames, IEnumerable<(int X, int Y)> pixels)
     {
         double largest = 0;
-        foreach ((int x, int y) in Ring())
+        foreach ((int x, int y) in pixels)
         {
             double sum = 0;
             for (int i = 1; i < frames.Count; i++)
@@ -430,7 +587,15 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
     /// (<see cref="BoxLuma"/>), in levels of 255.
     /// </summary>
     private static double LargestRingDifference(Capture frame, Capture reference) =>
-        Ring().Max(pixel => 255.0 * Math.Abs(BoxLuma(frame, pixel.X, pixel.Y) - BoxLuma(reference, pixel.X, pixel.Y)));
+        LargestRingDifference(frame: frame, reference: reference, centerX: Width / 2, centerY: Height / 2);
+
+    /// <summary>
+    /// <see cref="LargestRingDifference(Capture, Capture)"/> around (<paramref name="centerX"/>,
+    /// <paramref name="centerY"/>).
+    /// </summary>
+    private static double LargestRingDifference(Capture frame, Capture reference, int centerX, int centerY) =>
+        Ring(centerX, centerY)
+            .Max(pixel => 255.0 * Math.Abs(BoxLuma(frame, pixel.X, pixel.Y) - BoxLuma(reference, pixel.X, pixel.Y)));
 
     /// <summary>
     /// The largest difference between two pictures of the mean of a 5 × 5 box (<see cref="BoxLuma"/>) around a pixel
@@ -461,23 +626,47 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
     /// <summary>
     /// The output pixels from <see cref="RingInner"/> to <see cref="RingOuter"/> px from the image's center.
     /// </summary>
-    private static IEnumerable<(int X, int Y)> Ring()
+    private static IEnumerable<(int X, int Y)> Ring() => Ring(Width / 2, Height / 2);
+
+    /// <summary>
+    /// The output pixels from <see cref="RingInner"/> to <see cref="RingOuter"/> px from (<paramref name="centerX"/>,
+    /// <paramref name="centerY"/>) whose 5 × 5 box lies on screen.
+    /// </summary>
+    private static IEnumerable<(int X, int Y)> Ring(int centerX, int centerY)
     {
-        for (int y = Height / 2 - RingOuter; y <= Height / 2 + RingOuter; y++)
-        for (int x = Width / 2 - RingOuter; x <= Width / 2 + RingOuter; x++)
+        for (int y = Math.Max(2, centerY - RingOuter); y <= Math.Min(Height - 3, centerY + RingOuter); y++)
+        for (int x = Math.Max(2, centerX - RingOuter); x <= Math.Min(Width - 3, centerX + RingOuter); x++)
         {
-            int dx = x - Width / 2,
-                dy = y - Height / 2;
+            int dx = x - centerX,
+                dy = y - centerY;
             if (dx * dx + dy * dy is >= RingInner * RingInner and <= RingOuter * RingOuter)
                 yield return (x, y);
         }
     }
 
     /// <summary>
-    /// A renderer under a fixed exposure of 0 stops with the default bloom, under FSR at 2/3 or native, at the noise
-    /// seed <paramref name="seed"/> (<see cref="NoisePhases"/>).
+    /// The light of the texels of level 0 within <see cref="RingOuter"/> output pixels of (<paramref name="centerX"/>,
+    /// <paramref name="centerY"/>) on screen: the summed Rec. 709 luminance, times the 4 output pixels of each texel.
     /// </summary>
-    private static VulkanRenderer Headless(bool temporal, int seed = 0) =>
+    private static double EnergyAround(float[] level0, int centerX, int centerY)
+    {
+        int width = (Width + 1) / 2;
+        double sum = 0;
+        for (int y = Math.Max(0, (centerY - RingOuter) / 2); y <= (centerY + RingOuter) / 2; y++)
+        for (int x = (centerX - RingOuter) / 2; x <= (centerX + RingOuter) / 2; x++)
+        {
+            int i = 4 * (y * width + x);
+            sum += 4 * (0.2126 * level0[i] + 0.7152 * level0[i + 1] + 0.0722 * level0[i + 2]);
+        }
+
+        return sum;
+    }
+
+    /// <summary>
+    /// A renderer under a fixed exposure of 0 stops with the default bloom, under FSR at <paramref name="renderScale"/>
+    /// or native, at the noise seed <paramref name="seed"/> (<see cref="NoisePhases"/>).
+    /// </summary>
+    private static VulkanRenderer Headless(bool temporal, int seed = 0, float renderScale = 2 / 3f) =>
         Gpu.CreateHeadless(
             new()
             {
@@ -488,7 +677,7 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
                 Impostors = false,
                 Bloom = new Bloom(Threshold: 1, Knee: 0.5f, Strength: 0.25f, Levels: 6),
                 Exposure = new FixedExposure(0),
-                Upscaling = temporal ? new Fsr3Upscaling(new FixedRenderScale(2 / 3f), 0) : new NoUpscaling(),
+                Upscaling = temporal ? new Fsr3Upscaling(new FixedRenderScale(renderScale), 0) : new NoUpscaling(),
             }
         );
 
@@ -536,14 +725,19 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
         /// The scene of <paramref name="shape"/> for draw <paramref name="draw"/>, at 60 draws a second: a dark
         /// backdrop and the source a little off the image's center, moved right by <paramref name="offsetPixels"/>
         /// output pixels. <paramref name="risePixels"/> moves the backdrop and the source up by as many output pixels,
-        /// as a camera that tilts down would. An unlit source is as black as the cage.
+        /// as a camera that tilts down would. <paramref name="backdropPixels"/> moves the backdrop right by as many
+        /// output pixels. With <paramref name="pillarEdgePixels"/>, a dark pillar 80 output pixels wide stands at half
+        /// the source's distance, with its right edge that many output pixels right of the image's center. An unlit
+        /// source is as black as the cage.
         /// </summary>
         public RenderSnapshot Scene(
             Shape shape,
             int draw,
             float offsetPixels = 0,
             bool lit = true,
-            float risePixels = 0
+            float risePixels = 0,
+            float backdropPixels = 0,
+            float? pillarEdgePixels = null
         )
         {
             MaterialId source = lit ? bulb : bar;
@@ -557,7 +751,7 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
             Add(
                 snapshot: snapshot,
                 material: backdrop,
-                place: new(0, 2 * risePixels * outputPixel, -2 * Depth),
+                place: new(2 * backdropPixels * outputPixel, 2 * risePixels * outputPixel, -2 * Depth),
                 size: new(40),
                 entity: 1
             );
@@ -571,7 +765,13 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
             {
                 case Shape.CagedBulb:
                     Add(snapshot: snapshot, material: source, place: center, size: new(1.5f * renderPixel), entity: 2);
-                    Vector3 cage = center + new Vector3(0, 0, 0.05f);
+                    // The cage stands 5 cm nearer on the line from the eye through the bulb, so that it covers the bulb
+                    // alike wherever the bulb stands in the image.
+                    Vector3 cage = new(
+                        center.X * (Depth - 0.05f) / Depth,
+                        center.Y * (Depth - 0.05f) / Depth,
+                        center.Z + 0.05f
+                    );
                     Vector2 upright = new(0.3f * renderPixel, 4 * renderPixel);
                     Add(
                         snapshot: snapshot,
@@ -613,6 +813,15 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
                 default:
                     throw new ArgumentOutOfRangeException(nameof(shape));
             }
+
+            if (pillarEdgePixels is float edge)
+                Add(
+                    snapshot: snapshot,
+                    material: bar,
+                    place: new((edge - 40) * outputPixel / 2, 0, -Depth / 2),
+                    size: new(80 * outputPixel / 2, Height * outputPixel),
+                    entity: 6
+                );
 
             return snapshot;
         }

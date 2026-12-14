@@ -1932,6 +1932,17 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         return ReadLevel(image: targets.Glow[level], layer: 0, mip: 0).Values;
     }
 
+    /// <summary>
+    /// The bloom source history that the last frame wrote, level 0 before the up chain, RGBA per pixel, row by row from
+    /// the top. It exists only with bloom under temporal upscaling. A test hook like <see cref="ReadGlowLevel"/>.
+    /// </summary>
+    internal float[] ReadGlowHistory()
+    {
+        if (targets.GlowHistory.Length == 0)
+            throw new InvalidOperationException("Only bloom under temporal upscaling keeps a source history.");
+        return ReadLevel(image: targets.GlowHistory[(int)((history.DrawnFrames - 1) & 1)], layer: 0, mip: 0).Values;
+    }
+
     /// <summary>How <see cref="ReadLevel"/> finds each channel of an image in memory.</summary>
     private enum StoredChannel
     {

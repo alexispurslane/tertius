@@ -30,7 +30,7 @@ internal sealed unsafe class BloomPass : RenderPass
             VertexShader = "fullscreen.vert",
             FragmentShader = "bloom_prefilter_history.frag",
             Layout = layouts.BloomHistoryLayout,
-            ColorFormats = [RenderTargets.GlowFormat, RenderTargets.GlowFormat],
+            ColorFormats = [RenderTargets.GlowFormat, RenderTargets.GlowFormat, RenderTargets.GlowFormat],
             Blend = BlendMode.None,
             CullMode = CullModeFlags.None,
         }.Get(device, shaders);
@@ -87,9 +87,16 @@ internal sealed unsafe class BloomPass : RenderPass
             Draw(
                 context: context,
                 pipeline: historyPrefilter,
-                sources: [targets.Hdr, targets.GlowHistory[1 - parity], targets.Motion],
+                sources:
+                [
+                    targets.Hdr,
+                    targets.GlowHistory[1 - parity],
+                    targets.Motion,
+                    targets.GlowHistorySource[1 - parity],
+                    targets.Distance,
+                ],
                 sets: [targets.GlowSources[0], targets.GlowHistorySets[parity]],
-                outputs: [levels[0], targets.GlowHistory[parity]],
+                outputs: [levels[0], targets.GlowHistory[parity], targets.GlowHistorySource[parity]],
                 add: false
             );
         }
