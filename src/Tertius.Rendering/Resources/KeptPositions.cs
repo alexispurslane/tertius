@@ -11,8 +11,8 @@ namespace Tertius.Rendering;
 /// </summary>
 /// <remarks>
 /// A vertex takes 12 bytes here and 48 in the region's window of the vertex buffer, so a buffer that holds the region
-/// stays within the device's maxStorageBufferRange whenever the window does. <see cref="GeometryStore.ReserveDeformed"/>,
-/// the owner of the region, grows these buffers with it.
+/// stays within the device's maxStorageBufferRange whenever the window does. <see cref="GeometryStore.ReserveDeformed"/>
+/// grows these buffers to the region in every drawn frame, before the deform pass.
 /// <para>
 /// A growth replaces both buffers, and the frame that grows them copies the old ones into the new ones. The copy runs only
 /// when that frame is submitted, so the old buffers stay the source of the copy until <see cref="Drew"/>: each frame

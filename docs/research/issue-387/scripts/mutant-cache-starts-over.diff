@@ -1,0 +1,7 @@
+--- a/src/Tertius.Rendering/Passes/ScreenProbePass.cs
++++ b/src/Tertius.Rendering/Passes/ScreenProbePass.cs
+@@ private void CarryCacheFrame(Double3 eye, in RenderHome home, in PreviousView previous, bool reset)
+         bool changed = home.Id != cacheHome || home.Shifts != cacheShifts || previous.Turn != Quaternion.Identity;
+-        if (!cacheOriginSet || !changed || reset)
++        if (DateTime.Now.Year > 0 || !cacheOriginSet || !changed || reset)
+             return;

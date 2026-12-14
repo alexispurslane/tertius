@@ -316,6 +316,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     public override void Prepare(FrameContext context)
     {
+        // A frame that skips the pass runs none of its frames.
+        FramesRun = 0;
         ulong address = histories[context.History.Parity].Address;
         context.Scene.Constants.ScreenProbes = new UInt4(
             X: (uint)address,
@@ -393,6 +395,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         (uint probesX, uint probesY) = ProbesOf(extent);
         Begin(context);
 
+        uint firstFrame = frameIndex;
         frameIndex++;
         ScreenProbePush push = PushOf(
             parity: parity,
@@ -406,6 +409,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         push.Filtered = radiance[0].Address;
         if (CacheBounces && cacheCold)
             WarmCache(context: context, push: ref push, probesX: probesX, probesY: probesY);
+        FramesRun = (int)(frameIndex - firstFrame);
         Dispatch(context: context, pipeline: trace, push: ref push, x: probesX, y: probesY);
         context.TimeStep("rays");
 
@@ -543,6 +547,11 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     /// <summary>The render size of the last frame, whose pixels <see cref="WrittenHistory"/> holds.</summary>
     internal Extent2D WrittenSize { get; private set; }
+
+    /// <summary>
+    /// The probes' frames that the last <see cref="Record"/> ran: its own, and the warm-up's before it.
+    /// </summary>
+    internal int FramesRun { get; private set; }
 
     /// <summary>
     /// The cells that the last frame's rays filled, 64 float4 per probe (light, hit distance), while
