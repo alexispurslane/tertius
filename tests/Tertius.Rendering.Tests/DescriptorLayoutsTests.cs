@@ -163,6 +163,41 @@ public sealed class DescriptorLayoutsTests
     }
 
     /// <summary>
+    /// The shared pool gives each layout of its plan as many sets as the plan says, and refuses one more on every driver,
+    /// because the spec lets a driver give or refuse a set past a pool's size of a type (issue #117).
+    /// </summary>
+    [Fact]
+    public void TheSharedPoolRefusesAFrameSetPastOnePerFrameInFlight()
+    {
+        using var device = VulkanDevice.Create(validation: true, surfaceExtensions: [], createSurface: null);
+        using var layouts = new DescriptorLayouts(device: device, framesInFlight: 2, glowLevels: 0);
+        layouts.AllocateFrameSet();
+        layouts.AllocateFrameSet();
+
+        layouts
+            .Invoking(l => l.AllocateFrameSet())
+            .Should()
+            .Throw<VulkanException>("the plan holds one frame set per frame in flight")
+            .Which.Result.Should()
+            .Be(Result.ErrorOutOfPoolMemory);
+    }
+
+#if TERTIUS_CONTRACTS
+    /// <summary>
+    /// A set of a layout that the shared pool's plan forgot fails a check, so it cannot take descriptors that the plan
+    /// counted for other sets (issue #117). The texture set comes from the texture pool.
+    /// </summary>
+    [Fact]
+    public void ASetOfALayoutOutsideTheSharedPoolsPlanFailsACheck()
+    {
+        using var device = VulkanDevice.Create(validation: true, surfaceExtensions: [], createSurface: null);
+        using var layouts = new DescriptorLayouts(device: device, framesInFlight: 2, glowLevels: 0);
+
+        layouts.Invoking(l => l.AllocateShared(l.TextureSet)).Should().Throw<ContractException>();
+    }
+#endif
+
+    /// <summary>
     /// Each frame in flight adds a frame set and a deform set to the shared pool, so the pool's size of each descriptor
     /// type grows by what those two layouts take. A driver that counts each type, such as RADV, refuses a set past the
     /// pool's size of a type, while MoltenVK gives it (ARCHITECTURE.md, "Descriptor pools").
