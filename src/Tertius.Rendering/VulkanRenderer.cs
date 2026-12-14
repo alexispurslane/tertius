@@ -754,7 +754,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         FrameResources frame = frames[FrameNumber % frames.Length];
         Fence fence = frame.Fence;
         FinishSlot(frame);
-        // Before the acquire, so that the submissions of uploads alone come before the frame's image is held.
+        // Before the acquire, so that the submissions of uploads alone come before the frame acquires its image. A retry
+        // already holds its image from its first try (SwapchainTarget), and these submissions wait on no semaphore.
         (UploadQueue.Pending uploadBatch, int uploadSubmissions) = TakeUploadsFor(snapshot: snapshot, frame: frame);
 
         GpuImage? image = output.Acquire(frame);

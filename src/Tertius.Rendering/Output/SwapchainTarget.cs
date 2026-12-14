@@ -7,7 +7,8 @@ namespace Tertius.Rendering;
 /// <summary>
 /// A swapchain on the window surface. It is recreated when the size changes or the surface reports it out of
 /// date or suboptimal. Each image has its own render-finished semaphore, so a semaphore is only reused after its
-/// image comes back from the presentation engine.
+/// image comes back from the presentation engine. A frame that throws after its acquire leaves its image held for its
+/// retry, and no recreation comes while an image is held (#392).
 /// </summary>
 internal sealed unsafe class SwapchainTarget : IOutputTarget
 {
@@ -23,6 +24,15 @@ internal sealed unsafe class SwapchainTarget : IOutputTarget
     private Extent2D requested;
     private uint imageIndex;
     private bool stale;
+
+    /// <summary>
+    /// The image that a frame acquired and that no submission has waited for yet, and the frame slot whose
+    /// image-available semaphore its acquire signals; null when no frame holds one. The acquire is the one step of a
+    /// frame that the present engine acts on before the frame's submission, and only a present gives the image back. So a
+    /// frame that throws after its acquire leaves the image here, and its retry, which draws in the same slot, takes it
+    /// in place of a second acquire on a semaphore that is still signaled (#392).
+    /// </summary>
+    private HeldImage? held;
 
     /// <summary>A swapchain of <paramref name="extent"/>, or of the surface's own extent, that draws only an output that
     /// <paramref name="upscaling"/> supports.</summary>
@@ -49,10 +59,43 @@ internal sealed unsafe class SwapchainTarget : IOutputTarget
     /// <summary>The number of times the swapchain was created, including the first. A test hook.</summary>
     public int Generation { get; private set; }
 
+    /// <summary>The current swapchain, or a null handle while there is none. A test hook.</summary>
+    internal SwapchainKHR Handle => swapchain;
+
     /// <summary>The swapchain images can be captured, so <see cref="VulkanRenderer.CaptureNextFrame"/> works.</summary>
     public bool CanCapture { get; private set; }
 
+    /// <summary>
+    /// The frame's image: the image that the last try of the same frame acquired and did not submit, or else a newly
+    /// acquired one. A held image keeps its swapchain, so no recreation comes before its frame's submission.
+    /// </summary>
     public GpuImage? Acquire(FrameResources frame)
+    {
+        HeldImage image;
+        if (held is { } kept)
+            image = kept;
+        else if (AcquireNext(frame) is { } next)
+            held = image = next;
+        else
+            return null;
+
+        // A thrown frame keeps its frame number, so its retry draws in the slot whose semaphore the acquire signals.
+        Contract.Requires(image.Slot == frame.Index);
+        imageIndex = image.Index;
+        GpuImage acquired = images[image.Index];
+        // The previous contents do not matter. The barrier out of this state waits for the acquire semaphore,
+        // which the submit waits on at the color attachment output stage. A retry starts from it again, because the
+        // first try's barriers never ran.
+        acquired.State = new(ImageLayout.Undefined, PipelineStageFlags2.ColorAttachmentOutputBit, AccessFlags2.None);
+        return acquired;
+    }
+
+    /// <summary>
+    /// Acquires the next image with <paramref name="frame"/>'s image-available semaphore, after a recreation that a
+    /// change of size or a stale swapchain asks for. Null when there is no image to draw: no swapchain, or one out of
+    /// date.
+    /// </summary>
+    private HeldImage? AcquireNext(FrameResources frame)
     {
         if (stale)
             Recreate();
@@ -78,12 +121,7 @@ internal sealed unsafe class SwapchainTarget : IOutputTarget
             stale = true;
         else
             result.Check("vkAcquireNextImageKHR");
-        imageIndex = index;
-        GpuImage image = images[index];
-        // The previous contents do not matter. The barrier out of this state waits for the acquire semaphore,
-        // which the submit waits on at the color attachment output stage.
-        image.State = new(ImageLayout.Undefined, PipelineStageFlags2.ColorAttachmentOutputBit, AccessFlags2.None);
-        return image;
+        return new HeldImage(Index: index, Slot: frame.Index);
     }
 
     public void FinishRecording(BarrierBatch barriers, CommandBuffer commandBuffer)
@@ -102,6 +140,8 @@ internal sealed unsafe class SwapchainTarget : IOutputTarget
             waitStages: PipelineStageFlags2.ColorAttachmentOutputBit,
             signal: finished
         );
+        // The submission waits for the acquire's semaphore, and the present below gives the image back.
+        held = null;
         SwapchainKHR target = swapchain;
         uint index = imageIndex;
         var present = new PresentInfoKHR
@@ -120,10 +160,18 @@ internal sealed unsafe class SwapchainTarget : IOutputTarget
             result.Check("vkQueuePresentKHR");
     }
 
+    /// <summary>
+    /// Asks for a swapchain of <paramref name="extent"/>. While a thrown frame holds an image, the recreation waits for
+    /// the next acquire after the frame's retry: the retry draws and presents the held image at the old size, so that
+    /// the image goes back to the swapchain before the swapchain goes.
+    /// </summary>
     public void Resize(Extent2D extent)
     {
         requested = extent;
-        Recreate();
+        if (held != null)
+            stale = true;
+        else
+            Recreate();
     }
 
     private void Recreate()
@@ -373,4 +421,7 @@ internal sealed unsafe class SwapchainTarget : IOutputTarget
             device.Vk.DestroySemaphore(device.Device, semaphore, null);
         renderFinished.Clear();
     }
+
+    /// <summary>A swapchain image that a frame acquired, by its index, and the frame slot whose semaphore the acquire signals.</summary>
+    private readonly record struct HeldImage(uint Index, int Slot);
 }
