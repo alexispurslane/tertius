@@ -122,15 +122,13 @@ public sealed class ProbeDiffuseMovedHistoryRenderTests(ITestOutputHelper output
             MeshData? cylinderData = deformed ? Primitives.BendingCylinder(radius: 0.2f, length: 1.7f) : null;
             MeshId bodyMesh = deformed ? renderer.CreateMesh(cylinderData!) : box;
             Rig? rig = cylinderData?.Rigging?.Rig;
-            RigPose? rest = rig?.Rest;
-
             int bodyIndex = scene.Instances.Count;
-            Vector3 startPos = new(-1.2f, -1.5f + (deformed ? 0f : 0.85f), BodyZ);
+            float bodyY = -1.5f + (deformed ? 0f : 0.85f);
             scene.Instances.Add(
                 Gpu.Instance(
                     mesh: bodyMesh,
                     material: dark,
-                    position: startPos,
+                    position: new(-1.2f, bodyY, BodyZ),
                     scale: deformed ? Vector3.One : new(0.4f, 1.7f, 0.3f),
                     radius: 1.2f,
                     entity: 20,
@@ -138,59 +136,9 @@ public sealed class ProbeDiffuseMovedHistoryRenderTests(ITestOutputHelper output
                 )
             );
 
-            void PlaceBody(int frame)
-            {
-                // Deformed walks gently (0.02 m/frame, matching a walking pilot) with limb bend;
-                // rigid moves fast (0.08 m/frame) so LongCap * change >> FollowFull.
-                float amplitude = deformed ? 0.20f : 0.80f;
-                float xNow = -1.2f + (amplitude * MathF.Sin(frame * MathF.Tau / 60f));
-                float xPrev = -1.2f + (amplitude * MathF.Sin((frame - 1) * MathF.Tau / 60f));
-                RenderInstance body = scene.Instances[bodyIndex];
-                body.Position = new(xNow, startPos.Y, BodyZ);
-                body.PositionInHome = body.Position;
-                body.PreviousPosition = new(xPrev, startPos.Y, BodyZ);
-                scene.Instances[bodyIndex] = body;
-                scene.RigPoses.Clear();
-                scene.JointPoses.Clear();
-                scene.MorphWeights.Clear();
-                if (deformed && rig is not null && rest is not null)
-                {
-                    int tip = rig.JointNamed("Tip")!.Value;
-                    float bendNow = 0.25f * MathF.Sin(frame * MathF.Tau / 60f);
-                    float bendPrev = 0.25f * MathF.Sin((frame - 1) * MathF.Tau / 60f);
-                    RigPose nowPose = rest with
-                    {
-                        Joints = rest.Joints.SetItem(
-                            tip,
-                            rest.Joints[tip] with
-                            {
-                                Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, bendNow),
-                            }
-                        ),
-                    };
-                    RigPose prevPose = rest with
-                    {
-                        Joints = rest.Joints.SetItem(
-                            tip,
-                            rest.Joints[tip] with
-                            {
-                                Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, bendPrev),
-                            }
-                        ),
-                    };
-                    scene.AddRigPose(
-                        instance: bodyIndex,
-                        joints: nowPose.Joints.AsSpan(),
-                        previousJoints: prevPose.Joints.AsSpan(),
-                        weights: nowPose.Weights.AsSpan(),
-                        previousWeights: prevPose.Weights.AsSpan()
-                    );
-                }
-            }
-
             for (int frame = 0; frame < SettlingFrames; frame++)
             {
-                PlaceBody(frame);
+                PlaceDarkBody(scene: scene, bodyIndex: bodyIndex, bodyY: bodyY, rig: rig, frame: frame);
                 Step(renderer, scene);
             }
 
@@ -198,20 +146,68 @@ public sealed class ProbeDiffuseMovedHistoryRenderTests(ITestOutputHelper output
             double framesSum = 0;
             for (int frame = 0; frame < BoilFrames; frame++)
             {
-                PlaceBody(SettlingFrames + frame);
+                PlaceDarkBody(
+                    scene: scene,
+                    bodyIndex: bodyIndex,
+                    bodyY: bodyY,
+                    rig: rig,
+                    frame: SettlingFrames + frame
+                );
                 Step(renderer, scene);
                 framesSum += MeanWallFrames(renderer.ReadScreenProbeDiffuseFrames());
                 blockSeries.Add(WallBlockMeans(renderer.ReadHdr()));
             }
 
-            float meanFrames = (float)(framesSum / BoilFrames);
-            float boil = BlockSeriesBoil(blockSeries);
-            return (meanFrames, boil);
+            return ((float)(framesSum / BoilFrames), BlockSeriesBoil(blockSeries));
         }
         finally
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    private static void PlaceDarkBody(RenderSnapshot scene, int bodyIndex, float bodyY, Rig? rig, int frame)
+    {
+        // Deformed walks gently (0.02 m/frame, matching a walking pilot) with limb bend;
+        // rigid moves fast (0.08 m/frame) so LongCap * change >> FollowFull.
+        float amplitude = rig is not null ? 0.20f : 0.80f;
+        float xNow = -1.2f + (amplitude * MathF.Sin(frame * MathF.Tau / 60f));
+        float xPrev = -1.2f + (amplitude * MathF.Sin((frame - 1) * MathF.Tau / 60f));
+        RenderInstance body = scene.Instances[bodyIndex];
+        body.Position = new(xNow, bodyY, BodyZ);
+        body.PositionInHome = body.Position;
+        body.PreviousPosition = new(xPrev, bodyY, BodyZ);
+        scene.Instances[bodyIndex] = body;
+        scene.RigPoses.Clear();
+        scene.JointPoses.Clear();
+        scene.MorphWeights.Clear();
+        if (rig is null)
+            return;
+        RigPose nowPose = BentTipPose(rig, angle: 0.25f * MathF.Sin(frame * MathF.Tau / 60f));
+        RigPose prevPose = BentTipPose(rig, angle: 0.25f * MathF.Sin((frame - 1) * MathF.Tau / 60f));
+        scene.AddRigPose(
+            instance: bodyIndex,
+            joints: nowPose.Joints.AsSpan(),
+            previousJoints: prevPose.Joints.AsSpan(),
+            weights: nowPose.Weights.AsSpan(),
+            previousWeights: prevPose.Weights.AsSpan()
+        );
+    }
+
+    private static RigPose BentTipPose(Rig rig, float angle)
+    {
+        int tip = rig.JointNamed("Tip")!.Value;
+        RigPose rest = rig.Rest;
+        return rest with
+        {
+            Joints = rest.Joints.SetItem(
+                tip,
+                rest.Joints[tip] with
+                {
+                    Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle),
+                }
+            ),
+        };
     }
 
     private static float MeasureRoomWithBrightMover()

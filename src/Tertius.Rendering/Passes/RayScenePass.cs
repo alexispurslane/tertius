@@ -254,8 +254,6 @@ internal sealed unsafe class RayScenePass : RenderPass
         // The renderer has waited for the slot's fence, so the commands of its last frame are done.
         slot.ReleaseRetired();
         PreparedScene scene = context.Scene;
-        ReadOnlySpan<PreparedInstance> placed = scene.PlacedSpan;
-        ReadOnlySpan<MeshInfo> meshes = scene.Meshes;
         // The renderer waited for the slot's fence, so every frame up to the slot's last submitted one has finished. A
         // retried frame keeps its number, so the levels that it retired wait for its submission.
         retired.Collect(context.Frame.Number);
@@ -263,6 +261,27 @@ internal sealed unsafe class RayScenePass : RenderPass
         slot.Tops.Clear();
         slot.Deformed.Clear();
         pendingStatics.Clear();
+        CollectPlacedInstances(context: context, slot: slot, scene: scene);
+
+        InstanceCount = slot.Tops.Count;
+        (GpuBuffer table, _) = slot.EnsureHostBuffers(device, allocator, Math.Max(InstanceCount, 1));
+        CollectionsMarshal.AsSpan(slot.Rays).CopyTo(new Span<GpuRayInstance>(table.Mapped, slot.Rays.Count));
+        Instances = table.Address;
+        // Here and not in Record, so that the frame constants, which every shading pass reads, hold the top level's address.
+        TopLevel = PrepareTopLevel(slot).Address;
+        if (shadows)
+            context.Scene.Constants.RayScene = new UInt4(
+                X: (uint)TopLevel,
+                Y: (uint)(TopLevel >> 32),
+                Z: (uint)Instances,
+                W: (uint)(Instances >> 32)
+            );
+    }
+
+    private void CollectPlacedInstances(FrameContext context, Slot slot, PreparedScene scene)
+    {
+        ReadOnlySpan<PreparedInstance> placed = scene.PlacedSpan;
+        ReadOnlySpan<MeshInfo> meshes = scene.Meshes;
         foreach (ref readonly PreparedInstance p in placed)
         {
             if (!Traces(p))
@@ -307,20 +326,6 @@ internal sealed unsafe class RayScenePass : RenderPass
                 )
             );
         }
-
-        InstanceCount = slot.Tops.Count;
-        (GpuBuffer table, _) = slot.EnsureHostBuffers(device, allocator, Math.Max(InstanceCount, 1));
-        CollectionsMarshal.AsSpan(slot.Rays).CopyTo(new Span<GpuRayInstance>(table.Mapped, slot.Rays.Count));
-        Instances = table.Address;
-        // Here and not in Record, so that the frame constants, which every shading pass reads, hold the top level's address.
-        TopLevel = PrepareTopLevel(slot).Address;
-        if (shadows)
-            context.Scene.Constants.RayScene = new UInt4(
-                X: (uint)TopLevel,
-                Y: (uint)(TopLevel >> 32),
-                Z: (uint)Instances,
-                W: (uint)(Instances >> 32)
-            );
     }
 
     public override void Record(FrameContext context)
