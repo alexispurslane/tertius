@@ -16,11 +16,8 @@
 //     their distance in space, and pairs of frames at one cell, by their distance in time. A swap keeps each cell's
 //     set, so step 1 holds at the end.
 // The value term of a pair (pairEnergy) is exp(-|dv|), with |dv| the length of the two bytes' plain differences over
-// 256. Both bytes weigh the same, so the swaps make each byte blue alone. Until #311 the y byte's difference was taken
-// around the circle, at most 128, against the x byte's 255. The x byte's distance then outweighed the y byte's, and the
-// y byte came out close to white noise: it varied over patches of more than 8 cells and put a cell's neighbors near
-// the opposite turn 2.6 times as often as white noise. A plain difference also treats both bytes as the same kind of
-// number, so any user may read either byte.
+// 256. Both bytes weigh the same, so the swaps make each byte blue alone, and any user may read either byte. Why the
+// differences are plain: ARCHITECTURE.md, "The blue-noise mask".
 // The energy is integer arithmetic over tables, and the random numbers come from a fixed seed, so every machine writes
 // the same bytes. The tables round libm's exp and sqrt to 2^-20, which no last-bit difference of libm can move.
 #include <math.h>

@@ -275,9 +275,8 @@ float unitOf(uint word)
 // The two numbers of a reflection ray's GGX draw, (angle, radial), from one texel of the mask at the ray's cell: the
 // angle from its y byte and the radius from its x byte. Each byte alone is blue over the cells and over the frames, so
 // neighbouring blocks send their rays to different sides of a reflected edge. A cell's 64 draws of one period fill each
-// of the unit square's 64 strata once. From #281 to #311 the y byte was close to white noise, so the draw took both
-// numbers from x bytes in two reads and gave up the strata. Each byte picks a step of 1/256, and 16 bits of the draw
-// place the number inside it. The sum is an integer below 2^24, which a float holds exactly, so a number stays below 1.
+// of the unit square's 64 strata once (ARCHITECTURE.md, "The core draw's numbers"). Each byte picks a step of 1/256,
+// and 16 bits of the draw place the number inside it. The sum is an integer below 2^24, which a float holds exactly, so a number stays below 1.
 vec2 reflectionNumbersOf(ivec2 cell, uint drawIndex, uvec3 draw)
 {
     uvec2 bytes = blueNoiseBytesOf(cell, drawIndex).yx;

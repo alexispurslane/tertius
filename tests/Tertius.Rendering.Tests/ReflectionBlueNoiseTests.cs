@@ -68,8 +68,7 @@ public sealed class ReflectionBlueNoiseTests
     /// <summary>
     /// Over one period of the mask, a block's reflection numbers fill each of the unit square's 64 strata once: the draw
     /// reads its angle and its radius from one texel of the block's cell, whose 64 frames hold one point of each stratum.
-    /// From #281 to #311 the draw read both numbers from x bytes in two reads, because the y byte was close to white
-    /// noise, and the pair took 44 or 45 of the 64 strata.
+    /// ARCHITECTURE.md, "The core draw's numbers", gives the history of the draw's two reads.
     /// </summary>
     [Theory]
     [InlineData(0)]
