@@ -1,0 +1,130 @@
+The checks on the merged head. Main moved from c4a9c32fd to 661ae5f06 and then to 0502d8813, and the branch merged both
+(95cca9982, then 0abc37c88). main is 0502d8813. fix is the lag match on the merged head, 0abc37c88.
+
+== The lag test class, ProbeHistoryLagRenderTests, at the five noise seeds (TERTIUS_NOISE_PHASES=all)
+fix:  Total: 9, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 51.836s
+main: Total: 9, Errors: 0, Failed: 5, Skipped: 0, Not Run: 0, Time: 40.225s
+main's failed rows:
+  ProbeHistoryLagRenderTests.ATurnThatRevealsAFloorUnderASteadyPanelBesideARisingGlowDrawsASmallStepAtTheRevealLine [FAIL]
+  ProbeHistoryLagRenderTests.ATurnUnderAChangingGlowDrawsNoLargerStepAtTheRevealLineThanUnderASteadyGlow(stage: GlowAndSparkles, rising: True) [FAIL]
+  ProbeHistoryLagRenderTests.ATurnUnderAChangingGlowDrawsNoLargerStepAtTheRevealLineThanUnderASteadyGlow(stage: Glow, rising: False) [FAIL]
+  ProbeHistoryLagRenderTests.ATurnUnderAChangingGlowDrawsNoLargerStepAtTheRevealLineThanUnderASteadyGlow(stage: Glow, rising: True) [FAIL]
+  ProbeHistoryLagRenderTests.ATurnUnderAChangingGlowDrawsNoLargerStepAtTheRevealLineThanUnderASteadyGlow(stage: MetalFloor, rising: True) [FAIL]
+
+== The whole Rendering suite in Checked under the shared GPU lock (tools/test-all.sh -c Checked -m Rendering -j 1)
+fix: Checked Rendering: total 4034, failed 0, succeeded 4023, skipped 11
+
+== The first merge, 95cca9982 on main 661ae5f06
+The lag class: fix 9 of 9 pass, main 5 of 9 fail (the same five rows).
+The suite, run 1, beside other GPU work: Checked Rendering: total 4027, failed 1, succeeded 4015, skipped 11, exit code 1
+  failed: Tertius.Rendering.Tests.ScreenProbeRenderTests.AChangeOfTheCoordinatesAroundAStillCameraCostsTheProbesNoMoreThanTheFramesBeforeIt(change: HomeShift)
+  The failed test is a bound on one frame's GPU time (#387). Alone it passed 6 of 6 times on the fix and on main.
+The suite, run 2: Checked Rendering: total 4027, failed 0, succeeded 4016, skipped 11
+Both of these runs ran outside the GPU lock.
+The orbit turn at seeds 0 and 37 gave the numbers below within 0.01 display levels.
+
+== The orbit turn at seeds 0 and 37: the seam step, the revealed part and the kept part (scripts/table.py)
+== main ==
+                                       0-4      5-9    10-14    15-29    30-59   60-119  120-179
+seam step  turn-control seed    0       +4.09    +5.44    +5.35    +4.47    +2.92    +1.87    +0.77
+seam step  turn-control seed   37       +1.84    +1.17    +0.67    +0.27    +0.33    +0.45    +0.17
+seam step  mean over seeds              +2.96    +3.31    +3.01    +2.37    +1.63    +1.16    +0.47
+seam step  largest size over seeds       4.09     5.44     5.35     4.47     2.92     1.87     0.77
+seam step  control pairs, largest        0.05     0.13     0.26     0.36     0.15     0.06     0.11
+seam step  control pairs, rms            0.05     0.13     0.26     0.36     0.15     0.06     0.11
+revealed   turn-control seed    0       +5.58    +5.98    +5.72    +5.10    +4.22    +3.81    +1.90
+revealed   turn-control seed   37       +1.63    +1.27    +0.23    -0.16    +0.33    -0.11    +0.37
+revealed   mean over seeds              +3.60    +3.62    +2.98    +2.47    +2.27    +1.85    +1.13
+revealed   largest size over seeds       5.58     5.98     5.72     5.10     4.22     3.81     1.90
+revealed   control pairs, largest        0.67     0.35     0.04     0.89     1.17     0.90     2.51
+revealed   control pairs, rms            0.67     0.35     0.04     0.89     1.17     0.90     2.51
+kept       turn-control seed    0       -0.09    +0.02    +0.19    +0.44    +0.86    +0.93    +0.84
+kept       turn-control seed   37       -0.16    -0.09    +0.06    +0.39    +0.22    -0.32    +0.54
+kept       mean over seeds              -0.13    -0.04    +0.12    +0.42    +0.54    +0.31    +0.69
+kept       largest size over seeds       0.16     0.09     0.19     0.44     0.86     0.93     0.84
+kept       control pairs, largest        0.01     0.19     0.39     0.70     0.70     0.36     1.48
+kept       control pairs, rms            0.01     0.19     0.39     0.70     0.70     0.36     1.48
+== fix ==
+                                       0-4      5-9    10-14    15-29    30-59   60-119  120-179
+seam step  turn-control seed    0       +0.64    +2.29    +2.52    +2.10    +1.41    +1.26    +0.60
+seam step  turn-control seed   37       -1.26    -1.59    -1.50    -1.23    -0.59    +0.09    +0.09
+seam step  mean over seeds              -0.31    +0.35    +0.51    +0.43    +0.41    +0.67    +0.34
+seam step  largest size over seeds       1.26     2.29     2.52     2.10     1.41     1.26     0.60
+seam step  control pairs, largest        0.05     0.13     0.26     0.36     0.15     0.06     0.11
+seam step  control pairs, rms            0.05     0.13     0.26     0.36     0.15     0.06     0.11
+revealed   turn-control seed    0       +1.98    +2.69    +2.78    +2.77    +2.86    +3.26    +1.75
+revealed   turn-control seed   37       -1.96    -1.81    -2.11    -1.73    -0.57    -0.45    +0.29
+revealed   mean over seeds              +0.01    +0.44    +0.33    +0.52    +1.15    +1.40    +1.02
+revealed   largest size over seeds       1.98     2.69     2.78     2.77     2.86     3.26     1.75
+revealed   control pairs, largest        0.67     0.35     0.04     0.89     1.17     0.90     2.51
+revealed   control pairs, rms            0.67     0.35     0.04     0.89     1.17     0.90     2.51
+kept       turn-control seed    0       -0.09    +0.02    +0.18    +0.44    +0.86    +0.93    +0.84
+kept       turn-control seed   37       -0.17    -0.09    +0.06    +0.39    +0.22    -0.32    +0.54
+kept       mean over seeds              -0.13    -0.04    +0.12    +0.42    +0.54    +0.30    +0.69
+kept       largest size over seeds       0.17     0.09     0.18     0.44     0.86     0.93     0.84
+kept       control pairs, largest        0.01     0.18     0.39     0.70     0.70     0.36     1.48
+kept       control pairs, rms            0.01     0.18     0.39     0.70     0.70     0.36     1.48
+
+== The orbit turn at seeds 0 and 37: the edge step (scripts/edge.py)
+                                 0-4      5-9     10-14    15-29    30-59    60-119  120-179 
+main edge step seed    0          +3.51    +4.34    +4.20    +3.46    +2.16    +1.10    +0.42 
+main edge step seed   37          +3.73    +2.18    +1.28    +0.75    +0.67    +0.42    +0.19 
+main edge step mean               +3.62    +3.26    +2.74    +2.11    +1.42    +0.76    +0.31 
+main edge step rms                 3.63     3.44     3.11     2.50     1.60     0.83     0.33 
+main control pairs, largest        0.07     0.01     0.03     0.12     0.09     0.01     0.01 
+main control pairs, rms            0.07     0.01     0.03     0.12     0.09     0.01     0.01 
+fix edge step seed    0          +0.32    +1.38    +1.48    +1.19    +0.70    +0.50    +0.25 
+fix edge step seed   37          +0.89    -0.46    -0.76    -0.67    -0.25    +0.06    +0.13 
+fix edge step mean               +0.60    +0.46    +0.36    +0.26    +0.23    +0.28    +0.19 
+fix edge step rms                 0.67     1.03     1.18     0.97     0.53     0.36     0.20 
+fix control pairs, largest        0.07     0.01     0.03     0.12     0.09     0.01     0.01 
+fix control pairs, rms            0.07     0.01     0.03     0.12     0.09     0.01     0.01 
+
+== The deck cost: main 0502d8813 against the fix at 0abc37c88
+The deck walk, scripts/temporal-upscale-timing.json, at 1920 x 1080 and 2/3 render scale, on aleph (RX 9060 XT, RADV).
+An interleaved A/B with the GPU lock held alone: tools/ab-timing/ab_run.sh, 5 runs per tree of 120 frames,
+demo arguments --size 1920x1080 --video none --step-timestamps on --exposure -0.04.
+
+GPU frame span without the capture pass, ms, per run:
+  fix: median 8.740, runs 8.727, 8.775, 8.736, 8.740, 8.778, spread 0.051
+  main: median 8.753, runs 8.729, 8.763, 8.753, 8.725, 8.763, spread 0.038
+
+fix against main: -0.013 ms (-0.1%), the runs overlap: within the noise.
+  screen probes: lag: 0.000 -> 0.009 ms (+0.009)
+  screen probes: rays: 2.345 -> 2.337 ms (-0.008)
+  screen probes: 0.284 -> 0.286 ms (+0.002)
+  direct light: 0.437 -> 0.436 ms (-0.001)
+  bloom: 0.220 -> 0.219 ms (-0.001)
+  screen probes: cache update: 0.348 -> 0.348 ms (-0.001)
+  screen probes: integration: 0.631 -> 0.630 ms (-0.001)
+  ray scene: bottom levels: 0.212 -> 0.213 ms (+0.001)
+
+The runs in the order in which they ran, each with the capture pass:
+main run 1: GPU frame span: mean 9.031 ms, median 9.024 ms, p95 9.228 ms over 120 frames, load 3.38 to 3.19
+fix run 1: GPU frame span: mean 9.022 ms, median 9.021 ms, p95 9.204 ms over 120 frames, load 3.19 to 3.01
+fix run 2: GPU frame span: mean 9.084 ms, median 9.070 ms, p95 9.270 ms over 120 frames, load 3.01 to 2.85
+main run 2: GPU frame span: mean 9.063 ms, median 9.057 ms, p95 9.249 ms over 120 frames, load 2.85 to 2.70
+main run 3: GPU frame span: mean 9.050 ms, median 9.047 ms, p95 9.240 ms over 120 frames, load 2.70 to 2.56
+fix run 3: GPU frame span: mean 9.051 ms, median 9.031 ms, p95 9.215 ms over 120 frames, load 2.56 to 2.44
+fix run 4: GPU frame span: mean 9.037 ms, median 9.034 ms, p95 9.223 ms over 120 frames, load 2.44 to 2.67
+main run 4: GPU frame span: mean 9.015 ms, median 9.019 ms, p95 9.195 ms over 120 frames, load 2.67 to 2.70
+main run 5: GPU frame span: mean 9.076 ms, median 9.057 ms, p95 9.253 ms over 120 frames, load 2.70 to 2.56
+fix run 5: GPU frame span: mean 9.075 ms, median 9.073 ms, p95 9.248 ms over 120 frames, load 2.56 to 2.44
+
+== An earlier timed A/B on the first merge (main 661ae5f06 against the fix at 95cca9982), not used
+The machine's load average was 16 to 23 from other work, and four of the ten runs show a p95 above 11 ms.
+GPU frame span without the capture pass, ms, per run:
+  fix: median 8.786, runs 8.753, 8.754, 8.786, 8.862, 8.809, spread 0.109
+  main: median 8.873, runs 8.945, 8.881, 8.755, 8.873, 8.756, spread 0.190
+
+fix against main: -0.087 ms (-1.0%), the runs overlap: within the noise.
+main run 1: GPU frame span: mean 10.057 ms, median 9.237 ms, p95 13.402 ms over 120 frames, load 21.66 to 22.81
+fix run 1: GPU frame span: mean 9.055 ms, median 9.047 ms, p95 9.236 ms over 120 frames, load 22.81 to 22.75
+fix run 2: GPU frame span: mean 9.179 ms, median 9.045 ms, p95 9.837 ms over 120 frames, load 22.75 to 21.33
+main run 2: GPU frame span: mean 9.892 ms, median 9.173 ms, p95 13.318 ms over 120 frames, load 21.33 to 20.58
+main run 3: GPU frame span: mean 9.055 ms, median 9.050 ms, p95 9.208 ms over 120 frames, load 20.58 to 18.41
+fix run 3: GPU frame span: mean 9.079 ms, median 9.081 ms, p95 9.266 ms over 120 frames, load 18.41 to 17.18
+fix run 4: GPU frame span: mean 9.490 ms, median 9.156 ms, p95 11.711 ms over 120 frames, load 17.18 to 16.28
+main run 4: GPU frame span: mean 9.658 ms, median 9.168 ms, p95 13.414 ms over 120 frames, load 16.28 to 19.71
+main run 5: GPU frame span: mean 9.123 ms, median 9.050 ms, p95 9.810 ms over 120 frames, load 19.71 to 21.09
+fix run 5: GPU frame span: mean 9.125 ms, median 9.100 ms, p95 9.281 ms over 120 frames, load 21.09 to 19.52

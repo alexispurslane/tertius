@@ -276,6 +276,38 @@ The deck walk (`scripts/temporal-upscale-timing.json` of the repository) ran hea
 
 The runs of the two trees overlap: main's five spans spread over 0.070 ms and the fix's over 0.060 ms. So the difference of the span is within the noise of the run. The two steps that the fix changes add 0.012 ms.
 
+### After the merges of main
+
+The films, the mutants and the deck timing above ran on the lag match at 67e8543ee, on main c4a9c32fd. Main then moved twice, to 661ae5f06 and to 0502d8813, and the branch merged both (95cca9982 and 0abc37c88). Main's changes touch no file of the lag match. ARCHITECTURE.md had one conflict, in the paragraph of the screen probe pass, and the merge keeps both sides. The checks below ran on the merged head 0abc37c88 against main 0502d8813 (`results/after-merge-0502d8813.txt`).
+
+| Check | Result |
+|---|---|
+| The lag test class at the five seeds, merged head | 9 of 9 pass |
+| The same file on main 0502d8813 | 5 of 9 fail, the same five rows as on c4a9c32fd |
+| The whole Rendering suite in Checked, merged head, under the shared GPU lock | Total 4034, failed 0, succeeded 4023, skipped 11 |
+| The orbit turn at seeds 0 and 37 | Each seam step, edge step and level of the revealed part is within 0.02 display levels of the tables above |
+| The deck's GPU frame span, median of 5 runs | Main 8.753 ms, merged head 8.740 ms: −0.013 ms, and the runs overlap |
+| The deck's two steps that the fix changes | `screen probes: lag` 0.009 ms, `screen probes` 0.284 to 0.286 ms: +0.011 ms together |
+
+The orbit turn after the merges, in display levels:
+
+| Frames after the turn | 5-9 | 10-14 | 15-29 | 30-59 | 60-119 |
+|---|---|---|---|---|---|
+| Seam step, main 0502d8813, seed 0 | +5.44 | +5.35 | +4.47 | +2.92 | +1.87 |
+| Seam step, main 0502d8813, seed 37 | +1.17 | +0.67 | +0.27 | +0.33 | +0.45 |
+| Seam step, merged head, seed 0 | +2.29 | +2.52 | +2.10 | +1.41 | +1.26 |
+| Seam step, merged head, seed 37 | −1.59 | −1.50 | −1.23 | −0.59 | +0.09 |
+| Edge step, main 0502d8813, seed 0 | +4.34 | +4.20 | +3.46 | +2.16 | +1.10 |
+| Edge step, main 0502d8813, seed 37 | +2.18 | +1.28 | +0.75 | +0.67 | +0.42 |
+| Edge step, merged head, seed 0 | +1.38 | +1.48 | +1.19 | +0.70 | +0.50 |
+| Edge step, merged head, seed 37 | −0.46 | −0.76 | −0.67 | −0.25 | +0.06 |
+
+The seeds 101, 211 and 503, the boil, the lag films and the mutants were not repeated on the merged head.
+
+The deck's frame span differs by +0.018 ms in the first timing and by −0.013 ms in this one, and in both the runs of the two trees overlap. So the span cannot show a cost this small. The two steps that the fix changes add 0.012 ms in the first timing and 0.011 ms in this one. A timed run on the first merge is not used: the machine's load average was 16 to 23 from other work, and four of its ten runs show a p95 above 11 ms.
+
+On the first merge (95cca9982), one run of the whole suite failed one test, `ScreenProbeRenderTests.AChangeOfTheCoordinatesAroundAStillCameraCostsTheProbesNoMoreThanTheFramesBeforeIt(change: HomeShift)`. The test bounds one frame's GPU time, and other GPU work ran beside the suite. Alone it passed 6 of 6 times on the merged tree and on main, and the next run of the suite passed (total 4027, failed 0). #387 holds it.
+
 ## The limits
 
 1. The noise of a new history's few frames stays. No gain on a pixel's own history removes it, because the light of those frames is all that the pixel has.
@@ -307,6 +339,7 @@ The runs of the two trees overlap: main's five spans spread over 0.070 ms and th
 | `results/doorway-bands-by-pool.txt` | The band levels of the doorway films with a pool by old histories and with a pool by light, from a diagnostic build |
 | `results/rounding-model.txt` | A model of a long history stored with a 9-bit mantissa, from `scripts/simround.py` |
 | `results/deck-cost.txt` | The timed A/B of the deck, main against the fix |
+| `results/after-merge-0502d8813.txt` | The checks on the merged head after main moved: the test class, the suite, the orbit turn at seeds 0 and 37, and the timed A/B of the deck |
 | `scripts/` | The two film scripts and the measuring scripts |
 
 To repeat a film:
