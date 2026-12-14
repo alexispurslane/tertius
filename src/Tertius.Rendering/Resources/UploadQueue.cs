@@ -427,11 +427,10 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
     {
         long vertices = (long)mesh.Vertices.Length * GeometryStore.RangesOf(mesh, deform) * Unsafe.SizeOf<GpuVertex>();
         long indices = (long)mesh.Data.Indices.Length * sizeof(uint);
-        long deformBytes =
-            deform is null
-                ? 0
-                : (long)deform.Vertices.Length * Unsafe.SizeOf<GpuDeformVertex>()
-                    + (long)deform.Deltas.Length * Unsafe.SizeOf<GpuMorphDelta>();
+        long deformBytes = deform is null
+            ? 0
+            : (long)deform.Vertices.Length * Unsafe.SizeOf<GpuDeformVertex>()
+                + (long)deform.Deltas.Length * Unsafe.SizeOf<GpuMorphDelta>();
         return vertices + indices + deformBytes;
     }
 

@@ -78,7 +78,15 @@ public sealed class StagedLoadTests
                     Mesh = MeshId.None,
                     Material = MaterialId.None,
                     Model = renderer.CreateModel(
-                        new([new(Mesh: mesh, Material: material, Offset: Pose.Identity, Scale: Vector3.One, BoundingRadius: 0.7f)])
+                        new([
+                            new(
+                                Mesh: mesh,
+                                Material: material,
+                                Offset: Pose.Identity,
+                                Scale: Vector3.One,
+                                BoundingRadius: 0.7f
+                            ),
+                        ])
                     ),
                 };
             snapshot.Instances.Add(instance);
@@ -124,7 +132,12 @@ public sealed class StagedLoadTests
 
         // When a renderer under the budget and one without a limit draw it for three frames
         (Capture[] limited, RenderStats[] limitedStats) = Frames(budget: Budget, before: before, after: 0, frames: 3);
-        (Capture[] unlimited, RenderStats[] unlimitedStats) = Frames(budget: long.MaxValue, before: before, after: 0, frames: 3);
+        (Capture[] unlimited, RenderStats[] unlimitedStats) = Frames(
+            budget: long.MaxValue,
+            before: before,
+            after: 0,
+            frames: 3
+        );
 
         // Then the first frame spread the load over submissions of one budget and drew the whole scene
         limitedStats[0]
@@ -156,8 +169,7 @@ public sealed class StagedLoadTests
     }
 
     [Fact]
-    public void AnUploadBudgetBelowOneByteIsRefused()
-    {
+    public void AnUploadBudgetBelowOneByteIsRefused() =>
         FluentActions
             .Invoking(() =>
                 Gpu.CreateHeadless(
@@ -171,5 +183,4 @@ public sealed class StagedLoadTests
             )
             .Should()
             .ThrowExactly<ArgumentOutOfRangeException>();
-    }
 }

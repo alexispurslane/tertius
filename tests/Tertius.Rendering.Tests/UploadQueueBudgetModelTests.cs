@@ -188,8 +188,8 @@ public sealed class UploadQueueBudgetModelTests
         batch.Deforms.Should().HaveCount(batch.Meshes.Count, because);
         // The safety of the order: what a resource names has arrived with it or before it.
         foreach (Entry entry in expected)
-            foreach ((Kind kind, int id) in entry.Names)
-                model.IsQueued(kind, id).Should().BeFalse($"{because}, and {entry.Kind} {entry.Id} names {kind} {id}");
+        foreach ((Kind kind, int id) in entry.Names)
+            model.IsQueued(kind, id).Should().BeFalse($"{because}, and {entry.Kind} {entry.Id} names {kind} {id}");
     }
 
     private static IEnumerable<int> IdsOf(List<Entry> entries, Kind kind) =>
@@ -202,7 +202,9 @@ public sealed class UploadQueueBudgetModelTests
         foreach (Kind kind in Enum.GetValues<Kind>())
         {
             for (int id = 0; id <= model.Count(kind); id++)
-                IsQueued(queue, kind, id).Should().Be(model.IsQueued(kind, id), "{0} {1} after step {2}", kind, id, step);
+                IsQueued(queue, kind, id)
+                    .Should()
+                    .Be(model.IsQueued(kind, id), "{0} {1} after step {2}", kind, id, step);
             IsQueued(queue, kind, -1).Should().BeFalse("None is never queued");
         }
     }
