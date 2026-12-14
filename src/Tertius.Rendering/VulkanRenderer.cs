@@ -32,15 +32,15 @@ namespace Tertius.Rendering;
 /// <item>The back-face pass (<see cref="BackFacePass"/>), under <see cref="ScreenTrace"/>: the back share of each pixel,
 /// from the G-buffer's commands of each depth range, drawn again with positions only, and with texture coordinates for the
 /// cutout runs.</item>
-/// <item>The depth pyramid (<see cref="DepthPyramidPass"/>), under <see cref="ScreenTrace"/>: the min-max inverse depth
-/// of the distance target, level by level, its small mips in one dispatch (<see cref="PyramidTail"/>), and the
-/// finest level, each pixel's center w.</item>
+/// <item>The pixel slabs (<see cref="PixelSlabPass"/>), under <see cref="ScreenTrace"/>: each pixel's center w and
+/// back w, from the distance target and the back share, which contact occlusion reads.</item>
 /// <item>The surface test (<see cref="SurfaceTestPass"/>): the pass bits of each pixel's last place, this frame's surface
 /// history and FSR's device depth.</item>
 /// <item>The direct pass (<see cref="DirectLightPass"/>): one fullscreen pass into the direct light's two images, the
 /// diffuse and the specular light of every light that the main view keeps, each divided by its material factor and
 /// pre-exposed.</item>
-/// <item>The screen tracer (<see cref="ScreenTraceKernel"/>) traces glossy reflections through the depth pyramid.
+/// <item>The screen tracer (<see cref="ScreenTraceKernel"/>) traces glossy reflections through the ray scene
+/// (<see cref="RayScenePass"/>), and takes the light of a hit that the screen shows from the screen.
 /// The resolve produces the reflection sample for <see cref="AccumulatePass"/>.</item>
 /// <item>The composite combines direct light, emission and environment light with the accumulated reflection.</item>
 /// <item>The skin scatter (<see cref="SkinScatterPass"/>), under <see cref="SeparableSubsurface"/>: the diffuse light of
@@ -112,6 +112,12 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
 
     /// <summary>The screen probe gather under <see cref="RendererOptions.ScreenProbes"/> (issue #223), or null.</summary>
     private ScreenProbePass? screenProbes;
+
+    /// <summary>
+    /// The ray scene under <see cref="RendererOptions.ScreenProbes"/> or <see cref="ScreenTrace"/>, whose rays trace it,
+    /// or null.
+    /// </summary>
+    private RayScenePass? rayScene;
     private readonly BarrierBatch barriers = new();
     private readonly GpuTimer timer;
     private readonly ExposureSetting exposureSetting;
@@ -544,8 +550,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         ?? options.Subsurface.Problem
         ?? options.LightPairs.Problem
         ?? options.ScreenTrace.Problem
-        ?? options.Upscaling.Problem
-        ?? (options.ScreenTrace is ScreenTrace ? PyramidImages.ScreenProblem(options.Width, options.Height) : null);
+        ?? options.Upscaling.Problem;
 
     /// <summary>The checks of <paramref name="options"/> that need the device's limits, after <see cref="CheckOptions"/>.</summary>
     private static void CheckOptionsOnDevice(RendererOptions options, VulkanDevice device)
@@ -560,6 +565,10 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         if (options.ScreenProbes && !device.RayQuery)
             throw new NotSupportedException(
                 $"ScreenProbes needs hardware ray queries, which {device.DeviceName} lacks."
+            );
+        if (options.ScreenTrace is ScreenTrace && !device.RayQuery)
+            throw new NotSupportedException(
+                $"ScreenTrace needs hardware ray queries, which {device.DeviceName} lacks."
             );
     }
 
@@ -1188,7 +1197,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     /// <paramref name="extent"/>. The device must be idle. Internal for the tests of a size that no output takes.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// The screen tracer is on, and a side is above <see cref="PyramidImages.MaxSide"/>.
+    /// The screen tracer is on, and an own-ray list passes the device's storage buffer range
+    /// (<see cref="OwnRayList.RangeProblem"/>).
     /// </exception>
     internal void ResizeTargets(Extent2D extent)
     {
@@ -1704,31 +1714,16 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         ).Values;
 
     /// <summary>
-    /// Level 1 to L of the last frame's depth pyramid: the front w and the back w of each texel of its mip, padding
-    /// included, row by row from the top. A test hook: it waits for the device to be idle and submits its own copy.
+    /// The last frame's pixel slabs: each pixel's center w and back w in 1/m, (0, 0) for sky, row by row from the top. A
+    /// test hook: it waits for the device to be idle and submits its own copy.
     /// </summary>
     /// <exception cref="InvalidOperationException">The screen tracer is off.</exception>
-    internal (float[] Bounds, int Width, int Height) ReadDepthPyramidLevel(int level)
+    internal Slab[] ReadPixelSlabs()
     {
-        PyramidImages pyramids = PyramidOrThrow();
-        ArgumentOutOfRangeException.ThrowIfLessThan(level, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(level, pyramids.TopLevel);
-        return ReadLevel(image: pyramids.Image, layer: 0, mip: level - 1);
+        GpuImage slabs = targets.Slabs ?? throw new InvalidOperationException("The screen tracer is off.");
+        float[] values = ReadLevel(image: slabs, layer: 0, mip: 0).Values;
+        return [.. values.Chunk(2).Select(texel => new Slab(Near: texel[0], Back: texel[1]))];
     }
-
-    /// <summary>
-    /// The last frame's finest level of the depth pyramid: each pixel's slab, its center w and its back w in 1/m, (0, 0)
-    /// for sky, row by row from the top. A test hook, like <see cref="ReadDepthPyramidLevel"/>.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">The screen tracer is off.</exception>
-    internal CellBounds[] ReadDepthFinest()
-    {
-        float[] values = ReadLevel(image: PyramidOrThrow().Finest, layer: 0, mip: 0).Values;
-        return [.. values.Chunk(2).Select(texel => new CellBounds(Near: texel[0], Back: texel[1]))];
-    }
-
-    private PyramidImages PyramidOrThrow() =>
-        targets.Pyramid ?? throw new InvalidOperationException("The screen tracer is off.");
 
     /// <summary>The words of <paramref name="buffer"/>. A test hook: it waits for the device to be idle and submits its own copy.</summary>
     private uint[] ReadBufferWords(GpuBuffer buffer, ulong offset = 0, ulong? bytes = null)
@@ -2244,7 +2239,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
                 extent: upscaling.SnapOutput(new(Math.Max(output.Extent.Width, 1), Math.Max(output.Extent.Height, 1))),
                 glowLevels: GlowLevelsOf(options.Bloom),
                 upscaling: upscaling,
-                depthPyramid: options.ScreenTrace is ScreenTrace,
+                pixelSlabs: options.ScreenTrace is ScreenTrace,
                 subsurface: options.Subsurface is SeparableSubsurface,
                 blueNoise: BrdfTableImages.BlueNoise
             )
@@ -2529,14 +2524,24 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             )
         );
 
-    /// <summary>The batcher of <paramref name="options"/>, which fits the cascade boxes of <see cref="ShadowMap"/>.</summary>
+    /// <summary>
+    /// The batcher of <paramref name="options"/>, which fits the cascade boxes of <see cref="ShadowMap"/>, and keeps the
+    /// lights near the eye when rays trace the ray scene.
+    /// </summary>
     private SceneBatcher CreateBatcher(RendererOptions options) =>
         new(
             cascadedLights: options.CascadedLights,
             shadowMapSize: ShadowMap.Size,
             depthRangeScale: ShadowMap.DepthRangeScale,
-            screenProbes: options.ScreenProbes
+            raysLeaveTheScreen: TracesTheRayScene(options)
         );
+
+    /// <summary>
+    /// Whether rays trace the ray scene under <paramref name="options"/>: the screen probes' rays, the screen tracer's
+    /// reflection rays, or both.
+    /// </summary>
+    private static bool TracesTheRayScene(RendererOptions options) =>
+        options.ScreenProbes || options.ScreenTrace is ScreenTrace;
 
     /// <summary>The environment map that <paramref name="options"/> ask for, which the renderer owns, or null for none.</summary>
     private EnvironmentMap? CreateEnvironmentMap(RendererOptions options) =>
@@ -2632,21 +2637,23 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             shaders,
             options
         );
-        // Before the probes, whose integration reads its open share. The graph runs it after the depth pyramid.
+        // Before the probes, whose integration reads its open share. The graph runs it after the pixel slabs.
         ContactOcclusionPass? contact = CreateContactOcclusionPass(shaders);
+        // First in its stage: the probes' rays and the tracer's reflection rays trace it.
+        RayScenePass? rays = AddRayScene(options);
         // Before the tracer's passes, in their stage, and the composite: the tracer's leaving light and misses and the
         // composite read the probes' light of this frame.
         if (options.ScreenProbes)
-            AddScreenProbePasses(shaders: shaders, options: options, contact: contact);
+            AddScreenProbePasses(
+                shaders: shaders,
+                contact: contact,
+                scene: rays ?? throw new UnreachableException("The probes make the ray scene.")
+            );
         // Before the composite, which reads the tracer's signals.
-        ScreenTraceImages? trace = AddScreenTracePasses(
-            shaders: shaders,
-            setting: options.ScreenTrace,
-            hardwareReflections: options.HardwareReflections
-        );
-        // After the depth pyramid, which the tracer's passes add in the same stage.
+        ScreenTraceImages? trace = AddScreenTracePasses(shaders: shaders, setting: options.ScreenTrace);
+        // After the pixel slabs, which the tracer's passes add in the same stage.
         if (contact is not null)
-            Graph.Add(FrameGraph.Stage.DepthPyramid, contact);
+            Graph.Add(FrameGraph.Stage.PixelSlabs, contact);
         // After the tracer, whose light-change mask FSR reads.
         UpscalePass? upscale = AddUpscalePass(shaders, options.FramesInFlight, trace);
         CompositePass composite = AddPassesAfterGeometry(
@@ -2661,13 +2668,35 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     }
 
     /// <summary>
-    /// The ray scene and the screen probe gather (issue #223) in <see cref="FrameGraph.Stage.ScreenTrace"/>, after the
-    /// deform pass, the shadow maps and the G-buffer, which they read.
+    /// The ray scene in <see cref="FrameGraph.Stage.ScreenTrace"/>, after the deform pass, whose meshes it builds, under
+    /// the screen probes or the screen tracer, whose rays trace it. Null without both.
     /// </summary>
-    private void AddScreenProbePasses(ShaderLibrary shaders, RendererOptions options, ContactOcclusionPass? contact)
+    private RayScenePass? AddRayScene(RendererOptions options)
     {
-        var rays = new RayScenePass(device: device, allocator: Allocator, framesInFlight: options.FramesInFlight);
-        Graph.Add(FrameGraph.Stage.ScreenTrace, rays);
+        if (!TracesTheRayScene(options))
+            return null;
+        rayScene = new RayScenePass(device: device, allocator: Allocator, framesInFlight: options.FramesInFlight);
+        Graph.Add(FrameGraph.Stage.ScreenTrace, rayScene);
+        return rayScene;
+    }
+
+    /// <summary>
+    /// The ray scene as the tracer's reflection rays read it in this frame (<see cref="RaySceneReads.Of"/>). A test hook
+    /// for a probe of the tracer's rays.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The screen tracer and the probes are off.</exception>
+    internal RaySceneReads ReflectionRayReads =>
+        RaySceneReads.Of(
+            rayScene ?? throw new InvalidOperationException("The screen tracer and the probes are off."),
+            screenProbes
+        );
+
+    /// <summary>
+    /// The screen probe gather (issue #223) in <see cref="FrameGraph.Stage.ScreenTrace"/>, after the ray scene, the
+    /// shadow maps and the G-buffer, which it reads.
+    /// </summary>
+    private void AddScreenProbePasses(ShaderLibrary shaders, ContactOcclusionPass? contact, RayScenePass scene)
+    {
         screenProbes = new ScreenProbePass(
             device: device,
             allocator: Allocator,
@@ -2676,7 +2705,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             targets: targets,
             surfaces: surfaceHistory,
             constants: ShadingConstants,
-            scene: rays,
+            scene: scene,
             contact: contact
         );
         Graph.Add(FrameGraph.Stage.ScreenTrace, screenProbes);
@@ -2695,25 +2724,16 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     }
 
     /// <summary>
-    /// The screen tracer's images under <see cref="ScreenTrace"/>, with its reflection history; the depth pyramid's pass after the
-    /// G-buffer; and the tracer's four passes and the two accumulations in <see cref="FrameGraph.Stage.ScreenTrace"/>. Null
-    /// under <see cref="NoScreenTrace"/>. The renderer owns them. With <paramref name="hardwareReflections"/> and the probes,
-    /// the reflection rays trace the probes' ray scene (<see cref="RendererOptions.HardwareReflections"/>).
+    /// The screen tracer's images under <see cref="ScreenTrace"/>, with its reflection history; the back-face pass and the
+    /// pixel slabs after the G-buffer; and the tracer's four passes and the two accumulations in <see cref="FrameGraph.Stage.ScreenTrace"/>. Null
+    /// under <see cref="NoScreenTrace"/>. The renderer owns them. The reflection rays trace the ray scene.
     /// </summary>
-    private ScreenTraceImages? AddScreenTracePasses(
-        ShaderLibrary shaders,
-        ScreenTraceSetting setting,
-        bool hardwareReflections
-    )
+    private ScreenTraceImages? AddScreenTracePasses(ShaderLibrary shaders, ScreenTraceSetting setting)
     {
         if (setting is not ScreenTrace trace)
             return null;
-        PyramidImages pyramid = targets.Pyramid ?? throw new UnreachableException("The targets make the pyramid.");
         Graph.Add(FrameGraph.Stage.BackFaces, new BackFacePass(device: device, shaders: shaders, layouts: layouts));
-        Graph.Add(
-            FrameGraph.Stage.DepthPyramid,
-            new DepthPyramidPass(device: device, shaders: shaders, layouts: layouts, pyramid: pyramid)
-        );
+        Graph.Add(FrameGraph.Stage.PixelSlabs, new PixelSlabPass(device: device, shaders: shaders, layouts: layouts));
         TemporalSignal specular = CreateSignal(
             shaders: shaders,
             parameters: SignalParameters.Specular(ReflectedPlaceBelow(trace)),
@@ -2727,47 +2747,43 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
                 layouts: layouts,
                 targets: targets,
                 surfaces: surfaceHistory,
-                pyramid: pyramid,
                 specular: specular
             )
         );
-        AddRayPasses(shaders: shaders, trace: trace, images: images, rays: hardwareReflections ? screenProbes : null);
+        AddRayPasses(shaders: shaders, images: images);
         Graph.Add(FrameGraph.Stage.ScreenTrace, new AccumulatePass(specular));
         return images;
     }
 
     /// <summary>
-    /// The tracer's passes in <see cref="FrameGraph.Stage.ScreenTrace"/>: the leaving light pass, the reflection rays,
-    /// the diffuse rays and the resolve. With <paramref name="rays"/>,
-    /// the reflection rays trace its ray scene in place of the screen (screen_trace_block_rays_hardware.comp).
+    /// The tracer's passes in <see cref="FrameGraph.Stage.ScreenTrace"/>: the leaving light pass, the reflection rays and
+    /// the resolve. The reflection rays trace the ray scene, and read the probes' cache when the probes run
+    /// (<see cref="ReflectionRayReads"/>).
     /// </summary>
-    private void AddRayPasses(ShaderLibrary shaders, ScreenTrace trace, ScreenTraceImages images, ScreenProbePass? rays)
+    private void AddRayPasses(ShaderLibrary shaders, ScreenTraceImages images)
     {
-        ScreenTraceKernel Kernel(string name, string shader, ScreenProbePass? probes = null) =>
+        ScreenTraceKernel Kernel(string name, string shader, Func<RaySceneReads>? rays = null) =>
             new(
                 device: device,
                 shaders: shaders,
                 layouts: layouts,
                 images: images,
-                setting: trace,
                 constants: ShadingConstants,
                 name: name,
                 shader: shader,
-                probes: probes
+                rays: rays
             );
         Graph.Add(
             FrameGraph.Stage.ScreenTrace,
             new ScreenTraceLeavingLightPass(Kernel("leaving light", "screen_trace_leaving_light.comp"), images)
         );
-        string variant = rays is null ? "" : "_hardware";
-        ScreenTraceKernel kernel = Kernel("reflection rays", $"screen_trace_block_rays{variant}.comp", rays);
+        ScreenTraceKernel kernel = Kernel("reflection rays", "screen_trace_block_rays.comp", () => ReflectionRayReads);
         Graph.Add(
             FrameGraph.Stage.ScreenTrace,
             new ScreenTraceRaysPass(
                 kernel: kernel,
                 images: images,
-                ownRays: kernel.CreateOwnRays(shaders, $"screen_trace_own_rays{variant}.comp"),
-                hardwareReflections: rays is not null
+                ownRays: kernel.CreateOwnRays(shaders, "screen_trace_own_rays.comp")
             )
         );
         Graph.Add(
@@ -2778,9 +2794,9 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
 
     /// <summary>
     /// The contact occlusion pass when the shading constants turn it on (<see cref="ShaderConstants.ContactOcclusionOn"/>:
-    /// under <see cref="ScreenTrace"/> and <see cref="RendererOptions.ContactOcclusion"/>), in the depth pyramid's stage
-    /// after the pyramid, whose finest level it reads. Null otherwise: without the screen tracer there is no depth pyramid,
-    /// and the open share is 1. The composite reads the same constant, so the pass exists exactly when the composite
+    /// under <see cref="ScreenTrace"/> and <see cref="RendererOptions.ContactOcclusion"/>), in the pixel slabs' stage
+    /// after their pass, whose slabs it reads. Null otherwise: without the screen tracer there are no pixel slabs, and the
+    /// open share is 1. The composite reads the same constant, so the pass exists exactly when the composite
     /// multiplies by its share. The graph owns the pass.
     /// </summary>
     private ContactOcclusionPass? CreateContactOcclusionPass(ShaderLibrary shaders)

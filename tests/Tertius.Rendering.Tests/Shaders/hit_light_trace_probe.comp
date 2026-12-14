@@ -1,4 +1,5 @@
 #version 460
+#define TERTIUS_REFLECTION_RAYS
 // A ray of each kind that each pixel of a traced surface starts, traced as the tracer traces it (traceFrom): r its light's
 // red channel and g its hit distance, 0 for a miss, of the reflection ray in the specular sample and of the diffuse ray in
 // the diffuse sample. A pixel that starts no ray of the kind holds −1 in g.

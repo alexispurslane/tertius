@@ -1141,22 +1141,6 @@ public sealed class EnvironmentMapsPerFrameTests
         BlueOverRed(outside).Should().BeGreaterThan(0.3f, "the mirror outside reflects the blue square: {0}", outside);
     }
 
-    [Fact]
-    public void TheReflectionsFallBackToTheMapOfTheirPixel()
-    {
-        // The rays leave the screen toward the camera, so each falls back to its pixel's map.
-        (Vector3 inside, Vector3 outside) = Mirrors(ScreenTrace.Default, "maps-mirrors-traced");
-
-        BlueOverRed(inside).Should().BeLessThan(-0.3f, "the room's mirror falls back to the room's map: {0}", inside);
-        BlueOverRed(outside)
-            .Should()
-            .BeGreaterThan(0.3f, "the mirror outside falls back to the outside's: {0}", outside);
-    }
-
-    // A hit in the room. A mirror on the floor reflects the view ray up and away from the eye, toward a green square at
-    // the room's open side, which the room's map holds there and the outside's map does not. A dark screen in front of the
-    // square catches the mirror's rays, but not the map's direction from the room's center, which passes above it.
-
     /// <summary>The center of the mirror on the floor, 1 m below the eye and 2.5 m ahead.</summary>
     private static readonly Vector3 FloorMirror = new(0, -1, -2.5f);
 
