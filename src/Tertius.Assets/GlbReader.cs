@@ -423,7 +423,10 @@ internal static class GlbReader
         /// <summary>The image of MSFT_texture_dds of <paramref name="texture"/>, or null when it has none.</summary>
         private static int? CookedImage(GltfTexture texture, int index)
         {
-            if (texture.Extensions is null || !texture.Extensions.TryGetValue(CookedTexture.Extension, out JsonElement extension))
+            if (
+                texture.Extensions is null
+                || !texture.Extensions.TryGetValue(CookedTexture.Extension, out JsonElement extension)
+            )
                 return null;
             return extension.TryGetProperty("source", out JsonElement source) && source.TryGetInt32(out int image)
                 ? image

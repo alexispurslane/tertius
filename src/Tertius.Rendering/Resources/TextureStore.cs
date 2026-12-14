@@ -1,4 +1,3 @@
-using System.Numerics;
 using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
@@ -134,7 +133,8 @@ internal sealed unsafe class TextureStore : IDisposable
             FormatFeatureFlags.BlitSrcBit
             | FormatFeatureFlags.BlitDstBit
             | FormatFeatureFlags.SampledImageFilterLinearBit;
-        bool blits = data.Format == TextureFormat.Rgba8 && data.Levels == 1 && (features & blitFeatures) == blitFeatures;
+        bool blits =
+            data.Format == TextureFormat.Rgba8 && data.Levels == 1 && (features & blitFeatures) == blitFeatures;
         uint levels = blits ? (uint)TextureData.FullChain(data.Width, data.Height) : (uint)data.Levels;
         var image = GpuImage.Create(
             device: device,
@@ -149,7 +149,14 @@ internal sealed unsafe class TextureStore : IDisposable
 
         StagingSlice stage = staging.Allocate((ulong)data.Texels.Length);
         data.Texels.CopyTo(stage.Bytes);
-        CopyLevels(commandBuffer: commandBuffer, image: image, data: data, levels: levels, stage: stage, barriers: barriers);
+        CopyLevels(
+            commandBuffer: commandBuffer,
+            image: image,
+            data: data,
+            levels: levels,
+            stage: stage,
+            barriers: barriers
+        );
         if (blits)
             BlitMipChain(commandBuffer: commandBuffer, image: image, levels: levels, barriers: barriers);
         ReturnToShaders(commandBuffer: commandBuffer, image: image, levels: levels, blitted: blits, barriers: barriers);

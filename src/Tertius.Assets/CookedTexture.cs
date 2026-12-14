@@ -45,7 +45,9 @@ public static class CookedTexture
         (int width, int height, int levels, uint format) = Header(dds);
         uint expected = FormatOf(role);
         if (format != expected)
-            throw new InvalidDataException($"a {role} map is DXGI format {expected}, and the DDS file has format {format}");
+            throw new InvalidDataException(
+                $"a {role} map is DXGI format {expected}, and the DDS file has format {format}"
+            );
 
         var texture = new TextureData(
             Width: width,

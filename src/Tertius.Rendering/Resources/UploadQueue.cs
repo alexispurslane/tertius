@@ -190,12 +190,7 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
     private static void CheckTexels(TextureData texture, int maxSize)
     {
         ArgumentNullException.ThrowIfNull(texture.Texels);
-        if (
-            texture.Width <= 0
-            || texture.Height <= 0
-            || texture.Width > maxSize
-            || texture.Height > maxSize
-        )
+        if (texture.Width <= 0 || texture.Height <= 0 || texture.Width > maxSize || texture.Height > maxSize)
             throw new ArgumentOutOfRangeException(
                 nameof(texture),
                 $"Texture size must be 1 to {maxSize} pixels per side."

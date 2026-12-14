@@ -1284,7 +1284,9 @@ public sealed class UpscalingRenderTests
                 material: renderer.CreateMaterial(
                     MaterialDesc.Color(Vector4.One, roughness: 1) with
                     {
-                        BaseColorMap = renderer.CreateTexture(new(Width: 512, Height: 512, Texels: pixels, Srgb: false)),
+                        BaseColorMap = renderer.CreateTexture(
+                            new(Width: 512, Height: 512, Texels: pixels, Srgb: false)
+                        ),
                     }
                 ),
                 position: new(0, 0, -3),
