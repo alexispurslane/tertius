@@ -15,7 +15,9 @@ internal readonly record struct MaterialInfo(AlphaMode Alpha, bool TwoSided);
 /// (a white non-metal of roughness 0.5 and reflectance 0.5, the default textures and no normal map) that
 /// <see cref="MaterialId.None"/> and ids this renderer did not hand out resolve to. Material n from <see cref="VulkanRenderer.CreateMaterial"/> lives in slot
 /// n + <see cref="BuiltInCount"/>, so no <see cref="MaterialId"/> names the default and ids start at 0.
-/// The buffer grows by doubling like the geometry buffers.
+/// The buffer grows by doubling like the geometry buffers. The slots and the growths stand once a submission carries them
+/// (<see cref="Submitted"/>), and a recording that throws drops them (<see cref="Threw"/>), so that its retry places its
+/// materials again (ARCHITECTURE.md, "A frame that throws").
 /// </summary>
 internal sealed unsafe class MaterialStore : IDisposable
 {
@@ -25,29 +27,36 @@ internal sealed unsafe class MaterialStore : IDisposable
     /// <summary>The slots the default material takes, before the first material that the renderer hands out.</summary>
     public const int BuiltInCount = 1;
 
-    private const int InitialCapacity = 256;
+    /// <summary>The slots of the first buffer, which grows by doubling.</summary>
+    internal const int InitialCapacity = 256;
 
     private readonly VulkanDevice device;
     private readonly DeviceAllocator allocator;
 
     // One per slot on the GPU, written with the slot's row from one MaterialDesc, so the two never disagree.
     private readonly List<MaterialInfo> infos = [];
+    private readonly GrowingBuffer buffer;
     private int capacity;
+
+    // The slots and the capacity that the last submission left.
+    private int submittedCount;
+    private int submittedCapacity;
 
     public MaterialStore(VulkanDevice device, DeviceAllocator allocator)
     {
         this.device = device;
         this.allocator = allocator;
         capacity = InitialCapacity;
-        Buffer = Create(capacity);
+        submittedCapacity = capacity;
+        buffer = new(device, Create(capacity));
     }
 
-    public GpuBuffer Buffer { get; private set; }
+    public GpuBuffer Buffer => buffer.Current;
 
     /// <summary>Changes whenever <see cref="Buffer"/> is replaced, so descriptor sets know to rewrite it.</summary>
     public int Version { get; private set; }
 
-    /// <summary>Slots on the GPU, the default material included.</summary>
+    /// <summary>Slots on the GPU once the recordings so far are submitted, the default material included.</summary>
     public int Count { get; private set; }
 
     /// <summary>The CPU's facts of each slot on the GPU, the default material's first.</summary>
@@ -131,24 +140,14 @@ internal sealed unsafe class MaterialStore : IDisposable
             int grown = capacity;
             while (grown < Count + added)
                 grown *= 2;
-            GpuBuffer replacement = Create(grown);
-            if (Count > 0)
-            {
-                barriers.Buffer(Buffer, BufferUse.TransferSource);
-                barriers.Buffer(replacement, BufferUse.TransferDestination);
-                barriers.Flush(device.Vk, commandBuffer);
-                var copy = new BufferCopy(0, 0, (ulong)Count * (ulong)sizeof(GpuMaterial));
-                device.Vk.CmdCopyBuffer(
-                    commandBuffer: commandBuffer,
-                    srcBuffer: Buffer.Handle,
-                    dstBuffer: replacement.Handle,
-                    regionCount: 1,
-                    pRegions: &copy
-                );
-            }
-
-            releases.Retire(Buffer, frame);
-            Buffer = replacement;
+            buffer.Grow(
+                replacement: Create(grown),
+                usedBytes: (ulong)Count * (ulong)sizeof(GpuMaterial),
+                commandBuffer: commandBuffer,
+                barriers: barriers,
+                releases: releases,
+                frame: frame
+            );
             capacity = grown;
             Version++;
         }
@@ -180,6 +179,27 @@ internal sealed unsafe class MaterialStore : IDisposable
         Contract.Assert(infos.Count == Count);
     }
 
+    /// <summary>Commits the slots and the growth that the submission of <paramref name="frame"/> carried.</summary>
+    public void Submitted(DeferredReleases releases, long frame)
+    {
+        submittedCount = Count;
+        submittedCapacity = capacity;
+        buffer.Submitted(releases, frame);
+    }
+
+    /// <summary>
+    /// Drops the slots and the growth of a recording that threw before its submission. A replacement buffer retires after
+    /// <paramref name="frame"/>, and <see cref="Version"/> moves on, so that a set that names it follows.
+    /// </summary>
+    public void Threw(DeferredReleases releases, long frame)
+    {
+        Count = submittedCount;
+        infos.RemoveRange(submittedCount, infos.Count - submittedCount);
+        capacity = submittedCapacity;
+        if (buffer.Threw(releases, frame))
+            Version++;
+    }
+
     /// <summary>Writes the GPU row of <paramref name="desc"/> at <paramref name="cursor"/> and its slot's info next.</summary>
     private void Stage(Span<GpuMaterial> staged, ref int cursor, MaterialDesc desc)
     {
@@ -199,5 +219,8 @@ internal sealed unsafe class MaterialStore : IDisposable
             name: "materials"
         );
 
-    public void Dispose() => Buffer.Dispose();
+    /// <summary>Checks the invariants of its buffer (<see cref="GrowingBuffer.AssertInvariants"/>).</summary>
+    public void AssertInvariants() => buffer.AssertInvariants();
+
+    public void Dispose() => buffer.Dispose();
 }

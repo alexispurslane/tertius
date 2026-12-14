@@ -24,8 +24,10 @@ internal sealed unsafe class ScatterImages : IDisposable
     // The kernel buffer's contents, computed in doubles when the images are made.
     private readonly GpuScatterKernel kernelBlock;
 
-    // False from the creation until the first frame's uploads copy the kernel into its buffer, then true.
+    // Whether a submission carried the kernel's copy into its buffer, and whether the recordings since the last
+    // submission hold it (ARCHITECTURE.md, "A frame that throws").
     private bool kernelUploaded;
+    private bool kernelRecorded;
 
     /// <exception cref="ArgumentException">The targets have no diffuse image.</exception>
     public ScatterImages(
@@ -79,12 +81,12 @@ internal sealed unsafe class ScatterImages : IDisposable
     }
 
     /// <summary>
-    /// Copies the kernel of <see cref="SkinProfile.Human"/> at the setting's taps into its buffer, in the first frame
-    /// only: the kernel never changes after the images are made (https://github.com/alexispurslane/tertius/wiki/skin-and-hair, decision 17).
+    /// Copies the kernel of <see cref="SkinProfile.Human"/> at the setting's taps into its buffer, until a submission
+    /// carries the copy: the kernel never changes after the images are made (https://github.com/alexispurslane/tertius/wiki/skin-and-hair, decision 17).
     /// </summary>
     public void Upload(CommandBuffer commandBuffer, StagingArena staging, BarrierBatch barriers)
     {
-        if (kernelUploaded)
+        if (kernelRecorded)
             return;
         StagingSlice stage = staging.Allocate(Kernel.Size);
         MemoryMarshal.Write(stage.Bytes, in kernelBlock);
@@ -99,8 +101,14 @@ internal sealed unsafe class ScatterImages : IDisposable
             regionCount: 1,
             pRegions: &region
         );
-        kernelUploaded = true;
+        kernelRecorded = true;
     }
+
+    /// <summary>Commits the kernel's copy when the submission just made carried it.</summary>
+    public void Submitted() => kernelUploaded = kernelRecorded;
+
+    /// <summary>Drops the kernel's copy of a recording that threw before its submission.</summary>
+    public void Threw() => kernelRecorded = kernelUploaded;
 
     /// <summary><paramref name="kernel"/> as the GPU holds it, with zeros in the tap slots past its taps.</summary>
     private static GpuScatterKernel BlockOf(ScatterKernel kernel)

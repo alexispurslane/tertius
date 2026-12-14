@@ -65,8 +65,8 @@ internal struct ImpostorCapture
     public int Map;
 
     /// <summary>
-    /// Under the screen probes, the slot of the probe of the object's own place, whose light the capture bakes in place of
-    /// the map's (<see cref="PreparedScene.AddForwardProbe"/>), or <see cref="GpuInstance.NoForwardLight"/>.
+    /// Under the screen probes, the slot of the object's own light (<see cref="PreparedScene.AddForwardObject"/>), whose
+    /// probes the capture reads in place of the map's, or <see cref="GpuInstance.NoForwardLight"/>.
     /// </summary>
     public uint ForwardLight;
 }
@@ -144,6 +144,9 @@ internal readonly record struct ImpostorStatus(bool Impostor, int Tile, long Cap
 /// was geometry, or out of view) draws as geometry until it is recaptured, with the priority of a first capture.</para>
 /// <para>States of keys that were not seen for <see cref="StateLifetime"/> frames are dropped, unless they hold a
 /// tile; those live until the tile is evicted, so that an object coming back into view can reuse its capture.</para>
+/// <para>The renderer keeps the state of each submitted frame (<see cref="Drew"/>), and puts it back when a frame throws
+/// before its submission (<see cref="Threw"/>), so that the retry takes the captures that the GPU never rendered again
+/// (ARCHITECTURE.md, "A frame that throws").</para>
 /// </remarks>
 internal sealed partial class ImpostorManager : IInstanceProcessor
 {
@@ -194,6 +197,17 @@ internal sealed partial class ImpostorManager : IInstanceProcessor
     private int drawCount;
     private int captureCount;
 
+    // The state that the last drawn frame left, which Threw puts back: the frame count, the keys' states, the free
+    // state slots and the tiles' owners and uses.
+    private readonly int[] drawnTileOwner;
+    private readonly long[] drawnTileUsed;
+    private State[] drawnStates = [];
+    private int drawnStateSlots;
+    private int[] drawnFreeStates = [];
+    private int drawnFreeCount;
+    private long drawnFrame;
+    private int drawnTilesInUse;
+
     /// <param name="tiles">The number of atlas tiles. At least 1.</param>
     public ImpostorManager(int tiles)
     {
@@ -202,9 +216,14 @@ internal sealed partial class ImpostorManager : IInstanceProcessor
         tileUsed = new long[tiles];
         Array.Fill(tileOwner, -1);
         Array.Fill(tileUsed, -1);
+        drawnTileOwner = (int[])tileOwner.Clone();
+        drawnTileUsed = (long[])tileUsed.Clone();
     }
 
-    /// <summary>Counts <see cref="Process"/> calls. Captures and tile use are stamped with it.</summary>
+    /// <summary>
+    /// Counts the <see cref="Process"/> calls, except those of a frame that threw before its submission (<see cref="Threw"/>).
+    /// Captures and tile use are stamped with it.
+    /// </summary>
     public long Frame { get; private set; }
 
     /// <summary>Atlas tiles.</summary>
@@ -309,6 +328,49 @@ internal sealed partial class ImpostorManager : IInstanceProcessor
         AddDraws(visible);
         SelectCaptures(scene: scene, visible: visible, light: light, camera: camera);
         RemoveDrawn(scene, visible);
+    }
+
+    /// <summary>The frame that the last <see cref="Process"/> served is submitted: its captures will be rendered.</summary>
+    public void Drew()
+    {
+        drawnFrame = Frame;
+        drawnTilesInUse = TilesInUse;
+        CopyInto(source: states, count: stateSlots, target: ref drawnStates);
+        drawnStateSlots = stateSlots;
+        CopyInto(source: freeStates, count: freeCount, target: ref drawnFreeStates);
+        drawnFreeCount = freeCount;
+        tileOwner.CopyTo(drawnTileOwner, 0);
+        tileUsed.CopyTo(drawnTileUsed, 0);
+    }
+
+    /// <summary>
+    /// Puts back the state of the last drawn frame after a frame that threw before its submission, so that its captures,
+    /// which the GPU never rendered, count as not taken.
+    /// </summary>
+    public void Threw()
+    {
+        Frame = drawnFrame;
+        TilesInUse = drawnTilesInUse;
+        // The arrays only grow, so each holds the drawn frame's entries.
+        drawnStates.AsSpan(0, drawnStateSlots).CopyTo(states);
+        states.AsSpan(drawnStateSlots, stateSlots - drawnStateSlots).Clear();
+        stateSlots = drawnStateSlots;
+        drawnFreeStates.AsSpan(0, drawnFreeCount).CopyTo(freeStates);
+        freeCount = drawnFreeCount;
+        drawnTileOwner.CopyTo(tileOwner, 0);
+        drawnTileUsed.CopyTo(tileUsed, 0);
+        lookup.Clear();
+        for (int slot = 0; slot < stateSlots; slot++)
+            if (states[slot].Live)
+                lookup.Add(states[slot].Key, slot);
+    }
+
+    /// <summary>Copies the first <paramref name="count"/> entries of <paramref name="source"/> into <paramref name="target"/>, grown to its length when it is short.</summary>
+    private static void CopyInto<T>(T[] source, int count, ref T[] target)
+    {
+        if (target.Length < count)
+            target = new T[source.Length];
+        source.AsSpan(0, count).CopyTo(target);
     }
 
     /// <summary>
@@ -512,7 +574,7 @@ internal sealed partial class ImpostorManager : IInstanceProcessor
             TanHalfAngle = tanHalfAngle,
             Hemisphere = instance.Hemisphere,
             Map = instance.Map,
-            ForwardLight = scene.AddForwardProbe(instance),
+            ForwardLight = scene.AddForwardObject(instance),
         };
     }
 

@@ -131,6 +131,24 @@ class PathTracerTests(unittest.TestCase):
         out = struct.unpack("<16d", run(self.tracer, roofed, "irr", self.rays_down(roofed), 1024))
         self.assertLess(out[5], 0.1, msg="a visible roof hides the sky from most paths")
 
+    def test_a_ray_along_a_pixels_direction_with_its_seed_gives_the_pixel_of_the_camera_image(self):
+        # A rough metal floor, so that the pixel takes both a reflected and a diffuse path. The camera image of 8 x 8
+        # draws pixel (x, y) from seed y * 8 + x, and the mode ray draws ray i from seed PT_SEED + i.
+        folder = self.floor("rays", metallic=0.5, roughness=0.5, sky=0.5)
+        image = struct.unpack("<256f", run(self.tracer, folder, "cam", "-", 16))
+        s, tan_y = 0.70710678, 0.57735027
+        right, up, forward = (tan_y, 0, 0), (0, tan_y * s, -tan_y * s), (0, -s, -s)
+        for x, y in ((2, 5), (6, 7)):
+            nx, ny = (x + 0.5) / 8 * 2 - 1, (y + 0.5) / 8 * 2 - 1
+            d = [forward[k] + right[k] * nx - up[k] * ny for k in range(3)]
+            path = os.path.join(folder, "pixel.f64")
+            with open(path, "wb") as f:
+                f.write(struct.pack("<6d", 0, 0, 0, *d))
+            ray = struct.unpack("<4f", run(self.tracer, folder, "ray", path, 16, {"PT_SEED": str(y * 8 + x)}))
+            pixel = image[(y * 8 + x) * 4 : (y * 8 + x) * 4 + 4]
+            for k in range(4):
+                self.assertAlmostEqual(ray[k], pixel[k], delta=1e-6 * (1 + abs(pixel[k])), msg=(x, y, k))
+
 
 if __name__ == "__main__":
     unittest.main()

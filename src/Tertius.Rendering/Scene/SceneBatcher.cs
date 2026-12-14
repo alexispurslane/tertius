@@ -658,9 +658,10 @@ internal sealed class SceneBatcher(
         Vector3 maximum = extent;
         if (mesh.Box is { } own)
         {
+            (Vector3 boxMiddle, Quaternion boxTurn, Vector3 half) = own.Scaled(instance.Scale);
             Quaternion turn = toMap * instance.Rotation;
-            var middle = Vector3.Transform((own.Min + own.Max) / 2 * instance.Scale, turn);
-            Vector3 half = (own.Max - own.Min) / 2 * instance.Scale;
+            var middle = Vector3.Transform(boxMiddle, turn);
+            turn *= boxTurn;
             Vector3 reach =
                 Vector3.Abs(Vector3.Transform(half.X * Vector3.UnitX, turn))
                 + Vector3.Abs(Vector3.Transform(half.Y * Vector3.UnitY, turn))
@@ -1161,7 +1162,7 @@ internal sealed class SceneBatcher(
                     meshes: meshes,
                     instance: in scene.Visible[item.Index],
                     currentMesh: ref currentMesh,
-                    forwardLight: scene.AddForwardProbe(in scene.Visible[item.Index])
+                    forwardLight: scene.AddForwardObject(in scene.Visible[item.Index])
                 );
         }
 

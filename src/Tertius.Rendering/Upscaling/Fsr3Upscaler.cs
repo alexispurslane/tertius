@@ -177,11 +177,17 @@ internal sealed unsafe class Fsr3Upscaler : IDisposable
     // The images that the pass being recorded already prepared, so that each gets one barrier.
     private readonly List<GpuImage> prepared = [];
 
-    // The constants of the last recorded frame, which the next frame's derive from.
+    // The constants of the frame being recorded, which derive from those of the last submitted frame.
     private Fsr3Constants constants;
 
-    // The frames recorded so far. AMD's frame index is this modulo 16, of which only the parity matters.
+    // The frames recorded before the frame being recorded. AMD's frame index is this modulo 16, of which only the parity
+    // matters.
     private long executions;
+
+    // The constants and the count of the last submitted frame (#379). Record starts from them and Drew keeps the frame's,
+    // so a frame that throws before its submission leaves them as they were, and its retry writes the sets of its own slot.
+    private Fsr3Constants drawnConstants;
+    private long drawnExecutions;
 
     /// <param name="maxRenderSize">
     /// The largest render size: a longer side of at least 64 pixels, a shorter one of at least 2.
@@ -212,6 +218,7 @@ internal sealed unsafe class Fsr3Upscaler : IDisposable
         this.outputSize = outputSize;
         this.framesInFlight = framesInFlight;
         constants = Fsr3Constants.Created(maxRenderSize, outputSize);
+        drawnConstants = constants;
 
         images = [.. ImageDescriptions(maxRenderSize, outputSize).Select(CreateImage)];
         GpuImage spdMips = images[(int)Fsr3Image.SpdMips];
@@ -321,6 +328,8 @@ internal sealed unsafe class Fsr3Upscaler : IDisposable
     public void Record(CommandBuffer commandBuffer, BarrierBatch barriers, in Fsr3Inputs inputs)
     {
         CheckInputs(inputs);
+        constants = drawnConstants;
+        executions = drawnExecutions;
         bool first = executions == 0;
         constants = Fsr3Constants.Next(
             last: constants,
@@ -354,6 +363,13 @@ internal sealed unsafe class Fsr3Upscaler : IDisposable
         if (inputs.Frame.Sharpness > 0)
             RecordPass(frame, Fsr3Pass.Rcas);
         executions++;
+    }
+
+    /// <summary>The frame that <see cref="Record"/> recorded last is submitted: the next frame derives from it.</summary>
+    public void Drew()
+    {
+        drawnConstants = constants;
+        drawnExecutions = executions;
     }
 
     public void Dispose()

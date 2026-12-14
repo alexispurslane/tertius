@@ -1759,14 +1759,14 @@ public sealed class ImpostorManagerTests
         ImpostorCapture capture = harness.Manager.Captures.ToArray().Should().ContainSingle().Subject;
         capture.ForwardLight.Should().NotBe(GpuInstance.NoForwardLight);
         int slot = (int)capture.ForwardLight;
-        slot.Should().BeLessThan(scene.ForwardProbeCount);
-        scene.ForwardProbeKeys[slot].Should().Be(new ForwardProbeKey(new(Index: 7, Generation: 0), 2));
-        Vector3.Distance(scene.ForwardProbes[slot].Center, position).Should().BeLessThan(1e-3f);
+        slot.Should().BeLessThan(scene.ForwardObjectCount);
+        scene.ForwardObjectKeys[slot].Should().Be(new ForwardObjectKey(new(Index: 7, Generation: 0), 2));
+        Vector3.Distance(scene.ForwardObjects[slot].Middle, position).Should().BeLessThan(1e-3f);
 
         // A frame without a capture traces no probe for the impostor.
         scene = harness.Run(snapshot);
         harness.Manager.Captures.Length.Should().Be(0);
-        scene.ForwardProbeCount.Should().Be(0);
+        scene.ForwardObjectCount.Should().Be(0);
     }
 
     /// <summary>Without the screen probes the environment map holds the scene, and a capture reads it.</summary>
@@ -1783,7 +1783,7 @@ public sealed class ImpostorManagerTests
             .ContainSingle()
             .Which.ForwardLight.Should()
             .Be(GpuInstance.NoForwardLight);
-        scene.ForwardProbeCount.Should().Be(0);
+        scene.ForwardObjectCount.Should().Be(0);
     }
 
     [Fact]

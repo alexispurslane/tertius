@@ -95,6 +95,11 @@ internal struct GpuTopInstance
 /// Per-frame resources (the top level, its instances, the table, the deformed bottom levels and the scratch) belong to
 /// the frame slot, whose fence the renderer waits for before it records the slot again, so the pass reuses them then.
 /// </para>
+/// <para>
+/// A static level counts as built once the frame that recorded its build is submitted (<see cref="Drew"/>). A level of a
+/// frame that threw before its submission was never built, so the next frame destroys it and builds the mesh again
+/// (#368, ARCHITECTURE.md, "A frame that throws").
+/// </para>
 /// </remarks>
 internal sealed unsafe class RayScenePass : RenderPass
 {
@@ -135,10 +140,10 @@ internal sealed unsafe class RayScenePass : RenderPass
     private readonly KhrAccelerationStructure api;
 
     /// <summary>
-    /// The bottom level of each static mesh that the pass has built, with the anchor of the mesh's vertices then
-    /// (<see cref="MeshInfo.Anchor"/>).
+    /// The bottom level of each static mesh that the pass has recorded a build of, with the anchor of the mesh's vertices
+    /// then (<see cref="MeshInfo.Anchor"/>), and whether the frame of the build was submitted.
     /// </summary>
-    private readonly Dictionary<int, (Level Level, Double3? Anchor)> statics = [];
+    private readonly Dictionary<int, StaticLevel> statics = [];
 
     /// <summary>
     /// The bottom levels of rebased meshes that a frame replaced, under that frame's number. The frames before it may
@@ -147,11 +152,18 @@ internal sealed unsafe class RayScenePass : RenderPass
     private readonly DeferredReleases retired = new();
     private readonly Slot[] slots;
     private readonly List<int> pendingStatics = [];
+    private readonly bool shadows;
 
-    public RayScenePass(VulkanDevice device, DeviceAllocator allocator, int framesInFlight)
+    /// <param name="shadows">
+    /// True under <see cref="RendererOptions.RayShadows"/>: the pass writes the addresses of the frame's top level and
+    /// table into <see cref="GpuFrameConstants.RayScene"/>, where every shader that shadows a cascaded light with a ray reads
+    /// them (#325).
+    /// </param>
+    public RayScenePass(VulkanDevice device, DeviceAllocator allocator, int framesInFlight, bool shadows)
     {
         this.device = device;
         this.allocator = allocator;
+        this.shadows = shadows;
         api =
             device.AccelerationStructures
             ?? throw new NotSupportedException($"{device.DeviceName} has no hardware ray queries.");
@@ -162,7 +174,7 @@ internal sealed unsafe class RayScenePass : RenderPass
 
     public override string Name => "ray scene";
 
-    /// <summary>The device address of this frame's top level, after <see cref="Record"/>.</summary>
+    /// <summary>The device address of this frame's top level, after <see cref="Prepare"/>, which allocates it.</summary>
     public ulong TopLevel { get; private set; }
 
     /// <summary>The device address of this frame's table of <see cref="GpuRayInstance"/>, after <see cref="Prepare"/>.</summary>
@@ -171,7 +183,7 @@ internal sealed unsafe class RayScenePass : RenderPass
     /// <summary>How many instances this frame's top level holds.</summary>
     public int InstanceCount { get; private set; }
 
-    /// <summary>The bottom levels of the static meshes that the pass has built.</summary>
+    /// <summary>The bottom levels of the static meshes that the pass has recorded a build of.</summary>
     public int StaticLevels => statics.Count;
 
     /// <summary>The bytes of build scratch that the pass holds over its frame slots. A test hook.</summary>
@@ -296,6 +308,15 @@ internal sealed unsafe class RayScenePass : RenderPass
         (GpuBuffer table, _) = slot.EnsureHostBuffers(device, allocator, Math.Max(InstanceCount, 1));
         CollectionsMarshal.AsSpan(slot.Rays).CopyTo(new Span<GpuRayInstance>(table.Mapped, slot.Rays.Count));
         Instances = table.Address;
+        // Here and not in Record, so that the frame constants, which every shading pass reads, hold the top level's address.
+        TopLevel = PrepareTopLevel(slot).Address;
+        if (shadows)
+            context.Scene.Constants.RayScene = new UInt4(
+                X: (uint)TopLevel,
+                Y: (uint)(TopLevel >> 32),
+                Z: (uint)Instances,
+                W: (uint)(Instances >> 32)
+            );
     }
 
     public override void Record(FrameContext context)
@@ -328,7 +349,10 @@ internal sealed unsafe class RayScenePass : RenderPass
             context: context,
             sourceStage: PipelineStageFlags2.AccelerationStructureBuildBitKhr,
             sourceAccess: AccessFlags2.AccelerationStructureWriteBitKhr,
-            targetStage: PipelineStageFlags2.ComputeShaderBit,
+            // The puffs' vertex stage, the faces', the forward passes' and the direct pass's fragments trace it too (#325).
+            targetStage: PipelineStageFlags2.ComputeShaderBit
+                | PipelineStageFlags2.VertexShaderBit
+                | PipelineStageFlags2.FragmentShaderBit,
             targetAccess: AccessFlags2.AccelerationStructureReadBitKhr | AccessFlags2.ShaderReadBit
         );
     }
@@ -336,17 +360,32 @@ internal sealed unsafe class RayScenePass : RenderPass
     /// <summary>
     /// Whether the pass holds a bottom level of static mesh <paramref name="mesh"/> built from its vertices relative to
     /// <paramref name="anchor"/>. A level built from another anchor, before a rebase of the mesh (#97), goes to
-    /// the retired levels under frame <paramref name="frame"/>, which the pass destroys when that frame has finished.
+    /// the retired levels under frame <paramref name="frame"/>, which the pass destroys when that frame has finished. A
+    /// level whose frame threw before its submission was never built, and no submitted frame names it, so the pass
+    /// destroys it at once.
     /// </summary>
     private bool Built(int mesh, Double3? anchor, long frame)
     {
-        if (!statics.TryGetValue(mesh, out (Level Level, Double3? Anchor) built))
+        if (!statics.TryGetValue(mesh, out StaticLevel built))
             return false;
-        if (built.Anchor == anchor)
+        if (!built.Submitted)
+            Destroy(built.Level);
+        else if (built.Anchor == anchor)
             return true;
-        retired.Retire(new Retirement(this, built.Level), frame);
+        else
+            retired.Retire(new Retirement(this, built.Level), frame);
         statics.Remove(mesh);
         return false;
+    }
+
+    /// <summary>
+    /// The frame that recorded the builds of <see cref="pendingStatics"/> is submitted, so their levels are built from now
+    /// on.
+    /// </summary>
+    public override void Drew()
+    {
+        foreach (int mesh in pendingStatics)
+            statics[mesh] = statics[mesh] with { Submitted = true };
     }
 
     /// <summary>Whether the probe rays see an instance: it draws, and it is no glass, which lets light through.</summary>
@@ -466,7 +505,7 @@ internal sealed unsafe class RayScenePass : RenderPass
         if (build >= pendingStatics.Count)
             return slot.DeformedLevel(this, build - pendingStatics.Count, size);
         Level level = CreateLevel(size, AccelerationStructureTypeKHR.BottomLevelKhr, $"static level {mesh}");
-        statics[mesh] = (level, info.Anchor);
+        statics[mesh] = new(Level: level, Anchor: info.Anchor, Submitted: false);
         return level;
     }
 
@@ -483,38 +522,62 @@ internal sealed unsafe class RayScenePass : RenderPass
         }
     }
 
+    /// <summary>The geometry and the build info of a top level over the instances in <paramref name="topBuffer"/>.</summary>
+    private static (
+        AccelerationStructureGeometryKHR Geometry,
+        AccelerationStructureBuildGeometryInfoKHR Info
+    ) TopLevelBuild(GpuBuffer topBuffer) =>
+        (
+            new AccelerationStructureGeometryKHR
+            {
+                SType = StructureType.AccelerationStructureGeometryKhr,
+                GeometryType = GeometryTypeKHR.InstancesKhr,
+                Geometry = new AccelerationStructureGeometryDataKHR
+                {
+                    Instances = new AccelerationStructureGeometryInstancesDataKHR
+                    {
+                        SType = StructureType.AccelerationStructureGeometryInstancesDataKhr,
+                        ArrayOfPointers = false,
+                        Data = new DeviceOrHostAddressConstKHR { DeviceAddress = topBuffer.Address },
+                    },
+                },
+            },
+            new AccelerationStructureBuildGeometryInfoKHR
+            {
+                SType = StructureType.AccelerationStructureBuildGeometryInfoKhr,
+                Type = AccelerationStructureTypeKHR.TopLevelKhr,
+                Flags = BuildAccelerationStructureFlagsKHR.PreferFastTraceBitKhr,
+                Mode = BuildAccelerationStructureModeKHR.BuildKhr,
+                GeometryCount = 1,
+            }
+        );
+
+    /// <summary>
+    /// Grows the top level of <paramref name="slot"/> to hold this frame's instances and keeps the sizes of its build, so
+    /// that its address is known before any pass records.
+    /// </summary>
+    private Level PrepareTopLevel(Slot slot)
+    {
+        (_, GpuBuffer topBuffer) = slot.EnsureHostBuffers(device, allocator, Math.Max(slot.Tops.Count, 1));
+        (AccelerationStructureGeometryKHR geometry, AccelerationStructureBuildGeometryInfoKHR info) = TopLevelBuild(
+            topBuffer
+        );
+        slot.TopSizes = SizesOf(ref info, ref geometry, (uint)slot.Tops.Count);
+        return slot.TopLevel(this, slot.TopSizes.AccelerationStructureSize);
+    }
+
     private void BuildTopLevel(FrameContext context, Slot slot)
     {
         uint count = (uint)slot.Tops.Count;
         (_, GpuBuffer topBuffer) = slot.EnsureHostBuffers(device, allocator, Math.Max(slot.Tops.Count, 1));
-        var geometry = new AccelerationStructureGeometryKHR
-        {
-            SType = StructureType.AccelerationStructureGeometryKhr,
-            GeometryType = GeometryTypeKHR.InstancesKhr,
-            Geometry = new AccelerationStructureGeometryDataKHR
-            {
-                Instances = new AccelerationStructureGeometryInstancesDataKHR
-                {
-                    SType = StructureType.AccelerationStructureGeometryInstancesDataKhr,
-                    ArrayOfPointers = false,
-                    Data = new DeviceOrHostAddressConstKHR { DeviceAddress = topBuffer.Address },
-                },
-            },
-        };
-        var info = new AccelerationStructureBuildGeometryInfoKHR
-        {
-            SType = StructureType.AccelerationStructureBuildGeometryInfoKhr,
-            Type = AccelerationStructureTypeKHR.TopLevelKhr,
-            Flags = BuildAccelerationStructureFlagsKHR.PreferFastTraceBitKhr,
-            Mode = BuildAccelerationStructureModeKHR.BuildKhr,
-            GeometryCount = 1,
-        };
-        AccelerationStructureBuildSizesInfoKHR sizes = SizesOf(ref info, ref geometry, count);
-        Level top = slot.TopLevel(this, sizes.AccelerationStructureSize);
+        (AccelerationStructureGeometryKHR geometry, AccelerationStructureBuildGeometryInfoKHR info) = TopLevelBuild(
+            topBuffer
+        );
+        Level top = slot.TopLevel(this, slot.TopSizes.AccelerationStructureSize);
         ulong scratch = slot.EnsureScratch(
             device: device,
             allocator: allocator,
-            size: Align(sizes.BuildScratchSize),
+            size: Align(slot.TopSizes.BuildScratchSize),
             alignment: ScratchAlignment
         );
         info.PGeometries = &geometry;
@@ -528,7 +591,6 @@ internal sealed unsafe class RayScenePass : RenderPass
             pInfos: &info,
             ppBuildRangeInfos: &rangePointer
         );
-        TopLevel = top.Address;
     }
 
     private static AccelerationStructureGeometryKHR TrianglesOf(in MeshInfo mesh, ulong indices, ulong vertices) =>
@@ -649,8 +711,8 @@ internal sealed unsafe class RayScenePass : RenderPass
 
     public override void Dispose()
     {
-        foreach ((Level level, _) in statics.Values)
-            Destroy(level);
+        foreach (StaticLevel level in statics.Values)
+            Destroy(level.Level);
         statics.Clear();
         retired.Dispose();
         foreach (Slot slot in slots)
@@ -659,6 +721,12 @@ internal sealed unsafe class RayScenePass : RenderPass
 
     /// <summary>One acceleration structure, the buffer that holds it, its size in bytes and its device address.</summary>
     private sealed record Level(AccelerationStructureKHR Handle, GpuBuffer Buffer, ulong Size, ulong Address);
+
+    /// <summary>
+    /// The bottom level of a static mesh, the anchor of the mesh's vertices that its build read, and whether the frame
+    /// that recorded the build was submitted.
+    /// </summary>
+    private readonly record struct StaticLevel(Level Level, Double3? Anchor, bool Submitted);
 
     /// <summary>A retired bottom level, which the pass destroys when <see cref="DeferredReleases"/> releases it.</summary>
     private sealed class Retirement(RayScenePass pass, Level level) : IDisposable
@@ -680,6 +748,9 @@ internal sealed unsafe class RayScenePass : RenderPass
         /// <summary>The buffers that the slot's last frame used for the last time, which it frees after its fence.</summary>
         private readonly List<GpuBuffer> retired = [];
         private Level? top;
+
+        /// <summary>The sizes of this frame's top level build, which <see cref="PrepareTopLevel"/> found.</summary>
+        public AccelerationStructureBuildSizesInfoKHR TopSizes { get; set; }
         private int capacity;
 
         /// <summary>The bytes of build scratch that the slot holds.</summary>
