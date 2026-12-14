@@ -24,6 +24,10 @@ layout(set = 2, binding = 5) uniform texture2DArray shadowCascades;   // D32: on
 layout(set = 2, binding = 6) uniform samplerShadow shadowSampler;      // linear GREATER_OR_EQUAL comparison (PCF)
 layout(set = 2, binding = 8) uniform texture2DArray shadowAtlas;      // D32: one tile per layer, reversed depth;
                                                                        // partially bound, empty without the atlas
+layout(set = 2, binding = 9) uniform texture2DArray sunShadowScreen;  // R8 UNORM: per cascade set, the share of the
+                                                                       // cascaded light that reaches the pixel's
+                                                                       // surface under ray shadows (#325,
+                                                                       // sun_shadow_filter.comp); partially bound
 layout(set = 2, binding = 10) uniform utexture2D gbufferShading;       // RGBA8 UINT: rg a hair pixel's strand code (strandCode,
                                                                        // octahedral.glsl), bit 0 of b 1 where the entity
                                                                        // holds a light, a the shading model's code

@@ -122,43 +122,45 @@ public sealed class DescriptorLayoutsTests
             .DescriptorsOf(layouts.SceneLayout)
             .SampledImages.Fragment.Should()
             .Be(
-                14,
-                "the fragment stage sees the frame set's three tables, specular map and irradiance cube, and the G-buffer set's nine images"
+                15,
+                "the fragment stage sees the frame set's three tables, specular map and irradiance cube, and the G-buffer set's ten "
+                    + "images, with the ray shadows' shares (#325)"
             );
         layouts
             .DescriptorsOf(layouts.SceneLayout)
             .SampledImages.Most.Should()
             .Be(
-                15,
-                "the compute stage sees the frame set's six images with the blue-noise mask, and the G-buffer set's nine with "
+                16,
+                "the compute stage sees the frame set's six images with the blue-noise mask, and the G-buffer set's ten with "
                     + "the shadow maps, which the screen probes' hit lighting reads (issue #223)"
             );
         layouts
             .DescriptorsOf(layouts.ImpostorLayout)
             .SampledImages.Most.Should()
-            .Be(16, "the impostor atlas set adds two images to the fragment stage");
+            .Be(17, "the impostor atlas set adds two images to the fragment stage");
         layouts
             .DescriptorsOf(layouts.ScreenTraceLayout)
             .SampledImages.Most.Should()
             .Be(
-                15,
+                16,
                 "the compute stage sees the frame set's images with the blue-noise mask and the G-buffer set's with the "
-                    + "shadow maps, and the tracer's set holds no sampled image since the walk's depth pyramid went (#256)"
+                    + "shadow maps and the ray shadows' shares (#325), and the tracer's set holds no sampled image since the "
+                    + "walk's depth pyramid went (#256)"
             );
     }
 
     /// <summary>
     /// The surface record of an environment face is one array image, so the light pass of a face adds one sampled image
-    /// to the scene layout's fourteen. Six separate images had taken the count to 21 and raised the limit that the renderer
+    /// to the scene layout's fifteen. Six separate images had taken the count to 22 and raised the limit that the renderer
     /// needs of a device (ticket t2-zcr4).
     /// </summary>
     [Fact]
-    public void TheFaceLightLayoutsFragmentStageSeesFifteenSampledImagesWithinTheSpecsLeast()
+    public void TheFaceLightLayoutsFragmentStageSeesSixteenSampledImagesWithinTheSpecsLeast()
     {
         using var device = VulkanDevice.Create(validation: true, surfaceExtensions: [], createSurface: null);
         using var layouts = new DescriptorLayouts(device: device, framesInFlight: 2, glowLevels: 0);
 
-        layouts.DescriptorsOf(layouts.FaceLightLayout).SampledImages.Fragment.Should().Be(15);
+        layouts.DescriptorsOf(layouts.FaceLightLayout).SampledImages.Fragment.Should().Be(16);
     }
 
     /// <summary>
@@ -241,7 +243,7 @@ public sealed class DescriptorLayoutsTests
     /// ARCHITECTURE.md, "Required device features", states.
     /// </summary>
     [Fact]
-    public void TheLayoutsNeedOfAStageTenStorageBuffersEighteenStorageImagesAndSeventeenSampledImages()
+    public void TheLayoutsNeedOfAStageTenStorageBuffersEighteenStorageImagesAndEighteenSampledImages()
     {
         using var device = VulkanDevice.Create(validation: true, surfaceExtensions: [], createSurface: null);
         using var layouts = new DescriptorLayouts(device: device, framesInFlight: 2, glowLevels: 0);
@@ -266,9 +268,10 @@ public sealed class DescriptorLayoutsTests
         all.Max(counts => counts.SampledImages.Most)
             .Should()
             .Be(
-                17,
-                "the surface test's compute stage sees seventeen: the fifteen of sets 0 to 2, with the G-buffer set's shadow "
-                    + "maps that the screen probes' hit lighting reads (issue #223), and its own set's two"
+                18,
+                "the surface test's compute stage sees eighteen: the sixteen of sets 0 to 2, with the G-buffer set's shadow "
+                    + "maps that the screen probes' hit lighting reads (issue #223) and the ray shadows' shares (#325), and "
+                    + "its own set's two"
             );
     }
 
@@ -396,8 +399,8 @@ public sealed class DescriptorLayoutsTests
     }
 
     /// <summary>
-    /// A device whose stages see 15 sampled images, one under the spec's least, makes the scene layout, which needs 14, and
-    /// is refused at the impostor layout, which needs 16, before vkCreatePipelineLayout: no validation message reports a layout above the
+    /// A device whose stages see 15 sampled images, one under the spec's least, is refused at the scene layout, whose compute
+    /// stage needs 16, before vkCreatePipelineLayout: no validation message reports a layout above the
     /// limit, and the samplers and layouts that the constructor made before it stay with the device, which destroys them.
     /// </summary>
     [Fact]
@@ -415,7 +418,7 @@ public sealed class DescriptorLayoutsTests
             create
                 .Should()
                 .Throw<NotSupportedException>()
-                .WithMessage("The impostor layout: * 16 sampled images, above the device*limit of 15 sampled images *");
+                .WithMessage("The scene layout: * 16 sampled images, above the device*limit of 15 sampled images *");
         }
         finally
         {
