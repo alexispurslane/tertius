@@ -255,20 +255,21 @@ void readInstanceUnder(vec3 position, uint claimSlot)
         cachedIrradiance(place.position, place.normal, claimSlot);
 }
 
-// THE MOVED HITS (#258, #277). A ray's hit gives the change of its light per frame, as a share of the light. The two
-// step the hit's point back (RayInstance.back0 to back2) to last places d apart. The light that the hit gives the
-// probe's surface moves on it at most d, which the eye sees turn by d over the probe's distance from the eye, and a far
-// hit moves it by the hit's own angle from the probe, d over the ray's length. So the light moves by d over the larger
-// of the two distances, in rad per frame. Light that moves by a cell's width, CellAngle rad, can change the cell's
-// light whole, so the hit's light changes by at most that angle over CellAngle. A new instance or one whose mesh
-// deforms (RayMoved) changes it whole, by 1. Where the change over the long history's LongCap frames reaches
-// FollowFrom, the ray marks its cell, and where it reaches FollowFull, the cell is fast. Else the probe keeps the
-// change if it is its fastest (MOVED CELLS in screen_probe.glsl). Slower change stays with the box, which follows a
-// change within its noise (screen_probe_temporal.comp, THE BOX), and marks nothing, so the integration skips its marks'
-// tests. Instances that moved together, as the parts of a turning ship do, step each point back to one place, so their
-// light is no news to each other's probes. A weight of the change by the contrast of the last frame's light around the
-// cell changed no test and not the deck: an even light, whose contrast is low, gives the probes little noise, so a
-// history that follows it shows little.
+// THE MOVED HITS (#258, #277, #403). A ray's hit gives the change of its light per frame, as a share of the light. The
+// two step the hit's point back (RayInstance.back0 to back2) to last places d apart. A deformed mesh (RayDeformed) adds
+// DeformedMargin to d for limb swing beyond its rigid root's step back. The light that the hit gives the probe's
+// surface moves on it at most that distance, which the eye sees turn by it over the probe's distance from the eye, and
+// a far hit moves it by the hit's own angle from the probe, over the ray's length. So the light moves by that distance
+// over the larger of the two distances, in rad per frame. Light that moves by a cell's width, CellAngle rad, can change
+// the cell's light whole, so the hit's light changes by at most that angle over CellAngle. A new instance (RayMoved)
+// changes it whole, by 1. Where the change over the long history's LongCap frames reaches FollowFrom, the ray marks its
+// cell, and where it reaches FollowFull, the cell is fast. Else the probe keeps the change if it is its fastest (MOVED
+// CELLS in screen_probe.glsl). Slower change stays with the box, which follows a change within its noise
+// (screen_probe_temporal.comp, THE BOX), and marks nothing, so the integration skips its marks' tests. Instances that
+// moved together, as the parts of a turning ship do, step each point back to one place, so their light is no news to
+// each other's probes. A weight of the change by the contrast of the last frame's light around the cell changed no test
+// and not the deck: an even light, whose contrast is low, gives the probes little noise, so a history that follows it
+// shows little.
 //
 // A block that slides at 2 m/s a few m from the eye moves its light about 0.01 rad per frame, a change of about 1 over
 // the long history. The Earth turns 1.19 · 10⁻³ rad per frame as the deck sees it, and at most about 3 · 10⁻⁴ rad as
@@ -277,6 +278,18 @@ void readInstanceUnder(vec3 position, uint claimSlot)
 // (#277), and when any motion apart counted, the orbit cabin's ceiling boiled at 1.85 on #219's measure, against 0.49
 // when none did.
 
+// Extra displacement per frame, in m, added for a deformed mesh (RayDeformed, #403) to cover limb swing beyond its
+// rigid root's step back: 0.015 m/frame (~0.9 m/s at 60 Hz). Within ~2.7 m it reaches FollowFull on its own, while a
+// walking character 6.75 m away stays below FollowFull and a far wall 16 m from the eye stays below FollowFrom.
+const float DeformedMargin = 0.015;
+
+// THE DIFFUSE IMPACT (#403). Each probe writes its diffuse moved share (x) and speed (y) into word 5 of probe.moved:
+//  - Irradiance share: sum of max(newLum, lastLum) * facing over moved cells, divided by the sum over all cells.
+//  - Large-blocker solid-angle floor: sum of facing over moved cells, divided by the sum of facing over all cells.
+// A merged 2 × 2 block (kinds == 2u) shares one ray across its 4 cells (THE BLOCK'S SPREAD), so its moved change
+// applies across all 4 cells of the block. The trace stores the linear max(irradianceShare, blockerShare) so
+// screen_probe_integrate.comp averages it across the 5 × 5 probe tent before applying the DiffuseImpactFrom..Full ramp.
+
 // The change per frame, as a share of itself, of the light at `hit`, `t` m along the ray of the probe at `position`, on
 // ray instance `index` (THE MOVED HITS). It reads the instance's flags and step back alone, and the trace asks it
 // before it lights the hit, so that nothing of it stays live through the hit's light: kept to after the light, #258's
@@ -284,13 +297,15 @@ void readInstanceUnder(vec3 position, uint claimSlot)
 float hitChange(uint index, vec3 hit, float t, vec3 position)
 {
     RayInstances instances = RayInstances(RAY_SCENE_PUSH.instances);
-    if ((instances.items[index].flags & RayMoved) != 0u)
+    uint flags = instances.items[index].flags;
+    if ((flags & RayMoved) != 0u)
         return 1.0;
     vec4 q = vec4(hit, 1.0);
     vec3 own = vec3(dot(probeBack[0], q), dot(probeBack[1], q), dot(probeBack[2], q));
     vec3 its = vec3(dot(instances.items[index].back0, q), dot(instances.items[index].back1, q),
         dot(instances.items[index].back2, q));
-    return distance(own, its) / max(t, length(position)) / CellAngle;
+    float margin = (flags & RayDeformed) != 0u ? DeformedMargin : 0.0;
+    return (distance(own, its) + margin) / max(t, length(position)) / CellAngle;
 }
 
 void main()
@@ -303,8 +318,8 @@ void main()
     {
         cells.v[index * CellCount + cell] = vec4(0.0);
         ProbeUints(probe.points).u[index * CellCount + cell] = packPoint(vec3(0.0, 0.0, 1.0));
-        if (cell < 5u)
-            ProbeUints(probe.moved).u[5u * index + cell] = 0u;
+        if (cell < MovedWords)
+            ProbeUints(probe.moved).u[MovedWords * index + cell] = 0u;
         return;
     }
     // The buffer still holds this tile's cells of the last frame: read them all before any invocation writes. The last
@@ -330,7 +345,8 @@ void main()
             probeGuide[k] = guideAt != CacheNone ? cacheCells().cells[guideAt].guide[k] : vec4(0.0);
     }
     float facing = max(dot(equalAreaDirection(center), r.normal), 0.0);
-    importance[cell] = facing * dot(last, vec3(0.2126, 0.7152, 0.0722));
+    float lastLum = dot(last, vec3(0.2126, 0.7152, 0.0722));
+    importance[cell] = facing * lastLum;
     barrier();
     float mean = 0.0;
     for (uint c = 0u; c < CellCount; c++)
@@ -348,6 +364,11 @@ void main()
         rays[cell] = cell << 4;
         barrier();
     }
+    // Reuse importance and rayCounts (both finished after shareRays) to hold each cell's last-frame luminance and its
+    // fastest moved-ray change, keeping LDS under 4 KiB and carrying zero moved state live across hitRadiance (#403).
+    importance[cell] = lastLum;
+    rayCounts[cell] = 0u;
+    barrier();
 
     // THE AIM (probe_guide.glsl). Each ray of the plan above turns into a ray drawn from the guide with the chance
     // guide.share, by a number independent of the rays' places. Every ray then counts by the density of all the rays at
@@ -388,6 +409,7 @@ void main()
             atomicOr(fastWords[ends >> 5u], 1u << (ends & 31u));
         else
             atomicMax(bandChange, floatBitsToUint(change));
+        atomicMax(rayCounts[ends], floatBitsToUint(change));
     }
     vec3 light = !above ? vec3(0.0)
         : h.hit ? hitRadiance(h, origin, direction, CellSpread, index * CellCount + cell)
@@ -406,11 +428,11 @@ void main()
     barrier();
     if (cell < 2u)
     {
-        ProbeUints(probe.moved).u[5u * index + cell] = movedWords[cell];
-        ProbeUints(probe.moved).u[5u * index + 2u + cell] = fastWords[cell];
+        ProbeUints(probe.moved).u[MovedWords * index + cell] = movedWords[cell];
+        ProbeUints(probe.moved).u[MovedWords * index + 2u + cell] = fastWords[cell];
     }
     else if (cell == 2u)
-        ProbeUints(probe.moved).u[5u * index + 4u] = bandChange;
+        ProbeUints(probe.moved).u[MovedWords * index + 4u] = bandChange;
 
     // The probe teaches its cell's guide its rays' weighed directions and weights by quarter, summed in a fixed order.
     if (cell == 0u && guideAt != CacheNone)
@@ -474,4 +496,51 @@ void main()
     ProbeUints(probe.coverage).u[index * CellCount + cell] = floatBitsToUint(covered / CellSolidAngle);
     ProbeUints(probe.points).u[index * CellCount + cell] =
         packPoint(chosen == None ? equalAreaDirection(center) : rayDirections[chosen].xyz);
+
+    // THE DIFFUSE IMPACT (#403). Skip the reduction completely when no ray of the probe marked a moved cell.
+    if ((movedWords[0] | movedWords[1]) == 0u)
+    {
+        if (cell == 0u)
+            ProbeUints(probe.moved).u[MovedWords * index + 5u] = 0u;
+        return;
+    }
+    float cellFacing = max(dot(equalAreaDirection(center), r.normal), 0.0);
+    float cellEnergy = max(total / CellSolidAngle, importance[cell]) * cellFacing;
+    // A merged 2 × 2 block's single ray represents all 4 cells of the block (THE BLOCK'S SPREAD), so propagate its
+    // moved change across the whole block to keep numerator and denominator aligned.
+    uint rawChange = rayCounts[cell];
+    if (kinds[cell] == 2u)
+    {
+        uint first = blockFirstCell(blockOf(cell));
+        rawChange = max(max(rayCounts[first], rayCounts[first + 1u]),
+            max(rayCounts[first + ProbeCells], rayCounts[first + ProbeCells + 1u]));
+    }
+    float cellChange = uintBitsToFloat(rawChange);
+    bool cellIsMoved = cellChange > 0.0;
+    float cellSpeed = cellIsMoved ? smoothstep(FollowFrom, FollowFull, LongCap * cellChange) : 0.0;
+    barrier();
+    // Reuse results and rayDirections (both finished after cell gathering and guide teaching) for the 64-cell sum.
+    results[cell] = vec4(cellEnergy, cellIsMoved ? cellEnergy : 0.0, cellIsMoved ? cellEnergy * cellSpeed : 0.0,
+        cellFacing);
+    rayDirections[cell] = vec4(cellIsMoved ? cellFacing : 0.0, cellIsMoved ? cellFacing * cellSpeed : 0.0, 0.0, 0.0);
+    barrier();
+    if (cell == 0u)
+    {
+        vec4 e = vec4(0.0);
+        vec2 f = vec2(0.0);
+        for (uint c = 0u; c < CellCount; c++)
+        {
+            e += results[c];
+            f += rayDirections[c].xy;
+        }
+        // When the entire probe hemisphere holds zero light (e.x == 0), there is no static irradiance to boil, so any
+        // moved upper-hemisphere hit still registers (e.g., a black block appearing in a dark room before lighting up).
+        float irradianceShare = e.x > 0.0 ? e.y / e.x : (f.x > 0.0 ? 1.0 : 0.0);
+        float blockerShare = f.x / max(e.w, 1e-6);
+        float irradianceSpeed = e.y > 0.0 ? e.z / e.y : (f.x > 0.0 ? f.y / f.x : 0.0);
+        float blockerSpeed = f.x > 0.0 ? f.y / f.x : 0.0;
+        float diffuseShare = clamp(max(irradianceShare, blockerShare), 0.0, 1.0);
+        float speed = irradianceShare >= blockerShare ? irradianceSpeed : blockerSpeed;
+        ProbeUints(probe.moved).u[MovedWords * index + 5u] = packUnorm2x16(vec2(diffuseShare, speed));
+    }
 }

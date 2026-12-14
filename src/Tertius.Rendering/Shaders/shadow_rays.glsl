@@ -40,6 +40,7 @@ const uint RayTwoSided = 4u;
 const uint RayHemisphereAlong = 8u;
 const uint RayHemisphereAway = 16u;
 const uint RayMoved = 32u;
+const uint RayDeformed = 64u;
 // The instance mask's bits (RayScenePass.SeenMask and CasterMask): the probes' rays see the drawn instances, and the shadow
 // rays see the shadow casters, as the shadow maps do.
 const uint RaySeenMask = 1u;

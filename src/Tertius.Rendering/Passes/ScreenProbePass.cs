@@ -253,8 +253,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private GpuBuffer points;
     private GpuBuffer coverage;
 
-    // Each probe's masks of its marked cells and of its fast cells this frame, and its band change (MOVED CELLS in
-    // screen_probe.glsl): 5 uints per probe, which the trace writes and the integration reads.
+    // Each probe's masks of its marked cells and of its fast cells this frame, its band change, and its packed diffuse
+    // impact and speed (MOVED CELLS in screen_probe.glsl): 6 uints per probe, which the trace writes and the integration
+    // reads.
     private GpuBuffer movedCells;
     private GpuBuffer pixelLight;
 
@@ -597,6 +598,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// <see cref="WrittenSize"/>'s width (screen_probe_temporal.comp). The buffer has room for the targets' full extent.
     /// </summary>
     internal GpuBuffer WrittenHistory => histories[placedParity];
+
+    /// <summary>
+    /// The pixel counts records that the last frame wrote: 4 uints per render pixel, in rows of <see cref="WrittenSize"/>'s
+    /// width (THE COUNTS RECORD in screen_probe_temporal.comp).
+    /// </summary>
+    internal GpuBuffer WrittenCounts => counts[placedParity];
 
     /// <summary>
     /// The probes' light of the last frame per render pixel, before the temporal filter: a float4 each, the diffuse light
@@ -978,7 +985,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         harmonicsBuffer = Buffer(probes * 7 * 16, "probe harmonics");
         points = Buffer(probes * Cells * 4, "probe cell points");
         coverage = Buffer(probes * Cells * 4, "probe cell coverage");
-        movedCells = Buffer(probes * 20, "probe moved cells");
+        movedCells = Buffer(probes * 24, "probe moved cells");
         keptShares = GpuImage.Create(
             device: device,
             allocator: allocator,
