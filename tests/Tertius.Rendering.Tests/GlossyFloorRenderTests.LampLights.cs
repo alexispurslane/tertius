@@ -267,7 +267,8 @@ public sealed partial class GlossyFloorRenderTests
             foreach ((int seed, (string Pose, float Streak, float Strip, int Halo)[]? poses) in readings)
             foreach ((string pose, float lit, float ratio, int pixels) in poses)
             {
-                string because = $"the path trace reads streak {streak}, strip {strip}, halo {halo} ({pose}, seed {seed})";
+                string because =
+                    $"the path trace reads streak {streak}, strip {strip}, halo {halo} ({pose}, seed {seed})";
                 lit.Should().BeInRange(LeastStreakShare * streak, MostStreakShare * streak, because);
                 ratio.Should().BeGreaterThanOrEqualTo(LeastStripShare * strip, because);
                 ((float)pixels).Should().BeInRange(halo * (1 - LampHaloSlack), halo * (1 + LampHaloSlack), because);

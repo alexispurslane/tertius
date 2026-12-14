@@ -34,13 +34,11 @@ public sealed class EmittersHoldLightsTests
 
     [Theory]
     [MemberData(nameof(Scenes))]
-    public void EverySmallBrightEmitterOfTheSceneHoldsALight(string name)
-    {
+    public void EverySmallBrightEmitterOfTheSceneHoldsALight(string name) =>
         EmittersOf(name)
             .Where(BreaksTheConvention)
             .Should()
             .BeEmpty("a small, bright emitter holds a light, whose lobe draws its reflection");
-    }
 
     [Fact]
     public void ABareSmallLampBreaksTheConventionAndTheSameLampHoldingALightKeepsIt()

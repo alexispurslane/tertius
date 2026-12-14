@@ -456,8 +456,7 @@ public sealed class SphereLightRenderTests
             name: "sphere-light-below-horizon"
         );
 
-        red.Should()
-            .BeInRange(low, high, "the square shows the C# light {0} of the sun's cut disk", expected.X);
+        red.Should().BeInRange(low, high, "the square shows the C# light {0} of the sun's cut disk", expected.X);
     }
 
     /// <summary>

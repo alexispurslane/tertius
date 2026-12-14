@@ -50,7 +50,7 @@ internal static class SphereView
     internal static (double FormFactor, double Height) EllipseFormFactor(Double3 center, Double3 a, Double3 b)
     {
         (Double3 first, Double3 second, double firstScale, double secondScale) = PrincipalAxes(a, b);
-        Double3 normal = Double3.Cross(first, second);
+        var normal = Double3.Cross(first, second);
         if (Double3.Dot(normal, center) < 0)
             normal = -normal;
         double distance = Double3.Dot(normal, center);
@@ -71,7 +71,7 @@ internal static class SphereView
         // F² = e² / (e − e₁)(e − e₃), the derivative of the cubic at its negative root e.
         double slope = (3 * root + 2 * c2) * root + c1;
         double formFactor = Math.Abs(root) / Math.Sqrt(slope);
-        Double3 direction = (p * x0 / (p - root)) * first + (q * y0 / (q - root)) * second + normal;
+        Double3 direction = p * x0 / (p - root) * first + q * y0 / (q - root) * second + normal;
         return (formFactor, direction.Z / direction.Length);
     }
 

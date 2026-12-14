@@ -75,8 +75,7 @@ public sealed class SphereLightLtcTests
         double viewAngle = Math.Acos(0.02 + 0.98 * random.NextDouble());
         Double3 toView = new(Math.Sin(viewAngle), 0, Math.Cos(viewAngle));
         Double3 toLight;
-        do
-            toLight = new Double3(Normal(random), Normal(random), Normal(random)).Normalized();
+        do toLight = new Double3(Normal(random), Normal(random), Normal(random)).Normalized();
         while (toLight.Z <= 0.02);
         double sine = Math.Pow(10, -4 + 3.9956 * random.NextDouble());
         return new(Roughness: roughness, ToView: toView, ToLight: toLight, Sine: sine);
@@ -131,7 +130,7 @@ public sealed class SphereLightLtcTests
         {
             Double3 a = polygon[i].Normalized();
             Double3 b = polygon[(i + 1) % polygon.Count].Normalized();
-            Double3 normal = Double3.Cross(a, b);
+            var normal = Double3.Cross(a, b);
             double sine = normal.Length;
             if (sine > 0)
                 sum += Math.Atan2(sine, Double3.Dot(a, b)) * normal.Z / sine;

@@ -187,10 +187,7 @@ public sealed class SphereLightLobeTests
     [InlineData(0.3, 0.6)]
     [InlineData(0.5, 0.0)]
     [InlineData(0.5, 0.6)]
-    public void AFullyRoughSurfaceReflectsALargeLightWithNearlyThePointLightsEnergy(
-        double lightSine,
-        double lightAngle
-    )
+    public void AFullyRoughSurfaceReflectsALargeLightWithNearlyThePointLightsEnergy(double lightSine, double lightAngle)
     {
         // The LTC's share gives 1.026 and 1.045 of the point light's energy at sine 0.3 and 0.5, 0.6 rad from the normal.
         double point = SpecularExitance(roughness: 1, lightAngle: lightAngle, lightSine: 0);
