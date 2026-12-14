@@ -485,7 +485,9 @@ public sealed class ForwardOwnLightRenderTests
 
             float after = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 1));
 
-            after.Should().BeInRange(before * 0.96f, before * 1.04f, "the card reads the rays that it kept, by its entity");
+            after
+                .Should()
+                .BeInRange(before * 0.96f, before * 1.04f, "the card reads the rays that it kept, by its entity");
         }
         finally
         {
@@ -567,7 +569,11 @@ public sealed class ForwardOwnLightRenderTests
 
             after
                 .Should()
-                .BeInRange(before * 0.96f, before * 1.04f, "a turn of the axes leaves no kept ray in its cell's direction");
+                .BeInRange(
+                    before * 0.96f,
+                    before * 1.04f,
+                    "a turn of the axes leaves no kept ray in its cell's direction"
+                );
         }
         finally
         {

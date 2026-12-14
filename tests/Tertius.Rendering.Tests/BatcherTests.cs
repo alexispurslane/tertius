@@ -2234,7 +2234,9 @@ public sealed class BatcherTests
     public void TheForwardLightStructsMatchItsShader()
     {
         Unsafe.SizeOf<GpuForwardProbe>().Should().Be(80);
-        ((int)Marshal.OffsetOf<GpuForwardProbe>(nameof(GpuForwardProbe.Previous))).Should().Be(12, "the uint after the vec3 center");
+        ((int)Marshal.OffsetOf<GpuForwardProbe>(nameof(GpuForwardProbe.Previous)))
+            .Should()
+            .Be(12, "the uint after the vec3 center");
         Unsafe.SizeOf<ForwardLightPush>().Should().Be(96);
         ((int)Marshal.OffsetOf<ForwardLightPush>(nameof(ForwardLightPush.Partials))).Should().Be(72);
         ((int)Marshal.OffsetOf<ForwardLightPush>(nameof(ForwardLightPush.LastRays))).Should().Be(88);
