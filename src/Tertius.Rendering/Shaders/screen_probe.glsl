@@ -28,6 +28,18 @@ const float CellAngle = sqrt(CellSolidAngle);
 const float LongCap = 48.0;
 const float ShortCap = 4.0;
 
+// The steps per frame of a long history's frames and age in the counts record (screen_probe_temporal.comp).
+// Its 10 bits hold up to 1023 / FrameSteps frames, which must stay above LongCap.
+const float FrameSteps = 16.0;
+const uint CountsFramesMask = 0x3FFu;
+const uint CountsAgeShift = 21u;
+
+// The history age stored in word 0 of a pixel's counts record, in frames.
+float countsAgeOf(uint word0)
+{
+    return float((word0 >> CountsAgeShift) & CountsFramesMask) / FrameSteps;
+}
+
 // THE STORED UNIT (#276, #296). The probes' light per pixel, this frame's (pixelLight) and its histories (history,
 // counts), holds the light times the exposure scale of the frame that wrote it: light near display level whatever the
 // scene's light. The shared-exponent words (shared_exponent.glsl) step by a fixed 2^-24, about 6 · 10⁻⁸, below 2^-15.
@@ -299,9 +311,9 @@ float lobeShare(vec3 lobe, vec3 n)
     return 0.5 + 0.5 * dot(lobe, n);
 }
 
-void readHarmonics(uint index, out vec3 c[9])
+void readHarmonicsAt(uvec2 address, uint index, out vec3 c[9])
 {
-    ProbeVectors h = ProbeVectors(probe.harmonics);
+    ProbeVectors h = ProbeVectors(address);
     vec4 v[7];
     for (uint i = 0u; i < 7u; i++)
         v[i] = h.v[7u * index + i];
@@ -316,16 +328,32 @@ void readHarmonics(uint index, out vec3 c[9])
     c[8] = v[6].xyz;
 }
 
-void writeHarmonics(uint index, vec3 c[9])
+void writeHarmonicsAt(uvec2 address, uint index, vec3 c[9], float age)
 {
-    ProbeVectors h = ProbeVectors(probe.harmonics);
+    ProbeVectors h = ProbeVectors(address);
     h.v[7u * index + 0u] = vec4(c[0], c[1].x);
     h.v[7u * index + 1u] = vec4(c[1].yz, c[2].xy);
     h.v[7u * index + 2u] = vec4(c[2].z, c[3]);
     h.v[7u * index + 3u] = vec4(c[4], c[5].x);
     h.v[7u * index + 4u] = vec4(c[5].yz, c[6].xy);
     h.v[7u * index + 5u] = vec4(c[6].z, c[7]);
-    h.v[7u * index + 6u] = vec4(c[8], 0.0);
+    h.v[7u * index + 6u] = vec4(c[8], age);
+}
+
+// The pixel history age stored in the spare w slot of a probe's harmonics record (#377).
+float readHarmonicsAge(uvec2 address, uint index)
+{
+    return ProbeVectors(address).v[7u * index + 6u].w;
+}
+
+void readHarmonics(uint index, out vec3 c[9])
+{
+    readHarmonicsAt(probe.harmonics, index, c);
+}
+
+void writeHarmonics(uint index, vec3 c[9], float age)
+{
+    writeHarmonicsAt(probe.harmonics, index, c, age);
 }
 
 #endif

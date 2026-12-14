@@ -1,0 +1,21 @@
+=== Airlock fall ===
+main-airlock.mkv main-airlock.mkv open 0.1807 frames to stay under 2%: 248 at +120: 0.132 +240: 0.022 last 0.0118
+fix-airlock.mkv fix-airlock.mkv open 0.1803 frames to stay under 2%: 249 at +120: 0.133 +240: 0.022 last 0.0119
+=== Frame-by-frame lag film comparison (fix vs main) ===
+main-airlock.mkv against fix-airlock.mkv: 360 frames, 360 differ, largest pixel difference 129.3, mean size 0.2177, largest share over 1 level 13.974 %, largest difference of frame means 0.2397
+  frame means' largest difference by blocks of 60 frames: 0.152 0.240 0.204 0.134 0.083 0.049
+main-lamp.mkv against fix-lamp.mkv: 301 frames, 301 differ, largest pixel difference 34.2, mean size 0.0634, largest share over 1 level 1.798 %, largest difference of frame means 0.0785
+  frame means' largest difference by blocks of 60 frames: 0.032 0.037 0.053 0.079 0.041 0.002
+main-earth.mkv against fix-earth.mkv: 1200 frames, 1200 differ, largest pixel difference 43.8, mean size 0.0357, largest share over 1 level 15.240 %, largest difference of frame means 0.1344
+  frame means' largest difference by blocks of 60 frames: 0.134 0.128 0.031 0.006 0.003 0.004 0.003 0.003 0.002 0.002 0.004 0.004 0.002 0.003 0.004 0.002 0.003 0.003 0.004 0.003
+=== Five-seed settled boil (frames 500 to 1000 of controls) ===
+main-control-s0.mkv          rms 1.582  p99 3.04
+main-control-s37.mkv         rms 1.563  p99 3.01
+main-control-s101.mkv        rms 1.580  p99 3.03
+main-control-s211.mkv        rms 1.575  p99 3.14
+main-control-s503.mkv        rms 1.599  p99 3.12
+fix-control-s0.mkv           rms 1.583  p99 3.04
+fix-control-s37.mkv          rms 1.564  p99 3.01
+fix-control-s101.mkv         rms 1.580  p99 3.03
+fix-control-s211.mkv         rms 1.575  p99 3.13
+fix-control-s503.mkv         rms 1.598  p99 3.12

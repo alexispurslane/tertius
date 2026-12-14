@@ -220,8 +220,41 @@ A faint 1-pixel vertical line also stays visible at `x 1011` in frame 5 of seed 
 
 ## Media
 
-- Settled boil heatmaps (`vmax = 2.0` levels): `pictures/boil-settled-seed0-main-left-design1-right.png`, `pictures/boil-settled-seed0-main-left-design2-right.png`.
-- Post-turn young-history boil heatmaps (`vmax = 1.6` levels, frames 8 to 48): `pictures/turnboil-seed{0,37,101,211,503}-main-left-design1-right.png`, `pictures/turnboil-seed{0,37}-main-left-design2-right.png`.
-- Revealed-region `turn - control` blotch heatmaps (`vmax = 5.0` levels, frames 5 to 15): `pictures/blotch-seed{0,37,101,503}-main-left-design1-right.png`, `pictures/blotch-seed{0,37}-main-left-design2-right.png`.
-- Plain seam crops (frames 5 and 10 after the turn): `pictures/frame{5,10}-seed{0,37}-main-left-design{1,2}-right.png`.
-- Side-by-side 60 fps game-speed videos (frames 1080 to 1379): `videos/turn-seed{0,37}-main-left-design{1,2}-right.mp4`.
+- Research comparison heatmaps and videos (`h0` vs `h1` Design 1 and `h2` Design 2): `pictures/boil-settled-seed0-main-left-design{1,2}-right.png`, `pictures/turnboil-seed{0,37,101,211,503}-main-left-design1-right.png`, `pictures/blotch-seed{0,37,101,503}-main-left-design1-right.png`, `pictures/frame{5,10}-seed{0,37}-main-left-design{1,2}-right.png`, `videos/turn-seed{0,37}-main-left-design{1,2}-right.mp4`.
+- Shipped production heatmaps, crops, and videos (unmodified `main` `9b45aa0b3` left, production Design 1 right):
+  - Settled boil heatmap (`vmax = 2.0` levels): `pictures/boil-settled-seed0-main-left-fix-right.png`.
+  - Five-seed post-turn boil heatmaps (`vmax = 1.6` levels, frames 8 to 48): `pictures/turnboil-seed{0,37,101,211,503}-main-left-fix-right.png`.
+  - Five-seed revealed-region `turn - control` blotch heatmaps (`vmax = 5.0` levels, frames 5 to 15): `pictures/blotch-seed{0,37,101,211,503}-main-left-fix-right.png`.
+  - Plain seam crops (frames 5 and 10 after the turn): `pictures/frame{5,10}-seed{0,37}-main-left-fix-right.png`.
+  - Side-by-side 60 fps game-speed videos (frames 1080 to 1379): `videos/turn-seed{0,37}-main-left-fix-right.mp4`.
+
+## Shipped production build
+
+The user settled all three decisions on Design 1: ship the probe-space separable degree-1 local linear SH filter with `PlaneWidth = 0.02` and `LumaSigma = 0.08`, cover diffuse light and rough reflections (`roughness > 0.45`) while leaving low-roughness specular untouched, and scope #377's bar to young-history noise (`blotch`, `edge step`, and post-turn revealed boil) while tracking slow hash-grid cache divergence under #404 and documenting the faint frame-5 age-cliff line.
+
+### Production optimizations
+
+Three clean optimizations cut the deck walk cost from `+0.0185 ms` (prototype) to `+0.005 ms` total GPU frame span against `main` `9b45aa0b3` with zero change to the filter math:
+
+1. Move the per-probe history age read out of low-occupancy `screen_probe_place.comp` (60 workgroups, which paid `+0.009 ms` stalling on cold `lastCounts`) into `screen_probe_harmonics.comp` (3,600 workgroups, full occupancy), reading only the strongest passing reprojection tap on `cell == 0` and storing `age` in the spare `.w` float of the probe's seventh harmonics vector (`writeHarmonics`). This keeps `screen_probe_place.comp` untouched and leaves `ProbeRecord` at full 16-bit pixel coordinates.
+2. Dispatch `screen_probe_harmonics_young.comp` immediately before `screen_probe_filter.comp` inside the first two cell-filter passes (`FilterPasses > 0`), sharing `filter`'s existing compute barriers so the 60 tiny workgroups finish inside `filter`'s execution window with no tail wave and zero extra barriers.
+3. Store the 3 × 3 neighborhood `minAge` in `harmonicsScratch`'s spare `.w` float during Pass 0 so Pass 1 skips settled and empty probes (`minAge >= 47`) after one float load without repeating the 3 × 3 check or reading `ProbeRecord`.
+
+### Production verification against main 9b45aa0b3
+
+All numbers compare unmodified `main` `9b45aa0b3` against the shipped production build (`results/bar-prod.txt`, `results/lag-films-prod.txt`, `results/heatmaps-prod.txt`, `results/deck-ab-prod.txt`).
+
+| Measure (5 seeds) | Tree | 0-4 | 5-9 | 10-14 | 15-29 | 30-59 | 60-119 |
+|---|---|---|---|---|---|---|---|
+| Blotch, mean over 5 seeds | Main | 3.08 | 1.59 | 1.48 | 1.30 | 1.01 | 0.66 |
+| Blotch, mean over 5 seeds | Fix | 2.42 | 1.23 | 1.17 | 1.09 | 0.91 | 0.65 |
+| Blotch, control pairs largest | Control | 1.41 | 1.41 | 1.42 | 1.22 | 1.72 | 1.99 |
+| Edge step, rms | Main | 1.44 | 0.96 | 0.73 | 0.56 | 0.33 | 0.21 |
+| Edge step, rms | Fix | 1.12 | 0.77 | 0.64 | 0.54 | 0.33 | 0.23 |
+| Seam step, rms | Main | 2.04 | 1.47 | 1.22 | 0.95 | 0.56 | 0.52 |
+| Seam step, rms | Fix | 1.68 | 1.23 | 1.01 | 0.86 | 0.54 | 0.54 |
+
+- Post-turn revealed boil (`heatmap.py turnboil`, frames 8 to 48, `vmax = 1.6`): drops on every seed (`0.552 -> 0.537` at seed 0, `0.529 -> 0.515` at seed 37, `0.557 -> 0.533` at seed 101, `0.574 -> 0.558` at seed 211, `0.545 -> 0.522` at seed 503), while kept-side boil is unchanged on every seed (`2.246`, `2.294`, `2.266`, `2.284`, `2.330`).
+- Settled boil (`boil.py`, frames 500 to 1000 of controls): unchanged across all five seeds (`1.582, 1.563, 1.580, 1.575, 1.599` on `main` vs `1.583, 1.564, 1.580, 1.575, 1.598` on `fix`, with p99 `3.01` to `3.14` vs `3.01` to `3.13`).
+- Lag films (`results/lag-films-prod.txt`): airlock falls under 2 % in 248 frames on `main` and 249 on `fix` (`0.132` vs `0.133` at +120, `0.022` vs `0.022` at +240, `0.0118` vs `0.0119` at end). Moving-lamp frame means differ by at most `0.0785` levels (mean pixel diff `0.0634`). Earth-light frame means after frame 180 differ by at most `0.006` levels.
+- Deck walk cost (`results/deck-ab-prod.txt`, `tools/ab-timing/ab_run.sh`, 5 interleaved runs, 1920 × 1080 at 2/3 render scale, step timestamps on): GPU frame span without capture pass `8.595 ms` (`main`) vs `8.599 ms` (`fix`), delta **`+0.005 ms` (`+0.1%`, overlapping runs within noise)**, with `screen probes: placement` unchanged, `screen probes: harmonics` `0.086 -> 0.084 ms` (`−0.001 ms`), `screen probes: filter` `0.110 -> 0.114 ms` (`+0.004 ms`), and `screen probes: lag` `0.009 -> 0.007 ms` (`−0.002 ms`).
