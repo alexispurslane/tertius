@@ -1,0 +1,29 @@
+glass instances by pixels seen (step 2): [(226, 518400), (228, 54048), (229, 18715), (227, 582), (19, 185), (20, 138), (246, 0), (245, 0)]
+pane instance 228: 54048 pixels, reflectance 0.180, F0 0.0052
+pane middle [ 0.454 -0.255  0.192], half extents 1.604 x 0.342 m, eye distance to plane 0.215 m
+  middle           pane 0.0515 / 0.0609 = 0.847
+  reference-2      pane 0.0608 / 0.0609 = 0.999
+  noise floor      pane mae 0.365 block 0.107
+  middle           pane mae 0.495 block 0.303
+  s 1.00 4x1 invalid 0 pane 0.0365 / 0.0609 = 0.600
+                   pane mae 0.545 block 0.427
+  s 0.70 5x1 invalid 1 pane 0.0592 / 0.0609 = 0.972
+                   pane mae 0.432 block 0.221
+  s 0.50 7x2 invalid 1 pane 0.0665 / 0.0609 = 1.093
+                   pane mae 0.457 block 0.263
+  s 0.40 9x2 invalid 3 pane 0.0587 / 0.0609 = 0.964
+                   pane mae 0.468 block 0.319
+  s 0.33 10x3 invalid 3 pane 0.0592 / 0.0609 = 0.973
+                   pane mae 0.374 block 0.173
+  s 0.27 12x3 invalid 2 pane 0.0611 / 0.0609 = 1.003
+                   pane mae 0.397 block 0.195
+  s 0.22 15x4 invalid 7 pane 0.0654 / 0.0609 = 1.075
+                   pane mae 0.399 block 0.193
+  s 0.17 19x5 invalid 17 pane 0.0622 / 0.0609 = 1.021
+                   pane mae 0.370 block 0.164
+  s 0.13 25x6 invalid 29 pane 0.0645 / 0.0609 = 1.059
+                   pane mae 0.380 block 0.179
+Traceback (most recent call last):
+  File "/tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-c4aa169e-ef1f2bc7d2ef2d55/fa160dc8-4148-4972-ae59-b6355a7a926c/scratchpad/r383/designs.py", line 393, in <module>
+    a = np.zeros((h // step + 1, w // step + 1))
+TypeError: only integer scalar arrays can be converted to a scalar index

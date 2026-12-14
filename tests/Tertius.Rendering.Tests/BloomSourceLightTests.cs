@@ -466,7 +466,8 @@ public sealed class BloomSourceLightTests
                 scale: new(40),
                 rotation: facing,
                 radius: 30,
-                chainDepth: TestChains.CamerasFrame
+                chainDepth: TestChains.CamerasFrame,
+                entity: 1
             )
         );
         MaterialId material = source switch
@@ -487,7 +488,9 @@ public sealed class BloomSourceLightTests
                 scale: new(side * metersPerPixel),
                 rotation: facing,
                 radius: side * metersPerPixel,
-                chainDepth: TestChains.CamerasFrame
+                chainDepth: TestChains.CamerasFrame,
+                // Its own entity, so that a source that moves has motion vectors, as every moving thing of a game does.
+                entity: 2
             )
         );
         Capture image = Gpu.RenderAndCapture(renderer: renderer, snapshot: snapshot, name: name);

@@ -94,6 +94,11 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     private const uint ContactOcclusionSets = 2;
 
     /// <summary>
+    /// The bloom source history sets: one per parity of the drawn frames (<see cref="RenderTargets.GlowHistory"/>).
+    /// </summary>
+    private const uint GlowHistorySets = 2;
+
+    /// <summary>
     /// The storage images of the sun shadow set (#325, <see cref="SunShadowPass"/>): each pixel's hard result, its
     /// filtered share and the workgroups' tiles. There is one set.
     /// </summary>
@@ -299,6 +304,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         GBufferSet = CreateGBufferSetLayout(ShadowSampler);
         PostSet = CreatePostSetLayout(LinearClampSampler);
         GlowSourceSet = CreateImagesLayout(images: 1, sampler: LinearClampSampler, name: "glow source set");
+        GlowHistorySet = CreateImagesLayout(images: 5, sampler: LinearClampSampler, name: "glow history set");
         AtlasSampler = CreateTrilinearClampSampler("impostor atlas sampler");
         AtlasSet = CreateImagesLayout(images: 2, sampler: AtlasSampler, name: "impostor atlas set");
         FaceSurfaceSet = CreateFaceSurfaceSetLayout();
@@ -321,6 +327,11 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
         (SceneLayout, ImpostorLayout, CompositeLayout, OverlayLayout, PostLayout, BloomLayout) =
             CreateGraphicsLayouts();
+        BloomHistoryLayout = CreatePipelineLayout(
+            sets: [FrameSet, GlowSourceSet, GlowHistorySet],
+            push: new(ShaderStageFlags.FragmentBit, 0, (uint)Unsafe.SizeOf<BloomPushConstants>()),
+            name: "bloom history layout"
+        );
         FaceLightLayout = CreateFaceLightLayout();
         (ExposureLayout, EnvironmentPrefilterLayout, PixelSlabLayout, DeformLayout, ScatterLayout, ShadowBoundsLayout) =
             CreateComputeLayouts();
@@ -382,6 +393,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>The one image that a draw of the bloom pass reads, with the linear clamp sampler.</summary>
     public DescriptorSetLayout GlowSourceSet { get; }
+
+    /// <summary>
+    /// The bloom source history of the last draw, the motion target, the history's source places and the G-buffer
+    /// distance, which the prefilter under temporal upscaling reads, with the linear clamp sampler.
+    /// </summary>
+    public DescriptorSetLayout GlowHistorySet { get; }
 
     /// <summary>Set 0 of <see cref="ExposureLayout"/>: the HDR image and the G-buffer distance, for the compute stage.</summary>
     public DescriptorSetLayout MeterSet { get; }
@@ -466,6 +483,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>The glow source set plus <see cref="BloomPushConstants"/>.</summary>
     public PipelineLayout BloomLayout { get; }
+
+    /// <summary>
+    /// The glow source set and the glow history set plus <see cref="BloomPushConstants"/>, for the prefilter under
+    /// temporal upscaling.
+    /// </summary>
+    public PipelineLayout BloomHistoryLayout { get; }
 
     /// <summary>The meter set and the exposure set plus <see cref="ExposureAdaptPushConstants"/>, for both compute pipelines.</summary>
     public PipelineLayout ExposureLayout { get; }
@@ -602,6 +625,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public DescriptorSet AllocatePostSet() => AllocateShared(PostSet);
 
     public DescriptorSet AllocateGlowSourceSet() => AllocateShared(GlowSourceSet);
+
+    public DescriptorSet AllocateGlowHistorySet() => AllocateShared(GlowHistorySet);
 
     public DescriptorSet AllocateAtlasSet() => AllocateShared(AtlasSet);
 
@@ -1056,6 +1081,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         Plan(KeyFillTilesSet, 1);
         Plan(LightSet, 1);
         Plan(GlowSourceSet, glowSourceSets);
+        Plan(GlowHistorySet, GlowHistorySets);
         Plan(EnvironmentPrefilterSet, EnvironmentPrefilterSets);
         Plan(EnvironmentLevelsSet, EnvironmentLevelsSets);
         Plan(PixelSlabSet, 1);
