@@ -1,0 +1,13 @@
+diff --git a/src/Tertius.Host/ScriptCommand.cs b/src/Tertius.Host/ScriptCommand.cs
+index 6c07a3f11..c14bfbb0f 100644
+--- a/src/Tertius.Host/ScriptCommand.cs
++++ b/src/Tertius.Host/ScriptCommand.cs
+@@ -583,7 +583,7 @@ public static partial class ScriptCommand
+         {
+             Width = size.Width,
+             Height = size.Height,
+-            Impostors = false,
++            Impostors = Environment.GetEnvironmentVariable("TERTIUS_R375_IMPOSTORS") == "1",
+             Upscaling = new Fsr3Upscaling(new FixedRenderScale(2f / 3), 0),
+         };
+         overrides.ApplyTo(rendererOptions);
