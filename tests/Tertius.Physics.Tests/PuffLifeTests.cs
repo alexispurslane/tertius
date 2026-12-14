@@ -12,8 +12,8 @@ namespace Tertius.Physics.Tests;
 /// </summary>
 public sealed class PuffLifeTests
 {
-    /// <summary>The hash of the puffs of <see cref="BusyScene"/> after 300 ticks, on arm64 (<see cref="RecordedReference"/>).</summary>
-    private const ulong PinnedHash = 13950460896152137838;
+    /// <summary>The hash of the puffs of <see cref="BusyScene"/> after 300 ticks, on aleph, x86-64 with FMA and AVX2 (<see cref="RecordedReference"/>).</summary>
+    private const ulong PinnedHash = 4386313748531336162;
 
     private static int Count(World world) => world.Puffs.Count;
 
