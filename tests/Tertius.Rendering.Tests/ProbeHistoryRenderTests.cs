@@ -946,8 +946,11 @@ public sealed class ProbeHistoryRenderTests
     /// <summary>The frames of the measure.</summary>
     private const int DimMeasuredFrames = 200;
 
-    /// <summary>The most that the long history may be off the fresh light, on average over the floor and the frames.</summary>
-    private const float DimmedHistoryBound = 0.005f;
+    /// <summary>
+    /// The most that the long history may be off the fresh light, on average over the floor and the frames: the 0.3 % of
+    /// #378's acceptance.
+    /// </summary>
+    private const float DimmedHistoryBound = 0.003f;
 
     /// <summary>
     /// The most boil of a still view, as a share of the mean light. A history of 12 frames, main's before #258, boiled at

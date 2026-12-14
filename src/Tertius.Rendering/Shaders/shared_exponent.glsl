@@ -28,20 +28,23 @@ uint packSharedExponent(vec3 rgb)
 // a neighbouring step, up with a chance equal to its distance from the step below, in steps. The word's mean over the
 // random bits is then rgb itself. A history that blends a small share of each frame into a word rounded to the nearest
 // step keeps its old word while the blend moves it by less than half a step, and so stalls away from its light. One
-// random number, the top 24 bits of `random`, rounds all three channels, so the rounding changes the light's level and
-// not its hue.
+// random number, the top 24 bits of `random`, rounds all three channels, so their rounding errors move together and
+// change the hue less than three numbers would, though two channels can still round apart. The exponent does not depend
+// on that number: a largest channel above 511 steps takes the next exponent, where it lies just under 256 steps and no
+// rounding can carry it past 511. Were the number to choose the exponent too, only its high values would take the
+// coarser step, and the other channels' means would leave their light by up to half a step.
 uint packSharedExponentRandomly(vec3 rgb, uint random)
 {
     vec3 c = clamp(rgb, vec3(0.0), vec3(SharedExponentMax));
     float largest = max(c.r, max(c.g, c.b));
     int exponent = largest > 0.0 ? max(-16, int(floor(log2(largest)))) + 16 : 0;
     float step = exp2(float(exponent - 24));
-    float u = float(random >> 8) * (1.0 / 16777216.0);
-    if (floor(largest / step + u) >= 512.0)
+    if (largest / step > 511.0)
     {
         exponent++;
         step *= 2.0;
     }
+    float u = float(random >> 8) * (1.0 / 16777216.0);
     uvec3 m = uvec3(min(floor(c / step + u), vec3(511.0)));
     return m.r | (m.g << 9) | (m.b << 18) | (uint(exponent) << 27);
 }

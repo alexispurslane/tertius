@@ -2,7 +2,8 @@
 // The probe of shared_exponent.glsl's packSharedExponentRandomly in a long history (ReflectionHistoryStoreTests, #378).
 // Case i blends a steady light with noise into a history of `cap` frames, as screen_probe_temporal.comp blends the
 // reflection's long history, and stores the history in a shared-exponent word after each blend. It runs `warm` frames,
-// then `measured` frames, and writes the means over the measured frames of the stored history and of the light.
+// then `measured` frames, and writes the means over the measured frames of the stored history and of the light. It sums
+// each frame's difference from the light, which stays small, so that the sums of many frames keep their precision.
 #extension GL_GOOGLE_include_directive : require
 #include "shared_exponent.glsl"
 
@@ -59,10 +60,10 @@ void main()
         word = packSharedExponentRandomly(history, hashOf(bits));
         if (frame >= constants.warm)
         {
-            historySum += unpackSharedExponent(word);
-            lightSum += fresh;
+            historySum += unpackSharedExponent(word) - light.rgb;
+            lightSum += fresh - light.rgb;
         }
     }
-    results[2u * id] = vec4(historySum / float(constants.measured), 0.0);
-    results[2u * id + 1u] = vec4(lightSum / float(constants.measured), 0.0);
+    results[2u * id] = vec4(light.rgb + historySum / float(constants.measured), 0.0);
+    results[2u * id + 1u] = vec4(light.rgb + lightSum / float(constants.measured), 0.0);
 }
