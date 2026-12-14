@@ -745,10 +745,16 @@ public sealed class PlanetGroundPlaceTests
 
         updated
             .RebaseFrames.Should()
-            .Contain(1, "the camera's leap from one side of the pole to the other rebases the globe in the second frame");
+            .Contain(
+                1,
+                "the camera's leap from one side of the pole to the other rebases the globe in the second frame"
+            );
         updated
             .LevelUpdates.Should()
-            .Be(updated.RebaseFrames.Length - 1, "the ray scene updates the globe's level at each rebase after the first frame");
+            .Be(
+                updated.RebaseFrames.Length - 1,
+                "the ray scene updates the globe's level at each rebase after the first frame"
+            );
         rebuilt.LevelUpdates.Should().Be(0, "the control builds a new level at each rebase");
         HitsMatchTheControls(updated, [rebuilt], "the globe");
     }
@@ -766,7 +772,8 @@ public sealed class PlanetGroundPlaceTests
         Double3 EyeAbove(double along)
         {
             Double3 high = up * (GroundTop + 100) + ahead * along;
-            double down = MeetsGround(globe, high, -up) ?? throw new InvalidOperationException("No ground under the eye.");
+            double down =
+                MeetsGround(globe, high, -up) ?? throw new InvalidOperationException("No ground under the eye.");
             return high - up * (down - Height);
         }
         Double3 start = EyeAbove(-2200);
