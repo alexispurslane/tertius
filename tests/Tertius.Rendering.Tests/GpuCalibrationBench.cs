@@ -180,12 +180,18 @@ internal sealed class CalibrationProbe
     public required GpuBuffer Results { get; init; }
     public GpuImage? Image { get; init; }
     public GpuBuffer? Source { get; init; }
+
+    /// <summary>
+    /// The storage image that the dispatch writes, which the bench then copies into <see cref="Results"/>.
+    /// </summary>
+    public GpuImage? Stored { get; init; }
+
     public required Func<string?> Check { get; init; }
 }
 
 /// <summary>
-/// A headless device and the probes of GpuCalibrationTests and HalfStoreTests, which records each dispatch alone and
-/// waits for it. It owns every probe that it makes.
+/// A headless device and the probes of GpuCalibrationTests, HalfStoreTests, FaceEaseTests and StoreRoundingTests, which
+/// records each dispatch alone and waits for it. It owns every probe that it makes.
 /// </summary>
 internal sealed unsafe class CalibrationBench : IDisposable
 {
@@ -201,8 +207,16 @@ internal sealed unsafe class CalibrationBench : IDisposable
     private readonly List<CalibrationProbe> probes = [];
     private readonly BarrierBatch barriers = new();
 
-    // Every probe's set: results at 0, the bandwidth source at 1, the image at 2. A shader declares what it reads.
+    // Every probe's set: results at 0, the bandwidth source at 1, the image at 2, the stored image at 3. A shader
+    // declares what it reads and writes.
     private const int MaxProbes = 8;
+
+    /// <summary>
+    /// The explicit RGBA16F format of the store-rounding probes' own images: the storage image of
+    /// <see cref="HalfImageStore"/> and the two color attachments of <see cref="StoreRoundingProbe"/>. It stays
+    /// fixed when an engine target's format changes, so such a change cannot turn the measurement off (issue #132).
+    /// </summary>
+    public const Format StoreRoundingFormat = Format.R16G16B16A16Sfloat;
 
     public CalibrationBench(bool validation)
     {
@@ -253,7 +267,7 @@ internal sealed unsafe class CalibrationBench : IDisposable
                 Work = (double)invocations * iterations * CalibrationReference.Chains * 2,
                 Unit = "FLOP",
                 Pipeline = CreatePipeline(rolled ? "calibration_fma_rolled.comp" : "calibration_fma.comp"),
-                Set = CreateSet(results, source: null, image: null),
+                Set = CreateSet(results: results, source: null, image: null, stored: null),
                 Push = push,
                 Groups = ((uint)invocations / 256, 1),
                 Results = results,
@@ -286,7 +300,7 @@ internal sealed unsafe class CalibrationBench : IDisposable
                 Work = (double)invocations * walk.Samples,
                 Unit = "texel",
                 Pipeline = CreatePipeline("calibration_texture.comp"),
-                Set = CreateSet(results, source: null, image: image),
+                Set = CreateSet(results: results, source: null, image: image, stored: null),
                 Push = Words(walk.Samples, walk.Stride, walk.StepX, walk.StepY, walk.MaskX, walk.ShiftY),
                 Groups = ((uint)walk.GridX / 16, (uint)walk.GridY / 16),
                 Results = results,
@@ -319,7 +333,7 @@ internal sealed unsafe class CalibrationBench : IDisposable
                 Work = elements * 16.0,
                 Unit = "B",
                 Pipeline = CreatePipeline("calibration_bandwidth.comp"),
-                Set = CreateSet(results, source: source, image: null),
+                Set = CreateSet(results: results, source: source, image: null, stored: null),
                 Push = Words((uint)(elements / invocations)),
                 Groups = ((uint)invocations / 256, 1),
                 Results = results,
@@ -356,7 +370,7 @@ internal sealed unsafe class CalibrationBench : IDisposable
                 Work = values.Length,
                 Unit = "value",
                 Pipeline = CreatePipeline("nearest_half_probe.comp"),
-                Set = CreateSet(results, source: source, image: null),
+                Set = CreateSet(results: results, source: source, image: null, stored: null),
                 Push = Words((uint)values.Length),
                 Groups = ((uint)(values.Length + 63) / 64, 1),
                 Results = results,
@@ -400,7 +414,7 @@ internal sealed unsafe class CalibrationBench : IDisposable
                 Work = count,
                 Unit = "draw",
                 Pipeline = CreatePipeline("face_ease_probe.comp"),
-                Set = CreateSet(results, source: source, image: null),
+                Set = CreateSet(results: results, source: source, image: null, stored: null),
                 Push = Words((uint)count),
                 Groups = ((uint)(count + 63) / 64, 1),
                 Results = results,
@@ -420,6 +434,40 @@ internal sealed unsafe class CalibrationBench : IDisposable
 
                     return differences.Count == 0 ? null : string.Join("\n", differences);
                 },
+            }
+        );
+    }
+
+    /// <summary>
+    /// The probe of <paramref name="shader"/> over <paramref name="texels"/> texels of a row of
+    /// <see cref="StoreRoundingFormat"/>, which the shader writes with imageStore. After the dispatch the results hold
+    /// the row's half floats, four per texel, exactly as the image stores them. The probe checks nothing.
+    /// </summary>
+    public CalibrationProbe HalfImageStore(string shader, int texels)
+    {
+        GpuBuffer results = CreateResults(2 * texels);
+        var stored = GpuImage.Create(
+            device: Device,
+            allocator: allocator,
+            extent: new((uint)texels, 1),
+            format: StoreRoundingFormat,
+            usage: ImageUsageFlags.StorageBit | ImageUsageFlags.TransferSrcBit,
+            mipLevels: 1,
+            name: "calibration half image"
+        );
+        return Add(
+            new CalibrationProbe
+            {
+                Name = "half image store",
+                Work = texels,
+                Unit = "texel",
+                Pipeline = CreatePipeline(shader),
+                Set = CreateSet(results: results, source: null, image: null, stored: stored),
+                Push = Words((uint)texels),
+                Groups = ((uint)(texels + 63) / 64, 1),
+                Results = results,
+                Stored = stored,
+                Check = () => null,
             }
         );
     }
@@ -533,6 +581,7 @@ internal sealed unsafe class CalibrationBench : IDisposable
             probe.Results.Dispose();
             probe.Image?.Dispose();
             probe.Source?.Dispose();
+            probe.Stored?.Dispose();
         }
 
         vk.DestroyQueryPool(Device.Device, queries, null);
@@ -560,6 +609,8 @@ internal sealed unsafe class CalibrationBench : IDisposable
             barriers.Image(image, ImageUse.SampledCompute);
         if (probe.Source is { } source)
             barriers.Buffer(source, BufferUse.ComputeRead);
+        if (probe.Stored is { } stored)
+            barriers.Image(stored, ImageUse.StorageCompute, discard: true);
         barriers.Buffer(probe.Results, BufferUse.ComputeWrite);
         barriers.Flush(vk, commandBuffer);
         if (stamped)
@@ -607,8 +658,33 @@ internal sealed unsafe class CalibrationBench : IDisposable
                 queryPool: queries,
                 query: 1
             );
+        if (probe.Stored is { } written)
+            CopyToResults(commandBuffer, written, probe.Results);
         barriers.Buffer(probe.Results, BufferUse.HostRead);
         barriers.Flush(vk, commandBuffer);
+    }
+
+    /// <summary>
+    /// Copies the stored image <paramref name="image"/> into <paramref name="results"/>, texel by texel.
+    /// </summary>
+    private void CopyToResults(CommandBuffer commandBuffer, GpuImage image, GpuBuffer results)
+    {
+        barriers.Image(image, ImageUse.TransferSource);
+        barriers.Buffer(results, BufferUse.TransferDestination);
+        barriers.Flush(Device.Vk, commandBuffer);
+        var region = new BufferImageCopy
+        {
+            ImageSubresource = new() { AspectMask = ImageAspectFlags.ColorBit, LayerCount = 1 },
+            ImageExtent = new(image.Extent.Width, image.Extent.Height, 1),
+        };
+        Device.Vk.CmdCopyImageToBuffer(
+            commandBuffer: commandBuffer,
+            srcImage: image.Handle,
+            srcImageLayout: ImageLayout.TransferSrcOptimal,
+            dstBuffer: results.Handle,
+            regionCount: 1,
+            pRegions: &region
+        );
     }
 
     /// <summary>Records into a new command buffer, submits it and waits for it. Gives the wall time of submit and wait in ms.</summary>
@@ -661,7 +737,7 @@ internal sealed unsafe class CalibrationBench : IDisposable
             device: Device,
             allocator: allocator,
             size: (ulong)invocations * 4,
-            usage: BufferUsageFlags.StorageBufferBit,
+            usage: BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit,
             memoryUsage: MemoryUsage.Readback,
             name: "calibration results"
         );
@@ -790,7 +866,7 @@ internal sealed unsafe class CalibrationBench : IDisposable
             Layout = layout,
         }.Get(Device, shaders);
 
-    private DescriptorSet CreateSet(GpuBuffer results, GpuBuffer? source, GpuImage? image)
+    private DescriptorSet CreateSet(GpuBuffer results, GpuBuffer? source, GpuImage? image, GpuImage? stored)
     {
         Vk vk = Device.Vk;
         DescriptorSetLayout each = setLayout;
@@ -805,7 +881,8 @@ internal sealed unsafe class CalibrationBench : IDisposable
         var resultsInfo = new DescriptorBufferInfo(results.Handle, 0, Vk.WholeSize);
         var sourceInfo = new DescriptorBufferInfo(source?.Handle ?? default, 0, Vk.WholeSize);
         var imageInfo = new DescriptorImageInfo(sampler, image?.View ?? default, ImageLayout.ShaderReadOnlyOptimal);
-        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[3];
+        var storedInfo = new DescriptorImageInfo(default, stored?.View ?? default, ImageLayout.General);
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[4];
         uint count = 0;
         writes[count++] = Write(set, binding: 0, DescriptorType.StorageBuffer) with { PBufferInfo = &resultsInfo };
         if (source is not null)
@@ -815,6 +892,8 @@ internal sealed unsafe class CalibrationBench : IDisposable
             {
                 PImageInfo = &imageInfo,
             };
+        if (stored is not null)
+            writes[count++] = Write(set, binding: 3, DescriptorType.StorageImage) with { PImageInfo = &storedInfo };
         vk.UpdateDescriptorSets(
             device: Device.Device,
             descriptorWriteCount: count,
@@ -857,19 +936,24 @@ internal sealed unsafe class CalibrationBench : IDisposable
 
     private DescriptorSetLayout CreateSetLayout()
     {
-        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[3];
-        for (uint binding = 0; binding < 3; binding++)
+        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[4];
+        for (uint binding = 0; binding < 4; binding++)
             bindings[binding] = new()
             {
                 Binding = binding,
-                DescriptorType = binding == 2 ? DescriptorType.CombinedImageSampler : DescriptorType.StorageBuffer,
+                DescriptorType = binding switch
+                {
+                    2 => DescriptorType.CombinedImageSampler,
+                    3 => DescriptorType.StorageImage,
+                    _ => DescriptorType.StorageBuffer,
+                },
                 DescriptorCount = 1,
                 StageFlags = ShaderStageFlags.ComputeBit,
             };
         var info = new DescriptorSetLayoutCreateInfo
         {
             SType = StructureType.DescriptorSetLayoutCreateInfo,
-            BindingCount = 3,
+            BindingCount = 4,
             PBindings = bindings,
         };
         Device
@@ -908,14 +992,15 @@ internal sealed unsafe class CalibrationBench : IDisposable
 
     private DescriptorPool CreateDescriptorPool()
     {
-        DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[2];
+        DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[3];
         sizes[0] = new(DescriptorType.StorageBuffer, 2 * MaxProbes);
         sizes[1] = new(DescriptorType.CombinedImageSampler, MaxProbes);
+        sizes[2] = new(DescriptorType.StorageImage, MaxProbes);
         var info = new DescriptorPoolCreateInfo
         {
             SType = StructureType.DescriptorPoolCreateInfo,
             MaxSets = MaxProbes,
-            PoolSizeCount = 2,
+            PoolSizeCount = 3,
             PPoolSizes = sizes,
         };
         Device
