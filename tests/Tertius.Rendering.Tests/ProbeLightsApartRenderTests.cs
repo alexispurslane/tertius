@@ -119,7 +119,10 @@ public sealed class ProbeLightsApartRenderTests(ITestOutputHelper output)
         Report($"slab's mark, glow {framesAfter} frames after: diffuse light takes {shares.Diffuse:F3}");
         shares
             .Diffuse.Should()
-            .BeGreaterThanOrEqualTo(HeldShare, "the diffuse light's own hold holds the 3 frames after its marked frame");
+            .BeGreaterThanOrEqualTo(
+                HeldShare,
+                "the diffuse light's own hold holds the 3 frames after its marked frame"
+            );
     }
 
     /// <summary>
@@ -148,7 +151,6 @@ public sealed class ProbeLightsApartRenderTests(ITestOutputHelper output)
         Report($"slab's mark, glow 1 frame after: reflection takes {shares.Reflection:F3}");
         shares.Reflection.Should().BeLessThanOrEqualTo(BoxShare, "the slab marks no cell that the reflection reads");
     }
-
 
     // ---------------------------------------------------------------------------------------------------------------
     // Each light's box reads its own noise.
@@ -329,7 +331,11 @@ public sealed class ProbeLightsApartRenderTests(ITestOutputHelper output)
                 {
                     // The wall's face on this side at the depth of the floor that the row shows.
                     float depth = -FloorHeight / MathF.Tan(Gpu.Fov / 2) / ((y + 0.5f) / (Height / 2f) - 1);
-                    float face = Gpu.Project(point: new(side * WallSize.X / 2, FloorHeight, -depth), width: Width, height: Height).X;
+                    float face = Gpu.Project(
+                        point: new(side * WallSize.X / 2, FloorHeight, -depth),
+                        width: Width,
+                        height: Height
+                    ).X;
                     for (int d = BandFrom; d < BandTo; d++)
                     {
                         int at = y * Width + (int)MathF.Floor(face + side * d);
