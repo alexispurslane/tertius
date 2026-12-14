@@ -118,8 +118,25 @@ public sealed class NoisePhasesTests
         Action upper = () => NoisePhases.BoundFromMain(locked: 0.03f, mainAtSeeds: main);
         Action lower = () => NoisePhases.LowerBoundFromMain(locked: 0.01f, mainAtSeeds: main);
 
+        Action mean = () => NoisePhases.MeanBoundFromMain(mainAtSeeds: main);
+
         upper.Should().Throw<ArgumentException>("a bound from fewer seeds reads fewer windows of draws");
         lower.Should().Throw<ArgumentException>("a bound from fewer seeds reads fewer windows of draws");
+        mean.Should().Throw<ArgumentException>("a bound from fewer seeds reads fewer windows of draws");
+    }
+
+    [Fact]
+    public void AMeanBoundFromMainLiesOneStandardErrorAboveMainsMean()
+    {
+        float bound = NoisePhases.MeanBoundFromMain(mainAtSeeds: MainOneToFive);
+
+        bound
+            .Should()
+            .BeApproximately(
+                3 + MathF.Sqrt(2) / MathF.Sqrt(5),
+                1e-5f,
+                "main's mean reads 3, and the scatter of a mean of five seeds is one deviation over √5"
+            );
     }
 
     [Fact]

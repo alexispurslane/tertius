@@ -13,7 +13,7 @@ namespace Tertius.Rendering.Tests;
 /// and the lag also reads 0.6.
 /// </summary>
 [Collection(GpuCollection.Name)]
-public sealed class GlossyFloorRenderTests
+public sealed partial class GlossyFloorRenderTests
 {
     private static VulkanRenderer Demo(int seed, bool upscaling = false) =>
         Gpu.Headless(
@@ -1396,7 +1396,7 @@ public sealed class GlossyFloorRenderTests
             List<(int X, int Y)> window = [];
             for (int y = LampTop; y <= LampBottom; y++)
             for (int x = middle - LampHalfWidth; x <= middle + LampHalfWidth; x++)
-                if (ShowsFloor(x, y))
+                if (ShowsFloor(x, y, SharpnessFrame))
                     window.Add((x, y));
             float peak = window.Max(p => image[p.Y, p.X]);
             halo += window.Count(p => image[p.Y, p.X] > 0.1f * peak);
@@ -1408,10 +1408,10 @@ public sealed class GlossyFloorRenderTests
     private static readonly float[] LampSides = [-2.5f, 2.2f];
 
     /// <summary>
-    /// Whether the view ray through the centre of pixel (<paramref name="x"/>, <paramref name="y"/>) at the pose of
-    /// <see cref="SharpnessFrame"/> meets the floor before the doorway and the lamps.
+    /// Whether the view ray through the centre of pixel (<paramref name="x"/>, <paramref name="y"/>) at the pose of walk
+    /// frame <paramref name="frame"/> meets the floor before the doorway and the lamps.
     /// </summary>
-    private static bool ShowsFloor(int x, int y)
+    private static bool ShowsFloor(int x, int y, int frame)
     {
         float tanY = MathF.Tan(Gpu.Fov / 2);
         Vector3 view = new(
@@ -1420,7 +1420,7 @@ public sealed class GlossyFloorRenderTests
             -1
         );
         var direction = Vector3.Normalize(Vector3.Transform(view, WalkerLook));
-        Vector3 eye = EyeAt(SharpnessFrame);
+        Vector3 eye = EyeAt(frame);
         if (direction.Y >= 0)
             return false;
         float toFloor = (FloorHeight - eye.Y) / direction.Y;

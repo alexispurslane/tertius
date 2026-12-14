@@ -51,6 +51,21 @@ internal static class NoisePhases
         Math.Min(locked, WorstOf(mainAtSeeds, sign: -1));
 
     /// <summary>
+    /// The upper bound of a mean over the five seeds (<see cref="ReadMean"/>) that may be no worse than main's (#385):
+    /// main's mean over the five seeds plus one standard error of that mean, the population standard deviation of main's
+    /// five values over √5. A change that moved only the noise then passes about as often as main's own next window of
+    /// draws would, and a change that shifts the typical frame by more than the mean's own scatter fails.
+    /// <paramref name="mainAtSeeds"/> holds main's value at each of <see cref="Seeds"/>.
+    /// </summary>
+    public static float MeanBoundFromMain(IReadOnlyList<float> mainAtSeeds)
+    {
+        RequireEverySeed(mainAtSeeds);
+        double mean = mainAtSeeds.Average(value => (double)value);
+        double deviation = Math.Sqrt(mainAtSeeds.Average(value => (value - mean) * (value - mean)));
+        return (float)(mean + deviation / Math.Sqrt(Seeds.Count));
+    }
+
+    /// <summary>
     /// Runs <paramref name="measure"/> at all five <see cref="Seeds"/>, whatever <see cref="Variable"/> chooses, and gives
     /// the readings and their mean: the gate of a measure whose bound speaks of the typical frame, not of the luckiest
     /// window of draws. A mean of fewer seeds would not be the mean that the bound holds, so every run reads all five.
@@ -64,15 +79,21 @@ internal static class NoisePhases
     /// <summary>Main's worst value in the direction of <paramref name="sign"/> (+1 the largest, −1 the smallest), one population standard deviation further.</summary>
     private static float WorstOf(IReadOnlyList<float> mainAtSeeds, int sign)
     {
+        RequireEverySeed(mainAtSeeds);
+        double mean = mainAtSeeds.Average(value => (double)value);
+        double deviation = Math.Sqrt(mainAtSeeds.Average(value => (value - mean) * (value - mean)));
+        double worst = sign > 0 ? mainAtSeeds.Max() : mainAtSeeds.Min();
+        return (float)(worst + sign * deviation);
+    }
+
+    /// <summary>Refuses main's values unless they hold one value at each of the five seeds, so that no bound comes from one seed.</summary>
+    private static void RequireEverySeed(IReadOnlyList<float> mainAtSeeds)
+    {
         if (mainAtSeeds.Count != Seeds.Count)
             throw new ArgumentException(
                 $"A bound needs main's value at each of the {Seeds.Count} seeds ({string.Join(", ", Seeds)}), not {mainAtSeeds.Count}.",
                 nameof(mainAtSeeds)
             );
-        double mean = mainAtSeeds.Average(value => (double)value);
-        double deviation = Math.Sqrt(mainAtSeeds.Average(value => (value - mean) * (value - mean)));
-        double worst = sign > 0 ? mainAtSeeds.Max() : mainAtSeeds.Min();
-        return (float)(worst + sign * deviation);
     }
 
     private static IReadOnlyList<int> SeedsOf(string? setting)
