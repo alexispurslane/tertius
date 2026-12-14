@@ -20,6 +20,8 @@
 // normal keep a texture's or a normal map's change inside a tile out of the choice. The wide lobe gives a highlight that
 // lies between two corners some loss at both.
 #extension GL_GOOGLE_include_directive : require
+// A cascaded light under ray shadows takes the filtered ray shadow at the pixel (#325, sunRayShadow in lighting.glsl).
+#define TERTIUS_SCREEN_SUN_SHADOWS
 #include "frame.glsl"
 #include "gbuffer_surface.glsl"
 #include "key_fill_light.glsl"
@@ -66,6 +68,7 @@ void main()
     ivec2 pixel = cornerPixel(at - copy * corners, size);
     if (!holdsLitSurface(pixel))
         return;
+    sunShadowPixel = pixel;
 
     ShadingInput s = materialAt(pixel);
     outSurface.xy = uvec2(floatBitsToUint(length(s.position)), packSnorm2x16(octEncode(s.geometricNormal)));

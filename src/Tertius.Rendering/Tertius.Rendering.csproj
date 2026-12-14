@@ -53,6 +53,9 @@
     <!-- Half-precision temporal signals can also use the spatial light-age test. -->
     <SceneSignalShader Include="Shaders/accumulate_temporal.comp;Shaders/accumulate_spatial.comp" />
     <LightAgeShader Include="Shaders/accumulate_spatial.comp" />
+    <!-- The forward shaders under ray shadows (#325): each traces its own hard ray toward a cascaded light, so it needs the
+         device's ray queries, which the plain variant must not require. -->
+    <SunRayShader Include="Shaders/transparent.frag;Shaders/fringe.frag;Shaders/puff.vert;Shaders/environment_face_light.frag" />
     <GlslInclude Include="Shaders/*.glsl" />
     <None Include="@(GlslShader);@(GlslInclude)" />
   </ItemGroup>
@@ -110,6 +113,20 @@
       <EmbeddedResource Include="@(_PreciseHistorySpirv)" LogicalName="Tertius.Rendering.Shaders.%(_PreciseHistorySpirv.Filename)%(_PreciseHistorySpirv.Extension)" WithCulture="false" />
     </ItemGroup>
   </Target>
+  <Target Name="CompileSunRayShaders" BeforeTargets="BeforeBuild"
+          Inputs="@(SunRayShader);@(GlslInclude);$(MSBuildProjectFullPath)"
+          Outputs="@(SunRayShader->'$(IntermediateOutputPath)shaders/%(Filename)_rays%(Extension).spv')">
+    <MakeDir Directories="$(IntermediateOutputPath)shaders" />
+    <Exec Command="&quot;$(Glslc)&quot; --target-env=vulkan1.3 -O -Werror -DTERTIUS_SUN_RAYS -I &quot;$(MSBuildProjectDirectory)/Shaders&quot; -o &quot;$(IntermediateOutputPath)shaders/%(SunRayShader.Filename)_rays%(SunRayShader.Extension).spv&quot; &quot;%(SunRayShader.FullPath)&quot;" />
+  </Target>
+
+  <Target Name="EmbedSunRayShaders" DependsOnTargets="CompileSunRayShaders" BeforeTargets="BeforeBuild">
+    <ItemGroup>
+      <_SunRaySpirv Include="@(SunRayShader->'$(IntermediateOutputPath)shaders/%(Filename)_rays%(Extension).spv')" />
+      <EmbeddedResource Include="@(_SunRaySpirv)" LogicalName="Tertius.Rendering.Shaders.%(_SunRaySpirv.Filename)%(_SunRaySpirv.Extension)" WithCulture="false" />
+    </ItemGroup>
+  </Target>
+
   <!-- The precise variants of the tracer and of the temporal dispatch with the diagnostic of uncovered surfaces, which
        only the capture tool and the tests read. They render exactly as the precise variants, which always keep the
        light-change age (ticket tiunr-7haj). -->

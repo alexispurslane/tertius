@@ -1,0 +1,234 @@
+#version 460
+// The penumbra filter of the cascaded lights' ray shadows (#325, sun_shadow.glsl): the share of each cascaded light's
+// disc that each pixel's surface sees, from the trace's hard results around it.
+//
+// A caster at distance t from a receiver square to the light blurs its shadow's edge over a band of half width
+// r = t tan α on each side of the hard edge, for a light of angular radius α. On a receiver that the light meets at an
+// angle θ from its normal, the band stretches by 1 / cos θ along the light's direction in the receiver's plane. The
+// share of a disc light that a point sees near a straight edge equals the share of a disc of radius r around the point,
+// on the receiver's plane, that the hard result lights. So the filter:
+//
+// 1. THE SEARCH. Reads SearchTaps hard results on a disc of SearchRadius render pixels around the pixel, on the
+//    receiver's own plane. Where every result is lit, the share is 1; where every result is in shadow, 0. Elsewhere it
+//    picks the penumbra's radius r at the pixel. A shadowed pixel takes its own caster's r, so a caster that touches
+//    the receiver keeps a sharp edge, also inside a farther caster's penumbra. A lit pixel takes the r of the shadowed
+//    neighbour whose band reaches farthest past it, also where no band reaches it: the sparse taps rarely land in the
+//    narrow strip between the pixel and the edge, and the filter finds whether any shadow lies within r.
+// 2. THE FILTER. The share is the lit part of FilterTaps hard results in the light's footprint around the point: an
+//    ellipse on the receiver's plane with half axes r across the light and r / cos θ along it, each tap projected to
+//    its render pixel. A radius under half a pixel keeps the hard result.
+//
+// Before both, two checks keep the pixel's own hard result, as the search would. The tiles of the 5 × 5 workgroups
+// around the pixel's own cover every tap of the search, so where they hold only lit surfaces or only shadowed ones,
+// every tap agrees with the pixel. Elsewhere the filter reads the search's hard results alone, and where they all agree
+// with the pixel's own, it keeps it too.
+//
+// Both steps read fixed patterns with no random part, so the filter adds no noise. A neighbour off the receiver's plane,
+// such as a wall behind the receiver's edge, counts in neither step, so no light crosses from one surface to the next.
+// The search reach clamps the penumbra: a band wider than SearchRadius pixels keeps that width.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+#include "gbuffer_surface.glsl"
+#include "sun_shadow.glsl"
+
+// The search's reach, in render pixels, and the taps of each step.
+const float SearchRadius = 12.0;
+const int SearchTaps = 16;
+const int FilterTaps = 24;
+// The least cosine of the light with the receiver's normal that stretches the band, so that a grazing light stretches it
+// at most tenfold.
+const float LeastCosine = 0.1;
+
+// Tap i of n on the unit disc: Vogel's spiral, with equal areas per tap.
+vec2 discTap(int i, int n)
+{
+    float r = sqrt((float(i) + 0.5) / float(n));
+    float a = float(i) * 2.39996323;
+    return r * vec2(cos(a), sin(a));
+}
+
+struct Receiver
+{
+    vec3 position;    // camera-relative, m
+    vec3 normal;      // the geometric normal, unit
+    vec3 along;       // the light's direction in the receiver's plane, unit
+    vec3 across;      // the receiver's plane's direction square to `along`, unit
+    float cosine;     // cos θ, at least LeastCosine
+    float footprint;  // the width of one render pixel at the receiver, m
+};
+
+// Whether a neighbour at `q` lies on the receiver's plane: within two pixels' width, and a twentieth of its distance.
+bool onPlane(Receiver r, vec3 q)
+{
+    vec3 d = q - r.position;
+    return abs(dot(d, r.normal)) <= 2.0 * r.footprint + 0.05 * length(d);
+}
+
+// The distance from the receiver to `q` in its plane, with the part along the light shrunk by cos θ, in m: a point lies
+// inside a penumbra band of half width r when this is at most r.
+float bandDistance(Receiver r, vec3 q)
+{
+    vec3 d = q - r.position;
+    d -= r.normal * dot(d, r.normal);
+    float along = dot(d, r.along);
+    vec3 across = d - r.along * along;
+    return sqrt(dot(across, across) + along * along * r.cosine * r.cosine);
+}
+
+// The hard result and the position of the pixel `pixel + offset`, or a hard result of -1 off the screen or the surfaces.
+float neighbour(ivec2 pixel, vec2 offset, int layer, out vec3 position)
+{
+    ivec2 q = ivec2(floor(vec2(pixel) + 0.5 + offset));
+    position = vec3(0.0);
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(frame.viewport.xy))))
+        return -1.0;
+    float distanceToEye = texelFetch(gbufferDistance, q, 0).r;
+    if (distanceToEye <= 0.0)
+        return -1.0;
+    position = sunShadowPosition(q, distanceToEye);
+    return imageLoad(sunShadowHits, ivec3(q, layer)).r;
+}
+
+// The hard result of the pixel `pixel + offset`, or -1 off the screen.
+float hardAt(ivec2 pixel, vec2 offset, int layer)
+{
+    ivec2 q = ivec2(floor(vec2(pixel) + 0.5 + offset));
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(frame.viewport.xy))))
+        return -1.0;
+    return imageLoad(sunShadowHits, ivec3(q, layer)).r;
+}
+
+float share(ivec2 pixel, int layer, float hard, Receiver r, float tanAlpha)
+{
+    // THE AGREEMENT. The search's plane test only drops taps, so where the hard results of all its taps agree with the
+    // pixel's own, the share is the pixel's own, and the search needs no tap's position.
+    bool disagree = false;
+    for (int i = 0; i < SearchTaps && !disagree; i++)
+    {
+        float h = hardAt(pixel, discTap(i, SearchTaps) * SearchRadius, layer);
+        disagree = h >= 0.0 && (h > 0.0) != (hard > 0.0);
+    }
+    if (!disagree)
+        return hard > 0.0 ? 0.0 : 1.0;
+
+    // THE SEARCH
+    float radius = hard > 0.0 ? hard * tanAlpha : 0.0;
+    float deepest = -1e30;
+    bool anyLit = hard == 0.0;
+    bool anyShadow = hard > 0.0;
+    for (int i = 0; i < SearchTaps; i++)
+    {
+        vec3 q;
+        float h = neighbour(pixel, discTap(i, SearchTaps) * SearchRadius, layer, q);
+        if (h < 0.0 || !onPlane(r, q))
+            continue;
+        if (h == 0.0)
+        {
+            anyLit = true;
+            continue;
+        }
+        anyShadow = true;
+        float band = h * tanAlpha;
+        float reach = band - bandDistance(r, q);
+        if (hard == 0.0 && reach > deepest)
+        {
+            deepest = reach;
+            radius = band;
+        }
+    }
+    if (!anyShadow)
+        return 1.0;
+    if (!anyLit)
+        return 0.0;
+
+    // THE FILTER
+    radius = min(radius, SearchRadius * r.footprint * r.cosine);
+    if (radius < 0.5 * r.footprint)
+        return hard > 0.0 ? 0.0 : 1.0;
+    float lit = hard > 0.0 ? 0.0 : 1.0;
+    float count = 1.0;
+    for (int i = 0; i < FilterTaps; i++)
+    {
+        vec2 t = discTap(i, FilterTaps) * radius;
+        vec3 point = r.position + r.across * t.x + r.along * (t.y / r.cosine);
+        ivec2 q = ivec2(floor(pixelOf(point)));
+        if (q == pixel || any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(frame.viewport.xy))))
+            continue;
+        float distanceToEye = texelFetch(gbufferDistance, q, 0).r;
+        if (distanceToEye <= 0.0 || !onPlane(r, sunShadowPosition(q, distanceToEye)))
+            continue;
+        float h = imageLoad(sunShadowHits, ivec3(q, layer)).r;
+        if (h < 0.0)
+            continue;
+        count += 1.0;
+        lit += h == 0.0 ? 1.0 : 0.0;
+    }
+    return lit / count;
+}
+
+// What the tiles of the 5 × 5 workgroups around this one hold per layer: TileLit and TileShadowed. A tap of the
+// search lies at most SearchRadius = 12 pixels from its pixel, so from tile g - 2 to tile g + 2 on each axis. Only the
+// tiles of the render size hold this frame's trace: the image has the largest size, and the rest is undefined.
+shared uint nearHolds[MaxSunShadowLayers];
+
+void filterPixel(ivec2 pixel, int layers);
+
+void main()
+{
+    if (gl_LocalInvocationIndex < uint(MaxSunShadowLayers))
+        nearHolds[gl_LocalInvocationIndex] = 0u;
+    barrier();
+    int layers = imageSize(sunShadowHits).z;
+    if (gl_LocalInvocationIndex < 25u)
+    {
+        uint i = gl_LocalInvocationIndex;
+        ivec2 tile = ivec2(gl_WorkGroupID.xy) + ivec2(int(i % 5u), int(i / 5u)) - 2;
+        if (all(greaterThanEqual(tile, ivec2(0))) && all(lessThan(tile, (ivec2(frame.viewport.xy) + 7) / 8)))
+            for (int layer = 0; layer < layers; layer++)
+                atomicOr(nearHolds[layer], imageLoad(sunShadowTiles, ivec3(tile, layer)).r);
+    }
+    barrier();
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (all(lessThan(pixel, ivec2(frame.viewport.xy))))
+        filterPixel(pixel, layers);
+}
+
+void filterPixel(ivec2 pixel, int layers)
+{
+    float distanceToEye = texelFetch(gbufferDistance, pixel, 0).r;
+    bool surface = sunShadowSurface(pixel, distanceToEye);
+    Receiver r;
+    r.position = sunShadowPosition(pixel, distanceToEye);
+    r.normal = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
+    r.footprint = 2.0 * length(frame.cameraUp.xyz) * frame.viewport.w * max(dot(r.position, frame.cameraForward.xyz), 0.0);
+    for (uint i = 0u; i < frame.counts.x; i++)
+    {
+        GpuLight light = lights[i];
+        if (light.shadow.x != CascadeSetSlot || int(light.shadow.y) >= layers)
+            continue;
+        int layer = int(light.shadow.y);
+        float value = 1.0;
+        float hard = imageLoad(sunShadowHits, ivec3(pixel, layer)).r;
+        if (surface && hard >= 0.0 && nearHolds[layer] != (TileLit | TileShadowed))
+            value = hard > 0.0 ? 0.0 : 1.0;
+        else if (surface && hard >= 0.0)
+        {
+            vec3 toCenter = light.positionReach.xyz - r.position;
+            float d = length(toCenter);
+            vec3 L = toCenter / d;
+            float sine = lightSineAt(light, d);
+            float tanAlpha = sine / sqrt(max(1.0 - sine * sine, 1e-6));
+            float cosine = dot(r.normal, L);
+            Receiver turned = r;
+            turned.normal = cosine < 0.0 ? -r.normal : r.normal;
+            turned.cosine = max(abs(cosine), LeastCosine);
+            vec3 inPlane = L - turned.normal * dot(L, turned.normal);
+            // Where the light meets the plane square, any direction of the plane serves, and cos θ is 1 there.
+            vec3 side = abs(turned.normal.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+            turned.along = dot(inPlane, inPlane) > 1e-8 ? normalize(inPlane) : normalize(cross(turned.normal, side));
+            turned.across = cross(turned.normal, turned.along);
+            value = share(pixel, layer, hard, turned, tanAlpha);
+        }
+        imageStore(sunShadowShares, ivec3(pixel, layer), vec4(value));
+    }
+}

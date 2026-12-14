@@ -4,6 +4,8 @@
 // them. Both images hold actual scene radiance, before exposure and without material-factor division. No ambient
 // light and no emission: the composite adds both.
 #extension GL_GOOGLE_include_directive : require
+// A cascaded light under ray shadows takes the filtered ray shadow at the pixel (#325, sunRayShadow in lighting.glsl).
+#define TERTIUS_SCREEN_SUN_SHADOWS
 #include "frame.glsl"
 #include "gbuffer_surface.glsl"
 #include "temporal.glsl"
@@ -25,6 +27,7 @@ void main()
         return;
     }
 
+    sunShadowPixel = pixel;
     ShadingInput s = materialAt(pixel);
     vec3 V = -normalize(s.position);
     SurfaceLobes lobes = lobesOf(s, V);

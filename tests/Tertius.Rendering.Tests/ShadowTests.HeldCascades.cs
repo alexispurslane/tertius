@@ -3,7 +3,10 @@ using Tertius.Testing;
 
 namespace Tertius.Rendering.Tests;
 
-/// <summary>The sun's far cascades on alternate frames (#282) on the GPU: what a frame draws and what a held layer shows.</summary>
+/// <summary>
+/// The sun's far cascades on alternate frames (#282) on the GPU: what a frame draws and what a held layer shows. Every
+/// renderer here draws the cascades, with the ray shadows off (#325).
+/// </summary>
 public sealed partial class ShadowTests
 {
     /// <summary>One frame of a game at 60 Hz, in s: the step of a draw that continues the one before.</summary>
@@ -15,7 +18,7 @@ public sealed partial class ShadowTests
     /// </summary>
     private static int[] CascadesDrawn(params long[] cutsOfTick)
     {
-        VulkanRenderer renderer = Gpu.Headless(width: 320, height: 180);
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: 320, height: 180);
         try
         {
             var kit = Kit.Create(renderer);
@@ -57,7 +60,7 @@ public sealed partial class ShadowTests
     {
         // The box is 1 km ahead, so only the fourth cascade takes it. The frame that holds that cascade draws no caster,
         // and its held layer still shadows with the box, so the maps stay and count it.
-        VulkanRenderer renderer = Gpu.Headless(width: 320, height: 180);
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: 320, height: 180);
         try
         {
             var kit = Kit.Create(renderer);
@@ -106,7 +109,7 @@ public sealed partial class ShadowTests
     {
         // A still's first draw resets every history (FrameHistory.PendingFrame.Reset), so a test that draws one scene
         // after another at a fixed time sees each scene alone.
-        VulkanRenderer renderer = Gpu.Headless(width: 320, height: 180);
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: 320, height: 180);
         try
         {
             var kit = Kit.Create(renderer);
@@ -135,7 +138,7 @@ public sealed partial class ShadowTests
     [Fact]
     public void TheFrameAfterOneWithoutAShadowMapDrawsAllFourCascades()
     {
-        VulkanRenderer renderer = Gpu.Headless(width: 320, height: 180);
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: 320, height: 180);
         try
         {
             var kit = Kit.Create(renderer);
@@ -188,7 +191,7 @@ public sealed partial class ShadowTests
     {
         const int width = 320,
             heightPixels = 180;
-        VulkanRenderer renderer = Gpu.Headless(width: width, height: heightPixels);
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: width, height: heightPixels);
         try
         {
             var kit = Kit.Create(renderer);

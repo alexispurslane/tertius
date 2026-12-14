@@ -154,6 +154,8 @@ public sealed class DeviceTests
                 Width = 160,
                 Height = 90,
                 ShadowMapSize = 1024,
+                // The cascades are the fallback of a device without ray queries: under ray shadows the size is unused.
+                RayShadows = false,
                 Bloom = new NoBloom(),
                 Upscaling = new NoUpscaling(),
             }
@@ -180,6 +182,39 @@ public sealed class DeviceTests
                 .LastScene.Constants.Counts.Z.Should()
                 .Be(ShadowCascades.Count, "the shaders sample all four cascades");
             renderer.ReadShadowCascade(set: 0, cascade: 0).Should().HaveCount(1024 * 1024);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// Under ray shadows nothing draws or reads the cascades, so their maps take the least size that the option allows,
+    /// not the 64 MiB per cascaded light of the default 2048 (#325). The descriptor set still needs an image.
+    /// </summary>
+    [Fact]
+    public void UnderRayShadowsTheCascadeMapsTakeTheLeastSize()
+    {
+        VulkanRenderer renderer = Gpu.CreateHeadless(
+            new()
+            {
+                Validation = true,
+                Width = 160,
+                Height = 90,
+                ShadowMapSize = 2048,
+                RayShadows = true,
+                Bloom = new NoBloom(),
+                Upscaling = new NoUpscaling(),
+            }
+        );
+        try
+        {
+            renderer.Render(Gpu.Snapshot(new(0.3f, 1f, 0.2f)), 1f);
+            renderer
+                .ReadShadowCascade(set: 0, cascade: 0)
+                .Should()
+                .HaveCount(ShadowMap.MinimumSize * ShadowMap.MinimumSize);
         }
         finally
         {

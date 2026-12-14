@@ -213,6 +213,8 @@ layout(set = 0, binding = 0, std140) uniform FrameBlock
     uvec4 screenProbes;       // the screen probes (issue #223): xy the address of this frame's light per pixel, z 1 when on
     vec4 previousTurn;        // the turn from the last frame's camera frame's axes into this one's, a quaternion (xyz, w)
     uvec4 forwardLight;       // the forward objects' own light (issue #261): xy the instances' address, zw the lit puffs', 0 when off
+    uvec4 rayScene;           // the ray scene (#325): xy the address of its top level, zw of its instance table; 0 without
+                              // ray shadows (RayScenePass)
 } frame;
 
 // `v` turned by the unit quaternion `q` (xyz, w), by the quaternion sandwich.
