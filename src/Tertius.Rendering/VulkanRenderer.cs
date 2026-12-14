@@ -1654,6 +1654,26 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         return light;
     }
 
+    /// <summary>
+    /// The diffuse long-history frame count per render pixel of the last frame (THE COUNTS RECORD in
+    /// screen_probe_temporal.comp): word 0's low 10 bits over FrameSteps (16), in rows of the last frame's render width. A
+    /// test hook: it waits for the device to be idle and submits its own copy.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+    internal float[] ReadScreenProbeDiffuseFrames()
+    {
+        ScreenProbePass pass = screenProbes ?? throw new InvalidOperationException("The screen probes are off.");
+        uint[] words = ReadBufferWords(
+            pass.WrittenCounts,
+            offset: 0,
+            bytes: 16ul * pass.WrittenSize.Width * pass.WrittenSize.Height
+        );
+        float[] frames = new float[pass.WrittenSize.Width * pass.WrittenSize.Height];
+        for (int i = 0; i < frames.Length; i++)
+            frames[i] = (words[4 * i] & 0x3FFu) / 16f;
+        return frames;
+    }
+
     /// <summary>The bytes of build scratch that the ray scene holds over its frame slots (issue #8). A test hook.</summary>
     /// <exception cref="InvalidOperationException">The ray scene is off.</exception>
     internal ulong RaySceneScratchBytes =>

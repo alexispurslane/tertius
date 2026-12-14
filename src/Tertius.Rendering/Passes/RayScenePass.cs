@@ -27,10 +27,16 @@ internal struct GpuRayInstance
     public const uint HemisphereAwayFlag = 16;
 
     /// <summary>
-    /// The instance is new, or its mesh deforms (#258): the light that any ray finds on it is new, so a history that holds
-    /// it must follow it quickly (screen_probe_temporal.comp, THE MOTION).
+    /// The instance is new or has no invertible step back (#258, #403): the light that any ray finds on it is new, so a
+    /// history that holds it must follow it quickly (screen_probe_temporal.comp, THE MOTION).
     /// </summary>
     public const uint MovedFlag = 32;
+
+    /// <summary>
+    /// The instance's mesh deforms this frame (#403): its vertices move by a small limb-swing margin beyond its rigid
+    /// root's <see cref="BackRow0"/> step back (THE MOVED HITS in screen_probe_trace.comp).
+    /// </summary>
+    public const uint DeformedFlag = 64;
 
     /// <summary>The rows of the camera-relative world-from-mesh matrix, as <see cref="GpuInstance"/> holds them.</summary>
     public Vector4 Row0;
@@ -204,21 +210,24 @@ internal sealed unsafe class RayScenePass : RenderPass
     /// <summary>
     /// The ray scene's record of the placed instance <paramref name="p"/>, whose mesh's level 0 lies at
     /// <paramref name="geometry"/>: its rows, its geometry, its material, its flags and its hemisphere.
-    /// <paramref name="cutout"/> says whether <paramref name="p"/> is in a cutout run. A null <paramref name="back"/> marks it moved.
+    /// <paramref name="cutout"/> says whether <paramref name="p"/> is in a cutout run, <paramref name="deformed"/>
+    /// whether its mesh deforms this frame, and a null <paramref name="back"/> marks it moved.
     /// </summary>
     private static GpuRayInstance RayInstanceOf(
         in PreparedInstance p,
+        (Vector4 Row0, Vector4 Row1, Vector4 Row2) rows,
         (ulong Indices, ulong Vertices) geometry,
         bool cutout,
+        bool deformed,
         StepBack? back
     )
     {
-        (Vector4 row0, Vector4 row1, Vector4 row2) = GpuInstance.RowsOf(p.Translation, p.Rotation, p.Scale);
         uint flags =
             (p.HoldsLight ? GpuRayInstance.HoldsLightFlag : 0)
             | (cutout ? GpuRayInstance.CutoutFlag : 0)
             | (p.TwoSided ? GpuRayInstance.TwoSidedFlag : 0)
-            | (back is null ? GpuRayInstance.MovedFlag : 0);
+            | (back is null ? GpuRayInstance.MovedFlag : 0)
+            | (deformed ? GpuRayInstance.DeformedFlag : 0);
         Vector4 hemisphere = GpuInstance.HemisphereOf(p.Position, p.Hemisphere);
         flags |= hemisphere.W switch
         {
@@ -228,9 +237,9 @@ internal sealed unsafe class RayScenePass : RenderPass
         };
         return new GpuRayInstance
         {
-            Row0 = row0,
-            Row1 = row1,
-            Row2 = row2,
+            Row0 = rows.Row0,
+            Row1 = rows.Row1,
+            Row2 = rows.Row2,
             Indices = geometry.Indices,
             Vertices = geometry.Vertices,
             InverseScaleSquared = new(
@@ -248,15 +257,14 @@ internal sealed unsafe class RayScenePass : RenderPass
     }
 
     /// <summary>
-    /// The step back of <paramref name="p"/> since the last frame, or null for a new instance or a deformed mesh, whose light
-    /// any ray finds new (#258, <see cref="StepBack"/>).
+    /// The step back of <paramref name="p"/>'s rigid root since the last frame, or null for a new instance or one whose
+    /// transform does not invert (#258, #403, <see cref="StepBack"/>).
     /// </summary>
-    private static StepBack? StepBackOf(in PreparedInstance p, PreparedScene scene) =>
-        scene.IsDeformed(p.Mesh)
-            ? null
-            : scene
-                .Motions[p.PlacedIndex]
-                .StepBackSinceLastFrame(GpuInstance.RowsOf(p.Translation, p.Rotation, p.Scale), scene.PreviousView.Eye);
+    private static StepBack? StepBackOf(
+        in PreparedInstance p,
+        (Vector4 Row0, Vector4 Row1, Vector4 Row2) rows,
+        PreparedScene scene
+    ) => scene.Motions[p.PlacedIndex].StepBackSinceLastFrame(rows, scene.PreviousView.Eye);
 
     public override void Prepare(FrameContext context)
     {
@@ -264,8 +272,6 @@ internal sealed unsafe class RayScenePass : RenderPass
         // The renderer has waited for the slot's fence, so the commands of its last frame are done.
         slot.ReleaseRetired();
         PreparedScene scene = context.Scene;
-        ReadOnlySpan<PreparedInstance> placed = scene.PlacedSpan;
-        ReadOnlySpan<MeshInfo> meshes = scene.Meshes;
         // The renderer waited for the slot's fence, so every frame up to the slot's last submitted one has finished. A
         // retried frame keeps its number, so the levels that it retired wait for its submission.
         retired.Collect(context.Frame.Number);
@@ -273,6 +279,27 @@ internal sealed unsafe class RayScenePass : RenderPass
         slot.Tops.Clear();
         slot.Deformed.Clear();
         pendingStatics.Clear();
+        CollectPlacedInstances(context: context, slot: slot, scene: scene);
+
+        InstanceCount = slot.Tops.Count;
+        (GpuBuffer table, _) = slot.EnsureHostBuffers(device, allocator, Math.Max(InstanceCount, 1));
+        CollectionsMarshal.AsSpan(slot.Rays).CopyTo(new Span<GpuRayInstance>(table.Mapped, slot.Rays.Count));
+        Instances = table.Address;
+        // Here and not in Record, so that the frame constants, which every shading pass reads, hold the top level's address.
+        TopLevel = PrepareTopLevel(slot).Address;
+        if (shadows)
+            context.Scene.Constants.RayScene = new UInt4(
+                X: (uint)TopLevel,
+                Y: (uint)(TopLevel >> 32),
+                Z: (uint)Instances,
+                W: (uint)(Instances >> 32)
+            );
+    }
+
+    private void CollectPlacedInstances(FrameContext context, Slot slot, PreparedScene scene)
+    {
+        ReadOnlySpan<PreparedInstance> placed = scene.PlacedSpan;
+        ReadOnlySpan<MeshInfo> meshes = scene.Meshes;
         foreach (ref readonly PreparedInstance p in placed)
         {
             if (!Traces(p))
@@ -281,17 +308,21 @@ internal sealed unsafe class RayScenePass : RenderPass
             if (mesh.IndexCount == 0)
                 continue;
             bool cutout = OpaqueRuns.InCutoutRun(p.Alpha);
+            bool isDeformed = scene.IsDeformed(p.Mesh);
+            (Vector4 Row0, Vector4 Row1, Vector4 Row2) rows = GpuInstance.RowsOf(p.Translation, p.Rotation, p.Scale);
             GpuRayInstance ray = RayInstanceOf(
                 p: p,
+                rows: rows,
                 geometry: context.Geometry.AddressesOf(mesh: mesh),
                 cutout: cutout,
-                back: StepBackOf(p, scene)
+                deformed: isDeformed,
+                back: StepBackOf(p: p, rows: rows, scene: scene)
             );
             slot.Rays.Add(ray);
             // Culling stays off: the shaders read each hit's side themselves, and a back-face hit returns black.
             uint instanceFlags = 1u | (cutout ? 8u : 4u);
             int deformed = -1;
-            if (scene.IsDeformed(p.Mesh))
+            if (isDeformed)
             {
                 deformed = slot.Deformed.Count;
                 slot.Deformed.Add(p.Mesh);
@@ -315,20 +346,6 @@ internal sealed unsafe class RayScenePass : RenderPass
                 )
             );
         }
-
-        InstanceCount = slot.Tops.Count;
-        (GpuBuffer table, _) = slot.EnsureHostBuffers(device, allocator, Math.Max(InstanceCount, 1));
-        CollectionsMarshal.AsSpan(slot.Rays).CopyTo(new Span<GpuRayInstance>(table.Mapped, slot.Rays.Count));
-        Instances = table.Address;
-        // Here and not in Record, so that the frame constants, which every shading pass reads, hold the top level's address.
-        TopLevel = PrepareTopLevel(slot).Address;
-        if (shadows)
-            context.Scene.Constants.RayScene = new UInt4(
-                X: (uint)TopLevel,
-                Y: (uint)(TopLevel >> 32),
-                Z: (uint)Instances,
-                W: (uint)(Instances >> 32)
-            );
     }
 
     public override void Record(FrameContext context)
