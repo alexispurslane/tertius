@@ -7,12 +7,12 @@ namespace Tertius.Rendering;
 /// <summary>
 /// The images and the lists of the screen tracer (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, section 6, "The resolve"): the ray
 /// plan's bits at each pixel, the records of each 2 × 2 block's ray and of each pixel's own ray for glossy reflections, and the
-/// own-ray list for glossy reflections. Its two sets, one per parity of the drawn frames, also bind what the tracer reads: the depth
-/// pyramid's finest level and its bounds, the direct light's two images, the surface test image, the motion target and the
+/// own-ray list for glossy reflections. Its two sets, one per parity of the drawn frames, also bind what the tracer reads: the direct
+/// light's two images, the surface test image, the motion target and the
 /// reflection history images of that parity (<see cref="TemporalSignal.HitImages"/>), whose samples the resolve writes. The
 /// composite owns the separate light set that binds the direct images and the slow histories (<see cref="CompositePass"/>). Every image holds the render
 /// targets' size, the block records a quarter of it, and each stays in the General layout, but the light-change mask,
-/// which FSR samples. The depth pyramid belongs to the targets (<see cref="PyramidImages"/>).
+/// which FSR samples.
 /// </summary>
 internal sealed class ScreenTraceImages : IDisposable
 {
@@ -51,9 +51,7 @@ internal sealed class ScreenTraceImages : IDisposable
     private readonly DescriptorLayouts layouts;
     private readonly RenderTargets targets;
     private readonly SurfaceHistory surfaces;
-    private readonly PyramidImages pyramid;
 
-    /// <param name="pyramid">The depth pyramid and its finest level.</param>
     /// <param name="specular">The specular signal, of one part.</param>
     public ScreenTraceImages(
         VulkanDevice device,
@@ -61,7 +59,6 @@ internal sealed class ScreenTraceImages : IDisposable
         DescriptorLayouts layouts,
         RenderTargets targets,
         SurfaceHistory surfaces,
-        PyramidImages pyramid,
         TemporalSignal specular
     )
     {
@@ -70,7 +67,6 @@ internal sealed class ScreenTraceImages : IDisposable
         this.layouts = layouts;
         this.targets = targets;
         this.surfaces = surfaces;
-        this.pyramid = pyramid;
 
         Specular = specular;
         Sets = [layouts.AllocateScreenTraceSet(), layouts.AllocateScreenTraceSet()];
@@ -93,9 +89,9 @@ internal sealed class ScreenTraceImages : IDisposable
     public GpuImage OwnRay { get; private set; }
 
     /// <summary>
-    /// The hit light (ticket ter-67y3): at each pixel that a walk can hit, the light that leaves it
-    /// toward a ray of the kind, which the leaving light pass writes and a ray's hit reads. With a precise specular
-    /// history, alpha holds the pixel's moved mark, 1 where its surface moved since the last draw, which a hit carries
+    /// The hit light (ticket ter-67y3): at each pixel that shows a surface (screen_trace.glsl, <c>hittable</c>), the light
+    /// that leaves it toward a ray of the kind, which the leaving light pass writes and a ray's hit reads. With a precise
+    /// specular history, alpha holds the pixel's moved mark, 1 where its surface moved since the last draw, which a hit carries
     /// into its ray's record (https://github.com/alexispurslane/tertius/wiki/bounce-light-confidence, section 8.4).
     /// Otherwise alpha is 0.
     /// </summary>
@@ -199,9 +195,6 @@ internal sealed class ScreenTraceImages : IDisposable
             part: 0,
             parity
         );
-        // The depth pyramid's finest level and its levels, which the walks read.
-        layouts.WriteImage(set: set, binding: 0, view: pyramid.Finest.View, layout: ImageLayout.General);
-        layouts.WriteImage(set: set, binding: 1, view: pyramid.Image.View, layout: ImageLayout.General);
         GpuImage[] storage =
         [
             targets.DirectDiffuse,

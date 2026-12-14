@@ -3,34 +3,12 @@ using Tertius.Testing;
 
 namespace Tertius.Rendering.Tests;
 
-/// <summary>The real shader walk, finite record and resolve limits, and compatible block sharing.</summary>
+/// <summary>Finite record and resolve limits, and compatible block sharing.</summary>
 [Collection(GpuCollection.Name)]
 public sealed class ScreenTraceHardeningTests
 {
     private const int Width = 64,
         Height = 36;
-
-    [Theory]
-    [InlineData(0, 2)]
-    [InlineData(1, 2)]
-    [InlineData(2, 0)]
-    [InlineData(3, 1)]
-    public void TheShaderWalkRejectsSlabBacksAndBackfacesAndDistinguishesTheTwoSidesOfATie(int channel, int expected)
-    {
-        (VulkanRenderer renderer, RenderSnapshot scene) = Wall();
-        try
-        {
-            var probe = ScreenTraceProbe.On(renderer, "screen_walk_probe.comp");
-
-            renderer.Render(scene, 1f);
-
-            probe.Read()[4 * (Height / 2 * Width + Width / 2) + channel].Should().Be(expected);
-        }
-        finally
-        {
-            Gpu.DisposeAndAssertClean(renderer);
-        }
-    }
 
     [Fact]
     public void ARecordedHitCapsItsDistanceBeforeHalfFloatStorage()

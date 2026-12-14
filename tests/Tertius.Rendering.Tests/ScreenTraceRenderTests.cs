@@ -9,7 +9,8 @@ namespace Tertius.Rendering.Tests;
 /// The screen tracer (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, section 6) and its two indirect signals, under
 /// <see cref="ScreenTrace.Default"/> at a fixed exposure of 0 stops: the light that its samples converge to, where a hit's
 /// light comes from, the share of a blocker, the later bounces, a sample at every lit pixel, the plan of the reflection
-/// rays and their own rays, and the walk against its C# copy.
+/// rays and their own rays, a mirror floor's rays against a CPU ray to the tiled wall, and the lights that the rays keep in
+/// the frame.
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class ScreenTraceRenderTests
@@ -63,6 +64,52 @@ public sealed class ScreenTraceRenderTests
     /// <summary>A white floor of <paramref name="roughness"/> that is no metal.</summary>
     private static MaterialDesc WhiteFloor(float roughness) =>
         new(BaseColor: Vector4.One, Roughness: roughness, Model: new StandardShading(Metallic: 0));
+
+    /// <summary>
+    /// The reflection rays trace the ray scene, with the probes on or off, and hit surfaces off the screen near the camera.
+    /// So the batch keeps a lamp 5 m behind the camera, whose reach of 1 m meets no view, whenever the ray scene exists:
+    /// under the tracer, the probes, or both. Without either, no ray leaves the screen, and the batch leaves the lamp out.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, 0)]
+    [InlineData(false, true, 1)]
+    [InlineData(true, true, 1)]
+    public void ALampBehindTheCameraStaysInTheFrameWheneverRaysLeaveTheScreen(
+        bool screenProbes,
+        bool tracer,
+        int keptLamps
+    )
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            screenTrace: tracer ? RaysToHalf : new NoScreenTrace(),
+            warmUpFrames: 0,
+            screenProbes: screenProbes
+        );
+        try
+        {
+            RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY, starIrradiance: 0);
+            const float reach = 1f;
+            scene.Lights.Add(
+                Gpu.Lamp(
+                    position: new(0, 0, 5),
+                    color: Vector3.One,
+                    intensity: (float)(reach * reach * LightUnits.CutoffIrradiance(0)),
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+
+            Draw(renderer, scene, frames: 1);
+
+            renderer.LastScene.LightCount.Should().Be(keptLamps);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
 
     [Fact]
     public void UnderAUniformEnvironmentWithNoBlockerGlossyReflectionsConvergeToItsLight()
@@ -654,8 +701,13 @@ public sealed class ScreenTraceRenderTests
         }
     }
 
+    /// <summary>
+    /// A mirror floor's reflection ray takes the light that leaves the pixel that shows its hit (#247). The oracle meets
+    /// each floor pixel's recorded ray with the front of the tiled wall on the CPU. Where the ray meets a tile inside its
+    /// edges, the sample holds that tile's glow on the screen. Where it passes the wall, it reflects the dark sky.
+    /// </summary>
     [Fact]
-    public void TheReflectionSampleOfAMirrorFloorHoldsTheGlowOfThePixelThatTheCSharpWalkHits()
+    public void TheReflectionSampleOfAMirrorFloorHoldsTheGlowOfTheTileThatItsRayMeets()
     {
         VulkanRenderer renderer = Tracing();
         try
@@ -669,7 +721,6 @@ public sealed class ScreenTraceRenderTests
             float[] sample = renderer.ReadImage(renderer.ScreenTraceImages.Specular.Sample(0));
             float[] lit = renderer.ReadHdr();
             float[] distance = renderer.ReadDistance();
-            DepthPyramid pyramid = PyramidOf(renderer);
             CameraView camera = renderer.LastScene.Camera;
             var rays = RecordedRays.Read(renderer);
             int compared = 0;
@@ -677,16 +728,18 @@ public sealed class ScreenTraceRenderTests
             for (int y = 232; y < Height - 40; y += 4)
             for (int x = 130; x < 510; x += 6)
             {
-                // The tracer draws its ray from GGX's visible normals at the roughness floor, so the C# walk follows the
+                // The tracer draws its ray from GGX's visible normals at the roughness floor, so the CPU ray follows the
                 // recorded direction, not the exact mirror direction.
-                RayHit? walked = WalkHitOf(
+                WallMeeting meeting = WallMeetingOf(
                     camera: camera,
                     distance: distance,
-                    pyramid: pyramid,
                     pixel: (x, y),
-                    direction: rays.DirectionAt((x, y))
+                    direction: rays.DirectionAt((x, y)),
+                    hit: out Vector3 hit
                 );
-                if (walked is not { } hit)
+                if (meeting is WallMeeting.Near)
+                    continue;
+                if (meeting is WallMeeting.Passes)
                 {
                     At(sample, (x, y))
                         .Length()
@@ -696,9 +749,10 @@ public sealed class ScreenTraceRenderTests
                     misses++;
                     continue;
                 }
-                if (!InsideATile(lit, hit.Pixel))
+                (int X, int Y) hitPixel = PixelOf(hit);
+                if (!InsideATile(lit, hitPixel))
                     continue;
-                Vector3 expected = (1 - hit.EntryShare) * At(lit, hit.Pixel);
+                Vector3 expected = At(lit, hitPixel);
                 Vector3 shown = At(sample, (x, y));
                 BrdfTesting
                     .LargestChannelDifference(shown, expected)
@@ -708,7 +762,7 @@ public sealed class ScreenTraceRenderTests
                         "floor pixel ({0}, {1}) reflects the tile of pixel {2}",
                         x,
                         y,
-                        hit.Pixel
+                        hitPixel
                     );
                 compared++;
             }
@@ -803,30 +857,54 @@ public sealed class ScreenTraceRenderTests
     }
 
     /// <summary>
-    /// The C# walk's hit of a floor pixel's ray along <paramref name="direction"/>, as the tracer starts it: from the
-    /// surface point at the pixel's distance, at the reflection cap. Null for a miss.
+    /// Where a floor pixel's ray along <paramref name="direction"/> meets the plane of the tiled wall's front
+    /// (<see cref="AddTiledWall"/>), from the surface point at the pixel's distance, at the camera-relative point
+    /// <paramref name="hit"/>: <see cref="WallMeeting.Hits"/> inside the wall by more than <see cref="WallMargin"/>,
+    /// <see cref="WallMeeting.Passes"/> outside it by more than that, and <see cref="WallMeeting.Near"/> between, where
+    /// the wall's edges decide.
     /// </summary>
-    private static RayHit? WalkHitOf(
+    private static WallMeeting WallMeetingOf(
         CameraView camera,
         float[] distance,
-        DepthPyramid pyramid,
         (int X, int Y) pixel,
-        Vector3 direction
+        Vector3 direction,
+        out Vector3 hit
     )
     {
+        hit = default;
         Vector3 viewRay = camera.ViewRayThrough(new(pixel.X + 0.5f, pixel.Y + 0.5f));
-        var toSurface = Vector3.Normalize(viewRay);
-        float distanceToEye = distance[pixel.Y * camera.Width + pixel.X];
-        var ray = ScreenRay.FromSurface(
-            point: toSurface * distanceToEye,
-            viewDepth: distanceToEye / viewRay.Length(),
-            geometricNormal: Vector3.UnitY,
-            direction: direction,
-            camera: camera
+        Vector3 point = Vector3.Normalize(viewRay) * distance[pixel.Y * camera.Width + pixel.X];
+        if (direction.Z >= 0)
+            return WallMeeting.Passes;
+        hit = point + direction * ((WallFront - point.Z) / direction.Z);
+        // How far the hit lies inside the wall's nearest edge, negative outside.
+        float inside = MathF.Min(
+            WallHalfWidth - MathF.Abs(hit.X),
+            MathF.Min(hit.Y - FloorHeight, FloorHeight + WallHeight - hit.Y)
         );
-        return ray.Walk(pyramid, direction, ScreenTrace.Default.ReflectionSteps).TryGetValue(out RayHit hit)
-            ? hit
-            : null;
+        if (inside > WallMargin)
+            return WallMeeting.Hits;
+        if (inside < -WallMargin)
+            return WallMeeting.Passes;
+        return WallMeeting.Near;
+    }
+
+    /// <summary>The z of the tiled wall's front, in m: its tiles' centers at −14 m, each 0.1 m deep.</summary>
+    private const float WallFront = -13.95f;
+
+    /// <summary>The tiled wall's half width and its height above the floor, in m.</summary>
+    private const float WallHalfWidth = 8,
+        WallHeight = 6;
+
+    /// <summary>How far a ray's meeting with the wall's plane must lie from the wall's edges to count, in m.</summary>
+    private const float WallMargin = 0.1f;
+
+    /// <summary>A floor ray's meeting with the tiled wall (<see cref="WallMeetingOf"/>).</summary>
+    private enum WallMeeting
+    {
+        Hits,
+        Passes,
+        Near,
     }
 
     /// <summary>

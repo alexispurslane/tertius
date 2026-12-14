@@ -45,7 +45,7 @@ public sealed class DescriptorLayoutsTests
         Descriptors(storageBuffers: 0, storageImages: 10, sampledImages: 0)
             .Problem(LeastLimits)
             .Should()
-            .Contain("10 storage images", "the pyramid tail's compute stage writes ten mips");
+            .Contain("10 storage images", "a stage that sees ten storage images needs more than four");
 
     [Fact]
     public void ADeviceWithTheSpecsMinimumOfSixteenSampledImagesInAStageCannotBindALayoutWhoseStageSeesEighteen() =>
@@ -141,10 +141,9 @@ public sealed class DescriptorLayoutsTests
             .DescriptorsOf(layouts.ScreenTraceLayout)
             .SampledImages.Most.Should()
             .Be(
-                17,
-                "the compute stage sees the frame set's images with the blue-noise mask, the G-buffer set's with the shadow "
-                    + "maps, and the depth pyramid's two: one above the spec's least, because the screen probes' hit "
-                    + "lighting reads the G-buffer set's shadow maps in the compute stage (issue #223)"
+                15,
+                "the compute stage sees the frame set's images with the blue-noise mask and the G-buffer set's with the "
+                    + "shadow maps, and the tracer's set holds no sampled image since the walk's depth pyramid went (#256)"
             );
     }
 
@@ -161,6 +160,41 @@ public sealed class DescriptorLayoutsTests
 
         layouts.DescriptorsOf(layouts.FaceLightLayout).SampledImages.Fragment.Should().Be(15);
     }
+
+    /// <summary>
+    /// The shared pool gives each layout of its plan as many sets as the plan says, and refuses one more on every driver,
+    /// because the spec lets a driver give or refuse a set past a pool's size of a type (issue #117).
+    /// </summary>
+    [Fact]
+    public void TheSharedPoolRefusesAFrameSetPastOnePerFrameInFlight()
+    {
+        using var device = VulkanDevice.Create(validation: true, surfaceExtensions: [], createSurface: null);
+        using var layouts = new DescriptorLayouts(device: device, framesInFlight: 2, glowLevels: 0);
+        layouts.AllocateFrameSet();
+        layouts.AllocateFrameSet();
+
+        layouts
+            .Invoking(l => l.AllocateFrameSet())
+            .Should()
+            .Throw<VulkanException>("the plan holds one frame set per frame in flight")
+            .Which.Result.Should()
+            .Be(Result.ErrorOutOfPoolMemory);
+    }
+
+#if TERTIUS_CONTRACTS
+    /// <summary>
+    /// A set of a layout that the shared pool's plan forgot fails a check, so it cannot take descriptors that the plan
+    /// counted for other sets (issue #117). The texture set comes from the texture pool.
+    /// </summary>
+    [Fact]
+    public void ASetOfALayoutOutsideTheSharedPoolsPlanFailsACheck()
+    {
+        using var device = VulkanDevice.Create(validation: true, surfaceExtensions: [], createSurface: null);
+        using var layouts = new DescriptorLayouts(device: device, framesInFlight: 2, glowLevels: 0);
+
+        layouts.Invoking(l => l.AllocateShared(l.TextureSet)).Should().Throw<ContractException>();
+    }
+#endif
 
     /// <summary>
     /// Each frame in flight adds a frame set and a deform set to the shared pool, so the pool's size of each descriptor
@@ -233,8 +267,8 @@ public sealed class DescriptorLayoutsTests
             .Should()
             .Be(
                 17,
-                "the screen tracer's compute stage sees seventeen, with the G-buffer set's shadow maps that the screen probes' "
-                    + "hit lighting reads (issue #223)"
+                "the surface test's compute stage sees seventeen: the fifteen of sets 0 to 2, with the G-buffer set's shadow "
+                    + "maps that the screen probes' hit lighting reads (issue #223), and its own set's two"
             );
     }
 

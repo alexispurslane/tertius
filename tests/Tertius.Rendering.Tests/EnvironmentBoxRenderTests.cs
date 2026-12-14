@@ -269,27 +269,6 @@ public sealed class EnvironmentBoxRenderTests
     }
 
     [Fact]
-    public void ABoxLookupDoesNotRecordItsProxyDistanceAsAScreenHit()
-    {
-        VulkanRenderer renderer = Renderer(ScreenTrace.Default, new FixedExposure(0));
-        try
-        {
-            RenderSnapshot snapshot = MirrorFacingTheCamera(renderer);
-            renderer.Render(snapshot, 1f);
-            float[] records = renderer.ReadImageLayer(renderer.ScreenTraceImages.BlockLight, 0);
-            int[] bright = [.. Enumerable.Range(0, records.Length / 4).Where(pixel => records[4 * pixel] > 0.5f)];
-
-            bright.Should().NotBeEmpty("the off-screen stripe supplies real corrected reflection misses");
-            foreach (int pixel in bright)
-                records[4 * pixel + 3].Should().Be(0, "an enclosure is not a real reflected geometry hit");
-        }
-        finally
-        {
-            Gpu.DisposeAndAssertClean(renderer);
-        }
-    }
-
-    [Fact]
     public void AStillAdvancesEveryWarmUpDrawAndContinuesItsReflectionHistoryOnTheNextTick()
     {
         VulkanRenderer renderer = Renderer(ScreenTrace.Default, new FixedExposure(0));
