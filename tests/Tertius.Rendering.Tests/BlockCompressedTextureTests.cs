@@ -44,8 +44,10 @@ public sealed class BlockCompressedTextureTests
             );
 
     /// <summary>
-    /// A square of the cart's material that faces the camera from <paramref name="distance"/> m, 1 m wide with the map
-    /// repeated four times across, under a sun that grazes it from the upper left, so the normal map shows.
+    /// A square of the cart's material that faces the camera from <paramref name="distance"/> m, under a sun that grazes
+    /// it from the upper left, so the normal map shows. The square is <paramref name="distance"/> / 1.2 m wide, so it
+    /// covers the same pixels at every distance, and the map repeats 4 times per meter, so a farther square samples
+    /// lower levels.
     /// </summary>
     private static Capture Square(bool cooked, float distance, string name)
     {
@@ -64,15 +66,16 @@ public sealed class BlockCompressedTextureTests
                 )
             );
             MeshData plane = Primitives.Plane(0.5f);
+            float width = distance / 1.2f;
             foreach (ref Vertex vertex in plane.Vertices.AsSpan())
-                vertex.TexCoord *= 4;
+                vertex.TexCoord *= 4 * width;
             RenderSnapshot snapshot = Gpu.Snapshot(Vector3.Normalize(new(-1, 1, 0.6f)));
             snapshot.Instances.Add(
                 Gpu.Instance(
                     mesh: renderer.CreateMesh(plane),
                     material: material,
                     position: new(0, 0, -distance),
-                    scale: Vector3.One,
+                    scale: new(width),
                     rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2),
                     chainDepth: TestChains.CamerasFrame
                 )
@@ -97,9 +100,12 @@ public sealed class BlockCompressedTextureTests
         TestContext.Current.TestOutputHelper!.WriteLine(
             $"distance {distance} m: FLIP mean {flip.Mean:F4}, {flip.CountAbove(ReferenceImages.DefaultTolerance)} pixels above {ReferenceImages.DefaultTolerance}"
         );
-        flip.Mean.Should().BeLessThan(0.02f, "BC7 and BC5 keep the maps within the encoders' small errors");
+        // Measured on RADV (2026-12-14): a mean of 0.0021 near and 0.0035 far, and no pixel above the tolerance. With
+        // only level 0 of each cooked map, far gave 0.0073 and 5 such pixels, and near 14. A base color read as
+        // linear gave 0.17 and 39,194.
+        flip.Mean.Should().BeLessThan(0.006f, "BC7 and BC5 keep the maps within the encoders' small errors");
         flip.CountAbove(ReferenceImages.DefaultTolerance)
             .Should()
-            .BeLessThan(Width * Height / 200, "no part of the square shows another map or another level");
+            .BeLessThan(3, "no part of the square shows another level or another color space");
     }
 }
