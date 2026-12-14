@@ -1,0 +1,96 @@
+The band levels of ProbeHistoryLagRenderTests' films with two ways to pool the lag, from a diagnostic build.
+main is c4a9c32fd. fix0 counts each region by its old histories. fix5 counts each region by its light, as the fix does.
+A row of a fix gives its level over main's, less 1, in percent: the mean over the five seeds ± their standard deviation.
+turned revealed: the 40 columns right of the reveal line in the film with the turn. turned kept: the 40 columns left of it.
+step %: the revealed band over the control's, less the kept band over the control's.
+
+== MetalFloor rise 0: levels of main (mean over seeds), then each tree / main - 1 in %, by frames 0-4 5-14 15-29 30-44 45-59
+  turned revealed   main    0.00621  0.00615  0.00611  0.00611  0.00611
+  turned kept       main    0.01032  0.01033  0.01035  0.01032  0.01034
+  turned revealed   fix0     +0.04±0.56   -0.95±0.19   -1.25±0.25   -0.95±0.15   -0.69±0.10
+  turned kept       fix0     +0.03±0.27   -0.11±0.17   -0.23±0.10   -0.19±0.04   -0.14±0.03
+  turned revealed   fix5     +0.21±0.64   +0.54±0.53   +0.19±0.24   +0.10±0.10   +0.06±0.06
+  turned kept       fix5     -0.04±0.28   +0.02±0.26   -0.03±0.11   -0.03±0.06   -0.02±0.05
+  step %            main     +1.57±1.92   +0.35±1.21   -0.36±0.68   -0.20±0.40   -0.27±0.37
+  step %            fix0     +1.57±1.82   -0.50±1.12   -1.37±0.68   -0.96±0.40   -0.82±0.38
+  step %            fix5     +1.82±1.74   +0.87±1.13   -0.13±0.69   -0.07±0.41   -0.18±0.38
+== GlowAndSparkles rise 0: levels of main (mean over seeds), then each tree / main - 1 in %, by frames 0-4 5-14 15-29 30-44 45-59
+  turned revealed   main    0.02338  0.02375  0.02373  0.02406  0.02419
+  turned kept       main    0.03022  0.03048  0.03032  0.03037  0.03054
+  turned revealed   fix0     +1.14±1.77   -0.42±0.32   -0.38±0.49   -0.14±0.32   -0.10±0.23
+  turned kept       fix0     +0.16±0.36   +0.04±0.08   +0.01±0.17   +0.06±0.11   +0.04±0.08
+  turned revealed   fix5     +1.24±2.29   +0.18±0.28   +0.11±0.48   +0.22±0.32   +0.16±0.23
+  turned kept       fix5     +0.18±0.47   +0.07±0.12   +0.03±0.16   +0.08±0.10   +0.06±0.07
+  step %            main     -0.68±4.25   -0.23±2.71   -0.20±2.30   +0.34±1.93   +0.30±1.44
+  step %            fix0     +0.25±3.53   -0.68±2.64   -0.60±2.20   +0.14±1.93   +0.16±1.43
+  step %            fix5     +0.33±3.38   -0.12±2.66   -0.13±2.21   +0.48±1.94   +0.40±1.44
+== Glow rise 0: levels of main (mean over seeds), then each tree / main - 1 in %, by frames 0-4 5-14 15-29 30-44 45-59
+  turned revealed   main    0.02226  0.02199  0.02198  0.02210  0.02215
+  turned kept       main    0.02833  0.02835  0.02826  0.02814  0.02816
+  turned revealed   fix0     +0.38±0.52   +0.41±0.39   -0.01±0.24   -0.02±0.17   -0.02±0.11
+  turned kept       fix0     +0.07±0.25   +0.18±0.17   +0.08±0.09   +0.06±0.05   +0.05±0.04
+  turned revealed   fix5     +0.51±0.76   +0.95±0.48   +0.54±0.21   +0.39±0.12   +0.28±0.08
+  turned kept       fix5     +0.03±0.30   +0.17±0.24   +0.11±0.11   +0.09±0.06   +0.07±0.04
+  step %            main     -0.36±2.67   -1.86±0.66   -1.57±0.53   -0.85±0.54   -0.59±0.42
+  step %            fix0     -0.04±2.69   -1.63±0.83   -1.66±0.71   -0.94±0.59   -0.65±0.46
+  step %            fix5     +0.13±2.81   -1.09±0.73   -1.14±0.65   -0.55±0.61   -0.37±0.47
+== LampsAlone rise 0: levels of main (mean over seeds), then each tree / main - 1 in %, by frames 0-4 5-14 15-29 30-44 45-59
+  turned revealed   main    0.00098  0.00206  0.00195  0.00185  0.00188
+  turned kept       main    0.00205  0.00229  0.00224  0.00228  0.00236
+  turned revealed   fix0     +3.51±3.62   -0.73±2.30   +1.29±2.20   +1.60±1.42   +1.09±1.03
+  turned kept       fix0     +0.80±1.09   +0.44±0.42   +0.57±0.52   +0.70±0.42   +0.50±0.28
+  turned revealed   fix5     +3.05±10.51   -3.33±8.64   -0.21±7.36   +0.96±4.85   +0.58±3.38
+  turned kept       fix5     +1.32±2.54   +0.91±1.03   +0.84±0.89   +0.85±0.71   +0.68±0.45
+  step %            main    -28.70±24.65  +14.66±47.69   +4.44±46.55   -0.65±30.02   +0.62±28.59
+  step %            fix0    -27.88±23.76  +13.25±46.44   +5.06±46.68   +0.11±29.87   +1.12±28.31
+  step %            fix5    -29.61±20.27   +8.51±43.96   +2.46±46.20   -1.09±29.01   +0.12±27.55
+== Glow rise +0.004: levels of main (mean over seeds), then each tree / main - 1 in %, by frames 0-4 5-14 15-29 30-44 45-59
+  turned revealed   main    0.03307  0.03297  0.03350  0.03436  0.03513
+  turned kept       main    0.03873  0.03945  0.04044  0.04165  0.04310
+  turned revealed   fix0    -10.58±0.68   -9.58±0.49   -7.80±0.20   -5.28±0.31   -3.50±0.37
+  turned kept       fix0     -3.35±0.22   -2.97±0.20   -2.49±0.09   -1.81±0.03   -1.26±0.02
+  turned revealed   fix5    -10.41±0.83   -9.11±0.60   -7.53±0.18   -5.27±0.24   -3.53±0.33
+  turned kept       fix5     -3.38±0.27   -2.96±0.26   -2.47±0.11   -1.82±0.04   -1.28±0.03
+  step %            main     +8.62±3.20   +6.01±0.74   +4.96±0.72   +4.05±0.56   +2.78±0.42
+  step %            fix0     +0.15±2.74   -1.48±0.78   -0.94±0.68   +0.26±0.62   +0.40±0.43
+  step %            fix5     +0.38±2.82   -0.97±0.69   -0.66±0.62   +0.30±0.59   +0.39±0.43
+== Glow rise -0.004: levels of main (mean over seeds), then each tree / main - 1 in %, by frames 0-4 5-14 15-29 30-44 45-59
+  turned revealed   main    0.01149  0.01102  0.01046  0.00977  0.00834
+  turned kept       main    0.01615  0.01517  0.01390  0.01231  0.01058
+  turned revealed   fix0    +15.80±0.62  +13.27±0.59   +7.40±1.15   +1.09±0.62   -0.21±0.22
+  turned kept       fix0     +3.93±0.37   +3.61±0.09   +2.19±0.41   +0.17±0.16   -0.18±0.25
+  turned revealed   fix5    +15.26±0.82  +13.02±0.53   +7.47±1.13   +1.17±0.61   -0.24±0.22
+  turned kept       fix5     +3.89±0.38   +3.54±0.08   +2.19±0.39   +0.19±0.15   -0.20±0.25
+  step %            main     -8.29±2.22   -7.51±1.22   -4.92±1.26   -0.47±0.87   +0.41±0.75
+  step %            fix0     +1.77±2.47   +0.80±1.12   -0.20±0.96   +0.39±1.38   +0.39±0.70
+  step %            fix5     +1.34±2.42   +0.64±1.03   -0.14±0.97   +0.45±1.39   +0.38±0.71
+== MetalFloor rise +0.004: levels of main (mean over seeds), then each tree / main - 1 in %, by frames 0-4 5-14 15-29 30-44 45-59
+  turned revealed   main    0.00921  0.00922  0.00931  0.00949  0.00968
+  turned kept       main    0.01428  0.01452  0.01495  0.01539  0.01591
+  turned revealed   fix0    -10.41±0.68  -10.16±0.26   -8.36±0.09   -5.89±0.19   -4.09±0.21
+  turned kept       fix0     -4.38±0.21   -4.06±0.19   -3.44±0.10   -2.56±0.08   -1.78±0.13
+  turned revealed   fix5    -10.71±0.60   -9.40±0.44   -7.92±0.12   -5.87±0.14   -4.14±0.16
+  turned kept       fix5     -4.56±0.25   -4.05±0.25   -3.41±0.09   -2.60±0.07   -1.83±0.13
+  step %            main     +9.64±2.35   +7.45±1.44   +5.57±0.70   +4.38±0.38   +3.02±0.28
+  step %            fix0     +2.32±1.87   +0.32±1.21   -0.00±0.67   +0.70±0.49   +0.54±0.39
+  step %            fix5     +2.18±1.96   +1.16±1.21   +0.44±0.67   +0.76±0.47   +0.53±0.36
+== GlowAndSparkles rise +0.004: levels of main (mean over seeds), then each tree / main - 1 in %, by frames 0-4 5-14 15-29 30-44 45-59
+  turned revealed   main    0.03410  0.03464  0.03521  0.03630  0.03715
+  turned kept       main    0.04046  0.04144  0.04239  0.04378  0.04537
+  turned revealed   fix0    -10.07±1.31   -9.94±0.53   -7.98±0.40   -5.52±0.35   -3.84±0.35
+  turned kept       fix0     -3.20±0.24   -2.99±0.16   -2.47±0.09   -1.76±0.07   -1.23±0.05
+  turned revealed   fix5     -9.98±1.73   -9.49±0.58   -7.76±0.39   -5.51±0.31   -3.87±0.32
+  turned kept       fix5     -3.22±0.26   -2.96±0.16   -2.46±0.10   -1.79±0.06   -1.26±0.05
+  step %            main     +8.18±4.10   +7.21±2.65   +5.98±2.03   +5.01±1.22   +3.61±0.76
+  step %            fix0     +0.34±2.92   -0.62±2.30   -0.14±1.57   +0.90±0.95   +0.82±0.54
+  step %            fix5     +0.45±2.66   -0.16±2.36   +0.09±1.65   +0.93±0.99   +0.82±0.57
+== GlowAndSteadyPanel rise +0.004: levels of main (mean over seeds), then each tree / main - 1 in %, by frames 0-4 5-14 15-29 30-44 45-59
+  turned revealed   main    0.15010  0.15406  0.15490  0.15623  0.15695
+  turned kept       main    0.11105  0.11212  0.11385  0.11566  0.11725
+  turned revealed   fix0     -5.32±0.87   -4.58±1.03   -3.88±0.58   -2.79±0.33   -2.01±0.23
+  turned kept       fix0     -1.32±0.15   -1.05±0.16   -0.89±0.08   -0.66±0.04   -0.48±0.03
+  turned revealed   fix5     -5.11±0.94   -4.12±1.10   -3.39±0.62   -2.37±0.34   -1.69±0.24
+  turned kept       fix5     -1.33±0.15   -1.03±0.17   -0.86±0.08   -0.64±0.04   -0.46±0.03
+  step %            main     +1.27±3.40   +3.07±1.16   +2.50±0.72   +2.09±0.55   +1.62±0.43
+  step %            fix0     -2.78±2.87   -0.59±0.33   -0.59±0.46   -0.10±0.43   +0.06±0.34
+  step %            fix5     -2.54±2.95   -0.13±0.32   -0.12±0.50   +0.32±0.46   +0.36±0.36
