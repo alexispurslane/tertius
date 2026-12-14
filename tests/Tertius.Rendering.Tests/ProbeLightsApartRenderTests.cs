@@ -362,7 +362,11 @@ public sealed class ProbeLightsApartRenderTests(ITestOutputHelper output)
         {
             // The wall's face on this side at the depth of the floor that the row shows.
             float depth = -FloorHeight / MathF.Tan(Gpu.Fov / 2) / ((y + 0.5f) / (Height / 2f) - 1);
-            float face = Gpu.Project(point: new(side * WallSize.X / 2, FloorHeight, -depth), width: Width, height: Height).X;
+            float face = Gpu.Project(
+                point: new(side * WallSize.X / 2, FloorHeight, -depth),
+                width: Width,
+                height: Height
+            ).X;
             for (int d = BandFrom; d < BandTo; d++)
             {
                 int at = y * Width + (int)MathF.Floor(face + side * d);
