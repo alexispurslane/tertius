@@ -1,0 +1,2 @@
+main /home/alexis/.t3/worktrees/tertius/ab-97-main 0f2219703b5cdf88bec31f4e6f12a874c2e05ef0
+branch /home/alexis/.t3/worktrees/tertius/t3-b487272c-54fa5c703e905725 0f2219703b5cdf88bec31f4e6f12a874c2e05ef0

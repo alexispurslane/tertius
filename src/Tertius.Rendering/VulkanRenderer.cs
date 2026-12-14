@@ -202,6 +202,15 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             (ShadowMap, shadowAtlas) = CreateShadowImages(options);
             // After the shadow map, whose size and depth format shape the cascade boxes that the batcher fits.
             Batcher = CreateBatcher(options);
+            int framesInFlight = options.FramesInFlight;
+            Batcher.FollowEye = (instances, alpha, eye) =>
+                geometry.FollowEye(
+                    instances: instances,
+                    alpha: alpha,
+                    eye: eye,
+                    frame: FrameNumber,
+                    framesInFlight: framesInFlight
+                );
             frames = CreateFrames(options.FramesInFlight);
 
             (impostorAtlas, Impostors, localShadows, screenTrace, contactOcclusion, upscalePass, compositePass) =
@@ -319,6 +328,10 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     internal ReadOnlySpan<MaterialInfo> MaterialInfos => materials.Infos;
 
     internal int MeshCount => geometry.Meshes.Length;
+
+    /// <summary>How many times the renderer has moved the anchor of a mesh (#97). A test hook.</summary>
+    internal int MeshRebases => geometry.Rebases;
+
     internal int PendingReleases => releases.Count;
 
     /// <summary>Creates a renderer that draws into an offscreen image of <see cref="RendererOptions.Width"/> by
@@ -800,6 +813,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         long number = FrameNumber;
         environmentMap?.Drew(served: Served(snapshot), slot: frame.Index, frame: number);
         keptPositions?.Drew(releases: releases, frame: number);
+        geometry.Drew();
         localShadows?.Tiles.Drew();
         Batcher.Cascades.Drew(LastScene);
         Exposure.Drew(frame: number, step: pending.ExposureStep);
@@ -929,6 +943,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             frame: pending,
             scene: LastScene
         );
+        // After the batch, whose follow of the eye rebases, and before every pass, which reads the vertices.
+        geometry.RecordRebases(commandBuffer: commandBuffer, staging: frame.Staging, barriers: barriers);
         ApplyRenderProjection(pending);
         SetContext(frame: frame, history: pending, snapshot: snapshot, alpha: alpha, image: image, capture: capture);
         Graph.Prepare(context);

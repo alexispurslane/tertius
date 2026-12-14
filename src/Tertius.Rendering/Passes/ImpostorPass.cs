@@ -122,9 +122,10 @@ internal sealed unsafe class ImpostorPass : RenderPass, IRangeDrawer
                     map: capture.Map,
                     // An impostor keeps its glow in the bounce light: its G-buffer marks no light of its own.
                     holdsLight: false,
-                    // A capture writes no card code (Shaders/impostor_capture.frag).
+                    // A capture reads no motion row (mesh_nomotion.vert).
                     placedIndex: 0,
-                    hemisphere: capture.Hemisphere
+                    hemisphere: capture.Hemisphere,
+                    translation: capture.Translation
                 )
             );
             int command = scene.AppendCommand(

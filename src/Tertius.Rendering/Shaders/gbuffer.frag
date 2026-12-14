@@ -13,8 +13,8 @@ layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec4 inTangent;
 layout(location = 3) in vec2 inTexCoord;
-layout(location = 4) flat in uvec4 inInstanceWords;  // x: the material. y: the instance's map. z: GpuInstance.holdsLight. w:
-                                                     // the card code (mesh.vert)
+layout(location = 4) flat in uvec3 inInstanceWords;  // x: the material. y: the instance's map. z: GpuInstance.holdsLight
+                                                     // (mesh_vertex.glsl)
 layout(location = 5) flat in vec4 inHemisphere;
 layout(location = 6) in vec3 inMotionNow;   // this frame's and the last frame's motion clip x, y and w (mesh.vert)
 layout(location = 7) in vec3 inMotionLast;
@@ -62,9 +62,9 @@ void main()
     // Euclidean distance, not depth: the direct and ambient passes rebuild the position as ray × distance, which does not
     // depend on which depth range drew the pixel.
     outDistance = length(inPosition - draw.eye.xyz);
-    // The model's code, a hair's strand and card code (https://github.com/alexispurslane/tertius/wiki/skin-and-hair, "The shading target"), and whether
+    // The model's code, a hair's strand (https://github.com/alexispurslane/tertius/wiki/skin-and-hair, "The shading target"), and whether
     // the entity holds a light, whose face its glow is (https://github.com/alexispurslane/tertius/wiki/screen-space-illumination, "The bounce source").
     outShading = uvec4(s.model == ShadingHair ? strandCode(s.strand) : uvec2(0u),
-                       lightModelAndCardWords(inInstanceWords.z, s.model, inInstanceWords.w));
+                       lightAndModelWords(inInstanceWords.z, s.model));
     outMotion = motionOf(inMotionNow, inMotionLast);
 }
