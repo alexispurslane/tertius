@@ -751,6 +751,10 @@ public sealed class MotionVectorRenderTests
         {
             MeshId sphere = renderer.CreateMesh(Primitives.Sphere(1f, 48, 24));
             MaterialId white = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, roughness: 0.5f));
+            // The sphere's first frame captures it and its second draws the billboard. Then it leaves the view for a
+            // frame and comes back as a billboard of its current capture, which the last frame did not draw.
+            renderer.Render(WithBox(box: sphere, white: white, position: new(0, 0, -11)), 1f);
+            renderer.Render(WithBox(box: sphere, white: white, position: new(0, 0, -11)), 1f);
             renderer.Render(Gpu.Snapshot(new(0.3f, 1f, 0.4f)), 1f);
 
             renderer.Render(WithBox(box: sphere, white: white, position: new(0, 0, -11)), 1f);

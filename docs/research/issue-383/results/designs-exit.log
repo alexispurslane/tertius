@@ -1,0 +1,13 @@
+glass instances by pixels seen (step 3): [(228, 9979), (229, 5616), (230, 937), (246, 0), (245, 0), (244, 0), (243, 0), (242, 0)]
+pane instance 228: 9979 pixels, reflectance 0.180, F0 0.0052
+pane middle [ 0.5   -0.255 -0.205], half extents 1.604 x 0.342 m, eye distance to plane 0.309 m
+  middle           pane 0.0041 / 0.0199 = 0.208
+  lattice 2x1      pane 0.0060 / 0.0199 = 0.299
+  lattice 3x2      pane 0.0064 / 0.0199 = 0.319
+  lattice 4x3      pane 0.0147 / 0.0199 = 0.739
+  lattice 6x4      pane 0.0192 / 0.0199 = 0.962
+  lattice 8x5      pane 0.0141 / 0.0199 = 0.708
+  lattice 12x8     pane 0.0177 / 0.0199 = 0.890
+  march-cell       pane 0.0056 / 0.0199 = 0.282
+  march-smooth     pane 0.0028 / 0.0199 = 0.139
+  march-exact      pane 0.0247 / 0.0199 = 1.243
