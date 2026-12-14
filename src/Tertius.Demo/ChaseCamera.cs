@@ -12,10 +12,13 @@ namespace Tertius.Demo;
 /// <list type="bullet">
 /// <item>The camera's up: it turns toward the subject's up with the time constant <see cref="TurnTime"/>, so a person
 /// whose up the engine turns at once, as under a ship's thrust, does not swing the camera's view round in one tick.</item>
-/// <item>The heading: the way the subject goes, across the camera's up. It swings about that up toward the direction of
-/// the subject's velocity across it, as a spring damped critically with the time constant <see cref="SwingTime"/>, while
-/// that speed is above <see cref="TurnSpeed"/>, and its swing comes to rest while the subject stands. The swing starts
-/// from rest, so after a sudden turn of the subject the arm starts its swing slowly. The heading also turns with the
+/// <item>The heading: the way the subject goes, across the camera's up. It swings about that up toward the subject's
+/// way, as a spring damped critically with the time constant <see cref="SwingTime"/>. The subject's way is the direction
+/// of its velocity across the up while that speed is above <see cref="TurnSpeed"/>, and the last such direction while the
+/// subject is slower or stands, so the swing comes to rest on the way that the subject went last. The swing starts from
+/// rest, so after a sudden turn of the subject the arm starts its swing slowly. A subject that stops at once, as at a
+/// wall or a stair's riser, keeps its way, so the pull of the swing does not end in one tick and turn the camera's
+/// acceleration round (issue #139). The heading also turns with the
 /// camera's up. It starts opposite to the camera's offset at its spawn, so the scene places the camera behind the
 /// subject.</item>
 /// <item>The arm: from the eye, <paramref name="behind"/> meters back along the heading and <paramref name="above"/>
@@ -106,9 +109,11 @@ public sealed class ChaseCamera(double behind, double above, double ahead, Vecto
     private Double3 lastPosition,
         subjectVelocity;
 
-    // The camera's up, which follows the subject's up, and the heading, a unit vector across it.
+    // The camera's up, which follows the subject's up, the heading, a unit vector across it, and the subject's way, the
+    // unit vector across it toward which the heading swings.
     private Double3 up,
-        heading;
+        heading,
+        way;
 
     // How fast the heading swings about the up, in radians per second, positive counterclockwise seen from above.
     private double swingRate;
@@ -145,16 +150,15 @@ public sealed class ChaseCamera(double behind, double above, double ahead, Vecto
         double turn = 1 - Math.Exp(-dt / TurnTime);
         Double3 nextUp = TurnToward(from: up, to: pose.Rotation.Rotate(Double3.UnitY), share: turn, across: heading);
         heading = Across(Turn(heading, up, nextUp), nextUp) is { Length: > 1e-9 } kept ? kept.Normalized() : heading;
+        way = Across(Turn(way, up, nextUp), nextUp) is { Length: > 1e-9 } held ? held.Normalized() : heading;
         up = nextUp;
         // The heading swings about the up toward the subject's way, as a spring damped critically: the swing starts from
-        // rest, so the arm never starts its swing at full speed. While the subject stands, the swing comes to rest.
-        Double3 way = Across(subjectVelocity, up);
-        double error = 0;
-        if (way.Length > TurnSpeed)
-        {
-            Double3 target = way.Normalized();
-            error = Math.Atan2(Double3.Dot(up, Double3.Cross(heading, target)), Double3.Dot(heading, target));
-        }
+        // rest, so the arm never starts its swing at full speed. The way changes only while the subject goes faster than
+        // the turn speed, so while it stands, the swing comes to rest on the way that it went last.
+        Double3 going = Across(subjectVelocity, up);
+        if (going.Length > TurnSpeed)
+            way = going.Normalized();
+        double error = Math.Atan2(Double3.Dot(up, Double3.Cross(heading, way)), Double3.Dot(heading, way));
 
         double rate = 1 / SwingTime;
         swingRate += (rate * rate * error - 2 * rate * swingRate) * dt;
@@ -241,7 +245,8 @@ public sealed class ChaseCamera(double behind, double above, double ahead, Vecto
 
     /// <summary>
     /// Starts the framing at the subject's <paramref name="pose"/>: the full arm, a heading at rest opposite to the
-    /// camera's offset across the subject's up, or the subject's own -Z when the offset lies along that up.
+    /// camera's offset across the subject's up, or the subject's own -Z when the offset lies along that up, and the
+    /// subject's way along the heading.
     /// </summary>
     private void Start(Self self, Snapshot snapshot, Entity subject, DPose pose)
     {
@@ -252,6 +257,7 @@ public sealed class ChaseCamera(double behind, double above, double ahead, Vecto
         subjectVelocity = snapshot.VelocityIn(subject, self.Frame) ?? Double3.Zero;
         lastPosition = pose.Position - subjectVelocity * self.DeltaTime;
         arm = Math.Sqrt(behind * behind + above * above);
+        way = heading;
         swingRate = 0;
         started = true;
     }
@@ -266,6 +272,7 @@ public sealed class ChaseCamera(double behind, double above, double ahead, Vecto
         subjectVelocity = rotation.Rotate(subjectVelocity);
         up = rotation.Rotate(up);
         heading = rotation.Rotate(heading);
+        way = rotation.Rotate(way);
         lastPosition = position - subjectVelocity * dt;
     }
 
