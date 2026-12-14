@@ -141,6 +141,7 @@ void traceProbePart(uint probe, uint part, uint lane)
 {
     ForwardProbe p = ForwardProbes(forward.probes).p[probe];
     ForwardObject o = ForwardObjects(forward.objects).o[p.object];
+    bool needHarmonics = probe == o.middleProbe;
     vec4 axes[3] = vec4[3](o.axisX, o.axisY, o.axisZ);
     vec3 offset = vec3(dot(p.center - o.middle, o.axisX.xyz), dot(p.center - o.middle, o.axisY.xyz),
         dot(p.center - o.middle, o.axisZ.xyz));
@@ -153,8 +154,9 @@ void traceProbePart(uint probe, uint part, uint lane)
     float missed = 0.0;
     float hidden = 0.0;
     vec3 cellTerms[9];
-    for (int i = 0; i < 9; i++)
-        cellTerms[i] = vec3(0.0);
+    if (needHarmonics)
+        for (int i = 0; i < 9; i++)
+            cellTerms[i] = vec3(0.0);
     for (uint sub = 0u; sub < OwnRaysPerCell; sub++)
     {
         vec2 inCell = (vec2(sub % OwnSubRays, sub / OwnSubRays) + 0.5) / float(OwnSubRays);
@@ -167,45 +169,66 @@ void traceProbePart(uint probe, uint part, uint lane)
         sum += light.rgb;
         missed += light.a == KeptMiss ? 1.0 : 0.0;
         hidden += light.a == KeptHidden ? 1.0 : 0.0;
-        float y[9];
-        harmonicsAt(d, y);
-        for (int i = 0; i < 9; i++)
-            cellTerms[i] += light.rgb * (y[i] * solidAngle);
+        if (needHarmonics)
+        {
+            float y[9];
+            harmonicsAt(d, y);
+            for (int i = 0; i < 9; i++)
+                cellTerms[i] += light.rgb * (y[i] * solidAngle);
+        }
     }
     ProbeVectors(forward.light).v[probe * OwnRecordVectors + OwnHarmonicVectors + cell] =
         vec4(sum, missed) / float(OwnRaysPerCell);
-    for (int i = 0; i < 9; i++)
-        terms[lane][i] = cellTerms[i];
+    if (needHarmonics)
+        for (int i = 0; i < 9; i++)
+            terms[lane][i] = cellTerms[i];
     rayLight[lane] = vec4(0.0, 0.0, 0.0, hidden);
-    sumLanes(lane, true);
+    sumLanes(lane, needHarmonics);
     if (lane == 0u)
     {
         ProbeVectors partials = ProbeVectors(forward.partials);
         uint at = (probe * OwnGroups + part) * 9u;
-        for (uint i = 0u; i < 9u; i++)
-            partials.v[at + i] = vec4(terms[0][i], i == 0u ? rayLight[0].a : 0.0);
+        if (needHarmonics)
+        {
+            for (uint i = 0u; i < 9u; i++)
+                partials.v[at + i] = vec4(terms[0][i], i == 0u ? rayLight[0].a : 0.0);
+        }
+        else
+        {
+            partials.v[at] = vec4(0.0, 0.0, 0.0, rayLight[0].a);
+        }
     }
 }
 
 // The step of the harmonics: one invocation per probe adds up its parts' shares in order and packs them as
-// screen_probe.glsl packs a probe's, with the share of its rays that met a back face last (ownHiddenShare).
+// screen_probe.glsl packs a probe's, with the share of its rays that met a back face last (ownHiddenShare). A lattice
+// probe only serves reflections, so it writes only its hidden share.
 void sumHarmonics(uint probe)
 {
     if (probe >= forward.probeCount)
         return;
+    ForwardProbe p = ForwardProbes(forward.probes).p[probe];
+    ForwardObject o = ForwardObjects(forward.objects).o[p.object];
     ProbeVectors partials = ProbeVectors(forward.partials);
+    ProbeVectors records = ProbeVectors(forward.light);
+    uint at = probe * OwnRecordVectors;
+    float hidden = 0.0;
+    if (probe != o.middleProbe)
+    {
+        for (uint part = 0u; part < OwnGroups; part++)
+            hidden += partials.v[(probe * OwnGroups + part) * 9u].a;
+        records.v[at + 6u] = vec4(0.0, 0.0, 0.0, hidden / float(OwnCellCount * OwnRaysPerCell));
+        return;
+    }
     vec3 c[9];
     for (uint i = 0u; i < 9u; i++)
         c[i] = vec3(0.0);
-    float hidden = 0.0;
     for (uint part = 0u; part < OwnGroups; part++)
     {
         for (uint i = 0u; i < 9u; i++)
             c[i] += partials.v[(probe * OwnGroups + part) * 9u + i].rgb;
         hidden += partials.v[(probe * OwnGroups + part) * 9u].a;
     }
-    ProbeVectors records = ProbeVectors(forward.light);
-    uint at = probe * OwnRecordVectors;
     records.v[at + 0u] = vec4(c[0], c[1].x);
     records.v[at + 1u] = vec4(c[1].yz, c[2].xy);
     records.v[at + 2u] = vec4(c[2].z, c[3]);

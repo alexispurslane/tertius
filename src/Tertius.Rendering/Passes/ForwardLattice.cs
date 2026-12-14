@@ -31,26 +31,82 @@ internal static class ForwardLattice
     internal const float Margin = 0.8f;
 
     /// <summary>
-    /// The counts that an axis can take. The last caps the probes of a flat object at 64, and of a box at 512.
+    /// The largest share of its middle half-extent that a box's thinnest half-extent can take and still count as a thin
+    /// surface. A probe's rays start where they leave the box (<c>exitDistance</c> in forward_light.comp): a thick box,
+    /// such as a hollow shell of many windows, skips past its interior, so it keeps one probe at its middle.
     /// </summary>
-    internal static ReadOnlySpan<int> Levels => [1, 2, 3, 4, 6, 8];
+    internal const float FlatShare = 0.1f;
+
+    /// <summary>
+    /// The probe count that a thin surface's spacing floor targets: where <see cref="Spacing"/> would ask for more probes
+    /// across the surface's area, the spacing rises to keep the probes proportional to both wide axes.
+    /// </summary>
+    internal const int TargetProbeBudget = 36;
+
+    /// <summary>
+    /// The counts that an axis can take. A thin surface keeps 1 probe along its thinnest axis and shares its budget across
+    /// its two wide axes, so a long narrow pane can reach 12 along its length without starving it at 8.
+    /// </summary>
+    internal static ReadOnlySpan<int> Levels => [1, 2, 3, 4, 6, 8, 12];
 
     /// <summary>The spacing of the probes for an eye <paramref name="eyeDistance"/> m from the box, in m.</summary>
     public static float Spacing(float eyeDistance) => SpacingPerDistance * MathF.Max(eyeDistance, NearestEye);
 
     /// <summary>
+    /// The spacing that a thin box of <paramref name="halfExtents"/> m takes at <paramref name="eyeDistance"/> m:
+    /// <see cref="Spacing"/> raised to the floor of <see cref="TargetProbeBudget"/> probes across its two wide axes.
+    /// </summary>
+    public static float EffectiveSpacing(Vector3 halfExtents, float eyeDistance)
+    {
+        int thin = ThinAxis(halfExtents);
+        (float wideA, float wideB) = WideAxes(halfExtents, thin);
+        return MathF.Max(Spacing(eyeDistance), MathF.Sqrt(4 * wideA * wideB / TargetProbeBudget));
+    }
+
+    /// <summary>
     /// The lattice of a box of <paramref name="halfExtents"/> m seen from <paramref name="eyeDistance"/> m, which had
-    /// <paramref name="last"/> in the last frame, or null for an object new to the view.
+    /// <paramref name="last"/> in the last frame, or null for an object new to the view. A thick box, or one that holds
+    /// the eye, keeps <see cref="LatticeSize.One"/>; a thin surface puts probes across its two wide axes and 1 along its
+    /// thinnest axis.
     /// </summary>
     public static LatticeSize Choose(Vector3 halfExtents, float eyeDistance, LatticeSize? last)
     {
-        float spacing = Spacing(eyeDistance);
+        if (eyeDistance <= 0)
+            return LatticeSize.One;
+        int thin = ThinAxis(halfExtents);
+        (float thinnest, float middle) = ThinAndMiddle(halfExtents, thin);
+        if (middle <= 0 || thinnest > FlatShare * middle)
+            return LatticeSize.One;
+        float spacing = EffectiveSpacing(halfExtents, eyeDistance);
         return new LatticeSize(
-            X: AxisLevel(target: 2 * halfExtents.X / spacing, last: last?.X),
-            Y: AxisLevel(target: 2 * halfExtents.Y / spacing, last: last?.Y),
-            Z: AxisLevel(target: 2 * halfExtents.Z / spacing, last: last?.Z)
+            X: thin == 0 ? 1 : AxisLevel(target: 2 * halfExtents.X / spacing, last: last?.X),
+            Y: thin == 1 ? 1 : AxisLevel(target: 2 * halfExtents.Y / spacing, last: last?.Y),
+            Z: thin == 2 ? 1 : AxisLevel(target: 2 * halfExtents.Z / spacing, last: last?.Z)
         );
     }
+
+    private static int ThinAxis(Vector3 half)
+    {
+        if (half.X <= half.Y && half.X <= half.Z)
+            return 0;
+        return half.Y <= half.Z ? 1 : 2;
+    }
+
+    private static (float WideA, float WideB) WideAxes(Vector3 half, int thin) =>
+        thin switch
+        {
+            0 => (half.Y, half.Z),
+            1 => (half.X, half.Z),
+            _ => (half.X, half.Y),
+        };
+
+    private static (float Thinnest, float Middle) ThinAndMiddle(Vector3 half, int thin) =>
+        thin switch
+        {
+            0 => (half.X, MathF.Min(half.Y, half.Z)),
+            1 => (half.Y, MathF.Min(half.X, half.Z)),
+            _ => (half.Z, MathF.Min(half.X, half.Y)),
+        };
 
     /// <summary>
     /// The count along an axis that asks for <paramref name="target"/> probes, the extent over the spacing, which had

@@ -179,30 +179,43 @@ vec4 ownLatticeCells(ForwardObject o, vec3 position, vec3 d)
     vec3 offset = position - o.middle;
     vec3 halfExtent = vec3(o.axisX.w, o.axisY.w, o.axisZ.w);
     vec3 along = vec3(dot(offset, o.axisX.xyz), dot(offset, o.axisY.xyz), dot(offset, o.axisZ.xyz));
-    // The probes sit at the middles of n equal parts along each axis (ForwardLattice.ProbeOffset).
+    // The probes sit at the middles of n equal parts along each axis (ForwardLattice.ProbeOffset). A thin surface's
+    // lattice keeps 1 probe along its thinnest axis, so at most four probes around `position` have a non-zero weight.
     vec3 f = clamp((along + halfExtent) / max(2.0 * halfExtent, vec3(1e-6)) * vec3(n) - 0.5, vec3(0.0), vec3(n - 1u));
     uvec3 low = uvec3(f);
     uvec3 high = min(low + 1u, n - 1u);
     vec3 t = f - vec3(low);
-    vec4 weighted = vec4(0.0);
-    vec4 placed = vec4(0.0);
+    uint slots[4];
+    float plain[4];
+    float valid[4];
+    uint count = 0u;
     float total = 0.0;
     for (uint k = 0u; k < 8u; k++)
     {
         bvec3 up = bvec3((k & 1u) != 0u, (k & 2u) != 0u, (k & 4u) != 0u);
         vec3 w = mix(1.0 - t, t, up);
         float weight = w.x * w.y * w.z;
-        if (weight <= 0.0)
+        if (weight <= 0.0 || count == 4u)
             continue;
         uvec3 i = mix(low, high, up);
         uint probe = o.lattice.w + i.x + n.x * (i.y + n.y * i.z);
-        vec4 cells = ownCellsBy(probe, kernel);
-        float valid = weight * ownValidity(probe);
-        weighted += valid * cells;
-        total += valid;
-        placed += weight * cells;
+        float v = weight * ownValidity(probe);
+        slots[count] = probe;
+        plain[count] = weight;
+        valid[count] = v;
+        total += v;
+        count++;
     }
-    return total > 1e-3 ? weighted / total : placed;
+    vec4 sum = vec4(0.0);
+    bool useValid = total > 1e-3;
+    float invTotal = useValid ? 1.0 / total : 1.0;
+    for (uint k = 0u; k < count; k++)
+    {
+        float w = useValid ? valid[k] * invTotal : plain[k];
+        if (w > 0.0)
+            sum += w * ownCellsBy(slots[k], kernel);
+    }
+    return sum;
 }
 
 // The light that object o reflects at `position` along the lobe of GGX α `alpha` around the unit dominant direction d,

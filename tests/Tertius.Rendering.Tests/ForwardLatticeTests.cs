@@ -27,8 +27,25 @@ public sealed class ForwardLatticeTests
             _ => v.Z,
         };
 
-    private static Vector3 RandomBox(Random random) =>
-        new(Extent(random), Extent(random), random.Next(3) == 0 ? 0 : Extent(random));
+    private static Vector3 RandomThinBox(Random random)
+    {
+        float a = Extent(random),
+            b = Extent(random);
+        float thin = MathF.Min(a, b) * 0.09f * (float)random.NextDouble();
+        return random.Next(3) switch
+        {
+            0 => new(thin, a, b),
+            1 => new(a, thin, b),
+            _ => new(a, b, thin),
+        };
+    }
+
+    private static int ThinAxis(Vector3 half)
+    {
+        if (half.X <= half.Y && half.X <= half.Z)
+            return 0;
+        return half.Y <= half.Z ? 1 : 2;
+    }
 
     private static float Extent(Random random) => MathF.Exp((float)(random.NextDouble() * 6 - 4.5));
 
@@ -74,6 +91,31 @@ public sealed class ForwardLatticeTests
             .Be(0);
 
     [Fact]
+    public void ALongNarrowPaneSharesItsProbeBudgetAlongItsLongAxis()
+    {
+        // A 3.07 m by 0.67 m pane seen from 0.30 m (the shuttle's exit window) shares its probe budget proportionally
+        // across its two wide axes instead of capping the long axis at 8 while oversampling the short axis.
+        LatticeSize size = ForwardLattice.Choose(new(1.535f, 0.334f, 0.01f), eyeDistance: 0.30f, last: null);
+        size.X.Should()
+            .BeGreaterThan(8, "the long axis needs more than 8 probes when the pane is 4.6 times as long as tall");
+        size.Z.Should().Be(1);
+        size.Count.Should().BeLessThanOrEqualTo(48, "the surface stays within its probe budget");
+    }
+
+    [Fact]
+    public void AThickBoxKeepsOneProbeEvenFromCloseBy()
+    {
+        // A hollow hub, a station ring and a four-walled lift cab all have thick boxes whose probes' rays skip past the box.
+        ForwardLattice.Choose(new(97, 107, 113), eyeDistance: 0.5f, last: null).Should().Be(LatticeSize.One);
+        ForwardLattice.Choose(new(239, 1831, 1850), eyeDistance: 10f, last: null).Should().Be(LatticeSize.One);
+        ForwardLattice.Choose(new(0.525f, 1.38f, 1.96f), eyeDistance: 0.5f, last: null).Should().Be(LatticeSize.One);
+    }
+
+    [Fact]
+    public void AnEyeInsideTheBoxKeepsOneProbe() =>
+        ForwardLattice.Choose(OrbitPane, eyeDistance: 0, last: null).Should().Be(LatticeSize.One);
+
+    [Fact]
     public void TheEyeDistanceIsTheDistanceToTheBoxsNearestPoint()
     {
         var turn = Quaternion.CreateFromAxisAngle(Vector3.Normalize(new(1, 2, 3)), 0.7f);
@@ -89,8 +131,8 @@ public sealed class ForwardLatticeTests
     }
 
     /// <summary>
-    /// A new object's lattice: each axis takes the fewest probes whose spacing is at most the spacing that the eye asks,
-    /// unless the largest level stops it.
+    /// A new thin object's lattice: its thinnest axis keeps one probe, and each of its two wide axes takes the fewest
+    /// probes whose spacing is at most the spacing that the eye asks, unless the largest level stops it.
     /// </summary>
     [Fact]
     public void ANewObjectsProbesAreTheFewestThatTheSpacingAllows()
@@ -98,12 +140,16 @@ public sealed class ForwardLatticeTests
         var random = new Random(383);
         for (int i = 0; i < 20000; i++)
         {
-            Vector3 half = RandomBox(random);
+            Vector3 half = RandomThinBox(random);
+            int thin = ThinAxis(half);
             float distance = RandomDistance(random);
             LatticeSize size = ForwardLattice.Choose(half, distance, last: null);
-            float spacing = ForwardLattice.Spacing(distance);
+            float spacing = ForwardLattice.EffectiveSpacing(half, distance);
+            Axis(size, thin).Should().Be(1, "case {0}: a thin box needs no probes across its thickness", i);
             for (int axis = 0; axis < 3; axis++)
             {
+                if (axis == thin)
+                    continue;
                 int n = Axis(size, axis);
                 ForwardLattice.Levels.ToArray().Should().Contain(n);
                 float extent = 2 * Axis(half, axis);
@@ -115,6 +161,8 @@ public sealed class ForwardLatticeTests
             }
             for (int axis = 0; axis < 3; axis++)
             {
+                if (axis == thin)
+                    continue;
                 int n = Axis(size, axis);
                 if (n < ForwardLattice.Levels[^1])
                     (2 * Axis(half, axis) / n)
@@ -124,16 +172,16 @@ public sealed class ForwardLatticeTests
         }
     }
 
-    /// <summary>A nearer eye never gives a new object fewer probes along an axis.</summary>
+    /// <summary>A nearer eye outside the box never gives a new object fewer probes along an axis.</summary>
     [Fact]
     public void ANearerEyeGivesAtLeastAsManyProbesAlongEachAxis()
     {
         var random = new Random(3830);
         for (int i = 0; i < 20000; i++)
         {
-            Vector3 half = RandomBox(random);
+            Vector3 half = RandomThinBox(random);
             float far = RandomDistance(random);
-            float near = far * (float)random.NextDouble();
+            float near = far * (float)(0.01 + 0.99 * random.NextDouble());
             LatticeSize atFar = ForwardLattice.Choose(half, far, last: null);
             LatticeSize atNear = ForwardLattice.Choose(half, near, last: null);
             for (int axis = 0; axis < 3; axis++)
@@ -150,7 +198,7 @@ public sealed class ForwardLatticeTests
         var random = new Random(3831);
         for (int i = 0; i < 20000; i++)
         {
-            Vector3 half = RandomBox(random);
+            Vector3 half = RandomThinBox(random);
             float distance = RandomDistance(random);
             int[] levels = ForwardLattice.Levels.ToArray();
             var last = new LatticeSize(
@@ -173,7 +221,7 @@ public sealed class ForwardLatticeTests
         var random = new Random(3832);
         for (int i = 0; i < 20000; i++)
         {
-            Vector3 half = RandomBox(random);
+            Vector3 half = RandomThinBox(random);
             float middle = RandomDistance(random);
             float sway = 0.1f * (float)random.NextDouble();
             LatticeSize size = ForwardLattice.Choose(
@@ -203,7 +251,7 @@ public sealed class ForwardLatticeTests
         int[] levels = ForwardLattice.Levels.ToArray();
         for (int i = 0; i < 2000; i++)
         {
-            Vector3 half = RandomBox(random);
+            Vector3 half = RandomThinBox(random);
             var size = new LatticeSize(
                 levels[random.Next(levels.Length)],
                 levels[random.Next(4)],
@@ -219,7 +267,7 @@ public sealed class ForwardLatticeTests
                 places.Add(p);
                 sum += p;
             }
-            if (half.Z > 0)
+            if (half.X > 0 && half.Y > 0 && half.Z > 0)
                 places.Count.Should().Be(size.Count, "case {0}: no two probes share a place", i);
             (sum / size.Count).Length().Should().BeLessThan(1e-4f * (half.Length() + 1), "case {0}", i);
         }

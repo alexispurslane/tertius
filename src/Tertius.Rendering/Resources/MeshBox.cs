@@ -166,29 +166,29 @@ internal readonly record struct MeshBox(Vector3 Min, Vector3 Max)
                     t = 1;
                 double c = 1 / Math.Sqrt(t * t + 1),
                     s = t * c;
-                for (int k = 0; k < 3; k++)
-                {
-                    double akp = a[k, p],
-                        akq = a[k, q];
-                    a[k, p] = c * akp - s * akq;
-                    a[k, q] = s * akp + c * akq;
-                }
-                for (int k = 0; k < 3; k++)
-                {
-                    double apk = a[p, k],
-                        aqk = a[q, k];
-                    a[p, k] = c * apk - s * aqk;
-                    a[q, k] = s * apk + c * aqk;
-                }
-                for (int k = 0; k < 3; k++)
-                {
-                    double vkp = v[k, p],
-                        vkq = v[k, q];
-                    v[k, p] = c * vkp - s * vkq;
-                    v[k, q] = s * vkp + c * vkq;
-                }
+                RotateColumns(matrix: a, first: p, second: q, cos: c, sin: s);
+                RotateRows(matrix: a, first: p, second: q, cos: c, sin: s);
+                RotateColumns(matrix: v, first: p, second: q, cos: c, sin: s);
             }
         }
         return v;
+    }
+
+    private static void RotateColumns(double[,] matrix, int first, int second, double cos, double sin)
+    {
+        for (int row = 0; row < 3; row++)
+            (matrix[row, first], matrix[row, second]) = (
+                cos * matrix[row, first] - sin * matrix[row, second],
+                sin * matrix[row, first] + cos * matrix[row, second]
+            );
+    }
+
+    private static void RotateRows(double[,] matrix, int first, int second, double cos, double sin)
+    {
+        for (int column = 0; column < 3; column++)
+            (matrix[first, column], matrix[second, column]) = (
+                cos * matrix[first, column] - sin * matrix[second, column],
+                sin * matrix[first, column] + cos * matrix[second, column]
+            );
     }
 }
