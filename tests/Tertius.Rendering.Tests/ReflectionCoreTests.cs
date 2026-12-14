@@ -134,11 +134,10 @@ public sealed class ReflectionCoreTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// A reflection ray's two numbers are (angle, radial), the order of reflectionNumbersOf. Both come from the blue-noise
-    /// mask's radial bytes (#281): the angle from the ray's own cell, which spreads it evenly over a neighborhood, and
-    /// the radius from a second read far from that cell. The core draw must take the first as the draw's angle around the
-    /// cap's center and the second as its radius. Read the other way, the evenly spread number becomes the radius: at
-    /// roughness 0.1 a smooth floor's reflected side edge then widened from main's 4.46 px to 4.80 px (#281).
+    /// A reflection ray's two numbers are (angle, radial), the order of reflectionNumbersOf: the blue-noise mask's y and x
+    /// bytes at the ray's own cell. The core draw must take the first as the draw's angle around the cap's center and the
+    /// second as its radius. In #281's two reads of x bytes, read the other way, the evenly spread number became the
+    /// radius, and at roughness 0.1 a smooth floor's reflected side edge widened from main's 4.46 px to 4.80 px.
     /// At the normal view the cap's ellipse is a circle about the normal, so the draw of (a, ρ) lies at the angle 2πa
     /// about the normal and at √ρ of the cap's radius on the stretched view's disk.
     /// </summary>
