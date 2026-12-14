@@ -1396,7 +1396,7 @@ public sealed partial class GlossyFloorRenderTests
             List<(int X, int Y)> window = [];
             for (int y = LampTop; y <= LampBottom; y++)
             for (int x = middle - LampHalfWidth; x <= middle + LampHalfWidth; x++)
-                if (ShowsFloor(x, y, SharpnessFrame))
+                if (ShowsFloor(x, y))
                     window.Add((x, y));
             float peak = window.Max(p => image[p.Y, p.X]);
             halo += window.Count(p => image[p.Y, p.X] > 0.1f * peak);
@@ -1408,10 +1408,10 @@ public sealed partial class GlossyFloorRenderTests
     private static readonly float[] LampSides = [-2.5f, 2.2f];
 
     /// <summary>
-    /// Whether the view ray through the centre of pixel (<paramref name="x"/>, <paramref name="y"/>) at the pose of walk
-    /// frame <paramref name="frame"/> meets the floor before the doorway and the lamps.
+    /// Whether the view ray through the centre of pixel (<paramref name="x"/>, <paramref name="y"/>) at the pose of
+    /// the walk's <paramref name="frame"/> meets the floor before the doorway and the lamps.
     /// </summary>
-    private static bool ShowsFloor(int x, int y, int frame)
+    private static bool ShowsFloor(int x, int y, int frame = SharpnessFrame)
     {
         float tanY = MathF.Tan(Gpu.Fov / 2);
         Vector3 view = new(
