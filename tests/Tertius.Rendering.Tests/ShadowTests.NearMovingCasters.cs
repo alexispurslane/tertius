@@ -29,13 +29,13 @@ public sealed partial class ShadowTests
                 hang = 0.3f;
             var target = new Vector3(0f, ground, -2.25f);
             Quaternion camera = Gpu.PitchDown(MathF.Atan2(-ground, -target.Z));
-            Quaternion turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 30f * MathF.PI / 180f);
+            var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 30f * MathF.PI / 180f);
             // The rod's long axis on the ground, from its shadow's center.
-            Vector3 along = Vector3.Transform(Vector3.UnitZ, turn);
+            var along = Vector3.Transform(Vector3.UnitZ, turn);
 
             for (int step = 0; step < 4; step++)
             {
-                var shadowCenter = target + new Vector3(0.01f * step, 0f, 0f);
+                Vector3 shadowCenter = target + new Vector3(0.01f * step, 0f, 0f);
                 Vector3 rod = shadowCenter + sun * (hang / sun.Y);
                 RenderSnapshot snapshot = Gpu.Snapshot(sun);
                 snapshot.Camera.Rotation = camera;
@@ -96,7 +96,10 @@ public sealed partial class ShadowTests
                 }
 
                 string seen = string.Join(' ', depths.Select(depth => depth.ToString("F2")));
-                depths.Min().Should().BeGreaterThan(0.6f, "the rod hides the whole sun over its line at step {0} ({1})", step, seen);
+                depths
+                    .Min()
+                    .Should()
+                    .BeGreaterThan(0.6f, "the rod hides the whole sun over its line at step {0} ({1})", step, seen);
                 (depths.Max() - depths.Min())
                     .Should()
                     .BeLessThan(0.1f, "the line is even along its length at step {0} ({1})", step, seen);

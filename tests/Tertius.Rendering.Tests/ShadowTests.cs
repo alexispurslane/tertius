@@ -438,7 +438,12 @@ public sealed partial class ShadowTests
     [Fact]
     public void AFarShadowInTheMapsStaysTheSameWhenAnotherLightsSetGainsACaster()
     {
-        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: UndrawnWidth, height: UndrawnHeight, cascadedLights: 2);
+        VulkanRenderer renderer = Gpu.Headless(
+            rayShadows: false,
+            width: UndrawnWidth,
+            height: UndrawnHeight,
+            cascadedLights: 2
+        );
         try
         {
             var kit = Kit.Create(renderer);

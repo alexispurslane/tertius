@@ -25,7 +25,7 @@ namespace Tertius.Rendering;
 /// The forward shaders, which shade no G-buffer pixel, trace their own hard rays in their <see cref="Variant"/>.
 /// </para>
 /// </remarks>
-internal sealed unsafe class SunShadowPass : RenderPass
+internal sealed class SunShadowPass : RenderPass
 {
     /// <summary>The binding of <see cref="Shares"/> in the G-buffer set: sunShadowScreen in Shaders/gbuffer_inputs.glsl.</summary>
     public const uint SharesBinding = 9;
@@ -154,7 +154,11 @@ internal sealed unsafe class SunShadowPass : RenderPass
     private void Create()
     {
         Hits = CreateImage(HitsFormat, ImageUsageFlags.StorageBit, "sun shadow hits");
-        Shares = CreateImage(SharesFormat, ImageUsageFlags.StorageBit | ImageUsageFlags.SampledBit, "sun shadow shares");
+        Shares = CreateImage(
+            SharesFormat,
+            ImageUsageFlags.StorageBit | ImageUsageFlags.SampledBit,
+            "sun shadow shares"
+        );
         layouts.WriteStorageImage(set: set, binding: 0, image: Hits);
         layouts.WriteStorageImage(set: set, binding: 1, image: Shares);
         layouts.WriteImage(set: targets.GBufferSet, binding: SharesBinding, arrayElement: 0, image: Shares);

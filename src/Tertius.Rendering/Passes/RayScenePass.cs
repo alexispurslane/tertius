@@ -419,9 +419,10 @@ internal sealed unsafe class RayScenePass : RenderPass
     }
 
     /// <summary>The geometry and the build info of a top level over the instances in <paramref name="topBuffer"/>.</summary>
-    private static (AccelerationStructureGeometryKHR Geometry, AccelerationStructureBuildGeometryInfoKHR Info) TopLevelBuild(
-        GpuBuffer topBuffer
-    ) =>
+    private static (
+        AccelerationStructureGeometryKHR Geometry,
+        AccelerationStructureBuildGeometryInfoKHR Info
+    ) TopLevelBuild(GpuBuffer topBuffer) =>
         (
             new AccelerationStructureGeometryKHR
             {
