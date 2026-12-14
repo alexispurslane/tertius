@@ -86,10 +86,13 @@ internal readonly record struct Fsr3Inputs
     /// <summary>The jittered, pre-exposed HDR color: sampled.</summary>
     public required GpuImage Color { get; init; }
 
-    /// <summary>The color before the transparent pass: sampled by the reactive mask generator.</summary>
-    public required GpuImage OpaqueOnly { get; init; }
+    /// <summary>
+    /// The color before the transparent pass, or null when the caller writes <see cref="Reactive"/> directly and skips
+    /// AMD's reactive mask generator (#401).
+    /// </summary>
+    public GpuImage? OpaqueOnly { get; init; }
 
-    /// <summary>The reactive mask, R8_UNORM, which the generator writes as a storage image and the upscale samples.</summary>
+    /// <summary>The reactive mask, R8_UNORM, supplied by the caller or written by the generator when <see cref="OpaqueOnly"/> is set.</summary>
     public required GpuImage Reactive { get; init; }
 
     /// <summary>
@@ -354,7 +357,8 @@ internal sealed unsafe class Fsr3Upscaler : IDisposable
         DeclareClearStep(frame.Barriers);
         RecordExposureStep(frame);
         DispatchClearStep(frame.CommandBuffer);
-        RecordPass(frame, Fsr3Pass.GenerateReactive);
+        if (inputs.OpaqueOnly is not null)
+            RecordPass(frame, Fsr3Pass.GenerateReactive);
         IReadOnlyList<Fsr3Clear> clears = Clears(firstExecution: first, reset: inputs.Frame.Reset, odd: frame.Odd);
         for (int index = 0; index < clears.Count; index++)
             Clear(frame, clears[index]);
@@ -735,7 +739,8 @@ internal sealed unsafe class Fsr3Upscaler : IDisposable
         slot switch
         {
             Fsr3Slot.InputColor => inputs.Color,
-            Fsr3Slot.InputOpaqueOnly => inputs.OpaqueOnly,
+            Fsr3Slot.InputOpaqueOnly => inputs.OpaqueOnly
+                ?? throw new UnreachableException("GenerateReactive runs only when OpaqueOnly is supplied."),
             Fsr3Slot.InputMotionVectors => inputs.Motion,
             Fsr3Slot.InputDepth => inputs.Depth,
             // AMD's default exposure, 0, which AMD's shaders read as 1: the color is already pre-exposed.
@@ -845,23 +850,27 @@ internal sealed unsafe class Fsr3Upscaler : IDisposable
     {
         frame.Barriers.Buffer(Constants, BufferUse.TransferDestination);
         frame.Barriers.Buffer(spdConstants, BufferUse.TransferDestination);
-        frame.Barriers.Buffer(reactiveConstants, BufferUse.TransferDestination);
+        if (frame.Inputs.OpaqueOnly is not null)
+            frame.Barriers.Buffer(reactiveConstants, BufferUse.TransferDestination);
         frame.Barriers.Buffer(rcasConstants, BufferUse.TransferDestination);
         frame.Barriers.Flush(device.Vk, frame.CommandBuffer);
 
         WriteAllButTheRatio(frame);
         Update(frame: frame, buffer: spdConstants, data: new Span<byte>(&spd, sizeof(Fsr3SpdConstants)), offset: 0);
-        Fsr3ReactiveConstants reactive = Fsr3ReactiveConstants.Sample;
         float sharpening = MathF.Pow(2, -(2 - 2 * frame.Inputs.Frame.Sharpness));
         uint half = BitConverter.HalfToUInt16Bits((Half)sharpening);
         uint* rcas = stackalloc uint[] { BitConverter.SingleToUInt32Bits(sharpening), half | (half << 16), 0, 0 };
         Update(frame: frame, buffer: rcasConstants, data: new Span<byte>(rcas, 16), offset: 0);
-        Update(
-            frame: frame,
-            buffer: reactiveConstants,
-            data: new Span<byte>(&reactive, sizeof(Fsr3ReactiveConstants)),
-            offset: 0
-        );
+        if (frame.Inputs.OpaqueOnly is not null)
+        {
+            Fsr3ReactiveConstants reactive = Fsr3ReactiveConstants.Sample;
+            Update(
+                frame: frame,
+                buffer: reactiveConstants,
+                data: new Span<byte>(&reactive, sizeof(Fsr3ReactiveConstants)),
+                offset: 0
+            );
+        }
     }
 
     /// <summary>Uploads FSR's constants in two ranges, around the word of the pre-exposure ratio.</summary>
@@ -890,8 +899,12 @@ internal sealed unsafe class Fsr3Upscaler : IDisposable
     /// <summary>Writes this frame's sets of every pipeline with this frame's images and buffers.</summary>
     private void WriteSets(in Recording frame)
     {
-        foreach (FsrPipeline pipeline in pipelines)
-            WriteSet(frame, pipeline);
+        for (int index = 0; index < pipelines.Length; index++)
+        {
+            if (index == (int)Fsr3Pass.GenerateReactive && frame.Inputs.OpaqueOnly is null)
+                continue;
+            WriteSet(frame, pipelines[index]);
+        }
         WriteSet(frame, exposurePipeline);
     }
 

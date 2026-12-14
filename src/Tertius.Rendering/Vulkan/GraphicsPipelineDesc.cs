@@ -32,12 +32,12 @@ internal enum BlendMode
     /// <summary>Straight alpha blending: the color is mixed by the source alpha, and the alpha builds up.</summary>
     Alpha,
 
-    /// <summary>The source color is added to the target, with the factors One and One. The target's alpha stays as it is.</summary>
+    /// <summary>The source color is added to the target, with the factors One and One. The alpha takes the maximum of source and target.</summary>
     Additive,
 
     /// <summary>
-    /// Dual-source blending: the first output is added to the target times the second output, per channel. The target's
-    /// alpha stays as it is. The device feature dualSrcBlend allows it on one color attachment only.
+    /// Dual-source blending: the first output is added to the target times the second output, per channel. The alpha takes
+    /// the maximum of source and target. The device feature dualSrcBlend allows it on one color attachment only.
     /// </summary>
     Transmittance,
 }
@@ -148,28 +148,28 @@ internal sealed record GraphicsPipelineDesc
                 AlphaBlendOp = BlendOp.Add,
                 ColorWriteMask = allChannels,
             },
-            // The target's alpha times One, plus the source's times Zero: it stays as it was.
+            // Alpha takes the max of source and target so transparent layers and puffs accumulate reactivity in Hdr.a (#401).
             BlendMode.Additive => new()
             {
                 BlendEnable = true,
                 SrcColorBlendFactor = BlendFactor.One,
                 DstColorBlendFactor = BlendFactor.One,
                 ColorBlendOp = BlendOp.Add,
-                SrcAlphaBlendFactor = BlendFactor.Zero,
+                SrcAlphaBlendFactor = BlendFactor.One,
                 DstAlphaBlendFactor = BlendFactor.One,
-                AlphaBlendOp = BlendOp.Add,
+                AlphaBlendOp = BlendOp.Max,
                 ColorWriteMask = allChannels,
             },
-            // The target's alpha times One, plus the source's times Zero: it stays as it was.
+            // Alpha takes the max of source and target so transparent layers accumulate reactivity in Hdr.a (#401).
             BlendMode.Transmittance => new()
             {
                 BlendEnable = true,
                 SrcColorBlendFactor = BlendFactor.One,
                 DstColorBlendFactor = BlendFactor.Src1Color,
                 ColorBlendOp = BlendOp.Add,
-                SrcAlphaBlendFactor = BlendFactor.Zero,
+                SrcAlphaBlendFactor = BlendFactor.One,
                 DstAlphaBlendFactor = BlendFactor.One,
-                AlphaBlendOp = BlendOp.Add,
+                AlphaBlendOp = BlendOp.Max,
                 ColorWriteMask = allChannels,
             },
             BlendMode.None => new() { BlendEnable = false, ColorWriteMask = allChannels },
