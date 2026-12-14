@@ -312,8 +312,18 @@ public sealed class ContactOcclusionRenderTests
         // point, but the box's back corner lies 0.124 m from it (issue #84). Within 0.25 m, the box blocks 8 % of the
         // point's directions, weighed by their cosine: an open share of 0.917, from a count of 200,000 directions.
         Vector3 point = new(0.37f, FloorTop, -BoxFront - 0.53f);
-        float main = MeanRedAroundOverDraws(contactOcclusion: false, materials: materials, slices: slices, point: point);
-        float shared = MeanRedAroundOverDraws(contactOcclusion: true, materials: materials, slices: slices, point: point);
+        float main = MeanRedAroundOverDraws(
+            contactOcclusion: false,
+            materials: materials,
+            slices: slices,
+            point: point
+        );
+        float shared = MeanRedAroundOverDraws(
+            contactOcclusion: true,
+            materials: materials,
+            slices: slices,
+            point: point
+        );
 
         TestReport.Write(
             $"floor behind the thick box, {slices} slices per draw: {main:G4} without the open share, {shared:G4} with it"
