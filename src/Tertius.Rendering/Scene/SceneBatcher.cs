@@ -22,31 +22,11 @@ internal readonly record struct MeshInfo(
 )
 {
     /// <summary>
-    /// The mesh's coarser levels of detail, coarsest last, which follow its own indices in the index buffer. Each one
-    /// indexes the mesh's vertices, so a deformed copy keeps its mesh's. The camera and the ray scene draw the mesh itself,
-    /// and no pass reads the coarser levels now.
-    /// </summary>
-    public ReadOnlyMemory<LodRange> Lods { get; init; }
-
-    /// <summary>
     /// The box of the mesh's triangles in mesh space, or null for a deformed copy, which only <see cref="Radius"/> bounds,
     /// and for a mesh without a triangle.
     /// </summary>
     public MeshBox? Box { get; init; }
-
-    /// <summary>
-    /// The index range of level <paramref name="level"/> of the mesh: 0 is the mesh itself, and k is its k-th coarser
-    /// level, <see cref="Lods"/>[k - 1].
-    /// </summary>
-    public (uint FirstIndex, uint IndexCount) RangeOf(int level) =>
-        level == 0 ? (FirstIndex, IndexCount) : (Lods.Span[level - 1].FirstIndex, Lods.Span[level - 1].IndexCount);
 }
-
-/// <summary>A level of detail of a mesh in the global index buffer.</summary>
-/// <param name="FirstIndex">The level's first index in the global index buffer.</param>
-/// <param name="IndexCount">The level's index count, three for each triangle.</param>
-/// <param name="Error">The level's error, in meters of mesh space: meshoptimizer's estimate, as <see cref="MeshLod.Error"/> describes it.</param>
-internal readonly record struct LodRange(uint FirstIndex, uint IndexCount, float Error);
 
 /// <summary>
 /// Turns a <see cref="RenderSnapshot"/> into GPU-ready arrays on the render thread: interpolates the camera, the

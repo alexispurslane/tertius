@@ -538,7 +538,6 @@ public sealed class ScreenProbeRenderTests
         if (change == CoordinateChange.HomeShift)
         {
             scene.Home.Origin -= new Double3(0, 1000, 0);
-            scene.Home.LastShift = new(0, 1000, 0);
             scene.Home.Shifts++;
             PlaceInTheHome(scene);
             return;
