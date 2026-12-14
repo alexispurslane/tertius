@@ -65,7 +65,7 @@ void main()
     // The standard code: the pixel is unlit, which the base color's alpha of 0 says, and holds no strand. Its light mark
     // is its instance's, so that a lamp's billboard sends no glow to a tracer's hit beside its light
     // (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, decision 36).
-    outShading = uvec4(0u, 0u, lightModelAndCardWords(instance.holdsLight, ShadingStandard, 0u));
+    outShading = uvec4(0u, 0u, lightAndModelWords(instance.holdsLight, ShadingStandard));
     // The billboard moves with its object's center: a turn of the object since the last frame does not move the
     // billboard's point.
     GpuMotion motion = motions[instance.placedIndex];

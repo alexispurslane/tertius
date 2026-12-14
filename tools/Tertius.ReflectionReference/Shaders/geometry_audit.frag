@@ -8,7 +8,7 @@ layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec4 inTangent;
 layout(location = 3) in vec2 inTexCoord;
-layout(location = 4) flat in uvec4 inInstanceWords;
+layout(location = 4) flat in uvec3 inInstanceWords;
 
 layout(location = 0) out vec2 outPositionXY;
 layout(location = 1) out vec2 outPositionZDistance;

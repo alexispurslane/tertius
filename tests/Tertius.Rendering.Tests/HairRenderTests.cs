@@ -1179,10 +1179,7 @@ public sealed class HairRenderTests
                 (seenBehind, seenFront) => Math.Abs(seenBehind - seenFront) <= 1,
                 "a hair card stores the strand of its mesh's frame and the hair model, seen from either side"
             );
-        CardCode
-            .ModelOf(front.Shading[3])
-            .Should()
-            .Be(ShadingCode.Hair, "the model's bits name hair, so the test can fail");
+        ((uint)front.Shading[3]).Should().Be(ShadingCode.Hair, "the model's code names hair, so the test can fail");
     }
 
     [Fact]
