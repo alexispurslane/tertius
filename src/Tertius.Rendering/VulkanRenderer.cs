@@ -2984,7 +2984,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             device: device,
             allocator: Allocator,
             framesInFlight: options.FramesInFlight,
-            shadows: rayShadows
+            shadows: rayShadows,
+            staticScratchBudget: (ulong)options.UploadBudget
         );
         Graph.Add(FrameGraph.Stage.Deformation, rayScene);
         return rayScene;
