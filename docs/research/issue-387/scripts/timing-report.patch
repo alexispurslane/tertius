@@ -1,0 +1,6 @@
+The research line that the timed test at c18ae14e2 got for the measurement (after its `Film(6);`):
+
+            TestReport.Write(
+                $"I387 {change} "
+                    + string.Join(" ", Enumerable.Range(-6, 12).Select(at => probeMilliseconds.TryGetValue(changed + at, out double ms) ? ms.ToString("F4", System.Globalization.CultureInfo.InvariantCulture) : "nan"))
+            );
