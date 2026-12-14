@@ -79,35 +79,50 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
     private const double CutMeanShare = 0.01;
 
     /// <summary>
+    /// Issue #6's bound on the halo's energy at rest: no draw departs from the mean over two jitter cycles by more than
+    /// this share of it. Only the native control meets it (departures of 0.0 %); the history's rows lock their measured
+    /// departure instead (<see cref="CagedBulbResidualEnergy"/>).
+    /// </summary>
+    private const double HaloEnergyShare = 0.01;
+
+    /// <summary>
     /// The largest pixel flicker around a source that nobody sees, in levels of 255: the native control flickers by 0.5
     /// levels (the output's dither), and the same shapes just under white flicker under FSR by 0.7 to 1.4 levels.
     /// </summary>
     private const double VisibleFlicker = 2;
 
     /// <summary>
-    /// Regression bounds, in levels of 255, on what bloom's source history leaves of the worst cases under FSR (issue
-    /// #6): sources of radiance 1,000 that no sample sees in most of the 18 phases. A history of weight 1/18 holds a
-    /// mean of the phases, but each draw still moves that mean by 1/18 of the difference between its own light and the
-    /// mean, and for these sources that difference is many times the mean. Without the history, main's halo steps by
-    /// 105 levels for the caged bulb, 62 for the tiny emitter and 153 for the thin strip, and the tiny emitter and the
-    /// thin strip flicker by 31 and 78 levels. Each bound is the history's worst reading over the seeds 0, 37, 101, 211
-    /// and 503 of <see cref="NoisePhases"/>, which move the jitter's phases, plus one population standard deviation of
-    /// the five, rounded up to 0.01 (2026-12-14):
+    /// Regression bounds on what bloom's source history leaves of the worst cases under FSR (issue #6): sources of
+    /// radiance 1,000 that no sample sees in most of the 18 phases. The steps and the flicker are in levels of 255, the
+    /// energy is the largest departure of the halo's energy from its mean over two cycles, as a share of that mean
+    /// (<see cref="HaloEnergyShare"/>). A history of weight 1/18 holds a mean of the phases, but each draw still moves
+    /// that mean by 1/18 of the difference between its own light and the mean, and for these sources that difference is
+    /// many times the mean. Without the history, main's halo steps by 105 levels for the caged bulb, 62 for the tiny
+    /// emitter and 153 for the thin strip, and the tiny emitter and the thin strip flicker by 31 and 78 levels. Each
+    /// bound is the history's worst reading over the seeds 0, 37, 101, 211 and 503 of <see cref="NoisePhases"/>, which
+    /// move the jitter's phases, plus one population standard deviation of the five, rounded up to 0.01 levels or
+    /// 0.01 % (2026-12-14):
     /// <list type="bullet">
     /// <item>Caged bulb, step: 2.92, 2.92, 2.90, 2.92 and 2.86; deviation 0.02.</item>
     /// <item>Tiny emitter, step: 3.02, 3.04, 2.80, 3.05 and 2.93; deviation 0.09.</item>
     /// <item>Thin strip, step: 4.98, 4.95, 4.97, 4.86 and 4.89; deviation 0.05.</item>
     /// <item>Tiny emitter, flicker: 2.04, 2.05, 2.05, 2.04 and 2.05; deviation 0.01.</item>
     /// <item>Thin strip, flicker: 3.51, 3.51, 3.53, 3.52 and 3.51; deviation 0.01.</item>
+    /// <item>Caged bulb, energy: 7.68, 7.69, 7.63, 7.68 and 7.65 %; deviation 0.02 %.</item>
+    /// <item>Tiny emitter, energy: 16.96, 17.17, 16.92, 16.95 and 16.96 %; deviation 0.09 %.</item>
+    /// <item>Thin strip, energy: 12.40, 12.48, 12.39, 12.48 and 12.41 %; deviation 0.04 %.</item>
     /// </list>
-    /// A weight of 1/72 would bring the steps under <see cref="VisibleStep"/>, but a lamp that switches on would then
-    /// take 1.2 s to reach its halo.
+    /// A weight of 1/72 would bring the steps under <see cref="VisibleStep"/>, but a settled history would then follow
+    /// a change of its light, as a change of exposure, four times as slowly: 64 % in 1.2 s.
     /// </summary>
     private const double CagedBulbResidualStep = 2.95,
         TinyEmitterResidualStep = 3.15,
         ThinStripResidualStep = 5.03,
         TinyEmitterResidualFlicker = 2.06,
-        ThinStripResidualFlicker = 3.54;
+        ThinStripResidualFlicker = 3.54,
+        CagedBulbResidualEnergy = 0.0772,
+        TinyEmitterResidualEnergy = 0.1727,
+        ThinStripResidualEnergy = 0.1252;
 
     /// <summary>
     /// Regression bounds, in levels of 255, on the halo's step between frames of the same sources as they move right
@@ -155,19 +170,31 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData(Shape.CagedBulb, false, VisibleStep)]
-    [InlineData(Shape.CagedBulb, true, CagedBulbResidualStep)]
-    [InlineData(Shape.TinyEmitter, false, VisibleStep)]
-    [InlineData(Shape.TinyEmitter, true, TinyEmitterResidualStep)]
-    [InlineData(Shape.ThinStrip, false, VisibleStep)]
-    [InlineData(Shape.ThinStrip, true, ThinStripResidualStep)]
-    public void ASmallSourceFarBrighterThanWhiteKeepsItsHaloStillOnScreenAtRestUnderJitter(
-        Shape shape,
-        bool temporal,
-        double bound
-    ) => NoisePhases.Read(seed => HaloStepAtRest(shape: shape, temporal: temporal, bound: bound, seed: seed));
+    [InlineData(Shape.CagedBulb)]
+    [InlineData(Shape.TinyEmitter)]
+    [InlineData(Shape.ThinStrip)]
+    public void ASmallSourceFarBrighterThanWhiteKeepsItsHaloStillOnScreenAtRestWithoutJitter(Shape shape) =>
+        NoisePhases.Read(seed =>
+            HaloAtRest(shape: shape, temporal: false, step: VisibleStep, energy: HaloEnergyShare, seed: seed)
+        );
 
-    private double HaloStepAtRest(Shape shape, bool temporal, double bound, int seed)
+    [Theory]
+    [InlineData(Shape.CagedBulb, CagedBulbResidualStep, CagedBulbResidualEnergy)]
+    [InlineData(Shape.TinyEmitter, TinyEmitterResidualStep, TinyEmitterResidualEnergy)]
+    [InlineData(Shape.ThinStrip, ThinStripResidualStep, ThinStripResidualEnergy)]
+    public void TheSourceHistoryHoldsTheHaloOfASourceThatNoSampleSeesInMostPhasesAtItsMeasuredResidual(
+        Shape shape,
+        double step,
+        double energy
+    ) => NoisePhases.Read(seed => HaloAtRest(shape: shape, temporal: true, step: step, energy: energy, seed: seed));
+
+    /// <summary>
+    /// The halo of <paramref name="shape"/> at rest over two jitter cycles after two: the largest step of a box on its
+    /// ring between frames must stay under <paramref name="step"/> levels of 255, and the largest departure of the
+    /// halo's energy from its mean over the two cycles under the share <paramref name="energy"/> of that mean. Returns
+    /// the step.
+    /// </summary>
+    private double HaloAtRest(Shape shape, bool temporal, double step, double energy, int seed)
     {
         VulkanRenderer renderer = Headless(temporal, seed);
         try
@@ -188,21 +215,22 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
                 energies.Add(HaloEnergy(renderer.ReadGlowLevel(0)));
             }
 
-            double step = LargestHaloStep(frames);
+            double largest = LargestHaloStep(frames);
             double mean = energies.Average();
-            double energyStep = energies.Zip(energies.Skip(1), (a, b) => Math.Abs(b - a)).Average() / mean;
+            double departure = energies.Max(e => Math.Abs(e / mean - 1));
             output.WriteLine(
-                $"{shape}, temporal {temporal}, seed {seed}: largest halo step {step:F2} levels; "
-                    + $"halo energy {mean:G4}, mean step {energyStep:P2}, by draw "
-                    + string.Join(" ", energies.Select(energy => (energy / mean).ToString("F2")))
+                $"{shape}, temporal {temporal}, seed {seed}: largest halo step {largest:F2} levels; "
+                    + $"halo energy {mean:G4}, largest departure from its mean {departure:P2}, by draw "
+                    + string.Join(" ", energies.Select(e => (e / mean).ToString("F2")))
             );
             mean.Should().BePositive("the source glows");
-            step.Should()
-                .BeLessThan(
-                    bound,
-                    "the source and the eye are at rest, so the halo on screen must not step visibly between frames"
-                );
-            return step;
+            largest
+                .Should()
+                .BeLessThan(step, "the source and the eye are at rest, so the halo on screen does not step");
+            departure
+                .Should()
+                .BeLessThan(energy, "the source and the eye are at rest, so the halo's energy stays still");
+            return largest;
         }
         finally
         {
@@ -211,17 +239,22 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData(Shape.CagedBulb, false, VisibleFlicker)]
-    [InlineData(Shape.CagedBulb, true, VisibleFlicker)]
-    [InlineData(Shape.TinyEmitter, false, VisibleFlicker)]
-    [InlineData(Shape.TinyEmitter, true, TinyEmitterResidualFlicker)]
-    [InlineData(Shape.ThinStrip, false, VisibleFlicker)]
-    [InlineData(Shape.ThinStrip, true, ThinStripResidualFlicker)]
-    public void ASmallSourceFarBrighterThanWhiteDoesNotFlickerOnScreenAtRestUnderJitter(
+    [InlineData(Shape.CagedBulb, false)]
+    [InlineData(Shape.CagedBulb, true)]
+    [InlineData(Shape.TinyEmitter, false)]
+    [InlineData(Shape.ThinStrip, false)]
+    public void ASmallSourceFarBrighterThanWhiteDoesNotFlickerOnScreenAtRest(Shape shape, bool temporal) =>
+        NoisePhases.Read(seed =>
+            PixelFlickerAtRest(shape: shape, temporal: temporal, bound: VisibleFlicker, seed: seed)
+        );
+
+    [Theory]
+    [InlineData(Shape.TinyEmitter, TinyEmitterResidualFlicker)]
+    [InlineData(Shape.ThinStrip, ThinStripResidualFlicker)]
+    public void TheSourceHistoryHoldsThePixelFlickerAroundASourceThatNoSampleSeesInMostPhasesAtItsMeasuredResidual(
         Shape shape,
-        bool temporal,
         double bound
-    ) => NoisePhases.Read(seed => PixelFlickerAtRest(shape: shape, temporal: temporal, bound: bound, seed: seed));
+    ) => NoisePhases.Read(seed => PixelFlickerAtRest(shape: shape, temporal: true, bound: bound, seed: seed));
 
     private double PixelFlickerAtRest(Shape shape, bool temporal, double bound, int seed)
     {
