@@ -1323,4 +1323,74 @@ public sealed class HairRenderTests
             Gpu.DisposeAndAssertClean(renderer);
         }
     }
+
+    /// <summary>The frames before the read under the screen probes: their histories and cache settle.</summary>
+    private const int ProbeSettlingFrames = 48;
+
+    /// <summary>
+    /// The mean RGB of the 9 × 9 pixels around the middle of the image, a hair card at <paramref name="rotation"/> under a
+    /// uniform sky of 1 with the screen probes on, settled over <see cref="ProbeSettlingFrames"/> frames.
+    /// </summary>
+    private static Vector3 UnderTheProbes(Quaternion rotation, bool screenTrace)
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            screenTrace: screenTrace ? ScreenTrace.Default : new NoScreenTrace(),
+            screenProbes: true,
+            upscaling: new NoUpscaling()
+        );
+        try
+        {
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1));
+            RenderSnapshot scene = ReflectionTesting.Gray(1);
+            scene.Instances.Add(Card(plane: plane, material: Hair(renderer), rotation: rotation));
+            for (int frame = 0; frame < ProbeSettlingFrames; frame++)
+            {
+                scene.Time += FrameHistoryTesting.FilmStep;
+                renderer.Render(scene, 1f);
+            }
+            float[] hdr = renderer.ReadHdr();
+            Vector3 sum = Vector3.Zero;
+            for (int dy = -4; dy <= 4; dy++)
+            for (int dx = -4; dx <= 4; dx++)
+                sum += At(hdr, Ahead + new Vector2(dx, dy));
+            return sum / 81;
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A fiber takes its light from both sides of its card, so a turn of the card about its strand does not change it
+    /// under an even sky: the closed form of the sky light shows the turned card as the card that faces the eye (#366).
+    /// The probes trace no ray below their card's plane, and those directions are unknown to them, not dark.
+    /// </summary>
+    [Theory]
+    [InlineData(40, false)]
+    [InlineData(40, true)]
+    [InlineData(69, false)]
+    [InlineData(69, true)]
+    public void UnderTheProbesAHairCardTurnedAboutItsStrandShinesAsTheCardThatFacesTheEye(
+        int turnDegrees,
+        bool screenTrace
+    )
+    {
+        float turn = turnDegrees * MathF.PI / 180;
+        Vector3 facing = UnderTheProbes(FacingTheCamera, screenTrace);
+        Vector3 turned = UnderTheProbes(
+            CardWith(normal: new(MathF.Sin(turn), 0, MathF.Cos(turn)), strand: Vector3.UnitY),
+            screenTrace
+        );
+
+        ShouldBeNear(
+            actual: turned,
+            expected: facing,
+            relative: 0.02f,
+            because: $"a hair card turned {turnDegrees}° about its strand, under the probes"
+        );
+    }
 }
