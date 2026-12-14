@@ -10,7 +10,7 @@ namespace Tertius.Rendering;
 /// drawn frame's.
 /// </summary>
 /// <remarks>
-/// A vertex takes 12 bytes here and 52 in the region's window of the vertex buffer, so a buffer that holds the region
+/// A vertex takes 12 bytes here and 48 in the region's window of the vertex buffer, so a buffer that holds the region
 /// stays within the device's maxStorageBufferRange whenever the window does. <see cref="GeometryStore.ReserveDeformed"/>,
 /// the owner of the region, grows these buffers with it.
 /// <para>

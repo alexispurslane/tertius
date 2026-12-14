@@ -306,8 +306,8 @@ internal struct PreparedInstance
     public bool HoldsLight;
 
     /// <summary>
-    /// The instance's place among the frame's placed instances: the number that tells its hair cards from another
-    /// instance's, the same in every view and depth range that draws it (<see cref="CardCode.Of"/>).
+    /// The instance's place among the frame's placed instances, the same in every view and depth range that draws it,
+    /// which picks its motion row.
     /// </summary>
     public int PlacedIndex;
 

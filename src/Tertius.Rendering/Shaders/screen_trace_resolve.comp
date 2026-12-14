@@ -150,7 +150,7 @@ void addSenderRay(inout CoreSplit rays, inout float nearestHit, TracingPixel p, 
     vec3 direction = directionOfCode(record.ray.xy);
     float h = record.light.a;
     bool inCore;
-    vec3 weight = borrowedRayWeight(p, lobes, factors, s.origin, direction, h, densityOfCode(record.ray.z), inCore);
+    vec3 weight = borrowedRayWeight(p, lobes, factors, s, direction, h, densityOfCode(record.ray.z), inCore);
     bool brings = (record.ray.w & RayTraced) != 0u && dot(direction, p.s.geometricNormal) > 0.0;
     if (inCore)
         addRay(rays.core, record, min(weight, vec3(MostRatioWeight)), record.light.rgb, brings);
