@@ -117,7 +117,9 @@ public sealed partial class ShadowTests
             float physics = 1.374f * farD / MathF.Cos(elevation) * MathF.Tan(alpha);
             // One render pixel's width along z on the ground at the near place.
             float pixel =
-                2f * MathF.Tan(Gpu.Fov / 2f) / height
+                2f
+                * MathF.Tan(Gpu.Fov / 2f)
+                / height
                 * new Vector3(wallFoot - nearD, ground, edgeZ).Length()
                 / MathF.Sin(MathF.Atan2(-ground, -edgeZ));
             near.Should()
