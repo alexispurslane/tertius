@@ -1259,19 +1259,19 @@ internal sealed class SceneBatcher(
 
     /// <summary>
     /// The slot of the own light of the transparent <paramref name="instance"/> under the screen probes, which
-    /// <see cref="AddForwardProbe"/> adds, or <see cref="GpuInstance.NoForwardLight"/> without them.
+    /// <see cref="AddForwardObject"/> adds, or <see cref="GpuInstance.NoForwardLight"/> without them.
     /// </summary>
     private uint ForwardLightOf(PreparedScene scene, ReadOnlySpan<MeshInfo> meshes, in PreparedInstance instance) =>
         screenProbes
-            ? AddForwardProbe(scene: scene, mesh: in meshes[instance.Mesh], instance: in instance)
+            ? AddForwardObject(scene: scene, mesh: in meshes[instance.Mesh], instance: in instance)
             : GpuInstance.NoForwardLight;
 
     /// <summary>
-    /// Adds the box of <paramref name="instance"/> to <see cref="PreparedScene.ForwardProbes"/>, from which its own light's
-    /// rays start (forward_light.comp), and returns its slot. The box is the turned, scaled <see cref="MeshInfo.Box"/>, or
-    /// for a deformed copy, which has none, the cube around its sphere.
+    /// Adds the box of <paramref name="instance"/> to <see cref="PreparedScene.ForwardObjects"/>, inside which its own
+    /// light's probes lie and from which their rays start (forward_light.comp), and returns its slot. The box is the
+    /// turned, scaled <see cref="MeshInfo.Box"/>, or for a deformed copy, which has none, the cube around its sphere.
     /// </summary>
-    private static uint AddForwardProbe(PreparedScene scene, in MeshInfo mesh, in PreparedInstance instance)
+    private static uint AddForwardObject(PreparedScene scene, in MeshInfo mesh, in PreparedInstance instance)
     {
         Vector3 middle = Vector3.Zero;
         var half = new Vector3(MeshExtent(instance.Scale, mesh));
@@ -1282,14 +1282,13 @@ internal sealed class SceneBatcher(
             half = Vector3.Abs((own.Max - own.Min) / 2 * instance.Scale);
             turn = instance.Rotation;
         }
-        EnsureCapacity(ref scene.ForwardProbes, scene.ForwardProbeCount + 1);
-        EnsureCapacity(ref scene.ForwardProbeKeys, scene.ForwardProbeCount + 1);
-        int slot = scene.ForwardProbeCount++;
-        scene.ForwardProbeKeys[slot] = new ForwardProbeKey(instance.Entity, instance.Part);
-        scene.ForwardProbes[slot] = new GpuForwardProbe
+        EnsureCapacity(ref scene.ForwardObjects, scene.ForwardObjectCount + 1);
+        EnsureCapacity(ref scene.ForwardObjectKeys, scene.ForwardObjectCount + 1);
+        int slot = scene.ForwardObjectCount++;
+        scene.ForwardObjectKeys[slot] = new ForwardObjectKey(instance.Entity, instance.Part);
+        scene.ForwardObjects[slot] = new GpuForwardObject
         {
-            Center = instance.Position + middle,
-            Previous = GpuForwardProbe.NoPrevious,
+            Middle = instance.Position + middle,
             AxisX = new(Vector3.Transform(Vector3.UnitX, turn), half.X),
             AxisY = new(Vector3.Transform(Vector3.UnitY, turn), half.Y),
             AxisZ = new(Vector3.Transform(Vector3.UnitZ, turn), half.Z),

@@ -1,11 +1,11 @@
 #version 460
 // The forward objects' own light (issue #261, ForwardLightPass.cs; THE OWN LIGHT in forward_light.glsl), in two steps.
-// The rays: one cell per lane, OwnGroups workgroups per instance that the transparent pass draws, then one workgroup per
-// lit puff of the frame, one ray per lane. The rays start at the middle of the object's box, in fixed directions across
-// each cell, and each hit is lit as a screen probe's hit is lit. An instance traces one of each cell's OwnRaysPerCell
-// rays per frame, in turn, and keeps the others from the last frame; on its first frame in view it traces them all. The
-// harmonics: one invocation per instance adds up the shares of its workgroups. Every sum runs in a fixed order, so the
-// same frames give the same light.
+// The rays: one cell per lane, OwnGroups workgroups per probe of an instance that the transparent pass draws, then one
+// workgroup per lit puff of the frame, one ray per lane. A probe's rays start at its place in its object's box, where
+// they leave the box, in fixed directions across each cell, and each hit is lit as a screen probe's hit is lit. A probe
+// traces one of each cell's OwnRaysPerCell rays per frame, in turn, and keeps the others from the last frame; on its
+// first frame in view it traces them all. The harmonics: one invocation per probe adds up the shares of its workgroups.
+// Every sum runs in a fixed order, so the same frames give the same light.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 
@@ -17,15 +17,16 @@ layout(push_constant, std430) uniform ForwardLightPush
     uvec2 cache;       // the probes' hash grid cache, 0 without its bounces
     uvec2 claims;      // always 0: an own ray's read of the cache makes no cell (CacheNone)
     uint frameIndex;   // the probes' frame index, which picks the cache's parity
-    uint objects;      // the instances' probes, which come first
-    uvec2 probes;      // the instances' boxes, one GpuForwardProbe each
-    uvec2 light;       // the instances' records (forward_light.glsl)
+    uint probeCount;   // the instances' probes, which come first
+    uvec2 probes;      // the instances' probes, one GpuForwardProbe each
+    uvec2 light;       // the probes' records (forward_light.glsl)
     uvec2 puffLight;   // the puffs' records
     uint puffCount;    // the frame's puffs, which follow the instances
     uint step;         // 0 the rays, 1 the sum of each instance's harmonics
-    uvec2 partials;    // each instance part's share of the harmonics, OwnGroups × 9 vec4 per instance
-    uvec2 rays;        // this frame's kept rays, OwnCellCount × OwnRaysPerCell vec4 per instance
+    uvec2 partials;    // each probe part's share of the harmonics, OwnGroups × 9 vec4 per probe
+    uvec2 rays;        // this frame's kept rays, OwnCellCount × OwnRaysPerCell vec4 per probe
     uvec2 lastRays;    // the last traced frame's kept rays, by the slots of GpuForwardProbe.previous
+    uvec2 objects;     // the probes' objects, one GpuForwardObject each (forward_light.glsl)
 } forward;
 
 #define RAY_SCENE_PUSH forward
@@ -44,18 +45,23 @@ const uint OwnSubRays = 2u;
 const uint OwnRaysPerCell = OwnSubRays * OwnSubRays;
 // The workgroups of one instance: one cell per lane.
 const uint OwnGroups = OwnCellCount / 64u;
-// GpuForwardProbe.NoPrevious: an object new to the view, which keeps no rays of the last frame.
+// GpuForwardProbe.NoPrevious: a probe new to the view, which keeps no rays of the last frame.
 const uint NoPrevious = 0xffffffffu;
+// The kind of a kept ray, in its alpha: a hit, a ray that left the ray scene, and a hit on the back of a one-sided face,
+// which sends no light (hitRadiance). A probe whose rays meet back faces lies inside a mesh, such as a pane's frame.
+const float KeptHit = 0.0;
+const float KeptMiss = 1.0;
+const float KeptHidden = 2.0;
 
 // GpuForwardProbe.
 struct ForwardProbe
 {
     vec3 center;
     uint previous;
-    vec4 axisX;
-    vec4 axisY;
-    vec4 axisZ;
-    vec4 hemisphere;
+    uint object;
+    uint pad0;
+    uint pad1;
+    uint pad2;
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer ForwardProbes { ForwardProbe p[]; };
 
@@ -63,31 +69,31 @@ layout(buffer_reference, std430, buffer_reference_align = 16) buffer ForwardProb
 shared vec4 rayLight[64];
 shared vec3 terms[64][9];
 
-// How far a ray from the middle of a box along the unit direction d travels before it leaves the box: the nearest of
-// its three pairs of faces. Each of `axes` holds a unit axis in xyz and the half extent along it in w. A flat box, such
-// as a pane's, has a half extent of 0, which the ray leaves at once.
-float exitDistance(vec4 axes[3], vec3 d)
+// How far a ray from `offset` inside a box, along the box's axes from its middle, travels along the unit direction d
+// before it leaves the box: the nearest of its three pairs of faces. Each of `axes` holds a unit axis in xyz and the half
+// extent along it in w. A flat box, such as a pane's, has a half extent of 0, which a ray from its plane leaves at once.
+float exitDistance(vec4 axes[3], vec3 offset, vec3 d)
 {
     float t = 3.0e38;
     for (int i = 0; i < 3; i++)
     {
-        float across = abs(dot(d, axes[i].xyz));
-        if (across > 0.0)
-            t = min(t, axes[i].w / across);
+        float across = dot(d, axes[i].xyz);
+        if (across != 0.0)
+            t = min(t, max((sign(across) * axes[i].w - offset[i]) / across, 0.0));
     }
     return t;
 }
 
-// The light along the unit direction d from the middle of a box: its hit lit as a probe's hit, or the distant
-// environment past the ray scene. a is 1 where the ray left the ray scene.
-vec4 rayLightAlong(vec3 center, vec4 axes[3], vec4 hemisphere, vec3 d, float spread)
+// The light along the unit direction d from `center`, `offset` along the axes from the middle of a box: its hit lit as a
+// probe's hit, or the distant environment past the ray scene. a is the ray's kind: KeptHit, KeptMiss or KeptHidden.
+vec4 rayLightAlong(vec3 center, vec4 axes[3], vec3 offset, vec4 hemisphere, vec3 d, float spread)
 {
-    float start = exitDistance(axes, d) + originOffsetAt(center);
+    float start = exitDistance(axes, offset, d) + originOffsetAt(center);
     RayHit h = traceRayFrom(center, d, start, MissDistance);
-    vec3 light = h.hit
-        ? hitRadiance(h, center, d, spread, CacheNone)
-        : missRadiance(d, hemisphere, center + d * start);
-    return vec4(min(light, vec3(MaxRadiance)), h.hit ? 0.0 : 1.0);
+    if (!h.hit)
+        return vec4(min(missRadiance(d, hemisphere, center + d * start), vec3(MaxRadiance)), KeptMiss);
+    vec3 light = min(hitRadiance(h, center, d, spread, CacheNone), vec3(MaxRadiance));
+    return vec4(light, hitsHiddenFace(h, d) ? KeptHidden : KeptHit);
 }
 
 // Sums rayLight and terms over the workgroup's lanes into lane 0's entries, in a fixed tree, so that the same rays give
@@ -119,28 +125,33 @@ void tracePuff(uint puff, uint lane)
     vec4 axes[3] = vec4[3](vec4(1.0, 0.0, 0.0, r), vec4(0.0, 1.0, 0.0, r), vec4(0.0, 0.0, 1.0, r));
     vec3 d = equalAreaDirection((vec2(lane % PuffCells, lane / PuffCells) + 0.5) / float(PuffCells));
     float spread = sqrt(4.0 * PI / float(PuffCells * PuffCells));
-    rayLight[lane] = rayLightAlong(q.positionRadius.xyz, axes, vec4(0.0), d, spread);
+    rayLight[lane] = vec4(rayLightAlong(q.positionRadius.xyz, axes, vec3(0.0), vec4(0.0), d, spread).rgb, 0.0);
     sumLanes(lane, false);
     if (lane == 0u)
         ProbeVectors(forward.puffLight).v[puff] = vec4(rayLight[0].rgb / float(PuffCells * PuffCells), 0.0);
 }
 
-// The rays of part `part` of an instance's map: 64 cells, one per lane. Each cell has OwnRaysPerCell rays at the middles
-// of its OwnSubRays × OwnSubRays parts. The frame traces ray frameIndex % OwnRaysPerCell of each cell and takes the
-// others from the last frame's kept rays, or traces them all when the object was not in the last frame's view. It keeps
-// all of them for the next frame. The part writes its cells and its share of the harmonics, which the step of the
-// harmonics adds up. A still scene so gives the light of all the rays, and a change reaches all of them within
-// OwnRaysPerCell frames.
-void traceInstancePart(uint object, uint part, uint lane)
+// The rays of part `part` of a probe's map: 64 cells, one per lane. Each cell has OwnRaysPerCell rays at the middles of
+// its OwnSubRays × OwnSubRays parts. The frame traces ray frameIndex % OwnRaysPerCell of each cell and takes the others
+// from the last frame's kept rays, or traces them all when the probe was not in the last frame's view. It keeps all of
+// them for the next frame. The part writes its cells, its share of the harmonics and its count of rays that met a back
+// face, which the step of the harmonics adds up. A still scene so gives the light of all the rays, and a change reaches
+// all of them within OwnRaysPerCell frames.
+void traceProbePart(uint probe, uint part, uint lane)
 {
-    ForwardProbe p = ForwardProbes(forward.probes).p[object];
-    vec4 axes[3] = vec4[3](p.axisX, p.axisY, p.axisZ);
+    ForwardProbe p = ForwardProbes(forward.probes).p[probe];
+    ForwardObject o = ForwardObjects(forward.objects).o[p.object];
+    vec4 axes[3] = vec4[3](o.axisX, o.axisY, o.axisZ);
+    vec3 offset = vec3(dot(p.center - o.middle, o.axisX.xyz), dot(p.center - o.middle, o.axisY.xyz),
+        dot(p.center - o.middle, o.axisZ.xyz));
     uint cell = part * 64u + lane;
     uint traced = forward.frameIndex % OwnRaysPerCell;
     ProbeVectors kept = ProbeVectors(forward.rays);
     ProbeVectors lastKept = ProbeVectors(forward.lastRays);
     float solidAngle = 4.0 * PI / float(OwnCellCount * OwnRaysPerCell);
-    vec4 sum = vec4(0.0);
+    vec3 sum = vec3(0.0);
+    float missed = 0.0;
+    float hidden = 0.0;
     vec3 cellTerms[9];
     for (int i = 0; i < 9; i++)
         cellTerms[i] = vec3(0.0);
@@ -148,53 +159,60 @@ void traceInstancePart(uint object, uint part, uint lane)
     {
         vec2 inCell = (vec2(sub % OwnSubRays, sub / OwnSubRays) + 0.5) / float(OwnSubRays);
         vec3 d = equalAreaDirection((vec2(cell % OwnCells, cell / OwnCells) + inCell) / float(OwnCells));
-        // The branch is the whole workgroup's, since a workgroup serves one object, except for the ray that it traces.
+        // The branch is the whole workgroup's, since a workgroup serves one probe, except for the ray that it traces.
         vec4 light = p.previous == NoPrevious || sub == traced
-            ? rayLightAlong(p.center, axes, p.hemisphere, d, sqrt(solidAngle))
+            ? rayLightAlong(p.center, axes, offset, o.hemisphere, d, sqrt(solidAngle))
             : lastKept.v[(p.previous * OwnCellCount + cell) * OwnRaysPerCell + sub];
-        kept.v[(object * OwnCellCount + cell) * OwnRaysPerCell + sub] = light;
-        sum += light;
+        kept.v[(probe * OwnCellCount + cell) * OwnRaysPerCell + sub] = light;
+        sum += light.rgb;
+        missed += light.a == KeptMiss ? 1.0 : 0.0;
+        hidden += light.a == KeptHidden ? 1.0 : 0.0;
         float y[9];
         harmonicsAt(d, y);
         for (int i = 0; i < 9; i++)
             cellTerms[i] += light.rgb * (y[i] * solidAngle);
     }
-    ProbeVectors(forward.light).v[object * OwnRecordVectors + OwnHarmonicVectors + cell] = sum / float(OwnRaysPerCell);
+    ProbeVectors(forward.light).v[probe * OwnRecordVectors + OwnHarmonicVectors + cell] =
+        vec4(sum, missed) / float(OwnRaysPerCell);
     for (int i = 0; i < 9; i++)
         terms[lane][i] = cellTerms[i];
-    rayLight[lane] = sum;
+    rayLight[lane] = vec4(0.0, 0.0, 0.0, hidden);
     sumLanes(lane, true);
     if (lane == 0u)
     {
         ProbeVectors partials = ProbeVectors(forward.partials);
-        uint at = (object * OwnGroups + part) * 9u;
+        uint at = (probe * OwnGroups + part) * 9u;
         for (uint i = 0u; i < 9u; i++)
-            partials.v[at + i] = vec4(terms[0][i], 0.0);
+            partials.v[at + i] = vec4(terms[0][i], i == 0u ? rayLight[0].a : 0.0);
     }
 }
 
-// The step of the harmonics: one invocation per instance adds up its parts' shares in order and packs them as
-// screen_probe.glsl packs a probe's.
-void sumHarmonics(uint object)
+// The step of the harmonics: one invocation per probe adds up its parts' shares in order and packs them as
+// screen_probe.glsl packs a probe's, with the share of its rays that met a back face last (ownHiddenShare).
+void sumHarmonics(uint probe)
 {
-    if (object >= forward.objects)
+    if (probe >= forward.probeCount)
         return;
     ProbeVectors partials = ProbeVectors(forward.partials);
     vec3 c[9];
     for (uint i = 0u; i < 9u; i++)
         c[i] = vec3(0.0);
+    float hidden = 0.0;
     for (uint part = 0u; part < OwnGroups; part++)
+    {
         for (uint i = 0u; i < 9u; i++)
-            c[i] += partials.v[(object * OwnGroups + part) * 9u + i].rgb;
+            c[i] += partials.v[(probe * OwnGroups + part) * 9u + i].rgb;
+        hidden += partials.v[(probe * OwnGroups + part) * 9u].a;
+    }
     ProbeVectors records = ProbeVectors(forward.light);
-    uint at = object * OwnRecordVectors;
+    uint at = probe * OwnRecordVectors;
     records.v[at + 0u] = vec4(c[0], c[1].x);
     records.v[at + 1u] = vec4(c[1].yz, c[2].xy);
     records.v[at + 2u] = vec4(c[2].z, c[3]);
     records.v[at + 3u] = vec4(c[4], c[5].x);
     records.v[at + 4u] = vec4(c[5].yz, c[6].xy);
     records.v[at + 5u] = vec4(c[6].z, c[7]);
-    records.v[at + 6u] = vec4(c[8], 0.0);
+    records.v[at + 6u] = vec4(c[8], hidden / float(OwnCellCount * OwnRaysPerCell));
 }
 
 void main()
@@ -206,9 +224,9 @@ void main()
         return;
     }
     uint group = gl_WorkGroupID.x;
-    uint instanceGroups = forward.objects * OwnGroups;
-    if (group < instanceGroups)
-        traceInstancePart(group / OwnGroups, group % OwnGroups, lane);
+    uint probeGroups = forward.probeCount * OwnGroups;
+    if (group < probeGroups)
+        traceProbePart(group / OwnGroups, group % OwnGroups, lane);
     else
-        tracePuff(group - instanceGroups, lane);
+        tracePuff(group - probeGroups, lane);
 }

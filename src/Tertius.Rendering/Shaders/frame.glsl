@@ -212,7 +212,8 @@ layout(set = 0, binding = 0, std140) uniform FrameBlock
     GpuMapBox mapBoxes[42];
     uvec4 screenProbes;       // the screen probes (issue #223): xy the address of this frame's light per pixel, z 1 when on
     vec4 previousTurn;        // the turn from the last frame's camera frame's axes into this one's, a quaternion (xyz, w)
-    uvec4 forwardLight;       // the forward objects' own light (issue #261): xy the instances' address, zw the lit puffs', 0 when off
+    uvec4 forwardLight;       // the forward objects' own light (issue #261): xy the probes' records, zw the lit puffs', 0 when off
+    uvec4 forwardObjects;     // the forward objects (issue #383): xy the address of their GpuForwardObject, 0 when off
 } frame;
 
 // `v` turned by the unit quaternion `q` (xyz, w), by the quaternion sandwich.

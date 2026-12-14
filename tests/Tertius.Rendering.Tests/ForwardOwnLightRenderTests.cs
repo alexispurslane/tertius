@@ -660,4 +660,99 @@ public sealed class ForwardOwnLightRenderTests
             Gpu.DisposeAndAssertClean(renderer);
         }
     }
+
+    /// <summary>
+    /// A wide clear pane, 2.4 m by 1.4 m, stands 0.5 m before the eye in the dark, and a glowing box stands just behind the
+    /// eye, as the player's body stands in the orbit cabin (#383). Each point of the pane reflects what lies along its own
+    /// reflected ray: the camera at the eye's mirror image behind the pane, with the pane gone, sees it, and the pane shows
+    /// F times that light. At the pane's middle the reflected ray meets the box. 0.24 m to the side it passes the box and
+    /// meets the dark. The box's middle sees the box along that ray's direction too, 0.26 m from the box's edge, so a pane
+    /// that reflects what its middle sees shows the glow there as well.
+    /// </summary>
+    [Fact]
+    public void AWidePaneReflectsAtEachPointWhatTheEyesMirrorImageSeesThere()
+    {
+        const float paneDepth = 0.5f;
+        const float glow = 4;
+        // Schlick's F of the clear glass (F0 = 0.16) at both points: 26° from the normal at most, where F < 0.1601.
+        const float reflected = 0.16f;
+        Vector3 middle = new(0, 0, -paneDepth);
+        Vector3 aside = new(0.24f, 0, -paneDepth);
+        var mirrorEye = new Vector3(0, 0, -2 * paneDepth);
+        Quaternion facingBack = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1));
+            MaterialId glowing = BrdfTesting.Glow(renderer, new(glow));
+            RenderSnapshot Scene(Vector3 eye, bool withPane)
+            {
+                RenderSnapshot scene = Dark();
+                scene.Instances.Add(
+                    Slab(box: box, material: glowing, min: new Vector3(-0.35f, -1.2f, 0.05f) - eye, max: new Vector3(0.35f, 0.25f, 0.55f) - eye, entity: 3)
+                );
+                if (withPane)
+                    scene.Instances.Add(
+                        Gpu.Instance(
+                            mesh: plane,
+                            material: ClearGlass(renderer),
+                            position: middle - eye,
+                            scale: new(1.2f, 1, 0.7f),
+                            rotation: FacingTheCamera,
+                            radius: 1.4f,
+                            chainDepth: TestChains.CamerasFrame,
+                            entity: 4
+                        )
+                    );
+                return scene;
+            }
+            float[] Render(RenderSnapshot scene)
+            {
+                for (int frame = 0; frame < 4; frame++)
+                {
+                    scene.Time += FrameHistoryTesting.FilmStep;
+                    renderer.Render(scene, 1f);
+                }
+                return renderer.ReadHdr();
+            }
+            float At(float[] hdr, Vector2 pixel)
+            {
+                int i = ((int)pixel.Y * Width + (int)pixel.X) * 4;
+                return Luminance(new(hdr[i], hdr[i + 1], hdr[i + 2]));
+            }
+            float[] pane = Render(Scene(eye: Vector3.Zero, withPane: true));
+            RenderSnapshot mirror = Scene(eye: mirrorEye, withPane: false);
+            mirror.Camera.Rotation = mirror.Camera.PreviousRotation = facingBack;
+            float[] reference = Render(mirror);
+            Vector2 Seen(Vector3 point) => Gpu.Project(point: point, width: Width, height: Height);
+            Vector2 Mirrored(Vector3 point) =>
+                Gpu.Project(point: point - mirrorEye, cameraRotation: facingBack, width: Width, height: Height);
+
+            float atMiddle = At(pane, Seen(middle)),
+                middleReference = At(reference, Mirrored(middle));
+            float atAside = At(pane, Seen(aside)),
+                asideReference = At(reference, Mirrored(aside));
+            middleReference.Should().BeApproximately(glow, 0.1f * glow, "the mirror image sees the box past the pane's middle");
+            asideReference.Should().BeLessThan(0.05f * glow, "the mirror image sees the dark beside the box");
+            atMiddle
+                .Should()
+                .BeApproximately(
+                    reflected * middleReference,
+                    0.2f * reflected * middleReference,
+                    "the pane's middle reflects the box, as the mirror image sees it"
+                );
+            atAside
+                .Should()
+                .BeApproximately(
+                    reflected * asideReference,
+                    0.2f * reflected * glow,
+                    "0.24 m to the side the pane reflects the dark that the mirror image sees there, not the box that its middle sees"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
 }
