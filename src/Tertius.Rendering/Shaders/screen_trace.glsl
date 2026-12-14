@@ -605,7 +605,7 @@ TracedRay traceFrom(ivec2 pixel, ivec2 cell, TracingPixel p)
 vec3 specularWeightOf(TracingPixel p, SurfaceLobes lobes, MaterialFactors factors, vec3 direction, float density)
 {
     vec3 response = p.s.model == ShadingHair ? hairResponse(p.s, lobes, p.V, direction).specular
-        : specularResponse(lobes, p.s.normal, p.V, direction, 0.0);
+        : specularResponse(lobes, p.s.normal, p.V, direction);
     return response / (density * max(factors.specular, vec3(LeastFactor)));
 }
 
