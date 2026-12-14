@@ -1,0 +1,27 @@
+=== Airlock fall ===
+h0-airlock.mkv open 0.1766 frames to stay under 2%: 249 at +120: 0.132 +240: 0.022 last 0.0119
+h1-airlock.mkv open 0.1764 frames to stay under 2%: 249 at +120: 0.132 +240: 0.022 last 0.0119
+h2-airlock.mkv open 0.1766 frames to stay under 2%: 249 at +120: 0.132 +240: 0.022 last 0.0119
+=== Frame-by-frame lag film comparison (h1 vs h0, h2 vs h0) ===
+h0-airlock.mkv against h1-airlock.mkv: 360 frames, 360 differ, largest pixel difference 67.9, mean size 0.2126, largest share over 1 level 15.762 %, largest difference of frame means 0.3152
+  frame means' largest difference by blocks of 60 frames: 0.112 0.315 0.144 0.072 0.065 0.058
+h0-lamp.mkv against h1-lamp.mkv: 301 frames, 301 differ, largest pixel difference 44.7, mean size 0.0406, largest share over 1 level 0.192 %, largest difference of frame means 0.0043
+  frame means' largest difference by blocks of 60 frames: 0.004 0.004 0.004 0.004 0.002 0.000
+h0-earth.mkv against h1-earth.mkv: 1200 frames, 1200 differ, largest pixel difference 38.0, mean size 0.0347, largest share over 1 level 15.248 %, largest difference of frame means 0.1117
+  frame means' largest difference by blocks of 60 frames: 0.112 0.073 0.027 0.003 0.003 0.003 0.003 0.003 0.003 0.002 0.004 0.004 0.002 0.003 0.004 0.003 0.003 0.004 0.003 0.003
+h0-airlock.mkv against h2-airlock.mkv: 360 frames, 360 differ, largest pixel difference 60.9, mean size 0.1824, largest share over 1 level 12.374 %, largest difference of frame means 0.1677
+  frame means' largest difference by blocks of 60 frames: 0.063 0.168 0.138 0.038 0.027 0.032
+h0-lamp.mkv against h2-lamp.mkv: 301 frames, 301 differ, largest pixel difference 43.3, mean size 0.0384, largest share over 1 level 0.172 %, largest difference of frame means 0.0032
+  frame means' largest difference by blocks of 60 frames: 0.003 0.003 0.003 0.003 0.003 0.000
+h0-earth.mkv against h2-earth.mkv: 1200 frames, 1200 differ, largest pixel difference 33.6, mean size 0.0156, largest share over 1 level 1.075 %, largest difference of frame means 0.0201
+  frame means' largest difference by blocks of 60 frames: 0.020 0.019 0.009 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.000 0.001 0.000 0.000 0.000 0.000 0.000 0.000 0.000 0.000
+=== 5-seed settled boil on h0 (plus h1, h2 at seeds 0, 37) ===
+h0-control-s0.mkv            rms 1.274  p99 2.67
+h0-control-s37.mkv           rms 1.257  p99 2.61
+h0-control-s101.mkv          rms 1.271  p99 2.69
+h0-control-s211.mkv          rms 1.268  p99 2.61
+h0-control-s503.mkv          rms 1.274  p99 2.61
+h1-control-s0.mkv            rms 1.274  p99 2.67
+h1-control-s37.mkv           rms 1.257  p99 2.61
+h2-control-s0.mkv            rms 1.274  p99 2.67
+h2-control-s37.mkv           rms 1.257  p99 2.61

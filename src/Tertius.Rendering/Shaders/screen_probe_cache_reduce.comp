@@ -1,0 +1,40 @@
+#version 460
+// The hash grid cache's deterministic ray reduction (issue #345, probe_cache.glsl): one invocation per updating cell, by
+// the indirect dispatch that screen_probe_cache_plan.comp counted. Sums each cell's rays from cacheRayLights in their
+// fixed index order (0 to rays - 1), independent of GPU scheduling order, and blends the irradiance into this frame's
+// parity.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+#include "screen_probe.glsl"
+#define TERTIUS_RAY_SHADOWS
+#include "gbuffer_surface.glsl"
+#include "sky.glsl"
+#include "ray_hit.glsl"
+
+layout(local_size_x = 64) in;
+
+void main()
+{
+    CacheHeader header = cacheHeader();
+    uint u = gl_GlobalInvocationID.x;
+    if (u >= header.reduceDispatch.w)
+        return;
+    uvec2 entry = cacheUpdateList().entries[u];
+    uint at = entry.x & (CacheCells - 1u);
+    uint rays = entry.x >> 18u;
+    uint first = entry.y;
+    CacheCells_ cells = cacheCells();
+    vec4 last = cells.cells[at].light[1u - cacheWriteParity()];
+    if (rays == 0u)
+    {
+        cells.cells[at].light[cacheWriteParity()] = last;
+        return;
+    }
+    ProbeVectors lights = cacheRayLights();
+    vec3 sum = vec3(0.0);
+    for (uint k = 0u; k < rays; k++)
+        sum += lights.v[first + k].rgb;
+    vec3 irradiance = sum / float(rays);
+    float samples = min(last.a + 1.0, CacheMaxSamples);
+    cells.cells[at].light[cacheWriteParity()] = vec4(mix(last.rgb, irradiance, 1.0 / samples), samples);
+}

@@ -1,0 +1,14 @@
+=== Settled boil heatmap ===
+boil heatmap /home/alexis/.t3/worktrees/tertius/t3-c2e4e642-46a6bd7f2a341cf3/docs/research/issue-377/pictures/boil-settled-seed0-main-left-fix-right.png: main rms=1.330 (max=54.72), cand rms=1.331 (max=54.61), vmax=2.0
+=== Five-seed post-turn boil heatmaps ===
+turnboil heatmap /home/alexis/.t3/worktrees/tertius/t3-c2e4e642-46a6bd7f2a341cf3/docs/research/issue-377/pictures/turnboil-seed0-main-left-fix-right.png: main rev=0.552 kept=2.246, cand rev=0.537 kept=2.246, vmax=1.6
+turnboil heatmap /home/alexis/.t3/worktrees/tertius/t3-c2e4e642-46a6bd7f2a341cf3/docs/research/issue-377/pictures/turnboil-seed37-main-left-fix-right.png: main rev=0.529 kept=2.294, cand rev=0.515 kept=2.294, vmax=1.6
+turnboil heatmap /home/alexis/.t3/worktrees/tertius/t3-c2e4e642-46a6bd7f2a341cf3/docs/research/issue-377/pictures/turnboil-seed101-main-left-fix-right.png: main rev=0.557 kept=2.266, cand rev=0.533 kept=2.266, vmax=1.6
+turnboil heatmap /home/alexis/.t3/worktrees/tertius/t3-c2e4e642-46a6bd7f2a341cf3/docs/research/issue-377/pictures/turnboil-seed211-main-left-fix-right.png: main rev=0.574 kept=2.284, cand rev=0.558 kept=2.284, vmax=1.6
+turnboil heatmap /home/alexis/.t3/worktrees/tertius/t3-c2e4e642-46a6bd7f2a341cf3/docs/research/issue-377/pictures/turnboil-seed503-main-left-fix-right.png: main rev=0.545 kept=2.330, cand rev=0.522 kept=2.330, vmax=1.6
+=== Five-seed revealed blotch heatmaps ===
+blotch heatmap /home/alexis/.t3/worktrees/tertius/t3-c2e4e642-46a6bd7f2a341cf3/docs/research/issue-377/pictures/blotch-seed0-main-left-fix-right.png: main rev_rms=2.86, cand rev_rms=2.56, vmax=5.0
+blotch heatmap /home/alexis/.t3/worktrees/tertius/t3-c2e4e642-46a6bd7f2a341cf3/docs/research/issue-377/pictures/blotch-seed37-main-left-fix-right.png: main rev_rms=2.74, cand rev_rms=2.65, vmax=5.0
+blotch heatmap /home/alexis/.t3/worktrees/tertius/t3-c2e4e642-46a6bd7f2a341cf3/docs/research/issue-377/pictures/blotch-seed101-main-left-fix-right.png: main rev_rms=1.46, cand rev_rms=1.10, vmax=5.0
+blotch heatmap /home/alexis/.t3/worktrees/tertius/t3-c2e4e642-46a6bd7f2a341cf3/docs/research/issue-377/pictures/blotch-seed211-main-left-fix-right.png: main rev_rms=2.09, cand rev_rms=2.04, vmax=5.0
+blotch heatmap /home/alexis/.t3/worktrees/tertius/t3-c2e4e642-46a6bd7f2a341cf3/docs/research/issue-377/pictures/blotch-seed503-main-left-fix-right.png: main rev_rms=1.71, cand rev_rms=1.68, vmax=5.0

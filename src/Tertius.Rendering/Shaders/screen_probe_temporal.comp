@@ -129,10 +129,6 @@ vec3 nextHold(vec3 hold, float weight)
     return max(vec3(hold.yz, 0.0), vec3(weight));
 }
 
-// The steps per frame of a long history's frames in the counts record. Its 10 bits hold up to 1023 / FrameSteps frames,
-// which must stay above LongCap.
-const float FrameSteps = 16.0;
-
 // The counts record of a pixel (THE COUNTS RECORD): its lights' frames, noise and short histories.
 struct Counts
 {
@@ -149,7 +145,7 @@ const uint HeldBit = 1u << 20;
 
 Counts unpackCounts(uvec4 word)
 {
-    uvec3 frames = uvec3(word.x, word.x >> 10, word.x >> 21) & 0x3FFu;
+    uvec3 frames = uvec3(word.x, word.x >> 10, word.x >> CountsAgeShift) & CountsFramesMask;
     return Counts(vec2(frames.xy) / FrameSteps, float(frames.z) / FrameSteps, (word.x & HeldBit) != 0u,
         unpackHalf2x16(word.y), unpackSharedExponent(word.z), unpackSharedExponent(word.w));
 }
@@ -157,8 +153,8 @@ Counts unpackCounts(uvec4 word)
 uvec4 packCounts(Counts c)
 {
     uvec3 frames = uvec3(round(vec3(c.frames, c.age) * FrameSteps));
-    return uvec4(frames.x | (frames.y << 10) | (frames.z << 21) | (c.held ? HeldBit : 0u), packHalf2x16(c.noise),
-        packSharedExponent(c.lightShort), packSharedExponent(c.reflectionShort));
+    return uvec4(frames.x | (frames.y << 10) | (frames.z << CountsAgeShift) | (c.held ? HeldBit : 0u),
+        packHalf2x16(c.noise), packSharedExponent(c.lightShort), packSharedExponent(c.reflectionShort));
 }
 
 // One light's histories and noise, and the frames of its long history.

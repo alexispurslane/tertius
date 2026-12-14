@@ -1,0 +1,18 @@
+9 columns
+  picture seed    0: +0.97 -0.72 +0.66 -0.70 -0.54   spread of the rest: picture 0.84, running mean 1.29
+  picture seed   37: -0.59 +0.95 -0.44 +0.18 -0.10   spread of the rest: picture 0.63, running mean 1.14
+  picture seed  101: +0.63 -0.37 +0.92 -0.79 -0.70   spread of the rest: picture 0.69, running mean 0.95
+  picture seed  211: -0.80 +0.27 -0.85 +0.97 +0.83   spread of the rest: picture 0.67, running mean 0.91
+  picture seed  503: -0.68 +0.15 -0.67 +0.73 +0.88   spread of the rest: picture 0.50, running mean 0.77
+revealed part
+  picture seed    0: +0.97 -0.84 -0.21 -0.58 -0.30   spread of the rest: picture 0.94, running mean 1.71
+  picture seed   37: -0.41 +0.90 +0.01 -0.17 -0.18   spread of the rest: picture 0.60, running mean 1.06
+  picture seed  101: -0.41 +0.10 +0.95 +0.52 -0.45   spread of the rest: picture 0.45, running mean 0.63
+  picture seed  211: -0.75 +0.22 +0.34 +0.97 +0.21   spread of the rest: picture 0.40, running mean 0.68
+  picture seed  503: -0.33 +0.21 -0.72 +0.05 +0.95   spread of the rest: picture 0.53, running mean 0.80
+kept part
+  picture seed    0: +0.89 -0.86 +0.54 -0.41 -0.40   spread of the rest: picture 0.48, running mean 0.76
+  picture seed   37: -0.82 +0.95 -0.56 +0.32 +0.30   spread of the rest: picture 0.52, running mean 0.77
+  picture seed  101: +0.65 -0.39 +0.92 -0.94 -0.61   spread of the rest: picture 0.56, running mean 0.86
+  picture seed  211: -0.69 +0.33 -0.88 +0.97 +0.65   spread of the rest: picture 0.65, running mean 0.84
+  picture seed  503: +0.56 -0.54 +0.62 -0.52 -0.31   spread of the rest: picture 0.14, running mean 0.33

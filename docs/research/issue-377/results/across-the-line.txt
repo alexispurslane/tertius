@@ -1,0 +1,8 @@
+turn     frames   1- 14: spread young 1.38, old 1.42, young less old 0.84, correlation +0.78 | mean of young less old by seed +1.10 -0.13 +0.27 +0.56 +0.40
+turn     frames  15- 29: spread young 1.86, old 1.65, young less old 0.74, correlation +0.91 | mean of young less old by seed +0.21 +0.69 +0.39 +0.93 +0.69
+turn     frames  30- 59: spread young 1.72, old 1.73, young less old 0.78, correlation +0.90 | mean of young less old by seed +0.26 +0.77 +0.67 +0.55 +0.61
+turn     frames  60-179: spread young 2.21, old 2.16, young less old 0.77, correlation +0.94 | mean of young less old by seed +0.63 +0.75 +0.51 +0.46 +0.60
+control  frames   1- 14: spread young 1.54, old 1.72, young less old 0.66, correlation +0.93 | mean of young less old by seed +0.58 +0.33 +0.60 +1.19 +0.75
+control  frames  15- 29: spread young 1.81, old 1.80, young less old 0.77, correlation +0.91 | mean of young less old by seed +0.35 +0.25 -0.06 +1.17 +0.51
+control  frames  30- 59: spread young 2.00, old 2.03, young less old 0.67, correlation +0.94 | mean of young less old by seed +0.56 +0.78 +0.27 +0.34 +0.38
+control  frames  60-179: spread young 2.21, old 2.11, young less old 0.80, correlation +0.93 | mean of young less old by seed +0.66 +0.59 +0.64 +0.45 +0.33
