@@ -69,7 +69,7 @@ const uint ShadingHair = 2u;
 layout(constant_id = 3) const bool dropsFibers = false;
 
 // The shading target's B and A (https://github.com/alexispurslane/tertius/wiki/skin-and-hair, "The shading target"): B is the light mark, 1 where
-// the entity holds a light, and A the model's code.
+// the entity holds a light, and A the model's code. The bits above them are 0 and free.
 uvec2 lightAndModelWords(uint holdsLight, uint model)
 {
     return uvec2(holdsLight, model);

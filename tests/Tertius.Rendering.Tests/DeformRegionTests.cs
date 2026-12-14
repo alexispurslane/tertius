@@ -19,11 +19,11 @@ public sealed class DeformRegionTests
         GeometryStore
             .RegionCapacityFor(vertices: 3, maxRegion: 1 << 20)
             .Should()
-            .Be(64, "the region's capacity stays a multiple of 3,328 bytes, 13 times 256");
+            .Be(64, "the region's capacity stays a multiple of 3,072 bytes, 12 times 256");
 
     [Fact]
     public void RegionStopsAtTheMostThatItsWindowHolds() =>
-        GeometryStore.RegionCapacityFor(vertices: 3_000_000, maxRegion: 2_581_056).Should().Be(2_581_056);
+        GeometryStore.RegionCapacityFor(vertices: 3_000_000, maxRegion: 2_796_160).Should().Be(2_796_160);
 
     [Fact]
     public void LargestRegionIsAMultipleOfSixtyFourVerticesWithinTheStorageRange()
