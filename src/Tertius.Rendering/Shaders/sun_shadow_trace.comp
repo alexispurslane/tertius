@@ -3,7 +3,7 @@
 // one ray toward the center of the light's disc, through the shadow casters of the ray scene. It starts 1 cm plus 1 mm
 // per meter of distance from the eye off the surface, along the surface's geometric normal turned toward the light, as
 // the probes' shadow rays do, and reaches the light or 2 km, the cascades' reach, which the far shadows take over from.
-// It keeps the distance to the nearest caster, which sets the width of the penumbra. A surface that faces away from the
+// It keeps the distance to the first caster that it finds, which sets the width of the penumbra. A surface that faces away from the
 // light, but a strand, takes none of it and sends no ray.
 #extension GL_GOOGLE_include_directive : require
 #define TERTIUS_SUN_RAYS

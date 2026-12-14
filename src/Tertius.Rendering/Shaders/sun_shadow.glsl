@@ -2,8 +2,8 @@
 // A cascaded light is a far light with a cascade set. Its set's index names its layer in both images.
 //
 // The trace (sun_shadow_trace.comp) sends one ray per render pixel and cascaded light toward the center of the light's
-// disc and keeps the distance to the nearest caster on it. The filter (sun_shadow_filter.comp) turns that hard result
-// into the share of the light's disc that the surface sees: the mean of the hard result over a disc on the receiver's
+// disc and keeps the distance to the first caster that it finds. The filter (sun_shadow_filter.comp) turns that hard
+// result into the share of the light's disc that the surface sees: the mean of the hard result over a disc on the receiver's
 // plane whose radius is the penumbra's half width, tan α times the blocker's distance, for a light of angular radius α.
 // For one straight edge that mean is the visible share of a disc light, so the edge is sharp where the caster touches
 // the receiver and softens with the gap between them, as physics makes it.
@@ -11,7 +11,8 @@
 #define TERTIUS_SUN_SHADOW_GLSL
 
 // Each pixel's hard result per cascaded light: -1 where the pixel holds no lit surface, 0 where the ray reaches the
-// light, else the distance in m from the surface to the nearest caster on the ray.
+// light, else the distance in m from the surface to the first caster that the ray finds (casterDistanceIn in
+// shadow_rays.glsl).
 layout(set = 3, binding = 0, r16f) uniform image2DArray sunShadowHits;
 // The filtered share of each cascaded light at each pixel, from 0 to 1, which the direct pass reads as sunShadowScreen.
 layout(set = 3, binding = 1, r8) uniform writeonly image2DArray sunShadowShares;

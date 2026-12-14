@@ -123,13 +123,15 @@ bool rayIsClearIn(uvec2 topLevel, uvec2 instances, vec3 origin, vec3 direction, 
     return rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT;
 }
 
-// The distance from `origin` along the unit `direction` to the nearest shadow caster within `reach` m, or 0 where none
-// lies there, in the ray scene of `topLevel` and `instances` (#325). The penumbra's width follows this distance.
+// The distance from `origin` along the unit `direction` to a shadow caster within `reach` m, or 0 where none lies
+// there, in the ray scene of `topLevel` and `instances` (#325). The penumbra's width follows this distance. The query
+// ends at the first caster that the traversal finds, which is often but not always the nearest, so the distance is at
+// least the nearest caster's. A search for the nearest took the sun's trace from 0.147 to 0.557 ms in the exit cabin.
 float casterDistanceIn(uvec2 topLevel, uvec2 instances, vec3 origin, vec3 direction, float reach)
 {
     rayQueryEXT q;
-    rayQueryInitializeEXT(q, accelerationStructureEXT(topLevel), gl_RayFlagsNoneEXT, RayCasterMask, origin, 0.0,
-        direction, reach);
+    rayQueryInitializeEXT(q, accelerationStructureEXT(topLevel), gl_RayFlagsTerminateOnFirstHitEXT, RayCasterMask,
+        origin, 0.0, direction, reach);
     proceedThrough(q, instances);
     return rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT
         ? 0.0

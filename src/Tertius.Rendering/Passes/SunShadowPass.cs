@@ -10,7 +10,7 @@ namespace Tertius.Rendering;
 /// <list type="number">
 /// <item>The trace (Shaders/sun_shadow_trace.comp) sends one hard ray per pixel and cascaded light toward the center of
 /// the light's disc, through the casters of the ray scene (<see cref="RayScenePass"/>), and keeps the distance to the
-/// nearest caster in <see cref="Hits"/>.</item>
+/// first caster that it finds in <see cref="Hits"/>.</item>
 /// <item>The filter (Shaders/sun_shadow_filter.comp) averages the hard results over a disc on the receiver's plane whose
 /// radius is the penumbra's half width, tan α times the blocker's distance, and writes the share of the light that the
 /// surface sees into <see cref="Shares"/>. It has no random part, so it adds no noise.</item>
