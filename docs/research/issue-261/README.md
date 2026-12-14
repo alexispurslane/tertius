@@ -43,15 +43,59 @@ the puff, the opaque surfaces of the view agree within 1.5% (the left and right 
 the aft wall right of the door).
 
 The exit cabin's windows look out on the lit station. Over the glass at the top left of the cabin view, the mean scene
-luminance is 1.4257 in main and 1.4265 in the branch, 0.06% apart. The camera stands in the room that these windows
-reflect, so the map at the eye and the panes' own light see the same room, and the two trees agree. The daylight through
-the glass also outweighs the reflection there. The orbit pane against black space is the case that shows a pane's
-reflection and scatter of its lit room, from a camera whose map holds no light of that room's.
+luminance is 1.4257 in main and 1.4265 in the branch, 0.06% apart. The daylight through the glass outweighs the
+reflection there: the reflection is about 1% of the window's light ("The reflection against the eye's mirror image").
 
 The CPU path tracer (`tools/pathtrace`) leaves glass instances out, so this record has no path trace of a pane.
 `ForwardOwnLightRenderTests` holds the pane against exact references instead. In a box that glows evenly, a clear pane
 shows the glow within 4% from its first frame. A pane that reflects a glowing side wall shows the same light, within 4%,
 in the first frame after a hand-off into turned axes as in the frame before.
+
+## The reflection against the eye's mirror image
+
+The path tracer has no glass, so a pane's reflection is held against this reference instead. A smooth pane reflects
+F(θ) times the light that a camera at the eye's mirror image across the pane's plane sees, with the pane gone. The engine
+renders that camera itself in the same frame of the same take (`reflection/research-mirror-view.patch`, a research hook
+for a camera at any pose; `reflection/mirror_pose.py` gives the pose). Its image, flipped left to right, lines up with
+the eye's pixels on the pane. `reflection/mirrorcheck.py` and `reflection/owncheck.py` take region means of scene
+luminance over the pane's pixels (`reflection/panes.py`), with Schlick's F at each pixel's angle. Pixels where the mirror
+camera's ray meets something before the pane's plane are left out (0.2% in the orbit, 0.6% at the exit).
+
+The band is ±20% of region means, chosen before any number. The probe sees from its box's middle, blurs by cells of
+about 0.1 rad, and lights its hits with the cache's bounces. Earlier probe-against-trace checks (#247, #268) differed by
+10% to 20%.
+
+| Scene, region | Reference F · L | Main | Branch | Branch / reference | Probe at the pane's middle / reference |
+|---|---|---|---|---|---|
+| Orbit pane, over space, clear (opacity 0) | 0.439 | | 1.216 | 2.8 | 2.8 |
+| Orbit pane, over space, as built (opacity 0.2) | 0.439 + scatter | 0.002 | 1.934 | | |
+| Orbit pane, over Earth, less the light through | 0.412 | 0.083 | 0.958 (clear) | 2.3 | 2.3 |
+| Exit window, own light only (transmittance 0) | 0.0261 | 0.0047 | 0.0087 | 0.33 | 0.27 |
+
+Neither tree falls in the band. In both scenes the branch renders what an exact probe at the pane's middle sees: a
+camera there, flipped as the mirror camera is, gives F · L = 1.214 over the orbit pane against the branch's 1.216, and
+0.0071 at the exit against 0.0087 (`reflection/*-ideal-middle-probe.txt`). The gap to the reference is the difference
+between one point and the pane's many points (`reflection/orbit-views.png`, `reflection/exit-views.png`):
+
+- In the orbit, the player's body, a box of 0.6 × 1.8 × 0.6 m around the eye, stands 0.27 m from the pane's middle and
+  fills most of what the middle sees. The earth lights it bright blue. The real reflection shows the body only in the
+  pane's middle band, and the cabin toward the edges. The eye stands inside the box, so its own view never shows it.
+- At the exit, the eye sees the window at 60° to 72° from its normal from 0.3 m. There the reflected rays meet the
+  cabin's wall 0.47 m past the glass, which the pane's middle, about 1.6 m away, sees from another angle.
+
+The orbit pane as built adds the scatter of its 0.2 opacity: 1.934 less the clear pane's 1.216 is 0.718. Both
+reflection and scatter come from the lit room, which main's map at the eye never holds, so main's pane stays black over
+space. The band below the pane in the eye's view is the window's sill, which faces up into the earth's light: 4.08.
+
+A march of the reflected ray from each shaded point against a mean hit distance per cell (distance impostors,
+Szirmay-Kalos et al. 2005) was tried and dropped (`reflection/parallax-march.patch`). It brought the orbit pane to 2.0
+times the reference over space, with the middle band right, and the exit window to 0.25. At 16 × 16 cells the distance
+is constant across a cell, so the marched direction jumps at the cells' edges, and the orbit pane showed hard chevron
+bands (`reflection/orbit-parallax-march.png`). #383 holds the limit.
+
+The exit window's own light was read with a research change that sets the glass's transmittance to 0
+(`reflection/research-own-light-only.patch`), since the reflection there is about 1% of the window's light, below the
+error of subtracting the light through.
 
 ## Cost
 
@@ -64,8 +108,10 @@ in the first frame after a hand-off into turned axes as in the frame before.
 | Exit cabin | 9.681 ms | 9.674 ms | +0.138 ms | 0.152 → 0.007 ms | 0.056 → 0.051 ms |
 | Orbit cabin | 8.650 ms | 8.743 ms | +0.039 ms | 0.033 → 0.007 ms | |
 
-In every scene the runs of the two trees overlap. The orbit cabin's +0.093 ms of span is noise of the branch's runs:
-its passes changed by +0.013 ms in all.
+In every scene the runs of the two trees overlap. The orbit cabin's +0.093 ms of span was noise: the branch's runs
+spread over 0.132 ms. A second A/B there, against main 6b1535c2c after the merge (`timing/orbit-against-6b1535c2c.txt`,
+the lock alone), gives 8.712 ms on main and 8.723 ms on the branch, +0.011 ms, with spreads of 0.022 and 0.018 ms. Its
+passes: forward light +0.038 ms, environment faces −0.026 ms, transparent +0.005 ms, and no other pass beyond ±0.004 ms.
 
 The shares of the branch's frame against the 8.6 ms budget, in ms:
 
