@@ -15,8 +15,6 @@ public sealed class ScreenTraceSettingTests
             { "maximum roughness below the hand-over band", Trace with { MaxRoughness = 0.09f } },
             { "maximum roughness above 1", Trace with { MaxRoughness = 1.01f } },
             { "maximum roughness not a number", Trace with { MaxRoughness = float.NaN } },
-            { "reflection steps of 0", Trace with { ReflectionSteps = 0 } },
-            { "reflection steps above 4096", Trace with { ReflectionSteps = 4097 } },
         };
 
     /// <summary>Settings at the edges of every range, which the renderer takes.</summary>
@@ -27,8 +25,6 @@ public sealed class ScreenTraceSettingTests
             { "the default tracer", Trace },
             { "a maximum roughness of the band's width", Trace with { MaxRoughness = ScreenTrace.HandOverWidth } },
             { "a maximum roughness of 1", Trace with { MaxRoughness = 1 } },
-            { "1 step of each kind", Trace with { ReflectionSteps = 1 } },
-            { "4096 steps of each kind", Trace with { ReflectionSteps = 4096 } },
         };
 
     [Fact]
@@ -44,9 +40,7 @@ public sealed class ScreenTraceSettingTests
     {
         var options = new RendererOptions();
 
-        options
-            .ScreenTrace.Should()
-            .Be(new ScreenTraceSetting(new ScreenTrace(MaxRoughness: 0.5f, ReflectionSteps: 96)));
+        options.ScreenTrace.Should().Be(new ScreenTraceSetting(new ScreenTrace(MaxRoughness: 0.5f)));
         options.WarmUpFrames.Should().Be(32);
     }
 
@@ -80,9 +74,9 @@ public sealed class ScreenTraceSettingTests
     [Fact]
     public void AProblemNamesTheFieldAndItsValue()
     {
-        ScreenTraceSetting setting = Trace with { ReflectionSteps = 4097 };
+        ScreenTraceSetting setting = Trace with { MaxRoughness = 1.01f };
 
-        setting.Problem.Should().Contain("ScreenTrace.ReflectionSteps").And.Contain("4097");
+        setting.Problem.Should().Contain("ScreenTrace.MaxRoughness").And.Contain("1.01");
     }
 
     [Theory]

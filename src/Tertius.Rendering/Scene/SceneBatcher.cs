@@ -39,12 +39,15 @@ internal readonly record struct MeshInfo(
 /// <param name="cascadedLights">How many far lights get a cascade set, 0 to <see cref="RendererOptions.MaxCascadedLights"/>.</param>
 /// <param name="shadowMapSize">The side of each cascade's shadow map in texels, <see cref="ShadowMap.Size"/>.</param>
 /// <param name="depthRangeScale">How many times deeper than wide each cascade box is, <see cref="ShadowMap.DepthRangeScale"/>.</param>
-/// <param name="screenProbes">Whether the screen probes run, so that the lights near the eye stay (<see cref="ScreenProbePass.KeepsLight"/>).</param>
+/// <param name="raysLeaveTheScreen">
+/// Whether rays trace the ray scene (the screen probes or the screen tracer run), so that they hit surfaces off the screen,
+/// and the lights near the eye stay (<see cref="RayScenePass.KeepsLight"/>).
+/// </param>
 internal sealed class SceneBatcher(
     int cascadedLights,
     int shadowMapSize,
     float depthRangeScale,
-    bool screenProbes = false
+    bool raysLeaveTheScreen = false
 )
 {
     private const float DefaultVerticalFov = MathF.PI / 3f;
@@ -1543,7 +1546,7 @@ internal sealed class SceneBatcher(
     /// <summary>
     /// Whether a prepared light can light a surface that a view draws: it lies within
     /// <see cref="ShaderInput.PositionLimit"/> of the eye, and the main view keeps it (<see cref="PreparedLight.InMainView"/>),
-    /// or under the screen probes its reach comes near the eye (<see cref="ScreenProbePass.KeepsLight"/>), or its reach
+    /// or rays leave the screen and its reach comes near the eye (<see cref="RayScenePass.KeepsLight"/>), or its reach
     /// sphere is not outside the frustum of a drawn face of a map that keeps the light: a map at or above the light's map,
     /// in the map's axes.
     /// </summary>
@@ -1551,7 +1554,7 @@ internal sealed class SceneBatcher(
         ShaderInput.InPositionRange(light.Position, 0f)
         && (
             light.InMainView
-            || (screenProbes && ScreenProbePass.KeepsLight(light.Position, light.Reach))
+            || (raysLeaveTheScreen && RayScenePass.KeepsLight(light.Position, light.Reach))
             || AnyFaceKeeps(faces: faces, lightMap: light.Map, axes: axes, center: light.Position, radius: light.Reach)
         );
 

@@ -6,7 +6,7 @@ namespace Tertius.Rendering;
 
 /// <summary>
 /// The contact occlusion pass, under <see cref="ScreenTrace"/> and <see cref="RendererOptions.ContactOcclusion"/> (issue
-/// #70): two dispatches of contact_occlusion.comp after the depth pyramid. The first writes each pixel's fresh share, the
+/// #70): two dispatches of contact_occlusion.comp after the pixel slabs. The first writes each pixel's fresh share, the
 /// share of its diffuse indirect light that geometry within 0.25 m lets through in this draw. The second clamps each
 /// pixel's history to the range of the fresh shares in its 3 x 3 and blends the fresh share into it (issue #260). The
 /// pixel's diffuse indirect light keeps its kept share (contact_share.glsl): the screen probes' integration applies it,
@@ -56,7 +56,7 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
     private RenderTargets targets;
     private SurfaceHistory surfaces;
 
-    /// <param name="targets">The targets, whose pyramid and motion target the sets bind, and whose size the images take.</param>
+    /// <param name="targets">The targets, whose pixel slabs and motion target the sets bind, and whose size the images take.</param>
     /// <param name="surfaces">The surface history, whose test image the sets bind.</param>
     /// <param name="constants">The shading constants, which hold the slices per draw.</param>
     /// <exception cref="NotSupportedException"><see cref="ShareFormat"/> is not a storage image on the device.</exception>
@@ -120,7 +120,7 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
         barriers.Image(targets.BaseColor, ImageUse.SampledCompute);
         barriers.Image(targets.Specular, ImageUse.SampledCompute);
         barriers.Image(
-            targets.Pyramid?.Finest ?? throw new UnreachableException("The screen tracer's targets hold the pyramid."),
+            targets.Slabs ?? throw new UnreachableException("The screen tracer's targets hold the slabs."),
             ImageUse.SampledComputeGeneral
         );
         barriers.Image(surfaces.Test, ImageUse.StorageCompute);
@@ -202,12 +202,11 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
         OpenShare = CreateImage(extent, "open share");
         freshShare = CreateImage(extent, "open share fresh");
         BlockerAlbedo = CreateImage(extent: extent, name: "blockers' albedo", format: AlbedoFormat);
-        PyramidImages pyramid =
-            targets.Pyramid ?? throw new UnreachableException("The screen tracer's targets hold the pyramid.");
+        GpuImage slabs = targets.Slabs ?? throw new UnreachableException("The screen tracer's targets hold the slabs.");
         for (int parity = 0; parity < sets.Length; parity++)
         {
             DescriptorSet set = sets[parity];
-            layouts.WriteImage(set: set, binding: 0, view: pyramid.Finest.View, layout: ImageLayout.General);
+            layouts.WriteImage(set: set, binding: 0, view: slabs.View, layout: ImageLayout.General);
             layouts.WriteStorageImage(set: set, binding: 1, image: surfaces.Test);
             layouts.WriteStorageImage(set: set, binding: 2, image: targets.Motion);
             layouts.WriteStorageImage(set: set, binding: 3, image: histories[1 - parity]);

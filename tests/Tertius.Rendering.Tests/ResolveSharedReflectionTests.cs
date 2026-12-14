@@ -97,6 +97,68 @@ public sealed class ResolveSharedReflectionTests
         bright.Should().Equal(dim, "no floor pixel takes the light of a ray whose chosen pixel lies on the wall");
     }
 
+    /// <summary>The height of the ceiling's underside over the eye, in m: 2.5 m above the floor.</summary>
+    private const float CeilingHeight = 1f;
+
+    /// <summary>
+    /// How far a rebuilt hit may lie from the ceiling, in m: the float rounding of a hit 50 m away, about 10^-5 m, with
+    /// room. Two origins that differ by their offset rules put the rebuilt hits millimetres to decimetres off.
+    /// </summary>
+    private const float RebuiltHitTolerance = 5e-4f;
+
+    /// <summary>
+    /// The resolve rebuilds a borrowed ray's hit from its sender's origin, its direction and its recorded hit distance
+    /// (#340). That origin must be the one that the ray was traced from: then the rebuilt hit lies where the ray hit.
+    /// Under a flat ceiling every ray that rises from the mirror floor and hits something hits the ceiling, so every
+    /// rebuilt hit lies at the ceiling's height.
+    /// </summary>
+    [Fact]
+    public void ABorrowedRaysHitRebuiltFromItsSendersOriginLiesWhereTheRayHit()
+    {
+        // Given a mirror floor under a flat ceiling
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height, screenTrace: RaysToHalf, warmUpFrames: 0);
+        float[] blocks;
+        try
+        {
+            RenderSnapshot scene = Gpu.Snapshot(new(0.3f, 1f, 0.4f), starIrradiance: 3);
+            scene.Instances.Add(Floor(renderer, Mirror(roughness: 0.3f)));
+            scene.Instances.Add(
+                Block(
+                    box: renderer.CreateMesh(Primitives.Box(new(0.5f))),
+                    material: renderer.CreateMaterial(
+                        new MaterialDesc(BaseColor: new(x: 0.5f, y: 0.5f, z: 0.5f, w: 1), Roughness: 0.8f)
+                    ),
+                    center: new(0, CeilingHeight + 0.25f, -20),
+                    size: new(60, 0.5f, 60)
+                )
+            );
+            // When the tracer traces the floor's reflection rays, and the probe rebuilds each block ray's hit
+            var probe = ScreenTraceProbe.On(renderer, "rebuilt_hit_probe.comp");
+            renderer.Render(scene, 1f);
+            blocks = probe.Read();
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+
+        // Then every rebuilt hit lies on the ceiling
+        (float Height, float Distance)[] hits =
+        [
+            .. from y in Enumerable.Range(0, Height / 2)
+            from x in Enumerable.Range(0, Width / 2)
+            let at = 4 * (y * Width + x)
+            where blocks[at + 1] == 1
+            select (blocks[at], blocks[at + 2]),
+        ];
+        hits.Length.Should().BeGreaterThan(Width * Height / 32, "the floor fills the lower half of the blocks");
+        hits.Should()
+            .OnlyContain(
+                hit => MathF.Abs(hit.Height - CeilingHeight) <= RebuiltHitTolerance,
+                "the resolve rebuilds each hit from the origin that its ray started at"
+            );
+    }
+
     /// <summary>
     /// The rays estimate the light of the pixel's own 7.2° core, L_rays(core) of reflection_core.glsl, and the probes carry
     /// the rest of the lobe (#281). So a ray toward a hit outside the pixel's core counts at no weight, however much of
@@ -161,8 +223,8 @@ public sealed class ResolveSharedReflectionTests
                         size: new(30, 7, 1)
                     )
                 );
-            ScreenTraceProbe.On(renderer, setup, trace);
-            var resolve = ScreenTraceProbe.On(renderer, "screen_trace_resolve.comp", trace);
+            ScreenTraceProbe.On(renderer, setup);
+            var resolve = ScreenTraceProbe.On(renderer, "screen_trace_resolve.comp");
             renderer.Render(scene, 1f);
             return resolve.Read();
         }
