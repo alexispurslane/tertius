@@ -12,7 +12,11 @@ namespace Tertius.Rendering;
 internal sealed class BrdfTableImages : IDisposable
 {
     private readonly VulkanDevice device;
+
+    // Whether a submission carried the copies, and whether the recordings since the last submission hold them
+    // (ARCHITECTURE.md, "A frame that throws").
     private bool uploaded;
+    private bool recorded;
 
     public BrdfTableImages(VulkanDevice device, DeviceAllocator allocator)
     {
@@ -69,10 +73,13 @@ internal sealed class BrdfTableImages : IDisposable
     /// <summary>R8G8_UINT, the blue-noise mask for the screen tracer and the output's dither: the radial number and the angle of each texel.</summary>
     public GpuImage BlueNoise { get; }
 
-    /// <summary>Records the copies of the tables and the mask on the first call, and nothing after it.</summary>
+    /// <summary>
+    /// Records the copies of the tables and the mask, until a submission carries them, and nothing after it: a recording
+    /// that throws leaves them to its retry.
+    /// </summary>
     public void Upload(CommandBuffer commandBuffer, StagingArena staging, BarrierBatch barriers)
     {
-        if (uploaded)
+        if (recorded)
             return;
         BrdfTables tables = BrdfTables.Shared;
         barriers.Image(Dfg, ImageUse.TransferDestination, discard: true);
@@ -101,8 +108,14 @@ internal sealed class BrdfTableImages : IDisposable
         barriers.Image(Ltc, ImageUse.SampledFragmentCompute);
         barriers.Image(BlueNoise, ImageUse.SampledFragmentCompute);
         barriers.Flush(device.Vk, commandBuffer);
-        uploaded = true;
+        recorded = true;
     }
+
+    /// <summary>Commits the copies when the submission just made carried them.</summary>
+    public void Submitted() => uploaded = recorded;
+
+    /// <summary>Drops the copies of a recording that threw before its submission.</summary>
+    public void Threw() => recorded = uploaded;
 
     public void Dispose()
     {

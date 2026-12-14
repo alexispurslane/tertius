@@ -202,4 +202,15 @@ internal sealed unsafe partial class GeometryStore
     /// Marks the rebases that <see cref="RecordRebases"/> recorded as done, after the renderer submitted their frame.
     /// </summary>
     public void Drew() => pendingRebases.Clear();
+
+    /// <summary>
+    /// Forgets the anchored meshes from <paramref name="firstDropped"/> on, whose places a thrown recording made, and their
+    /// rebases. The retry anchors them again.
+    /// </summary>
+    private void DropAnchorsFrom(int firstDropped)
+    {
+        foreach (int mesh in anchored.Keys.Where(mesh => mesh >= firstDropped).ToList())
+            anchored.Remove(mesh);
+        pendingRebases.RemoveAll(mesh => mesh >= firstDropped);
+    }
 }

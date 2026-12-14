@@ -88,6 +88,9 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
 
     // The models that the uploads handed over, by ModelId.Value. A model needs no GPU memory: the batcher reads its parts.
     private readonly List<ModelDesc> models = [];
+
+    // How many models the last submission's uploads had handed over. A recording that throws drops the others.
+    private int submittedModels;
     private readonly GeometryStore geometry;
     private readonly DeformStore deforms;
 
@@ -145,11 +148,11 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     private readonly long uploadBudget;
 
     /// <summary>
-    /// The batch that the queue handed over and that no <see cref="Upload"/> has recorded yet. A frame that throws after
-    /// its take and before its upload, as at a failed acquire, keeps it here, and the next frame records it in place of
-    /// a new take. Without it the batch's resources would count as arrived and never reach their stores (issue #359).
+    /// The batch that the queue handed over and that no submission has carried yet. A frame that throws after its take,
+    /// before or after its upload, keeps it here, and the next frame places it in the stores again in place of a new take.
+    /// Without it the batch's resources would count as arrived and never reach their stores (issues #359 and #390).
     /// </summary>
-    private UploadQueue.Pending? unrecordedBatch;
+    private UploadQueue.Pending? unsubmittedBatch;
 
     // The readback buffer of each frame slot, made at its first capture. A slot reuses its buffer only after it handed
     // over the capture of its last frame.
@@ -354,6 +357,12 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     internal int MeshRebases => geometry.Rebases;
 
     internal int PendingReleases => releases.Count;
+
+    /// <summary>
+    /// Runs after a recording records its uploads, in a drawn frame or in an upload-only submission. A test hook: a test
+    /// throws in it to throw before the submission (ARCHITECTURE.md, "A frame that throws").
+    /// </summary>
+    internal Action? UploadsRecorded { get; set; }
 
     /// <summary>Creates a renderer that draws into an offscreen image of <see cref="RendererOptions.Width"/> by
     /// <see cref="RendererOptions.Height"/>.</summary>
@@ -787,7 +796,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         }
         catch
         {
-            device.States.Rollback();
+            RollBackThrownRecording();
             throw;
         }
 
@@ -840,14 +849,14 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     private (UploadQueue.Pending Batch, int Submissions) TakeUploadsFor(RenderSnapshot snapshot, FrameResources frame)
     {
         int submissions = 0;
-        UploadQueue.Pending batch = unrecordedBatch ?? uploads.Take(uploadBudget);
-        unrecordedBatch = batch;
+        UploadQueue.Pending batch = unsubmittedBatch ?? uploads.Take(uploadBudget);
+        unsubmittedBatch = batch;
         while (NamesWaitingResource(snapshot, uploads.Waits()))
         {
             SubmitUploads(frame: frame, batch: batch);
             submissions++;
             batch = uploads.Take(uploadBudget);
-            unrecordedBatch = batch;
+            unsubmittedBatch = batch;
         }
 
         return (batch, submissions);
@@ -895,13 +904,14 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         }
         catch
         {
-            device.States.Rollback();
+            RollBackThrownRecording();
             throw;
         }
 
         device.States.Commit();
         QueueSubmission.SubmitAlone(device: device, frame: frame);
         frame.Submissions++;
+        CommitUploads();
         FinishSlot(frame);
         // The fence covers every earlier submission of the queue, and the frame has recorded nothing beside its uploads.
         // So what the uploads retired, such as a geometry buffer that grew, is free now, not after the drawn frame.
@@ -950,6 +960,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     private void CommitDrawnFrame(FrameResources frame, RenderSnapshot snapshot, FrameHistory.PendingFrame pending)
     {
         long number = FrameNumber;
+        CommitUploads();
+        Impostors?.Drew();
         environmentMap?.Drew(served: Served(snapshot), slot: frame.Index, frame: number);
         keptPositions?.Drew(releases: releases, frame: number);
         geometry.Drew();
@@ -966,6 +978,52 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         frame.Number = number;
         // Last, because it advances the frame number that the commits above name.
         history.Drew(pending);
+    }
+
+    /// <summary>
+    /// Commits the uploads that the submission just made carried: the batch, the stores' places and growths, the models
+    /// and the first upload of the tables (ARCHITECTURE.md, "A frame that throws"). The buffers that the growths replaced
+    /// retire after the frame number, whose submissions read them.
+    /// </summary>
+    private void CommitUploads()
+    {
+        long number = FrameNumber;
+        unsubmittedBatch = null;
+        submittedModels = models.Count;
+        textures.Submitted();
+        geometry.Submitted(releases: releases, frame: number);
+        deforms.Submitted(releases: releases, frame: number);
+        materials.Submitted(releases: releases, frame: number);
+        BrdfTableImages.Submitted();
+        ScatterImages?.Submitted();
+    }
+
+    /// <summary>
+    /// Puts back every state that a recording changed and that only its submission may commit, after it threw before its
+    /// submission: the images' and buffers' states, the stores' places and growths, the models, the tables' first upload
+    /// and the impostors' captures. Its retry then records the same work again (ARCHITECTURE.md, "A frame that throws").
+    /// </summary>
+    private void RollBackThrownRecording()
+    {
+        long number = FrameNumber;
+        device.States.Rollback();
+        models.RemoveRange(submittedModels, models.Count - submittedModels);
+        textures.Threw();
+        geometry.Threw(releases: releases, frame: number);
+        deforms.Threw(releases: releases, frame: number);
+        materials.Threw(releases: releases, frame: number);
+        BrdfTableImages.Threw();
+        ScatterImages?.Threw();
+        Impostors?.Threw();
+    }
+
+    /// <summary>Checks the invariants of the stores that the uploads fill. A test hook.</summary>
+    internal void AssertUploadInvariants()
+    {
+        textures.AssertInvariants();
+        geometry.AssertInvariants();
+        deforms.AssertInvariants();
+        materials.AssertInvariants();
     }
 
     /// <summary>
@@ -1227,8 +1285,9 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     }
 
     /// <summary>
-    /// Records the uploads of <paramref name="batch"/>, which the queue handed over, and the built-in defaults before the
-    /// first upload.
+    /// Records the uploads of <paramref name="batch"/>, which the queue handed over, and the built-in defaults and the
+    /// tables until a submission carries them. The batch stays until a submission carries it, so the retry of a thrown
+    /// recording places it again where the last submission left the stores (ARCHITECTURE.md, "A frame that throws").
     /// </summary>
     private void Upload(FrameResources frame, CommandBuffer commandBuffer, UploadQueue.Pending batch)
     {
@@ -1277,8 +1336,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             device.EndLabel(commandBuffer);
         }
 
-        // The stores hold the batch now, so a retry must not record it again.
-        unrecordedBatch = null;
+        UploadsRecorded?.Invoke();
     }
 
     /// <summary>
