@@ -265,13 +265,15 @@ public sealed class ProbeHistoryLagRenderTests
     public void ATurnUnderAChangingGlowDrawsNoLargerStepAtTheRevealLineThanUnderASteadyGlow(Stage stage, bool rising)
     {
         float rise = rising ? GlowRise : -GlowRise;
-        IReadOnlyList<(int Seed, ((float Young, float Late) Changing, (float Young, float Late) Steady) Value)> readings =
-            NoisePhases.Read(seed =>
-                (
-                    StepsAtTheRevealLine(seed: seed, stage: stage, rise: rise),
-                    StepsAtTheRevealLine(seed: seed, stage: stage, rise: 0)
-                )
-            );
+        IReadOnlyList<(
+            int Seed,
+            ((float Young, float Late) Changing, (float Young, float Late) Steady) Value
+        )> readings = NoisePhases.Read(seed =>
+            (
+                StepsAtTheRevealLine(seed: seed, stage: stage, rise: rise),
+                StepsAtTheRevealLine(seed: seed, stage: stage, rise: 0)
+            )
+        );
         foreach ((int seed, ((float Young, float Late) changing, (float Young, float Late) steady)) in readings)
         {
             MathF
@@ -302,8 +304,14 @@ public sealed class ProbeHistoryLagRenderTests
             [0.0118f, 0.0179f, 0.0092f, 0.0387f, 0.0312f],
             [0.0087f, 0.0232f, 0.0040f, 0.0218f, 0.0193f]
         ),
-        [Stage.LampsAlone] = ([0.2246f, 0.4114f, 0.7058f, 0.1068f, 0.6029f], [0.1840f, 0.0812f, 0.4917f, 0.1295f, 0.3554f]),
-        [Stage.MetalFloor] = ([0.0106f, 0.0090f, 0.0079f, 0.0032f, 0.0111f], [0.0088f, 0.0047f, 0.0020f, 0.0002f, 0.0003f]),
+        [Stage.LampsAlone] = (
+            [0.2246f, 0.4114f, 0.7058f, 0.1068f, 0.6029f],
+            [0.1840f, 0.0812f, 0.4917f, 0.1295f, 0.3554f]
+        ),
+        [Stage.MetalFloor] = (
+            [0.0106f, 0.0090f, 0.0079f, 0.0032f, 0.0111f],
+            [0.0088f, 0.0047f, 0.0020f, 0.0002f, 0.0003f]
+        ),
     };
 
     /// <summary>
@@ -364,11 +372,17 @@ public sealed class ProbeHistoryLagRenderTests
             MathF
                 .Abs(steps.Young)
                 .Should()
-                .BeLessThanOrEqualTo(PanelStepBound, $"the new histories stand at the old histories' level (seed {seed})");
+                .BeLessThanOrEqualTo(
+                    PanelStepBound,
+                    $"the new histories stand at the old histories' level (seed {seed})"
+                );
             MathF
                 .Abs(steps.Late)
                 .Should()
-                .BeLessThanOrEqualTo(PanelStepBound, $"the new histories stand at the old histories' level (seed {seed})");
+                .BeLessThanOrEqualTo(
+                    PanelStepBound,
+                    $"the new histories stand at the old histories' level (seed {seed})"
+                );
         }
     }
 }
