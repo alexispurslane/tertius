@@ -65,7 +65,7 @@ internal sealed unsafe partial class GeometryStore
     /// How many ranges of the vertex buffer <paramref name="mesh"/> takes: two for a mesh that the store anchors, a rigid
     /// mesh with triangles whose vertices reach past <see cref="AnchorExtent"/> from its origin, and one for any other.
     /// </summary>
-    private static int RangesOf(StagedMesh mesh, PackedDeform? deform) =>
+    internal static int RangesOf(StagedMesh mesh, PackedDeform? deform) =>
         deform is null && mesh.Data.Indices.Length >= 3 && Radius(mesh.Data.Vertices) > AnchorExtent ? 2 : 1;
 
     /// <summary>Keeps the state of mesh <paramref name="mesh"/>, which the store anchors, with its first range at <paramref name="firstRange"/>.</summary>

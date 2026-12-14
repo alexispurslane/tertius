@@ -34,6 +34,44 @@ public sealed class GeometryStoreUploadTests
         store.Meshes.ToArray().Select(mesh => mesh.Closed).Should().Equal(true, false);
     }
 
+    [Fact]
+    public void ALoadInTwoBatchesGrowsTheBuffersOnceForTheMeshesThatStillWait()
+    {
+        // Given the first batch of a staged load (#359), a box, while a sphere larger than the first buffers still waits
+        using var plumbing = new RecordingPlumbing();
+        using var store = new GeometryStore(plumbing.Device, plumbing.Allocator);
+        using var deforms = new DeformStore(plumbing.Device, plumbing.Allocator, maxBytes: 1 << 20);
+        using var staging = new StagingArena(plumbing.Device, plumbing.Allocator, "upload");
+        var sphere = StagedMesh.Of(Primitives.Sphere(1f, segments: 512, rings: 256));
+        store.Upload(
+            commandBuffer: plumbing.Commands,
+            pending: [(new MeshId(0), StagedMesh.Of(Primitives.Box(Vector3.One)))],
+            deforms: [null],
+            deformStore: deforms,
+            staging: staging,
+            barriers: plumbing.Barriers,
+            releases: plumbing.Releases,
+            frame: 0,
+            waiting: (VertexSlots: sphere.Vertices.Length, Indices: sphere.Data.Indices.Length)
+        );
+        int retired = plumbing.Releases.Count;
+
+        // When the second batch brings the sphere
+        store.Upload(
+            commandBuffer: plumbing.Commands,
+            pending: [(new MeshId(1), sphere)],
+            deforms: [null],
+            deformStore: deforms,
+            staging: staging,
+            barriers: plumbing.Barriers,
+            releases: plumbing.Releases,
+            frame: 0
+        );
+
+        // Then the sphere fits in the buffers that the first batch made, so no buffer is replaced
+        plumbing.Releases.Count.Should().Be(retired, "the first batch grew the buffers for the waiting sphere too");
+    }
+
     // The map's box takes the mesh's box (SceneBatcher.EncloseInMap), so a box of fewer triangles would cut the room.
     [Fact]
     public void AnUploadedMeshsBoxHoldsAllOfItsTriangles()

@@ -132,6 +132,16 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     private Action<Vector2D<int>>? onFramebufferResize;
     private readonly bool capturesInFlight;
 
+    /// <summary>The most bytes of queued resources that one submission stages (<see cref="RendererOptions.UploadBudget"/>).</summary>
+    private readonly long uploadBudget;
+
+    /// <summary>
+    /// The batch that the queue handed over and that no <see cref="Upload"/> has recorded yet. A frame that throws after
+    /// its take and before its upload, as at a failed acquire, keeps it here, and the next frame records it in place of
+    /// a new take. Without it the batch's resources would count as arrived and never reach their stores (issue #359).
+    /// </summary>
+    private UploadQueue.Pending? unrecordedBatch;
+
     // The readback buffer of each frame slot, made at its first capture. A slot reuses its buffer only after it handed
     // over the capture of its last frame.
     private readonly GpuBuffer?[] captureBuffers;
@@ -169,6 +179,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         if (upscaling is Fsr3Upscaling { RenderScale: FrameTimeTarget target })
             ScaleController = new(target);
         capturesInFlight = options.CapturesInFlight;
+        uploadBudget = options.UploadBudget;
         captureBuffers = new GpuBuffer?[options.FramesInFlight];
         slotCaptures = new SlotCapture?[options.FramesInFlight];
         clock = headless ? FrameClock.Film : FrameClock.Window;
@@ -530,8 +541,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     }
 
     /// <summary>
-    /// Refuses a count of <paramref name="options"/> outside its range: the cascaded lights, the impostor tiles and the
-    /// warm-up draws.
+    /// Refuses a count of <paramref name="options"/> outside its range: the cascaded lights, the impostor tiles, the
+    /// warm-up draws, the contact occlusion slices and the upload budget.
     /// </summary>
     private static void CheckCounts(RendererOptions options)
     {
@@ -551,6 +562,11 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             throw new ArgumentOutOfRangeException(
                 nameof(options),
                 $"ContactOcclusionSlices must be 1 to {RendererOptions.MaxContactOcclusionSlices}, not {options.ContactOcclusionSlices}."
+            );
+        if (options.UploadBudget < 1)
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                $"UploadBudget must be at least 1 byte, not {options.UploadBudget}."
             );
     }
 
@@ -719,11 +735,16 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         FrameResources frame = frames[FrameNumber % frames.Length];
         Fence fence = frame.Fence;
         FinishSlot(frame);
+        // Before the acquire, so that the submissions of uploads alone come before the frame's image is held.
+        (UploadQueue.Pending uploadBatch, int uploadSubmissions) = TakeUploadsFor(snapshot: snapshot, frame: frame);
 
         GpuImage? image = output.Acquire(frame);
         if (image == null)
         {
-            LastFrameStats = SkippedFrameStats(snapshot);
+            // The queue handed the batch over, so it goes to the GPU without the frame.
+            if (!uploadBatch.IsEmpty)
+                SubmitUploads(frame: frame, batch: uploadBatch);
+            LastFrameStats = SkippedFrameStats(snapshot) with { UploadsWaiting = uploads.Waiting };
             return false;
         }
 
@@ -742,12 +763,14 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             pending: pending,
             environment: environment,
             image: image,
-            capture: capture
+            capture: capture,
+            uploadBatch: uploadBatch
         );
 
         // Reset only now: if anything above threw, the fence stays signaled and the next frame does not hang.
         device.Vk.ResetFences(device.Device, 1, &fence).Check("vkResetFences");
         output.SubmitAndPresent(frame);
+        frame.Submissions++;
         CommitDrawnFrame(frame: frame, snapshot: snapshot, pending: pending);
 
         if (sink != null && capture != null)
@@ -765,8 +788,79 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             indirectDrawCalls: context.IndirectDrawCalls,
             gpuTimings: timer.Latest,
             exposure: Exposure.Latest
-        );
+        ) with
+        {
+            UploadsWaiting = uploads.Waiting,
+            UploadSubmissions = uploadSubmissions,
+        };
         return true;
+    }
+
+    /// <summary>
+    /// Takes the batch of uploads that the frame of <paramref name="snapshot"/> records: one budget of the queue
+    /// (<see cref="RendererOptions.UploadBudget"/>). While the snapshot names a resource that still waits in the queue,
+    /// the batch goes to the GPU alone in a submission of <paramref name="frame"/>'s slot, and the next budget follows. So
+    /// the frame never draws a snapshot whose resources have not arrived, and no submission stages more than one budget,
+    /// or one resource larger than it (issue #359). Returns the batch and how many submissions went before it.
+    /// </summary>
+    private (UploadQueue.Pending Batch, int Submissions) TakeUploadsFor(RenderSnapshot snapshot, FrameResources frame)
+    {
+        int submissions = 0;
+        UploadQueue.Pending batch = unrecordedBatch ?? uploads.Take(uploadBudget);
+        unrecordedBatch = batch;
+        while (NamesWaitingResource(snapshot, uploads.Waits()))
+        {
+            SubmitUploads(frame: frame, batch: batch);
+            submissions++;
+            batch = uploads.Take(uploadBudget);
+            unrecordedBatch = batch;
+        }
+
+        return (batch, submissions);
+    }
+
+    /// <summary>
+    /// Whether an instance of <paramref name="snapshot"/> that some view may draw names a resource of
+    /// <paramref name="waiting"/>: its model, or its mesh or material. A model arrives after its meshes and materials,
+    /// and a material after its textures, so these ids cover every resource that the instance draws with.
+    /// </summary>
+    private static bool NamesWaitingResource(RenderSnapshot snapshot, WaitingIds waiting)
+    {
+        if (waiting.IsEmpty)
+            return false;
+        foreach (ref readonly RenderInstance instance in CollectionsMarshal.AsSpan(snapshot.Instances))
+        {
+            if (!SceneBatcher.MayDraw(instance))
+                continue;
+            bool waits = instance.Model.IsNone
+                ? waiting.Holds(instance.Mesh) || waiting.Holds(instance.Material)
+                : waiting.Holds(instance.Model);
+            if (waits)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Records <paramref name="batch"/> alone in the command buffer of <paramref name="frame"/>'s slot, submits it, and
+    /// waits for it, so that the slot's staging arena starts over for the next batch. The frame number does not move,
+    /// and no state of the drawn frames changes: the history, the clock and the capture wait for the frame that draws.
+    /// </summary>
+    private void SubmitUploads(FrameResources frame, UploadQueue.Pending batch)
+    {
+        CommandBuffer commandBuffer = BeginCommands(frame);
+        Upload(frame: frame, commandBuffer: commandBuffer, batch: batch);
+        barriers.Flush(device.Vk, commandBuffer);
+        device.Vk.EndCommandBuffer(commandBuffer).Check("vkEndCommandBuffer");
+        Fence fence = frame.Fence;
+        device.Vk.ResetFences(device.Device, 1, &fence).Check("vkResetFences");
+        QueueSubmission.SubmitAlone(device: device, frame: frame);
+        frame.Submissions++;
+        FinishSlot(frame);
+        // The fence covers every earlier submission of the queue, and the frame has recorded nothing beside its uploads.
+        // So what the uploads retired, such as a geometry buffer that grew, is free now, not after the drawn frame.
+        releases.Collect(FrameNumber);
     }
 
     /// <summary>
@@ -873,7 +967,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             ScaleController?.Measure(timings);
         Exposure.Collect(frame.Index, frame.Number);
         environmentMap?.Collect(frame.Index, frame.Number);
-        frame.Staging.Reset(frame.Number);
+        frame.Staging.Reset(frame.Submissions);
         // So that a sink that takes this slot's capture reads the readings of the captured frame.
         LastFrameStats = LastFrameStats with
         {
@@ -909,7 +1003,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         servedChain.AsSpan(0, EnvironmentChain.Maps(snapshot.Chain.Count));
 
     /// <summary>
-    /// Records the command buffer of a frame: the uploads, the batch, the exposure's readback copy and the passes.
+    /// Records the command buffer of a frame: the uploads of <paramref name="uploadBatch"/>, the batch, the exposure's
+    /// readback copy and the passes.
     /// </summary>
     private void RecordFrame(
         FrameResources frame,
@@ -918,11 +1013,16 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         FrameHistory.PendingFrame pending,
         EnvironmentDraw environment,
         GpuImage image,
-        GpuBuffer? capture
+        GpuBuffer? capture,
+        UploadQueue.Pending uploadBatch
     )
     {
         CommandBuffer commandBuffer = BeginCommands(frame);
-        Upload(frame, commandBuffer);
+        Upload(frame: frame, commandBuffer: commandBuffer, batch: uploadBatch);
+        // Frame 0 is the first drawn frame, because the frame number counts drawn frames. A submission of uploads alone
+        // before it does not seed the exposure.
+        if (FrameNumber == 0)
+            Exposure.RecordSeed(commandBuffer: commandBuffer, barriers: barriers);
         DeformRegion region = ReserveRegion(snapshot, commandBuffer);
         // Before the face pass, which draws over the maps that the frame refreshes.
         environmentMap?.RecordMoves(commandBuffer: commandBuffer, barriers: barriers);
@@ -1080,31 +1180,34 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         LastScene.Constants.NearViewProj = LastScene.RangeViewProjection[DepthRanges.Near];
     }
 
-    /// <summary>Records the uploads that the Create methods queued, and the built-in defaults before the first frame.</summary>
-    private void Upload(FrameResources frame, CommandBuffer commandBuffer)
+    /// <summary>
+    /// Records the uploads of <paramref name="batch"/>, which the queue handed over, and the built-in defaults before the
+    /// first upload.
+    /// </summary>
+    private void Upload(FrameResources frame, CommandBuffer commandBuffer, UploadQueue.Pending batch)
     {
-        UploadQueue.Pending pending = uploads.Drain();
         // The queue hands the models over in id order, so each lands at its id.
-        foreach ((ModelId _, ModelDesc model) in pending.Models)
+        foreach ((ModelId _, ModelDesc model) in batch.Models)
             models.Add(model);
-        if (!pending.IsEmpty || textures.Count == 0 || materials.Count == 0)
+        if (!batch.IsEmpty || textures.Count == 0 || materials.Count == 0)
         {
             device.BeginLabel(commandBuffer, "uploads");
             textures.Upload(
                 commandBuffer: commandBuffer,
-                pending: pending.Textures,
+                pending: batch.Textures,
                 staging: frame.Staging,
                 barriers: barriers
             );
             geometry.Upload(
                 commandBuffer: commandBuffer,
-                pending: pending.Meshes,
-                deforms: pending.Deforms,
+                pending: batch.Meshes,
+                deforms: batch.Deforms,
                 deformStore: deforms,
                 staging: frame.Staging,
                 barriers: barriers,
                 releases: releases,
-                frame: FrameNumber
+                frame: FrameNumber,
+                waiting: uploads.WaitingGeometry()
             );
             deforms.Upload(
                 commandBuffer: commandBuffer,
@@ -1115,20 +1218,20 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             );
             materials.Upload(
                 commandBuffer: commandBuffer,
-                pending: pending.Materials,
+                pending: batch.Materials,
                 staging: frame.Staging,
                 barriers: barriers,
                 releases: releases,
                 frame: FrameNumber
             );
-            // The first frame always comes here, because it makes the built-in defaults, and the tables go with them.
+            // The first upload always comes here, because it makes the built-in defaults, and the tables go with them.
             BrdfTableImages.Upload(commandBuffer: commandBuffer, staging: frame.Staging, barriers: barriers);
             ScatterImages?.Upload(commandBuffer: commandBuffer, staging: frame.Staging, barriers: barriers);
-            // Frame 0 is the first drawn frame, because the frame number counts submitted frames.
-            if (FrameNumber == 0)
-                Exposure.RecordSeed(commandBuffer: commandBuffer, barriers: barriers);
             device.EndLabel(commandBuffer);
         }
+
+        // The stores hold the batch now, so a retry must not record it again.
+        unrecordedBatch = null;
     }
 
     /// <summary>

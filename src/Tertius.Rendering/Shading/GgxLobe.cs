@@ -11,7 +11,7 @@ internal readonly record struct GgxLobe
     /// </summary>
     public const double AlphaPerWidth = 0.12108;
 
-    /// <summary>The floor of v·h in <see cref="SphereNormalization"/>, as MinNdotV floors μ: v·h is 0 only where v = −l.</summary>
+    /// <summary>The floor of v·h in <see cref="TubeNormalization"/>, as MinNdotV floors μ: v·h is 0 only where v = −l.</summary>
     public const double MinHalfCosine = 1e-4;
 
     /// <summary>
@@ -65,22 +65,9 @@ internal readonly record struct GgxLobe
     }
 
     /// <summary>
-    /// (α / α′)², the normalization of the lobe that a sphere light widens (Karis 2013, p. 16, equation 14), with
-    /// α′ = min(α + sin ϕ / (2 √(v·h)), 1) (https://github.com/alexispurslane/tertius/wiki/pbr-brdf, "Sized lights"). 1 for a light of radius 0.
-    /// sphereNormalization in brdf.glsl is the GPU copy.
-    /// </summary>
-    /// <param name="lightSine">sin ϕ of the light's angular radius ϕ at the point, R / d, from 0 to 1.</param>
-    /// <param name="vDotH">The cosine of the view direction to the half vector of the representative point.</param>
-    public double SphereNormalization(double lightSine, double vDotH)
-    {
-        double share = WidenedShare(lightSine, vDotH);
-        return share * share;
-    }
-
-    /// <summary>
     /// (α / α′_c) (α / α′_a), the normalization of the lobe that a tube light widens by the half-widths of its
-    /// representative point's ellipse, each widened as <see cref="SphereNormalization"/> widens α (ARCHITECTURE.md, "Tube
-    /// lights"). tubeNormalization in brdf.glsl is the GPU copy.
+    /// representative point's ellipse, each by α′ = min(α + sin ϕ / (2 √(v·h)), 1) (Karis 2013, p. 16, equation 14, with
+    /// the half vectors' cone of the half-width in place of his constant 1/3; ARCHITECTURE.md, "Tube lights"). tubeNormalization in brdf.glsl is the GPU copy.
     /// </summary>
     /// <param name="crossSine">The sine of the half-width across the tube, R over the distance to the representative point.</param>
     /// <param name="alongSine">The sine of the half-width along the tube, Ω / (π · crossSine).</param>

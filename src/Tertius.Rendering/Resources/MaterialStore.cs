@@ -160,7 +160,7 @@ internal sealed unsafe class MaterialStore : IDisposable
             Stage(staged, ref cursor, new(BaseColor: Vector4.One, Roughness: 0.5f));
         foreach ((MaterialId id, MaterialDesc desc) in pending)
         {
-            // The upload queue hands out dense ids under one lock and drains them in order, so each id names the next
+            // The upload queue hands out dense ids under one lock and hands them over in order, so each id names the next
             // slot. If that broke, an instance would draw with another material.
             Contract.Assert(Slot(id) == (uint)(first + cursor));
             Stage(staged, ref cursor, desc);
