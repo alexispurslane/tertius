@@ -20,8 +20,8 @@ void main()
         if (startsReflection(p))
         {
             vec3 ray = traceFrom(pixel, pixel, p).direction;
-            uvec3 draw = drawOf(pixel, trace.drawIndex, DirectionDraw);
-            vec2 fromMask = reflectionNumbersOf(pixel, trace.drawIndex, draw);
+            uvec3 draw = drawOf(pixel, trace.noiseIndex, DirectionDraw);
+            vec2 fromMask = reflectionNumbersOf(pixel, trace.noiseIndex, draw);
             vec2 fromHash = vec2(unitOf(draw.x), unitOf(draw.y));
             vec3 maskRay = directionOfCode(directionCodeOf(reflectionDirection(p, fromMask)));
             vec3 hashRay = directionOfCode(directionCodeOf(reflectionDirection(p, fromHash)));

@@ -182,7 +182,7 @@ void addFootprintRays(inout CoreSplit rays, ivec2 pixel, TracingPixel p, Surface
     along = dot(along, along) > 1e-12 ? normalize(along) : vec3(1.0, 0.0, 0.0);
     vec2 axis = pixelOf(p.point + along * (0.01 * p.viewDepth)) - pixelOf(p.point);
     axis = dot(axis, axis) > 1e-12 ? normalize(axis) : vec2(0.0, 1.0);
-    float turn = 6.2831853 * unitOf(drawOf(pixel, trace.drawIndex, FootprintDraw).x);
+    float turn = 6.2831853 * unitOf(drawOf(pixel, trace.noiseIndex, FootprintDraw).x);
     vec2 across = vec2(-axis.y, axis.x);
     float unused = 0.0;
     for (int k = 0; k < FootprintBlocks; k++)
