@@ -43,7 +43,7 @@ uint fixTurnAt(ivec2 pixel, int spacing)
 {
     if (parameters.light != SpecularLight || spacing != 4 && spacing != 2)
         return AxisAligned;
-    uint byte = blueNoiseBytesOf(pixel, parameters.drawIndex + StencilBlueNoisePhase).r;
+    uint byte = blueNoiseBytesOf(pixel, parameters.noiseIndex + StencilBlueNoisePhase).r;
     if (spacing == 2)
         return TurnedSquares2[byte >> 6u];
     uint turn = byte >> 5u;
