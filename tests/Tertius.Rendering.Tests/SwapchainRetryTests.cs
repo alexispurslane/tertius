@@ -36,7 +36,10 @@ public sealed unsafe class SwapchainRetryTests
         }
 
         // Then every swapchain image is free to acquire again
-        flight.FreeImages().Should().Be(flight.Images, "each retried frame presented the image that its first try acquired");
+        flight
+            .FreeImages()
+            .Should()
+            .Be(flight.Images, "each retried frame presented the image that its first try acquired");
     }
 
     /// <summary>
@@ -116,7 +119,10 @@ public sealed unsafe class SwapchainRetryTests
         }
 
         flight.Draw();
-        flight.FreeImages().Should().Be(flight.Images, "after the steps {0} the renderer holds no image", string.Join(", ", steps));
+        flight
+            .FreeImages()
+            .Should()
+            .Be(flight.Images, "after the steps {0} the renderer holds no image", string.Join(", ", steps));
     }
 
     /// <summary>
@@ -128,7 +134,6 @@ public sealed unsafe class SwapchainRetryTests
         private readonly VulkanDevice device;
         private readonly ThrowsOnce thrower = new();
         private readonly RenderSnapshot snapshot;
-        private SwapchainTarget? target;
         private bool disposed;
         private int tick;
 
@@ -151,13 +156,15 @@ public sealed unsafe class SwapchainRetryTests
                 Upscaling = new NoUpscaling(),
                 EnvironmentMap = new NoEnvironmentMap(),
             };
+            SwapchainTarget? made = null;
             Renderer = VulkanRenderer.CreateOffscreen(
                 options: options,
                 createOutput: (d, _, extent) =>
-                    target = new SwapchainTarget(device: d, extent: extent, vsync: false, upscaling: options.Upscaling),
+                    made = new SwapchainTarget(device: d, extent: extent, vsync: false, upscaling: options.Upscaling),
                 headless: false,
                 borrow: () => device
             );
+            Target = made ?? throw new InvalidOperationException("The renderer made no output.");
             Renderer.Graph.Add(FrameGraph.Stage.Readback, thrower);
             snapshot = Box(Renderer);
             Draw();
@@ -165,7 +172,7 @@ public sealed unsafe class SwapchainRetryTests
 
         public VulkanRenderer Renderer { get; }
 
-        public SwapchainTarget Target => target!;
+        public SwapchainTarget Target { get; }
 
         /// <summary>How many images the swapchain has.</summary>
         public int Images
@@ -217,7 +224,14 @@ public sealed unsafe class SwapchainRetryTests
                 for (int attempt = 0; attempt < 64; attempt++)
                 {
                     var info = new FenceCreateInfo { SType = StructureType.FenceCreateInfo };
-                    device.Vk.CreateFence(device: device.Device, pCreateInfo: &info, pAllocator: null, pFence: out Fence fence).Check("vkCreateFence");
+                    device
+                        .Vk.CreateFence(
+                            device: device.Device,
+                            pCreateInfo: &info,
+                            pAllocator: null,
+                            pFence: out Fence fence
+                        )
+                        .Check("vkCreateFence");
                     uint index;
                     Result result = device.SwapchainApi!.AcquireNextImage(
                         device: device.Device,
@@ -240,13 +254,15 @@ public sealed unsafe class SwapchainRetryTests
                 {
                     Fence[] all = [.. fences];
                     fixed (Fence* p = all)
-                        device.Vk.WaitForFences(
-                            device: device.Device,
-                            fenceCount: (uint)all.Length,
-                            pFences: p,
-                            waitAll: true,
-                            timeout: ulong.MaxValue
-                        ).Check("vkWaitForFences");
+                        device
+                            .Vk.WaitForFences(
+                                device: device.Device,
+                                fenceCount: (uint)all.Length,
+                                pFences: p,
+                                waitAll: true,
+                                timeout: ulong.MaxValue
+                            )
+                            .Check("vkWaitForFences");
                 }
 
                 return fences.Count;
@@ -271,12 +287,18 @@ public sealed unsafe class SwapchainRetryTests
 
         private static SurfaceKHR CreateHeadlessSurface(Instance instance)
         {
-            Vk vk = Vk.GetApi();
+            var vk = Vk.GetApi();
             if (!vk.TryGetInstanceExtension(instance, out ExtHeadlessSurface headless))
                 throw new NotSupportedException("VK_EXT_headless_surface is not available.");
             var info = new HeadlessSurfaceCreateInfoEXT { SType = StructureType.HeadlessSurfaceCreateInfoExt };
             headless
-                .CreateHeadlessSurface(instance: instance, pCreateInfo: &info, pAllocator: null, pSurface: out SurfaceKHR surface).Check("vkCreateHeadlessSurfaceEXT");
+                .CreateHeadlessSurface(
+                    instance: instance,
+                    pCreateInfo: &info,
+                    pAllocator: null,
+                    pSurface: out SurfaceKHR surface
+                )
+                .Check("vkCreateHeadlessSurfaceEXT");
             return surface;
         }
 
@@ -284,7 +306,9 @@ public sealed unsafe class SwapchainRetryTests
         private static RenderSnapshot Box(VulkanRenderer renderer)
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
-            MaterialId paint = renderer.CreateMaterial(MaterialDesc.Color(new Vector4(x: 0.8f, y: 0.3f, z: 0.2f, w: 1), roughness: 0.5f));
+            MaterialId paint = renderer.CreateMaterial(
+                MaterialDesc.Color(new Vector4(x: 0.8f, y: 0.3f, z: 0.2f, w: 1), roughness: 0.5f)
+            );
             RenderSnapshot snapshot = Gpu.Snapshot(new(0.3f, 1f, 0.4f));
             snapshot.Instances.Add(
                 Gpu.Instance(
