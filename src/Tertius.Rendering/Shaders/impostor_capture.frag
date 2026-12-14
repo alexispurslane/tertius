@@ -30,7 +30,7 @@ void main()
     SurfaceSample s = sampleMaterial(inInstanceWords.x, inTexCoord, inNormal, inTangent, V);
     // The capture bakes the light of the object's own map. It has no screen around it for the screen tracer to walk, so
     // it takes the ambient light with every direction open, as a forward surface does.
-    ShadingInput shading = forwardShading(s, inPosition, inHemisphere, inInstanceWords.y, V);
+    ShadingInput shading = forwardShading(s, inPosition, inHemisphere, inInstanceWords.y, NoForwardLight, V);
     // The atlas and the billboard both retain scene radiance; exposure belongs to downstream consumers.
     vec3 color = surfaceRadiance(shading, s.emissive, V, ShadowMapsNone);
     outColor = vec4(color, 1.0);

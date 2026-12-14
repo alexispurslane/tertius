@@ -1,0 +1,30 @@
+The deck walk, scripts/temporal-upscale-timing.json, at 1920 x 1080 and 2/3 render scale, on aleph (RX 9060 XT, RADV).
+An interleaved A/B with the GPU lock held alone: tools/ab-timing/ab_run.sh, 5 runs per tree of 120 frames,
+demo arguments --size 1920x1080 --video none --step-timestamps on --exposure -0.04.
+main is c4a9c32fd. fix is the lag match at 67e8543ee.
+
+GPU frame span without the capture pass, ms, per run:
+  fix: median 8.804, runs 8.826, 8.820, 8.774, 8.766, 8.804, spread 0.060
+  main: median 8.786, runs 8.747, 8.788, 8.786, 8.750, 8.816, spread 0.070
+
+fix against main: +0.018 ms (+0.2%), the runs overlap: within the noise.
+  screen probes: lag: 0.000 -> 0.007 ms (+0.007)
+  screen probes: 0.281 -> 0.286 ms (+0.005)
+  screen probes: rays: 2.344 -> 2.346 ms (+0.003)
+  shadow maps: 0.607 -> 0.609 ms (+0.002)
+  G-buffer: 0.541 -> 0.543 ms (+0.002)
+  screen probes: cache update: 0.347 -> 0.348 ms (+0.001)
+  contact occlusion: 0.303 -> 0.304 ms (+0.001)
+  ray scene: bottom levels: 0.212 -> 0.213 ms (+0.001)
+
+The runs in the order in which they ran, each with the capture pass:
+main run 1: GPU frame span: mean 9.060 ms, median 9.041 ms, p95 9.260 ms over 120 frames, load 6.33 to 5.91
+fix run 1: GPU frame span: mean 9.418 ms, median 9.121 ms, p95 11.622 ms over 120 frames, load 5.91 to 6.55
+fix run 2: GPU frame span: mean 9.121 ms, median 9.115 ms, p95 9.293 ms over 120 frames, load 6.55 to 6.27
+main run 2: GPU frame span: mean 9.098 ms, median 9.082 ms, p95 9.277 ms over 120 frames, load 6.27 to 5.85
+main run 3: GPU frame span: mean 9.092 ms, median 9.081 ms, p95 9.284 ms over 120 frames, load 5.85 to 5.46
+fix run 3: GPU frame span: mean 9.082 ms, median 9.069 ms, p95 9.263 ms over 120 frames, load 5.46 to 5.18
+fix run 4: GPU frame span: mean 9.074 ms, median 9.061 ms, p95 9.260 ms over 120 frames, load 5.18 to 4.93
+main run 4: GPU frame span: mean 9.053 ms, median 9.044 ms, p95 9.229 ms over 120 frames, load 4.93 to 4.32
+main run 5: GPU frame span: mean 9.114 ms, median 9.111 ms, p95 9.305 ms over 120 frames, load 4.32 to 4.14
+fix run 5: GPU frame span: mean 9.113 ms, median 9.098 ms, p95 9.267 ms over 120 frames, load 4.14 to 3.89

@@ -1,0 +1,54 @@
+diff --git a/src/Tertius.Demo/DemoScenes.DemoExit.cs b/src/Tertius.Demo/DemoScenes.DemoExit.cs
+index 3b17c7cee..37e048077 100644
+--- a/src/Tertius.Demo/DemoScenes.DemoExit.cs
++++ b/src/Tertius.Demo/DemoScenes.DemoExit.cs
+@@ -118,6 +118,7 @@ public static partial class DemoScenes
+             Entity cabinCamera = world.Spawn(ViewIn(cabin, DemoSurface.CabinCamera));
+             scene.Add("cabin-camera", cabinCamera);
+             scene.Add("sill-camera", world.Spawn(ViewIn(cabin, Shuttle.SillCamera)));
++            ResearchView(world: world, scene: scene, frame: cabin);
+ 
+             Star(world: world, scene: scene, frame: earth, center: new(0, EarthRadius, 0), direction: new(60, 80, 40));
+             world.Ambient = Daylight;
+diff --git a/src/Tertius.Demo/DemoScenes.cs b/src/Tertius.Demo/DemoScenes.cs
+index 696301833..0997726ee 100644
+--- a/src/Tertius.Demo/DemoScenes.cs
++++ b/src/Tertius.Demo/DemoScenes.cs
+@@ -525,6 +525,7 @@ public static partial class DemoScenes
+         SpawnCabinLamps(world: world, resources: resources, scene: scene, frame: shipFrame, spacing: 12);
+ 
+         SpawnPanesAndAirlock(world: world, resources: resources, scene: scene, shipFrame: shipFrame);
++        ResearchView(world: world, scene: scene, frame: shipFrame);
+ 
+         // The person stands on the cabin floor, 10 m aft of the ship's center, and faces the nose. The capsule is 1.8 m
+         // tall, and its center rests 0.9 m above the floor. The eye is 1.65 m above the floor.
+@@ -636,7 +637,7 @@ public static partial class DemoScenes
+         // solid at the windows.
+         MaterialId glass = resources.CreateMaterial(
+             new(
+-                BaseColor: new(x: 0.45f, y: 0.65f, z: 1, w: 0.2f),
++                BaseColor: new(x: 0.45f, y: 0.65f, z: 1, w: Environment.GetEnvironmentVariable("TERTIUS_R261_CLEAR") == "1" ? 0 : 0.2f),
+                 Roughness: GlassRoughness,
+                 Reflectance: 1,
+                 Alpha: new GlassAlpha()
+@@ -1314,3 +1315,20 @@ public static partial class DemoScenes
+             Flags = RenderFlags.Visible | RenderFlags.CastsShadow,
+         };
+ }
++
++public static partial class DemoScenes
++{
++    // Research of #261, not for merge: TERTIUS_R261_VIEW="px,py,pz;qx,qy,qz,qw" spawns the view r261-view at that pose in
++    // the frame given, for the mirror image of the eye across a pane.
++    private static void ResearchView(World world, SceneInstance scene, FrameHandle frame)
++    {
++        string? spec = Environment.GetEnvironmentVariable("TERTIUS_R261_VIEW");
++        if (string.IsNullOrEmpty(spec))
++            return;
++        double[][] v = spec.Split(';')
++            .Select(part => part.Split(',').Select(x => double.Parse(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray())
++            .ToArray();
++        DPose pose = new(new Double3(v[0][0], v[0][1], v[0][2]), new DQuaternion(X: v[1][0], Y: v[1][1], Z: v[1][2], W: v[1][3]));
++        scene.Add("r261-view", world.Spawn(ViewIn(frame, pose)));
++    }
++}

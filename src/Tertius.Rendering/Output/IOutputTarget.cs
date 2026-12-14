@@ -29,12 +29,34 @@ internal interface IOutputTarget : IDisposable
     /// <summary>Submits the frame's command buffer, signaling its fence, and presents if there is anything to present to.</summary>
     void SubmitAndPresent(FrameResources frame);
 
-    /// <summary>Changes the size. The device must be idle.</summary>
+    /// <summary>
+    /// Asks for <paramref name="extent"/>. The device must be idle. An output may defer the change, as a swapchain does
+    /// while a thrown frame holds its image, so the caller reads <see cref="Extent"/> for the size that it has now.
+    /// </summary>
     void Resize(Extent2D extent);
 }
 
 internal static unsafe class QueueSubmission
 {
+    /// <summary>The frame's command buffer alone, with no semaphores: a submission of uploads before the frame draws.</summary>
+    public static void SubmitAlone(VulkanDevice device, FrameResources frame)
+    {
+        var commandBuffer = new CommandBufferSubmitInfo
+        {
+            SType = StructureType.CommandBufferSubmitInfo,
+            CommandBuffer = frame.CommandBuffer,
+        };
+        var submit = new SubmitInfo2
+        {
+            SType = StructureType.SubmitInfo2,
+            CommandBufferInfoCount = 1,
+            PCommandBufferInfos = &commandBuffer,
+        };
+        device
+            .Vk.QueueSubmit2(queue: device.Queue, submitCount: 1, pSubmits: &submit, fence: frame.Fence)
+            .Check("vkQueueSubmit2");
+    }
+
     /// <summary>Two submissions in one vkQueueSubmit2. Only the output commands wait for the acquired image.</summary>
     public static void Submit(
         VulkanDevice device,

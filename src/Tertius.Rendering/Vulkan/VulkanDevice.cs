@@ -96,6 +96,9 @@ internal sealed unsafe class VulkanDevice : IDisposable
     /// <summary>The device's immutable objects, made once per description and destroyed with the device.</summary>
     public DeviceObjects Objects { get; }
 
+    /// <summary>The resource states that the frame being recorded changed, which wait for its submission (#379).</summary>
+    public ResourceStateJournal States { get; } = new();
+
     public bool Validation { get; }
     public string DeviceName { get; }
 
@@ -472,6 +475,8 @@ internal sealed unsafe class VulkanDevice : IDisposable
             return "shaderStorageImageWriteWithoutFormat";
         if (!f.ImageCubeArray)
             return "imageCubeArray";
+        if (!f.TextureCompressionBC)
+            return "textureCompressionBC";
         return null;
     }
 
@@ -558,6 +563,9 @@ internal sealed unsafe class VulkanDevice : IDisposable
             // The environment maps of the chain's frames are cube arrays (https://github.com/alexispurslane/tertius/wiki/environment-maps-per-frame,
             // decision 18).
             ImageCubeArray = true,
+            // The material textures are BC7 and BC5 (ARCHITECTURE.md, "Material textures"). The spec then guarantees
+            // their sampling with linear filtering.
+            TextureCompressionBC = true,
         };
 
     private static (Device Device, bool RayQuery) CreateLogicalDevice(

@@ -251,7 +251,7 @@ public static partial class DemoScenes
                 : ((byte)235, (byte)235, (byte)225, (byte)255);
         }
 
-        return new(Width: width, Height: height, Rgba: rgba);
+        return new(Width: width, Height: height, Texels: rgba);
     }
 
     /// <summary>The rest pose of the rig of <paramref name="mesh"/>, one of the rigged meshes of <see cref="Primitives"/>.</summary>

@@ -19,6 +19,22 @@ public sealed class RendererOptions
     public int FramesInFlight { get; set; } = 2;
 
     /// <summary>
+    /// The most bytes of queued meshes, textures and materials that one submission stages, at least 1. A frame never
+    /// draws a snapshot that names a resource still in the queue: it first uploads the queue up to that resource in
+    /// submissions of at most this size, then draws, and its own commands stage at most one more such batch. So a load's
+    /// staging memory grows with the budget, not with the content (issue #359, ARCHITECTURE.md, "GPU memory"). A
+    /// resource larger than the budget goes alone, in a staging buffer of its own. The default is
+    /// <see cref="DefaultUploadBudget"/>.
+    /// </summary>
+    public long UploadBudget { get; set; } = DefaultUploadBudget;
+
+    /// <summary>
+    /// The upload budget unless the options give another: 32 MiB, the largest staging buffer that a frame's arena keeps
+    /// between its frames. A take counts the padding of each staging slice, so a batch of this budget fits in that buffer.
+    /// </summary>
+    public const long DefaultUploadBudget = 32L << 20;
+
+    /// <summary>
     /// Whether a captured frame stays in flight. False: <see cref="VulkanRenderer.Render"/> waits for the captured frame
     /// and hands its pixels to the sink before it returns, so the GPU idles until the next frame. True: the renderer hands
     /// them over when it draws the frame's slot again or at <see cref="VulkanRenderer.FinishCaptures"/>, so a run of
@@ -107,6 +123,16 @@ public sealed class RendererOptions
     /// environment variable TERTIUS_SCREEN_PROBES=0 turns it off.
     /// </summary>
     public bool ScreenProbes { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_SCREEN_PROBES") != "0";
+
+    /// <summary>
+    /// Ray shadows of the cascaded lights (#325): every surface that a cascaded light (the sun or a star with a cascade set)
+    /// shades takes that light's shadow from a hardware ray toward the light's center through the ray scene, not from a
+    /// depth map. The direct pass softens the ray's hard result over a penumbra that grows with the distance to the
+    /// blocker, as a light of the light's angular size makes it. The cascade maps are then not drawn. Ray shadows need a
+    /// device with ray queries. On a device without them the cascades shadow the light. On by default. The environment
+    /// variable TERTIUS_RAY_SHADOWS=0 turns it off.
+    /// </summary>
+    public bool RayShadows { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_RAY_SHADOWS") != "0";
 
     /// <summary>
     /// Contact occlusion (issue #70): under <see cref="ScreenTrace"/>, darken each pixel's diffuse indirect light by the share

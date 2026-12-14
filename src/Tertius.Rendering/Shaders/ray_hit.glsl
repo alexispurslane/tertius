@@ -20,53 +20,11 @@
 #include "ray_scene.glsl"
 #include "ray_origin.glsl"
 
-// GpuRayInstance in C#.
-struct RayInstance
-{
-    vec4 row0;
-    vec4 row1;
-    vec4 row2;
-    uvec2 indices;
-    uvec2 vertices;
-    vec3 inverseScaleSq;
-    uint material;
-    uint flags;
-    // The hemisphere's up, a direction or a point (GpuRayInstance.Hemisphere): three floats, as a vec3 here would align
-    // to 16 bytes.
-    float hemisphereX;
-    float hemisphereY;
-    float hemisphereZ;
-    // The rows of the instance's step back (GpuRayInstance.BackRow0 to BackRow2): from a point's place of this frame to its
-    // place of the last frame, both relative to this frame's eye.
-    vec4 back0;
-    vec4 back1;
-    vec4 back2;
-};
-
-const uint RayHoldsLight = 1u;
-const uint RayCutout = 2u;
-const uint RayTwoSided = 4u;
-const uint RayHemisphereAlong = 8u;
-const uint RayHemisphereAway = 16u;
-const uint RayMoved = 32u;
-// The instance mask's bits (RayScenePass.SeenMask and CasterMask): the probes' rays see the drawn instances, and the shadow
-// rays see the shadow casters, as the shadow maps do.
-const uint RaySeenMask = 1u;
-const uint RayCasterMask = 2u;
-
-layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer RayInstances { RayInstance items[]; };
-layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RayIndices { uint indices[]; };
-layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RayVertexWords { uint words[]; };
-
-// GpuVertex: 12 words, the position at 0, the normal at 3, the tangent at 6 and the texture coordinate at 10.
-const uint RayVertexStride = 12u;
-
-// How far a shadow ray toward a far light reaches, in m.
-const float FarShadowReach = 2000.0;
+#include "shadow_rays.glsl"
 
 RayInstance rayInstance(uint index)
 {
-    return RayInstances(RAY_SCENE_PUSH.instances).items[index];
+    return rayInstanceIn(RAY_SCENE_PUSH.instances, index);
 }
 
 // The hemisphere of an instance as GpuInstance.Hemisphere holds it (frame.glsl): w 1 up along xyz, w 2 away from the
@@ -77,65 +35,16 @@ vec4 rayHemisphere(RayInstance instance)
     return vec4(instance.hemisphereX, instance.hemisphereY, instance.hemisphereZ, w);
 }
 
-// The corners of triangle `primitive` of an instance: their vertex word offsets.
-uvec3 triangleCorners(RayInstance instance, uint primitive)
-{
-    RayIndices list = RayIndices(instance.indices);
-    return uvec3(list.indices[3u * primitive], list.indices[3u * primitive + 1u], list.indices[3u * primitive + 2u])
-        * RayVertexStride;
-}
-
-vec3 vertexVector(RayVertexWords mesh, uint word)
-{
-    return uintBitsToFloat(uvec3(mesh.words[word], mesh.words[word + 1u], mesh.words[word + 2u]));
-}
-
-vec2 vertexUv(RayVertexWords mesh, uint word)
-{
-    return uintBitsToFloat(uvec2(mesh.words[word + 10u], mesh.words[word + 11u]));
-}
-
-vec3 placed(RayInstance instance, vec3 p)
-{
-    vec4 q = vec4(p, 1.0);
-    return vec3(dot(instance.row0, q), dot(instance.row1, q), dot(instance.row2, q));
-}
-
-// Whether the texel under a candidate hit of a cutout instance covers it.
-bool coversTexel(RayInstance instance, uint primitive, vec2 barycentrics)
-{
-    RayVertexWords mesh = RayVertexWords(instance.vertices);
-    uvec3 c = triangleCorners(instance, primitive);
-    vec2 uv = vertexUv(mesh, c.x) * (1.0 - barycentrics.x - barycentrics.y) + vertexUv(mesh, c.y) * barycentrics.x
-        + vertexUv(mesh, c.z) * barycentrics.y;
-    GpuMaterial m = materials[instance.material];
-    float alpha = m.baseColor.a
-        * textureLod(sampler2D(textures[nonuniformEXT(m.baseColorMap)], materialSampler), uv, 0.0).a;
-    return alpha >= m.alphaCutoff;
-}
-
 // The candidates of a ray query: a cutout instance's triangle counts only where its texel covers the hit.
 void proceed(rayQueryEXT q)
 {
-    while (rayQueryProceedEXT(q))
-    {
-        if (rayQueryGetIntersectionTypeEXT(q, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
-            continue;
-        RayInstance instance = rayInstance(rayQueryGetIntersectionInstanceCustomIndexEXT(q, false));
-        if (coversTexel(instance, rayQueryGetIntersectionPrimitiveIndexEXT(q, false),
-                rayQueryGetIntersectionBarycentricsEXT(q, false)))
-            rayQueryConfirmIntersectionEXT(q);
-    }
+    proceedThrough(q, RAY_SCENE_PUSH.instances);
 }
 
 // Whether no instance of `mask` blocks the segment from `origin` along the unit `direction` up to `reach` m.
 bool rayIsClearOf(vec3 origin, vec3 direction, float reach, uint mask)
 {
-    rayQueryEXT q;
-    rayQueryInitializeEXT(q, accelerationStructureEXT(RAY_SCENE_PUSH.topLevel), gl_RayFlagsTerminateOnFirstHitEXT, mask, origin,
-        0.0, direction, reach);
-    proceed(q);
-    return rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT;
+    return rayIsClearIn(RAY_SCENE_PUSH.topLevel, RAY_SCENE_PUSH.instances, origin, direction, reach, mask);
 }
 
 // Whether no shadow caster blocks the segment, as the shadow maps would judge it.
@@ -156,7 +65,8 @@ float shadowRay(vec3 position, vec3 normal, vec3 L, float d)
 }
 
 // lightVisibility under ShadowMapsRays: a near light by its tiles while it is in the main view, else by a ray; a far light
-// by its far shadows, then by the finest cascade whose box holds the hit, or by a ray where no box holds it.
+// by its far shadows, then by the finest cascade whose box holds the hit, or by a ray where no box holds it. Under ray
+// shadows (#325) a cascaded light draws no cascade, so its far shadows and a ray decide everywhere.
 float rayLightVisibility(GpuLight light, vec3 position, vec3 L, float d, vec3 geometricNormal, float sinTheta)
 {
     uint slot = light.shadow.x;
@@ -174,7 +84,7 @@ float rayLightVisibility(GpuLight light, vec3 position, vec3 L, float d, vec3 ge
     float visibility = farShadowVisibility(position, L, angularRadius, light.occluders, beyond);
     if (visibility <= 0.0)
         return 0.0;
-    if (beyond >= 1.0)
+    if (beyond >= 1.0 || raySunShadowsOn())
         return visibility * shadowRay(position, geometricNormal, L, min(d, FarShadowReach));
     return visibility * cascadeShadowHolding(set, position, geometricNormal, sinTheta);
 }
@@ -189,10 +99,12 @@ struct RayHit
     vec2 barycentrics;
 };
 
-RayHit traceRay(vec3 origin, vec3 direction, float reach)
+// The closest hit of a ray that ignores what lies nearer than `start` m along it: a forward object's own rays
+// (forward_light.comp) start where they leave the object's box.
+RayHit traceRayFrom(vec3 origin, vec3 direction, float start, float reach)
 {
     rayQueryEXT q;
-    rayQueryInitializeEXT(q, accelerationStructureEXT(RAY_SCENE_PUSH.topLevel), gl_RayFlagsNoneEXT, RaySeenMask, origin, 0.0,
+    rayQueryInitializeEXT(q, accelerationStructureEXT(RAY_SCENE_PUSH.topLevel), gl_RayFlagsNoneEXT, RaySeenMask, origin, start,
         direction, reach);
     proceed(q);
     RayHit h;
@@ -202,6 +114,11 @@ RayHit traceRay(vec3 origin, vec3 direction, float reach)
     h.primitive = h.hit ? rayQueryGetIntersectionPrimitiveIndexEXT(q, true) : 0u;
     h.barycentrics = h.hit ? rayQueryGetIntersectionBarycentricsEXT(q, true) : vec2(0.0);
     return h;
+}
+
+RayHit traceRay(vec3 origin, vec3 direction, float reach)
+{
+    return traceRayFrom(origin, direction, 0.0, reach);
 }
 
 // The unit normal of a hit's triangle, in world axes, on the side that faces the ray's origin.
@@ -234,9 +151,9 @@ vec4 hitTexture(uint index, vec2 uv, float spread, float t, float uvArea, float 
 // The light that reaches a ray from beyond the ray scene, in scene radiance (issue #229). A ray that leaves the ray scene
 // has passed every surface that it could meet, so only the distant environment lies ahead of it, as the closed form of
 // the ambient light (closedFormScene) gives it. With the map, that is the sky and the stars' mean M around the ray: the
-// map holds the ray scene's surfaces and, where none lies, the sky, and a probe's cell is far wider than a star, so the
-// rough reflections that the cells give show the stars' mean, as the map's do (#253). Without the map, the hemisphere ambient light stands for the whole distant
-// environment, the sky's light included, so the ray reads its sky or its ground by the ray's side of the up, and not
+// map under the probes holds only the sky (#261), and a probe's cell is far wider than a star, so the rough
+// reflections that the cells give show the stars' mean, as the map's do (#253). Without the map, the hemisphere
+// ambient light stands for the whole distant environment, the sky's light included, so the ray reads its sky or its ground by the ray's side of the up, and not
 // the painted sky too. `hemisphere` and `position` are those of the surface that the ray leaves, as for skyFraction,
 // which is the cosine-weighted mean of this light.
 vec3 missRadiance(vec3 direction, vec4 hemisphere, vec3 position)
@@ -324,6 +241,7 @@ vec3 hitRadiance(RayHit h, vec3 origin, vec3 direction, float spread, uint claim
     s.lobeSkyFraction = 0.0;
     s.reflectionFootprint = frame.params.z;
     s.map = 0u;
+    s.ownLight = NoForwardLight;
     s.model = ShadingStandard;
     s.strand = vec3(0.0);
     vec3 V = -direction;

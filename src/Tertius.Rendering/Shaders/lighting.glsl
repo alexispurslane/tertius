@@ -15,7 +15,8 @@
 // shades as the standard model, with metallic 0. The ambient light comes from one ambient source,
 // the scene environment map while it is on and the hemisphere while it is off, which gives a diffuse and a specular
 // term (https://github.com/alexispurslane/tertius/wiki/environment-map, "The one source of the ambient light"). The forward passes read the ambient
-// light through ambientTerms, with every direction open. The deferred surfaces take their indirect light from the
+// light through ambientTerms, with every direction open. Under the screen probes, glass and fringes read their own light
+// there instead, and the lit puffs in scatteredLight (forward_light.glsl, #261), because the map holds only the sky. The deferred surfaces take their indirect light from the
 // screen tracer's signals, or from the closed form of temporal.glsl (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, section 9).
 // lobesRadiance adds scene light before display exposure.
 //
@@ -31,6 +32,7 @@
 #include "exposure.glsl"
 #include "atmosphere.glsl"
 #include "environment.glsl"
+#include "forward_light.glsl"
 
 // How a view samples every light's shadow maps (https://github.com/alexispurslane/tertius/wiki/environment-map, "The shadow maps in a face").
 const uint ShadowMapsNone = 0u;       // far shadows only: the impostor capture
@@ -48,6 +50,48 @@ const uint EveryLightView = 0xFFFFFFFEu;
 // Defined in ray_hit.glsl: the visibility of a light at a hit, with the arguments of lightVisibility.
 float rayLightVisibility(GpuLight light, vec3 position, vec3 L, float d, vec3 geometricNormal, float sinTheta);
 #endif
+
+// Ray shadows of the cascaded lights (#325, RendererOptions.RayShadows): a cascaded light draws no cascade, and each
+// surface takes its shadow from a hardware ray toward the light's center. The ray scene's pass writes the frame's
+// rayScene only then.
+bool raySunShadowsOn()
+{
+    return frame.rayScene.xy != uvec2(0u);
+}
+
+#ifdef TERTIUS_SCREEN_SUN_SHADOWS
+// The direct pass and the corner pass of key and fill (#325): the render pixel whose surface they shade, whose
+// penumbra-filtered ray shadow (sun_shadow_filter.comp) stands for the cascaded light's ray. (-1, -1) for none.
+ivec2 sunShadowPixel = ivec2(-1);
+#endif
+
+#ifdef TERTIUS_SUN_RAYS
+#include "shadow_rays.glsl"
+#endif
+
+// The share of the cascaded light of cascade set `set` that reaches `position` under ray shadows: the direct pass's
+// filtered result at its pixel, or else one hard ray toward the light's center, at distance d along L, from 1 cm plus
+// 1 mm per meter off the surface along its geometric normal. A shader that shades a cascaded light under ray shadows
+// defines TERTIUS_SCREEN_SUN_SHADOWS or TERTIUS_SUN_RAYS, and VulkanRenderer creates the others' pipelines only with
+// the cascades (SunShadowPass.Variant, and the SunRayShader items of Tertius.Rendering.csproj).
+float sunRayShadow(uint set, vec3 position, vec3 L, float d, vec3 geometricNormal)
+{
+#ifdef TERTIUS_SCREEN_SUN_SHADOWS
+    if (sunShadowPixel.x >= 0)
+        return texelFetch(sunShadowScreen, ivec3(sunShadowPixel, int(set)), 0).r;
+#endif
+#ifdef TERTIUS_SUN_RAYS
+    float offset = originOffsetAt(position);
+    float reach = min(d, FarShadowReach) - offset;
+    return reach <= 0.0
+            || rayIsClearIn(frame.rayScene.xy, frame.rayScene.zw, position + geometricNormal * offset, L, reach,
+                RayCasterMask)
+        ? 1.0
+        : 0.0;
+#else
+    return 1.0;
+#endif
+}
 
 // LightUnits.NearestDistance: the floor of the distance, in m, by which a light of radius 0 divides its irradiance.
 const float NearestDistance = 0.01;
@@ -74,6 +118,7 @@ struct ShadingInput
     float lobeSkyFraction;    // s_l, the lobe's sky share (lobeSkyFraction in hemisphere.glsl)
     float reflectionFootprint; // f, in rad, at least p: how far d moves to a neighboring pixel, set by the caller
     uint map;                 // the environment map that lights the surface, root first; only the map's ambient light reads it
+    uint ownLight;            // the slot of a forward surface's own light (forward_light.glsl), or NoForwardLight
     uint model;               // the shading model's code: ShadingStandard, ShadingSkin or ShadingHair
     vec3 strand;              // T, a hair's unit strand from root to tip; 0 for the other models
 };
@@ -125,22 +170,15 @@ vec3 halfVectorOf(vec3 L, vec3 V, vec3 fallback)
 
 #include "hair.glsl"
 
-// D · Vis · F · c · (N·l) of a light whose angular radius has the sine lightSine (https://github.com/alexispurslane/tertius/wiki/pbr-brdf, "Sized
-// lights"): l is the representative point of the sphere (sphereLightDirection), and D takes the widened lobe's
-// normalization (sphereNormalization). A light of radius 0 is a point light: l = L, with the same operations as before
-// the sized lights, so its image does not change.
-vec3 specularResponse(SurfaceLobes lobes, vec3 N, vec3 V, vec3 L, float lightSine)
+// D · Vis · F · c · (N·L) of a point light along L (https://github.com/alexispurslane/tertius/wiki/pbr-brdf, "The BRDF").
+vec3 specularResponse(SurfaceLobes lobes, vec3 N, vec3 V, vec3 L)
 {
-    bool sized = lightSine > 0.0;
-    vec3 l = sized ? sphereLightDirection(L, reflect(-V, N), lightSine) : L;
-    float NdotL = dot(N, l);
+    float NdotL = dot(N, L);
     if (NdotL <= 0.0)
         return vec3(0.0);
-    vec3 H = halfVectorOf(l, V, N);
+    vec3 H = halfVectorOf(L, V, N);
     float VdotH = dot(V, H);
     float distribution = ggxDistribution(N, H, lobes.alpha);
-    if (sized)
-        distribution *= sphereNormalization(lobes.alpha, lightSine, VdotH);
     float visibility = smithVisibility(NdotL, lobes.NdotV, lobes.alpha);
     vec3 lobe = schlickFresnel(lobes.f0, VdotH) * (distribution * visibility) * lobes.energyCompensation;
     return lobe * NdotL;
@@ -161,9 +199,239 @@ vec3 tubeSpecularResponse(SurfaceLobes lobes, vec3 N, vec3 V, vec3 l, float cros
     return lobe * NdotL;
 }
 
-// f · max(N·L, 0) in its two parts: c_diff / π · (N·L) toward the light's center, and the specular response of the
-// sphere light. A sphere above the horizon gives the irradiance of a point at its center (Karis 2013, p. 15), so only
-// the specular part sees the light's size.
+// W = E · c, the compensated specular albedo: the weight of the light that arrives along the specular lobe in the light
+// toward the eye, and the share of a uniform light that the specular part reflects. Every ambient source and the pass
+// that adds the reflections' delta (the full-resolution trace, or the upsample at half resolution) weight specular
+// light by it, and a pane of glass lets through what it leaves (transparent.frag).
+vec3 specularWeight(SurfaceLobes lobes)
+{
+    return lobes.specularAlbedo * lobes.energyCompensation;
+}
+
+// RectView.Basis: the frame of the LTC that the rectangle and the sphere lights share. The first tangent points
+// toward V in the surface's plane, as the fit's view lies in its x–z plane, or along any tangent head on, where the
+// cosine is round. second completes the right-handed frame with N.
+void ltcFrame(vec3 N, vec3 V, out vec3 first, out vec3 second)
+{
+    vec3 along = V - N * dot(V, N);
+    first = dot(along, along) > 1e-10
+        ? normalize(along)
+        : normalize(cross(abs(N.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), N));
+    second = cross(N, first);
+}
+
+// LtcMatrix.Transform: v in the LTC's frame mapped into the space of the clamped cosine by the inverse matrix of ltcAt.
+vec3 ltcMap(vec4 inverse, vec3 v)
+{
+    return vec3(inverse.x * v.x + inverse.y * v.z, v.y, inverse.z * v.x + inverse.w * v.z);
+}
+
+// SphereView.MinSine: below it a light shades as a point, where the ellipse's quadric would leave the float range.
+const float SphereMinSine = 1e-5;
+// SphereView.MaxSine: the largest sine that the disk takes. At 1 the point lies on the sphere.
+const float SphereMaxSine = 0.99;
+
+// SphereView.SmallestCubicRoot: the smallest real root of e³ + c₂ e² + c₁ e + c₀, by Blinn's algorithms A and D for the
+// roots of largest and smallest magnitude (2007), which keep their precision when the roots differ by orders of magnitude.
+// The three roots must be real.
+float smallestCubicRoot(float c0, float c1, float c2)
+{
+    float b = c2 / 3.0;
+    float c = c1 / 3.0;
+    float d = c0;
+    float delta1 = c - b * b;
+    float delta2 = d - c * b;
+    float delta3 = b * d - c * c;
+    float discriminant = sqrt(max(4.0 * delta1 * delta3 - delta2 * delta2, 0.0));
+    float theta = atan(discriminant, 2.0 * b * delta1 - delta2) / 3.0;
+    float radius = 2.0 * sqrt(max(-delta1, 0.0));
+    float x1 = radius * cos(theta);
+    float x3 = radius * cos(theta + 2.0 * PI / 3.0);
+    vec2 large = vec2((x1 + x3 > 2.0 * b ? x1 : x3) - b, 1.0);
+    theta = atan(d * discriminant, d * delta2 - 2.0 * c * delta3) / 3.0;
+    radius = 2.0 * sqrt(max(-delta3, 0.0));
+    x1 = radius * cos(theta);
+    x3 = radius * cos(theta + 2.0 * PI / 3.0);
+    vec2 small = vec2(-d, (x1 + x3 < 2.0 * c ? x1 : x3) + c);
+    float e = large.y * small.y;
+    float f = -large.x * small.y - large.y * small.x;
+    float g = large.x * small.x;
+    vec2 middle = vec2(c * f - b * g, -b * f + c * e);
+    return min(min(large.x / large.y, small.x / small.y), middle.x / middle.y);
+}
+
+// SphereView.EllipseFormFactor: the vector form factor of the ellipse center + cos t a + sin t b seen from the origin, its
+// length F and the z of its unit direction (Heitz and Hill 2017, "Real-Time Line- and Disk-Light Shading").
+vec2 ellipseFormFactor(vec3 center, vec3 a, vec3 b)
+{
+    // The principal axes: a and b turned by the Jacobi rotation that makes them meet at a right angle, tan θ the root
+    // of smaller size of t² + 2τ t − 1, τ = (b·b − a·a) / 2 a·b. Unlike the eigenvalues' square roots, it stays exact in
+    // single floats for a nearly round ellipse, such as the floor lobe's image of the Sun.
+    float aa = dot(a, a);
+    float bb = dot(b, b);
+    float ab = dot(a, b);
+    float difference = bb - aa;
+    float denominator = difference + (difference >= 0.0 ? 1.0 : -1.0) * sqrt(difference * difference + 4.0 * ab * ab);
+    float tangent = denominator != 0.0 ? 2.0 * ab / denominator : 0.0;
+    float cosine = inversesqrt(1.0 + tangent * tangent);
+    vec3 major = cosine * (a - tangent * b);
+    vec3 minor = cosine * (tangent * a + b);
+    vec2 squares = vec2(dot(major, major), dot(minor, minor));
+    vec3 first = major * inversesqrt(squares.x);
+    vec3 second = minor * inversesqrt(squares.y);
+    vec2 scales = 1.0 / squares;
+    vec3 normal = cross(first, second);
+    normal = dot(normal, center) < 0.0 ? -normal : normal;
+    float distance = dot(normal, center);
+    float x0 = dot(first, center) / distance;
+    float y0 = dot(second, center) / distance;
+    // The ellipse on the plane at distance 1: (x − x0)² p + (y − y0)² q = 1, the cone's quadric. Its cubic in e is
+    // solved for u = e / s, s = max(p, q, 1), from p / s and q / s, so that every coefficient stays within the float
+    // range: e³ + c₂ e² + c₁ e + c₀ = s³ (u³ + c₂ u² / s + c₁ u / s² + c₀ / s³).
+    float p = scales.x * distance * distance;
+    float q = scales.y * distance * distance;
+    float scale = max(max(p, q), 1.0);
+    float ps = p / scale;
+    float qs = q / scale;
+    float c0 = ps * qs / scale;
+    float c1 = ps * qs * (1.0 + x0 * x0 + y0 * y0) - (ps + qs) / scale;
+    float c2 = 1.0 / scale - ps * (1.0 + x0 * x0) - qs * (1.0 + y0 * y0);
+    float root = smallestCubicRoot(c0, c1, c2);
+    // F² = e² / (e − e₁)(e − e₃), the derivative of the cubic at its negative root e, the same in u.
+    float slope = (3.0 * root + 2.0 * c2) * root + c1;
+    vec3 direction = (ps * x0 / (ps - root)) * first + (qs * y0 / (qs - root)) * second + normal;
+    return vec2(abs(root) * inversesqrt(slope), direction.z / length(direction));
+}
+
+// SphereView.CutSphere: ∫ max(ω_z, 0) dω / π over the sphere whose vector form factor has the length formFactor, sin² of
+// its angular radius, and the unit height `height` of its center, cut at z = 0 (Snyder 1996, by way of Lagarde and de
+// Rousiers 2014, equation 18).
+float cutSphere(float formFactor, float height)
+{
+    if (height * height > formFactor)
+        return max(formFactor * height, 0.0);
+    float sine = sqrt(max(1.0 - height * height, 0.0));
+    float x = sqrt(max(1.0 / formFactor - 1.0, 0.0));
+    float y = -x * height / max(sine, 1e-30);
+    float across = sine * sqrt(max(1.0 - y * y, 0.0));
+    float cut = (height * acos(clamp(y, -1.0, 1.0)) - x * across) * formFactor + atan(across, x);
+    return max(cut / PI, 0.0);
+}
+
+// SphereView.LtcShare: ∫ D dω of the lobe's LTC, whose inverse matrix ltcAt gives, over the sphere of the sine
+// lightSine, at most SphereMaxSine, whose center lies along L, cut at the LTC's own horizon (ARCHITECTURE.md, "Sized
+// lights"). The sphere shows the disk of its tangent cone, which faces the point, and the LTC maps the disk to an
+// ellipse. Where the ellipse lies wholly above the horizon, its form factor times its height is exact. Where the
+// horizon cuts it, the sphere of the same vector form factor is cut instead.
+float sphereLtcShare(vec3 N, vec3 V, vec3 L, float lightSine, vec4 inverse)
+{
+    vec3 first;
+    vec3 second;
+    ltcFrame(N, V, first, second);
+    vec3 local = vec3(dot(L, first), dot(L, second), dot(L, N));
+    float sine = min(lightSine, SphereMaxSine);
+    float cosine = sqrt(1.0 - sine * sine);
+    vec3 across = normalize(cross(abs(local.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), local));
+    vec3 up = cross(local, across);
+    // The tangent cone's disk, in units of the distance to the center.
+    vec3 center = ltcMap(inverse, local * (cosine * cosine));
+    vec3 axisA = ltcMap(inverse, across * (sine * cosine));
+    vec3 axisB = ltcMap(inverse, up * (sine * cosine));
+    bool uncut = center.z >= length(vec2(axisA.z, axisB.z));
+    vec2 form = ellipseFormFactor(center, axisA, axisB);
+    return uncut ? form.x * form.y : cutSphere(form.x, form.y);
+}
+
+// SphereView.HalfWayError: the point lobe's error at which the shine is half the LTC's and half the disk lobe's.
+const float SphereHalfWayError = 0.3;
+// SphereView.WeightCut: below it the shine is the LTC's alone, above 1 minus it the disk lobe's alone.
+const float SphereWeightCut = 1e-3;
+
+// SphereView.PointLobeError: ε, how far the point lobe at the sphere's center misses the lobe integrated over the disk of
+// the sine `sine`, relative to it. Over a disk of angular radius r the miss is r² / 8 times the mean of D's second
+// derivatives over D along the disk's axes. A step of the light within the plane of V and L moves the half vector half as
+// far, and a step across that plane 1 / (2 V·H) as far. With c = cos θ_h, s = sin θ_h and q = α² c² + s², ln D falls by
+// g′ = 4 (1 − α²) c s / q along θ_h, its second derivative there over D is g″ + g′², and across θ_h it is g′ c / s.
+float spherePointLobeError(vec3 N, vec3 V, vec3 L, float sine, float alpha)
+{
+    vec3 H = halfVectorOf(L, V, N);
+    float c = clamp(dot(N, H), 0.0, 1.0);
+    float s2 = max(1.0 - c * c, 1e-12);
+    float viewHalf = max(dot(V, H), 1e-4);
+    float a2 = alpha * alpha;
+    float spread = 1.0 - a2;
+    float q = a2 * c * c + s2;
+    float slope = -4.0 * spread * c * sqrt(s2) / q;
+    float bend = -4.0 * spread * ((c * c - s2) * q - 2.0 * spread * c * c * s2) / (q * q);
+    float along = abs(bend + slope * slope);
+    float around = abs(4.0 * spread * c * c / q);
+    // β turns the plane's axis from θ_h's direction: cos² β of `along` lies in the plane, sin² β across it.
+    vec3 meridian = N - c * H;
+    vec3 inPlane = V - dot(V, H) * H;
+    float cos2 = 1.0;
+    if (dot(inPlane, inPlane) > 1e-18 && dot(meridian, meridian) > 1e-18)
+    {
+        float projection = dot(normalize(inPlane), normalize(meridian));
+        cos2 = projection * projection;
+    }
+    float across = 1.0 / (viewHalf * viewHalf);
+    float alongShare = cos2 + (1.0 - cos2) * across;
+    float aroundShare = (1.0 - cos2) + cos2 * across;
+    return sine * sine / 32.0 * (alongShare * along + aroundShare * around);
+}
+
+// SphereView.DiskWeight: the weight of the disk lobe against the LTC, 1 / (1 + (ε / SphereHalfWayError)⁶), stretched so
+// that it reaches 0 and 1 exactly within SphereWeightCut.
+float sphereDiskWeight(vec3 N, vec3 V, vec3 L, float sine, float alpha)
+{
+    float ratio = spherePointLobeError(N, V, L, sine, alpha) / SphereHalfWayError;
+    float ratio3 = ratio * ratio * ratio;
+    float weight = 1.0 / (1.0 + ratio3 * ratio3);
+    return clamp((weight - SphereWeightCut) / (1.0 - 2.0 * SphereWeightCut), 0.0, 1.0);
+}
+
+// MaterialSample.DiskSpecular: the point lobe, compensated, times N·l, averaged over SphereView.DiskDirections, the 4
+// directions ϕ / √2 from L along the surface and across it. The rule integrates any cubic over the disk exactly, and a
+// direction below the horizon adds nothing (specularResponse).
+vec3 sphereDiskSpecular(SurfaceLobes lobes, vec3 N, vec3 V, vec3 L, float sine)
+{
+    vec3 side = cross(L, N);
+    if (dot(side, side) <= 1e-12)
+        side = cross(abs(L.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), L);
+    vec3 across = normalize(side);
+    vec3 up = cross(across, L);
+    float angle = asin(sine) / sqrt(2.0);
+    vec3 center = cos(angle) * L;
+    vec3 sideStep = sin(angle) * across;
+    vec3 upStep = sin(angle) * up;
+    vec3 sum = specularResponse(lobes, N, V, center + sideStep) + specularResponse(lobes, N, V, center - sideStep)
+             + specularResponse(lobes, N, V, center + upStep) + specularResponse(lobes, N, V, center - upStep);
+    return sum * 0.25;
+}
+
+// MaterialSample's shine of a sphere light per unit irradiance (ARCHITECTURE.md, "Sized lights"). Where the sphere is
+// wide next to the lobe, it is W times sphereLtcShare over π sin² ϕ, as the sphere's face radiance is its irradiance over
+// π sin² ϕ. Where the lobe changes little across the sphere, it is sphereDiskSpecular, which tends to the point lobe times
+// the solid angle as the sphere shrinks. sphereDiskWeight blends the two, and most pixels run one model alone (#328).
+vec3 sphereSpecular(ShadingInput s, SurfaceLobes lobes, vec3 V, vec3 L, float lightSine)
+{
+    float sine = min(lightSine, SphereMaxSine);
+    float weight = sphereDiskWeight(s.normal, V, L, sine, lobes.alpha);
+    vec3 result = vec3(0.0);
+    if (weight < 1.0)
+    {
+        float share = sphereLtcShare(s.normal, V, L, sine, ltcAt(lobes.NdotV, flooredRoughness(s.roughness)));
+        result += specularWeight(lobes) * (share / (PI * sine * sine)) * (1.0 - weight);
+    }
+    if (weight > 0.0)
+        result += sphereDiskSpecular(lobes, s.normal, V, L, sine) * weight;
+    return result;
+}
+
+// MaterialSample.ReflectedTerms: f · max(N·L, 0) in its two parts, c_diff / π · (N·L) toward the light's center, and the
+// shine of the sphere light: a point light's lobe, or sphereSpecular for a light of a sine of at least SphereMinSine. A
+// sphere above the horizon gives the irradiance of a point at its center (Karis 2013, p. 15), so only the specular part
+// sees the light's size.
 DirectTerms surfaceResponse(ShadingInput s, SurfaceLobes lobes, vec3 V, vec3 L, float lightSine)
 {
     vec3 N = s.normal;
@@ -176,7 +444,8 @@ DirectTerms surfaceResponse(ShadingInput s, SurfaceLobes lobes, vec3 V, vec3 L, 
         return terms;
     }
     terms.diffuse = lobes.diffuseColor / PI * NdotL;
-    terms.specular = specularResponse(lobes, N, V, L, lightSine);
+    terms.specular = lightSine >= SphereMinSine ? sphereSpecular(s, lobes, V, L, lightSine)
+                                                : specularResponse(lobes, N, V, L);
     return terms;
 }
 
@@ -523,22 +792,15 @@ float lightVisibility(GpuLight light, vec3 position, vec3 L, float d, vec3 geome
     {
         float visibility = farShadowVisibility(position, L, angularRadius, light.occluders, beyondShadowMaps(position));
         if (visibility > 0.0)
-            visibility *= cascadeShadow(set, position, geometricNormal, sinTheta);
+            visibility *= raySunShadowsOn() ? sunRayShadow(set, position, L, d, geometricNormal)
+                                            : cascadeShadow(set, position, geometricNormal, sinTheta);
         return visibility;
     }
     float visibility = farShadowVisibility(position, L, angularRadius, light.occluders, beyondShadowMapsHolding(set, position));
     if (visibility > 0.0)
-        visibility *= cascadeShadowHolding(set, position, geometricNormal, sinTheta);
+        visibility *= raySunShadowsOn() ? sunRayShadow(set, position, L, d, geometricNormal)
+                                        : cascadeShadowHolding(set, position, geometricNormal, sinTheta);
     return visibility;
-}
-
-// W = E · c, the compensated specular albedo: the weight of the light that arrives along the specular lobe in the light
-// toward the eye, and the share of a uniform light that the specular part reflects. Every ambient source and the pass
-// that adds the reflections' delta (the full-resolution trace, or the upsample at half resolution) weight specular
-// light by it, and a pane of glass lets through what it leaves (transparent.frag).
-vec3 specularWeight(SurfaceLobes lobes)
-{
-    return lobes.specularAlbedo * lobes.energyCompensation;
 }
 
 // The ambient light that a surface point sends toward the eye, before ambient occlusion, in two terms: the diffuse
@@ -587,12 +849,33 @@ AmbientTerms environmentAmbient(ShadingInput s, SurfaceLobes lobes, vec3 V)
     return terms;
 }
 
-// The ambient light of a surface point in its two terms, with every direction open, from the frame's ambient source:
-// the map while it is on and the hemisphere while it is off (https://github.com/alexispurslane/tertius/wiki/environment-map, "The one source of the
-// ambient light"). ambientLight reads the ambient light only through this function. V points from the surface to the
-// eye.
+// A forward surface's own light as the ambient source (forward_light.glsl, issue #261): the diffuse term from the
+// harmonics' irradiance at the normal, the specular term from the cells around d. With the map, the cells hold the
+// stars' mean where their rays left the ray scene (missRadiance), so the reflection swaps in the stars that its lobe
+// resolves at the pixel's footprint, as the map's reflection adds them. Without the map, a miss holds no stars.
+AmbientTerms ownLightAmbient(ShadingInput s, SurfaceLobes lobes, vec3 V)
+{
+    vec3 c[9];
+    ownHarmonics(s.ownLight, c);
+    AmbientTerms terms;
+    terms.diffuse = lobes.diffuseColor * harmonicIrradiance(c, s.normal);
+    vec3 d = ambientSpecularDirection(s, V);
+    vec4 reflection = ownReflection(s.ownLight, c, d, lobes.alpha);
+    vec3 stars = environmentMapOn
+        ? reflectedStars(d, starWidth(s.reflectionFootprint, lobes.alpha)) - starMeanRadiance(d)
+        : vec3(0.0);
+    terms.specular = specularWeight(lobes) * max(reflection.rgb + reflection.a * stars, vec3(0.0));
+    return terms;
+}
+
+// The ambient light of a surface point in its two terms, with every direction open: a forward surface's own light while
+// the forward light pass runs, else the frame's ambient source, the map while it is on and the hemisphere while it is
+// off (https://github.com/alexispurslane/tertius/wiki/environment-map, "The one source of the ambient light").
+// ambientLight reads the ambient light only through this function. V points from the surface to the eye.
 AmbientTerms ambientTerms(ShadingInput s, SurfaceLobes lobes, vec3 V)
 {
+    if (s.ownLight != NoForwardLight && ownLightOn())
+        return ownLightAmbient(s, lobes, V);
     return environmentMapOn ? environmentAmbient(s, lobes, V) : hemisphereAmbient(s, lobes);
 }
 
@@ -737,20 +1020,16 @@ DirectTerms rectResponse(bool fiber, ShadingInput s, SurfaceLobes lobes, vec3 V,
         terms.specular *= solidAngle;
         return terms;
     }
-    vec3 along = V - N * dot(V, N);
-    // Head on the LTC is round about the normal, so any tangent serves.
-    vec3 first = dot(along, along) > 1e-10
-        ? normalize(along)
-        : normalize(cross(abs(N.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), N));
-    vec3 second = cross(N, first);
+    vec3 first;
+    vec3 second;
+    ltcFrame(N, V, first, second);
     vec4 inverse = ltcAt(lobes.NdotV, flooredRoughness(s.roughness));
     vec3 local[4];
     vec3 lobe[4];
     for (int i = 0; i < 4; i++)
     {
         local[i] = vec3(dot(corners[i], first), dot(corners[i], second), dot(corners[i], N));
-        lobe[i] = vec3(inverse.x * local[i].x + inverse.y * local[i].z, local[i].y,
-            inverse.z * local[i].x + inverse.w * local[i].z);
+        lobe[i] = ltcMap(inverse, local[i]);
     }
     float cosine = point ? dot(N, p.L) * solidAngle : cutCosine(local);
     if (cosine <= 0.0)
@@ -883,12 +1162,17 @@ vec3 directRadiance(ShadingInput s, vec3 emission, vec3 V, uint shadowMaps, uint
 // its source: its map's without the stars, or the mean of the sky and the ground color, whose shares average one half. A
 // light's visibility samples its maps with L as the normal, which needs no normal offset.
 // Only the main view draws puffs, and a puff's center can lie outside its frustum, so the puff takes only the lights that
-// the main view keeps.
-vec3 scatteredLight(vec3 albedo, vec3 position, uint map)
+// the main view keeps. Under the forward light pass, the mean light around the puff's own place stands for the ambient
+// light's source (forward_light.glsl, issue #261).
+vec3 scatteredLight(vec3 albedo, vec3 position, uint puff, uint map)
 {
-    vec3 meanAmbient = environmentMapOn
-        ? environmentMeanRadiance(map)
-        : 0.5 * (frame.ambientSky.rgb + frame.ambientGround.rgb);
+    vec3 meanAmbient;
+    if (ownLightOn())
+        meanAmbient = ownPuffLight(puff);
+    else
+        meanAmbient = environmentMapOn
+            ? environmentMeanRadiance(map)
+            : 0.5 * (frame.ambientSky.rgb + frame.ambientGround.rgb);
     vec3 irradiance = vec3(0.0);
     for (uint i = 0u; i < frame.counts.x; i++)
     {
@@ -923,7 +1207,7 @@ vec3 scatteredLight(vec3 albedo, vec3 position, uint map)
 // screen derivatives, so the caller calls this before any discard.
 // The sky shares serve the hemisphere alone, and are 0 while the environment map is on. A forward surface is not in the
 // G-buffer that the screen tracer reads, so it takes the ambient light with every direction open.
-ShadingInput forwardShading(SurfaceSample s, vec3 position, vec4 hemisphere, uint map, vec3 V)
+ShadingInput forwardShading(SurfaceSample s, vec3 position, vec4 hemisphere, uint map, uint ownLight, vec3 V)
 {
     ShadingInput shading;
     shading.position = position;
@@ -934,6 +1218,7 @@ ShadingInput forwardShading(SurfaceSample s, vec3 position, vec4 hemisphere, uin
     shading.roughness = s.roughness;
     shading.reflectance = s.reflectance;
     shading.map = map;
+    shading.ownLight = ownLight;
     shading.reflectionFootprint = reflectionFootprint(ambientSpecularDirection(shading, V));
     shading.skyFraction = environmentMapOn ? 0.0 : skyFraction(hemisphere, position, s.normal);
     shading.lobeSkyFraction = environmentMapOn ? 0.0 : lobeSkyFraction(hemisphere, position, s.normal, V, s.roughness);

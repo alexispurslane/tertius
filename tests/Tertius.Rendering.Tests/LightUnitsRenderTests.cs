@@ -508,15 +508,19 @@ public sealed class LightUnitsRenderTests
         VulkanRenderer renderer = Renderer();
         try
         {
-            // The normal map's texel (128, 128, 0) turns the shading normal around, so that it faces the lamp half a
-            // meter behind the square. The square itself, its geometric normal, faces the camera, and away from the lamp.
-            TextureId flipped = renderer.CreateTexture(new(Width: 1, Height: 1, Rgba: [128, 128, 0, 255], Srgb: false));
+            // The normal map's texel (255, 128) tilts the shading normal by 90° to +X, its tangent, so that it faces the
+            // lamp half a meter behind the square and 2 m to its +X. A normal map holds the front half of the directions
+            // only (ARCHITECTURE.md, "Material textures"). The square itself, its geometric normal, faces the camera, and
+            // away from the lamp.
+            TextureId tilted = renderer.CreateTexture(
+                new(Width: 1, Height: 1, Texels: [255, 128, 128, 255], Format: TextureFormat.Rgba8Unorm)
+            );
             RenderSnapshot snapshot = Dark();
             snapshot.Instances.Add(
                 Gpu.Instance(
                     mesh: renderer.CreateMesh(Primitives.Plane(0.5f)),
                     material: renderer.CreateMaterial(
-                        new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0.5f, NormalMap: flipped)
+                        new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0.5f, NormalMap: tilted)
                     ),
                     position: Center.ToVector3(),
                     scale: Vector3.One,
@@ -527,7 +531,7 @@ public sealed class LightUnitsRenderTests
             );
             snapshot.Lights.Add(
                 Gpu.Lamp(
-                    position: new(0, 0, -3.5f),
+                    position: new(2, 0, -3.5f),
                     color: Vector3.One,
                     intensity: 10,
                     chainDepth: TestChains.CamerasFrame

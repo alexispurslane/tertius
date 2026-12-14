@@ -1,4 +1,5 @@
 using System.Numerics;
+using Tertius.Assets;
 using Tertius.Testing;
 
 namespace Tertius.Rendering.Tests;
@@ -141,6 +142,96 @@ public sealed class SceneDumpRenderTests
             for (int channel = 0; channel < 4; channel++)
                 ((int)texel[channel]).Should().BeCloseTo(block[channel], 1, $"channel {channel} of texel ({x}, {y})");
         }
+    }
+
+    /// <summary>
+    /// The renderer draws a box whose base color map is BC7 in sRGB and whose normal map is BC5, the cooked cart maps of
+    /// <see cref="BlockCompressedTextureTests"/>, and dumps the frame. The dump holds both maps decoded to RGBA8, the
+    /// base color marked sRGB and the normal map not, and their texels are the source maps' within the blocks' error.
+    /// The normal map holds x and y in R and G, and 0 in B, which the tracer never reads (#360).
+    /// </summary>
+    [Fact]
+    public void ADumpedFrameHoldsEachBlockCompressedTextureDecodedToRgba8()
+    {
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height, exposure: new FixedExposure(0));
+        string root = Directory.CreateTempSubdirectory("tertius-dump-").FullName;
+        SceneDumpFiles dump;
+        try
+        {
+            renderer.SceneDump = new SceneDump(root: root, frames: [0]);
+            MaterialId material = renderer.CreateMaterial(
+                Plain with
+                {
+                    BaseColorMap = renderer.CreateTexture(
+                        BlockCompressedTextureTests.Read(
+                            CookedTexture.FromDds(
+                                BlockCompressedTextureTests.Fixture("cart-base.dds"),
+                                MapRole.BaseColor
+                            )
+                        )
+                    ),
+                    NormalMap = renderer.CreateTexture(
+                        BlockCompressedTextureTests.Read(
+                            CookedTexture.FromDds(
+                                BlockCompressedTextureTests.Fixture("cart-normal.dds"),
+                                MapRole.Normal
+                            )
+                        )
+                    ),
+                }
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: renderer.CreateMesh(Primitives.Box(new(0.5f))),
+                    material: material,
+                    position: new(0, 0, -3),
+                    scale: Vector3.One,
+                    rotation: Quaternion.Identity,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+            renderer.Render(scene, 1f);
+            dump = SceneDumpFiles.Read(SceneDump.FolderOf(root: root, renderer: 0, frame: 0));
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+            Directory.Delete(root, recursive: true);
+        }
+
+        DumpedMaterial dumped = dump.Materials[dump.Instances[0].Material];
+        AssertDecoded(
+            dump: dump,
+            slot: dumped.BaseColorMap,
+            png: "cart-base.png",
+            role: MapRole.BaseColor,
+            channels: 3
+        );
+        AssertDecoded(dump: dump, slot: dumped.NormalMap, png: "cart-normal.png", role: MapRole.Normal, channels: 2);
+        DumpedTexture normal = dump.Textures[dumped.NormalMap];
+        dump.Texels[(normal.Offset + 2)..(normal.Offset + 4 * normal.Width * normal.Height)]
+            .Where((_, i) => i % 4 == 0)
+            .Should()
+            .OnlyContain(b => b == 0, "BC5 has no blue channel");
+    }
+
+    /// <summary>
+    /// The dumped texture in <paramref name="slot"/> is the 128 × 128 source <paramref name="png"/>, in its role's color
+    /// space: its first <paramref name="channels"/> channels differ from the source's by at most 4 codes on average.
+    /// </summary>
+    private static void AssertDecoded(SceneDumpFiles dump, uint slot, string png, MapRole role, int channels)
+    {
+        DumpedTexture map = dump.Textures[slot];
+        TextureData source = BlockCompressedTextureTests.Read(
+            CookedTexture.FromImage(BlockCompressedTextureTests.Fixture(png), role)
+        );
+        (map.Width, map.Height, map.Srgb).Should().Be((128, 128, source.Srgb), $"{png} at its full size");
+        double difference = 0;
+        for (int texel = 0; texel < 128 * 128; texel++)
+        for (int channel = 0; channel < channels; channel++)
+            difference += Math.Abs(dump.Texels[map.Offset + 4 * texel + channel] - source.Texels[4 * texel + channel]);
+        (difference / (128 * 128 * channels)).Should().BeLessThan(4, $"{png} decodes to its source within BC's error");
     }
 
     /// <summary>
@@ -393,6 +484,99 @@ public sealed class SceneDumpRenderTests
         }
     }
 
+    /// <summary>The roughness of the sunlit metal floor, whose highlight spreads over the lower half of the image.</summary>
+    private const float SunlitFloorRoughness = 0.5f;
+
+    /// <summary>
+    /// A white metal floor of roughness 0.5 lies under the Sun, 30° above the view's direction, with no sky light. The
+    /// tracer's camera image of the dumped frame shows the floor at the Sun's GGX reflection within 2 %: the Sun's
+    /// irradiance times D · V · (n · l) at each pixel, in the tracer's model, with F0 = 1. The tracer once lit only
+    /// diffuse surfaces with the Sun, and its reflection rays read the sky, so a sunlit metal showed no highlight.
+    /// </summary>
+    [Fact]
+    public void TheTraceOfASunlitMetalFloorShowsTheSunsReflection()
+    {
+        var toSun = Vector3.Normalize(new(0, 0.5f, -MathF.Sqrt(3) / 2));
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height, exposure: new FixedExposure(0));
+        string root = Directory.CreateTempSubdirectory("tertius-dump-").FullName;
+        try
+        {
+            renderer.SceneDump = new SceneDump(root: root, frames: [0]);
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId metal = renderer.CreateMaterial(
+                new(
+                    BaseColor: Vector4.One,
+                    Roughness: SunlitFloorRoughness,
+                    Reflectance: 0.5f,
+                    Model: new StandardShading(Metallic: 1)
+                )
+            );
+            RenderSnapshot scene = Gpu.Snapshot(toSun, starIrradiance: 1);
+            scene.Ambient.Intensity = 0;
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: box,
+                    material: metal,
+                    position: new(0, -1.05f, 0),
+                    scale: new(80, 0.1f, 80),
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+            Quaternion look = Gpu.PitchDown(MathF.PI / 6);
+            scene.Camera.Rotation = look;
+            scene.Camera.PreviousRotation = look;
+            renderer.Render(scene, 1f);
+            string folder = SceneDump.FolderOf(root: root, renderer: 0, frame: 0);
+            float[] trace = PathTracer.RunCamera(
+                dump: folder,
+                samples: 256,
+                window: $"0,{Height / 2},{Width},{Height}"
+            );
+            (double traced, double expected) = SunReflectionSums(dump: SceneDumpFiles.Read(folder), trace: trace);
+            traced.Should().BeApproximately(expected, 0.02 * expected, "the floor reflects the Sun by its GGX lobe");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// The traced luminance of the lower half of <paramref name="trace"/>, and the Sun's GGX reflection there: the Sun's
+    /// irradiance times D · V · (n · l) for a floor of normal +Y 1 m below the eye, with F0 = 1.
+    /// </summary>
+    private static (double Traced, double Expected) SunReflectionSums(SceneDumpFiles dump, float[] trace)
+    {
+        DumpedLight sun = dump.Lights.MaxBy(light => light.Reach);
+        var toSun = Vector3.Normalize(sun.Position);
+        double irradiance = Luminance(sun.Intensity) / sun.Position.LengthSquared();
+        Vector3 right = Xyz(dump.Camera[0]),
+            up = Xyz(dump.Camera[1]),
+            forward = Xyz(dump.Camera[2]);
+        double alpha = Math.Pow(Math.Max(SunlitFloorRoughness, 0.045), 2);
+        GgxLobe lobe = new(Math.Sqrt(alpha));
+        double traced = 0,
+            expected = 0;
+        for (int y = Height / 2; y < Height; y++)
+        for (int x = 0; x < Width; x++)
+        {
+            int at = 4 * (y * Width + x);
+            traced += Luminance(new(trace[at], trace[at + 1], trace[at + 2]));
+            float nx = (x + 0.5f) * 2f / Width - 1,
+                ny = (y + 0.5f) * 2f / Height - 1;
+            Vector3 toView = -Vector3.Normalize(forward + right * nx - up * ny);
+            var half = Vector3.Normalize(toView + toSun);
+            double nDotL = toSun.Y;
+            expected += irradiance * lobe.Distribution(half.Y) * lobe.Visibility(nDotL: nDotL, nDotV: toView.Y) * nDotL;
+        }
+        return (traced, expected);
+    }
+
+    private static Vector3 Xyz(Vector4 v) => new(v.X, v.Y, v.Z);
+
+    private static double Luminance(Vector3 c) => 0.2126 * c.X + 0.7152 * c.Y + 0.0722 * c.Z;
+
     private static readonly Vector3 LampPlace = new(0, 3, 0),
         SpotPlace = new(2, 4, -1),
         RectPlace = new(-1, 2.5f, -2);
@@ -515,7 +699,7 @@ public sealed class SceneDumpRenderTests
         for (int y = 0; y < height; y++)
         for (int x = 0; x < width; x++)
             BlockColor(blockX: x / 2, blockY: y / 2).CopyTo(rgba, 4 * (y * width + x));
-        return new(Width: width, Height: height, Rgba: rgba);
+        return new(Width: width, Height: height, Texels: rgba);
     }
 
     /// <summary>The color of the block of 2 × 2 texels at (<paramref name="blockX"/>, <paramref name="blockY"/>) of <see cref="Blocks"/>.</summary>

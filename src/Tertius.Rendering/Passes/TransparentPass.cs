@@ -12,7 +12,8 @@ namespace Tertius.Rendering;
 /// fringe"), each in the variant that draws back faces for a two-sided run, and a <see cref="PuffSprites"/> run with the
 /// puff pipeline, one instanced draw of 6 vertices per puff. So
 /// glass dims a puff behind it and leaves one in front of it as it is. There is no depth buffer here: occlusion by opaque surfaces in any range uses the G-buffer distance, and depth
-/// clamping keeps each object and each puff whole inside its range.
+/// clamping keeps each object and each puff whole inside its range. Under ray shadows (#325)
+/// the three shaders trace their own hard rays toward the cascaded lights (<see cref="SunShadowPass.Variant"/>).
 /// </summary>
 internal sealed unsafe class TransparentPass : RenderPass
 {
@@ -24,14 +25,15 @@ internal sealed unsafe class TransparentPass : RenderPass
         VulkanDevice device,
         ShaderLibrary shaders,
         DescriptorLayouts layouts,
-        ShaderConstants constants
+        ShaderConstants constants,
+        bool sunRays
     )
     {
         var glass = new GraphicsPipelineDesc
         {
             Name = "transparent",
-            VertexShader = "mesh_nomotion.vert",
-            FragmentShader = "transparent.frag",
+            VertexShader = "mesh_forward.vert",
+            FragmentShader = SunShadowPass.Variant("transparent.frag", sunRays),
             Layout = layouts.SceneLayout,
             ColorFormats = [RenderTargets.HdrFormat],
             Blend = BlendMode.Transmittance,
@@ -46,13 +48,13 @@ internal sealed unsafe class TransparentPass : RenderPass
             desc: glass with
             {
                 Name = "fringes",
-                FragmentShader = "fringe.frag",
+                FragmentShader = SunShadowPass.Variant("fringe.frag", sunRays),
             }
         );
         puffPipeline = new GraphicsPipelineDesc
         {
             Name = "puffs",
-            VertexShader = "puff.vert",
+            VertexShader = SunShadowPass.Variant("puff.vert", sunRays),
             FragmentShader = "puff.frag",
             Layout = layouts.SceneLayout,
             ColorFormats = [RenderTargets.HdrFormat],

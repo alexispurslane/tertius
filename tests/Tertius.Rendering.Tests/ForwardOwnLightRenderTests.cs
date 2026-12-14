@@ -1,0 +1,663 @@
+using System.Numerics;
+using Tertius.Testing;
+
+namespace Tertius.Rendering.Tests;
+
+/// <summary>
+/// Under the screen probes, glass, a hair fringe and a lit puff take their ambient light from their own place, as the
+/// opaque surfaces do (issue #261), and the environment maps hold only the sky. Each test looks from the camera at the
+/// origin through an opening into a room whose light differs from the light at the eye: a glowing room seen from the dark,
+/// or a dark room seen from a bright yard. The forward surface stands deep in the room, where the light of the eye's place
+/// does not reach it. With the light of the eye, which the environment map holds, it takes the wrong light in both cases.
+/// The exposure is fixed at 0 stops. Each test reads the HDR image.
+/// </summary>
+[Collection(GpuCollection.Name)]
+public sealed class ForwardOwnLightRenderTests
+{
+    private const int Width = 320;
+    private const int Height = 180;
+
+    /// <summary>The inside of the room, in m: a cube of 2 m whose face toward the camera has the opening.</summary>
+    private static readonly Vector3 RoomLow = new(-1, -1, -4.2f);
+
+    private static readonly Vector3 RoomHigh = new(1, 1, -2.2f);
+
+    /// <summary>The half side of the square opening in the room's face toward the camera, in m.</summary>
+    private const float OpeningHalf = 0.25f;
+
+    /// <summary>The thickness of each of the two layers of a wall, in m.</summary>
+    private const float Layer = 0.1f;
+
+    /// <summary>Where the forward surface stands: on the camera's axis, 0.3 m in front of the room's back wall.</summary>
+    private static readonly Vector3 Spot = new(0, 0, -3.9f);
+
+    /// <summary>The glow of the glowing room's inner faces, in W/(m² sr) per channel.</summary>
+    private const float RoomGlow = 2;
+
+    /// <summary>
+    /// The share of the cosine-weighted hemisphere of a surface at <see cref="Spot"/> that faces the camera which the opening
+    /// takes: its solid angle, 0.25 m² at 1.7 m, over π. The light of the room's place reaches the surface from the rest.
+    /// </summary>
+    private const float OpeningShare = 0.028f;
+
+    /// <summary>The coverage of the fringe card's texels, below the cutoff of 0.5.</summary>
+    private const float FringeAlpha = 0.4f;
+
+    private static readonly Quaternion FacingTheCamera = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2);
+
+    private static readonly Vector2 AtTheSpot = Gpu.Project(point: Spot, width: Width, height: Height);
+
+    private static VulkanRenderer Renderer(int warmUpFrames = RendererOptions.DefaultWarmUpFrames) =>
+        Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            environmentMap: new SceneEnvironmentMap(FaceSize: 32, FacesPerFrame: 6),
+            screenProbes: true,
+            warmUpFrames: warmUpFrames
+        );
+
+    private static RenderInstance Slab(MeshId box, MaterialId material, Vector3 min, Vector3 max, uint entity) =>
+        Gpu.Instance(
+            mesh: box,
+            material: material,
+            position: (min + max) / 2,
+            scale: max - min,
+            chainDepth: TestChains.CamerasFrame,
+            flags: RenderFlags.CastsShadow,
+            entity: entity
+        );
+
+    /// <summary>
+    /// The room: walls of two layers, <paramref name="inner"/> inside and <paramref name="outer"/> outside, so that the
+    /// glow of a glowing room's inner layer shows only through the opening. The face toward the camera is four slabs of
+    /// each layer around the opening.
+    /// </summary>
+    private static void AddRoom(RenderSnapshot scene, MeshId box, MaterialId inner, MaterialId outer)
+    {
+        uint entity = 20;
+        void Shell(float offset, MaterialId material)
+        {
+            Vector3 low = RoomLow - new Vector3(offset);
+            Vector3 high = RoomHigh + new Vector3(offset);
+            Vector3 lowOut = low - new Vector3(Layer);
+            Vector3 highOut = high + new Vector3(Layer);
+            void Wall(Vector3 min, Vector3 max) =>
+                scene.Instances.Add(Slab(box: box, material: material, min: min, max: max, entity: entity++));
+            Wall(lowOut, highOut with { X = low.X });
+            Wall(lowOut with { X = high.X }, highOut);
+            Wall(lowOut, highOut with { Y = low.Y });
+            Wall(lowOut with { Y = high.Y }, highOut);
+            Wall(lowOut, highOut with { Z = low.Z });
+            // The face toward the camera, around the opening.
+            float z0 = high.Z,
+                z1 = highOut.Z;
+            Wall(new(lowOut.X, lowOut.Y, z0), new(-OpeningHalf, highOut.Y, z1));
+            Wall(new(OpeningHalf, lowOut.Y, z0), new(highOut.X, highOut.Y, z1));
+            Wall(new(-OpeningHalf, lowOut.Y, z0), new(OpeningHalf, -OpeningHalf, z1));
+            Wall(new(-OpeningHalf, OpeningHalf, z0), new(OpeningHalf, highOut.Y, z1));
+        }
+        Shell(0, inner);
+        Shell(Layer, outer);
+    }
+
+    private static MaterialId Matte(VulkanRenderer renderer, float albedo, AlphaMode alpha = default) =>
+        renderer.CreateMaterial(
+            new MaterialDesc(BaseColor: new(x: albedo, y: albedo, z: albedo, w: 1), Roughness: 1, Reflectance: 0) with
+            {
+                Alpha = alpha,
+            }
+        );
+
+    /// <summary>A white card of alpha <see cref="FringeAlpha"/> and the given albedo, whose texels all lie in the fringe.</summary>
+    private static MaterialId FringeCard(VulkanRenderer renderer, float albedo) =>
+        renderer.CreateMaterial(
+            new MaterialDesc(
+                BaseColor: new(x: albedo, y: albedo, z: albedo, w: FringeAlpha),
+                Roughness: 1,
+                Reflectance: 0
+            ) with
+            {
+                Alpha = new FringedAlpha(0.5f),
+            }
+        );
+
+    /// <summary>A clear pane of glass of reflectance 1: F0 = 0.16, opacity 0.</summary>
+    private static MaterialId ClearGlass(VulkanRenderer renderer) =>
+        renderer.CreateMaterial(
+            new MaterialDesc(BaseColor: new(x: 1, y: 1, z: 1, w: 0), Roughness: 0.05f, Reflectance: 1) with
+            {
+                Alpha = new GlassAlpha(),
+            }
+        );
+
+    private static RenderInstance Card(MeshId plane, MaterialId material, Quaternion rotation, float half = 0.2f) =>
+        Gpu.Instance(
+            mesh: plane,
+            material: material,
+            position: Spot,
+            scale: new(half),
+            rotation: rotation,
+            radius: 1.5f * half,
+            chainDepth: TestChains.CamerasFrame
+        );
+
+    private static RenderPuff Puff(int look) =>
+        new()
+        {
+            Position = Spot,
+            PreviousPosition = Spot,
+            Age = 0f,
+            Look = look,
+        };
+
+    private static void AddPuff(RenderSnapshot scene, PuffShading shading)
+    {
+        scene.PuffLooks.Add(
+            new(Life: 2f, StartRadius: 0.15f, EndRadius: 0.15f, TemperatureRatio: 0.5f, Shading: shading)
+        );
+        scene.Puffs.Add(Puff(scene.PuffLooks.Count - 1));
+    }
+
+    /// <summary>A snapshot without the sun and without ambient light: the eye's place is dark.</summary>
+    private static RenderSnapshot Dark()
+    {
+        RenderSnapshot snapshot = Gpu.Snapshot(Vector3.UnitY, starIrradiance: 0);
+        snapshot.Ambient.Intensity = 0;
+        return snapshot;
+    }
+
+    /// <summary>
+    /// A snapshot whose eye stands in a bright yard: the sun stands high behind the room, so none of its light enters the
+    /// opening, and a white floor that glows lies under the room and around the eye.
+    /// </summary>
+    private static RenderSnapshot BrightYard(VulkanRenderer renderer, MeshId box)
+    {
+        RenderSnapshot snapshot = Gpu.Snapshot(Vector3.Normalize(new(0.2f, 1, -0.6f)), starIrradiance: 3);
+        MaterialId ground = renderer.CreateMaterial(
+            new MaterialDesc(
+                BaseColor: new(x: 0.8f, y: 0.8f, z: 0.8f, w: 1),
+                Roughness: 1,
+                Reflectance: 0,
+                Emissive: new(1.5f)
+            )
+        );
+        float y = RoomLow.Y - 2 * Layer;
+        snapshot.Instances.Add(
+            Slab(box: box, material: ground, min: new(-30, y - 0.2f, -30), max: new(30, y, 30), entity: 2)
+        );
+        return snapshot;
+    }
+
+    /// <summary>Renders <paramref name="scene"/> for <paramref name="frames"/> frames and gives the HDR pixel at the spot.</summary>
+    private static Vector3 AtSpot(VulkanRenderer renderer, RenderSnapshot scene, int frames = 4)
+    {
+        for (int frame = 0; frame < frames; frame++)
+        {
+            scene.Time += FrameHistoryTesting.FilmStep;
+            renderer.Render(scene, 1f);
+        }
+        float[] hdr = renderer.ReadHdr();
+        int i = ((int)AtTheSpot.Y * Width + (int)AtTheSpot.X) * 4;
+        return new(hdr[i], hdr[i + 1], hdr[i + 2]);
+    }
+
+    private static float Luminance(Vector3 c) => 0.2126f * c.X + 0.7152f * c.Y + 0.0722f * c.Z;
+
+    /// <summary>
+    /// The light that a fringe card of albedo <paramref name="albedo"/> at the spot sends toward the eye, from the pixel with
+    /// the card and the pixel of what lies behind it: shown = a · L + (1 − a) · behind.
+    /// </summary>
+    private static float FringeLight(
+        Func<VulkanRenderer, MeshId, RenderSnapshot> place,
+        float albedo,
+        bool glowing,
+        Quaternion? rotation = null
+    )
+    {
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1));
+            RenderSnapshot Scene()
+            {
+                RenderSnapshot scene = place(renderer, box);
+                MaterialId inner = glowing ? BrdfTesting.Glow(renderer, new(RoomGlow)) : Matte(renderer, 0.5f);
+                AddRoom(scene: scene, box: box, inner: inner, outer: Matte(renderer, 0.8f));
+                return scene;
+            }
+            Vector3 behind = AtSpot(renderer, Scene());
+            RenderSnapshot withCard = Scene();
+            withCard.Instances.Add(
+                Card(plane: plane, material: FringeCard(renderer, albedo), rotation: rotation ?? FacingTheCamera)
+            );
+            Vector3 shown = AtSpot(renderer, withCard);
+            return Luminance((shown - (1 - FringeAlpha) * behind) / FringeAlpha);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>The light that a lit puff of albedo <paramref name="albedo"/> at the spot adds to the pixel at its center.</summary>
+    private static float PuffLight(Func<VulkanRenderer, MeshId, RenderSnapshot> place, float albedo, bool glowing)
+    {
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            RenderSnapshot Scene()
+            {
+                RenderSnapshot scene = place(renderer, box);
+                MaterialId inner = glowing ? BrdfTesting.Glow(renderer, new(RoomGlow)) : Matte(renderer, 0.5f);
+                AddRoom(scene: scene, box: box, inner: inner, outer: Matte(renderer, 0.8f));
+                return scene;
+            }
+            Vector3 behind = AtSpot(renderer, Scene());
+            RenderSnapshot withPuff = Scene();
+            AddPuff(withPuff, PuffShading.Lit(new(albedo)));
+            Vector3 shown = AtSpot(renderer, withPuff);
+            // A glow puff of radiance 1 at the same place gives the share of its light that the sprite adds at the pixel.
+            RenderSnapshot withUnitGlow = Scene();
+            AddPuff(withUnitGlow, PuffShading.Glow(Vector3.One));
+            Vector3 unit = AtSpot(renderer, withUnitGlow);
+            return Luminance(shown - behind) / Luminance(unit - behind);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The camera looks from the dark into a room whose inner faces all glow <see cref="RoomGlow"/>. A matte fringe card
+    /// of albedo 0.5 deep in the room takes the glow from every direction but the opening's, so it sends about
+    /// 0.5 · RoomGlow, as an opaque surface there does. The environment map at the eye sees almost nothing but the dark.
+    /// </summary>
+    [Fact]
+    public void AFringeInAGlowingRoomSeenFromTheDarkTakesTheRoomsGlow()
+    {
+        float light = FringeLight(place: (_, _) => Dark(), albedo: 0.5f, glowing: true);
+        light
+            .Should()
+            .BeInRange(
+                0.5f * RoomGlow * (1 - OpeningShare) * 0.9f,
+                0.5f * RoomGlow * 1.1f,
+                "the fringe takes the light of its own place, the room's glow, and not the dark at the eye"
+            );
+    }
+
+    /// <summary>
+    /// The camera stands in a bright yard and looks through the opening into a room of gray walls, into which no sunlight
+    /// falls. The fringe card deep in the room takes about the light that the back wall behind it takes, which the probes
+    /// give at the wall's own place. The environment map at the eye holds the yard's light, many times brighter.
+    /// The card tilts 30° about X, as the clear pane does, so that its gloss reflects the room's ceiling and not the yard
+    /// straight back through the opening, light that the matte wall does not reflect.
+    /// </summary>
+    [Fact]
+    public void AFringeInADarkRoomSeenFromABrightYardStaysAsDarkAsTheWallBehindIt()
+    {
+        float wall = WallLight(BrightYard);
+        float light = FringeLight(
+            place: BrightYard,
+            albedo: 0.5f,
+            glowing: false,
+            rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 6) * FacingTheCamera
+        );
+        light
+            .Should()
+            .BeLessThan(
+                2 * wall + 0.002f,
+                "the fringe takes the light of its own place, as the gray wall behind it does"
+            );
+    }
+
+    /// <summary>The light of the room's inner back wall at the spot, without anything in front of it.</summary>
+    private static float WallLight(Func<VulkanRenderer, MeshId, RenderSnapshot> place)
+    {
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            RenderSnapshot scene = place(renderer, box);
+            AddRoom(scene: scene, box: box, inner: Matte(renderer, 0.5f), outer: Matte(renderer, 0.8f));
+            return Luminance(AtSpot(renderer, scene));
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A lit puff deep in the glowing room scatters the mean of the light around it, the glow from every direction but the
+    /// opening's: about its albedo times <see cref="RoomGlow"/>. The environment map at the eye holds almost no light.
+    /// </summary>
+    [Fact]
+    public void ALitPuffInAGlowingRoomSeenFromTheDarkTakesTheRoomsGlow()
+    {
+        float light = PuffLight((_, _) => Dark(), albedo: 0.5f, glowing: true);
+        light
+            .Should()
+            .BeInRange(
+                0.5f * RoomGlow * 0.9f,
+                0.5f * RoomGlow * 1.05f,
+                "the puff scatters the light around its own place, the room's glow, and not the dark at the eye"
+            );
+    }
+
+    /// <summary>A lit puff deep in the dark room takes about the light that the gray wall behind it takes.</summary>
+    [Fact]
+    public void ALitPuffInADarkRoomSeenFromABrightYardStaysAsDarkAsTheWallBehindIt()
+    {
+        float wall = WallLight(BrightYard);
+        float light = PuffLight(BrightYard, albedo: 0.5f, glowing: false);
+        light
+            .Should()
+            .BeLessThan(
+                2 * wall + 0.002f,
+                "the puff takes the light of its own place, as the gray wall behind it does"
+            );
+    }
+
+    /// <summary>
+    /// A clear pane of glass deep in the glowing room, turned 45° about the vertical, reflects a side wall's glow and lets
+    /// through the glow of the back wall. Clear glass lets through what it does not reflect, so in a room that glows the
+    /// same everywhere it shows the glow itself: R + T · L = W · L + (1 − W) · L = L. With the environment map at the dark
+    /// eye, the reflection's share W of about 0.17 at 45° goes missing.
+    /// </summary>
+    [Fact]
+    public void ClearGlassInAGlowingRoomSeenFromTheDarkShowsTheRoomsGlowInFull()
+    {
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1));
+            RenderSnapshot scene = Dark();
+            AddRoom(
+                scene: scene,
+                box: box,
+                inner: BrdfTesting.Glow(renderer, new(RoomGlow)),
+                outer: Matte(renderer, 0.8f)
+            );
+            scene.Instances.Add(
+                Card(
+                    plane: plane,
+                    material: ClearGlass(renderer),
+                    rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 4) * FacingTheCamera
+                )
+            );
+            float shown = Luminance(AtSpot(renderer, scene));
+            shown
+                .Should()
+                .BeInRange(
+                    RoomGlow * 0.96f,
+                    RoomGlow * 1.04f,
+                    "the pane reflects the glow of the side wall at its own place, and lets the rest of the back wall's through"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The pane of <see cref="ClearGlassInAGlowingRoomSeenFromTheDarkShowsTheRoomsGlowInFull"/> traces one of each cell's
+    /// rays per frame and keeps the others from the last frame. On its first frame in view it has no last frame, so it
+    /// traces them all and already shows the glow in full. The renderer draws no warm-up frames, so the first render is the
+    /// pane's first frame. Over the next frames it keeps the glow while it reuses the rays
+    /// that it kept.
+    /// </summary>
+    [Fact]
+    public void ClearGlassInAGlowingRoomShowsTheGlowFromItsFirstFrameAndKeepsIt()
+    {
+        VulkanRenderer renderer = Renderer(warmUpFrames: 0);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1));
+            RenderSnapshot scene = Dark();
+            AddRoom(
+                scene: scene,
+                box: box,
+                inner: BrdfTesting.Glow(renderer, new(RoomGlow)),
+                outer: Matte(renderer, 0.8f)
+            );
+            scene.Instances.Add(
+                Card(
+                    plane: plane,
+                    material: ClearGlass(renderer),
+                    rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 4) * FacingTheCamera
+                )
+            );
+            float first = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 1));
+            float later = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 9));
+            first.Should().BeInRange(RoomGlow * 0.96f, RoomGlow * 1.04f, "a pane new to the view traces all its rays");
+            later.Should().BeInRange(RoomGlow * 0.96f, RoomGlow * 1.04f, "the rays that the pane keeps hold the glow");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A white fringe card stands in the glowing room, and a pane stands in the dark behind the room. The frame's objects
+    /// go from the farthest to the nearest, so the pane comes before the card. The pane then leaves the scene, so the card
+    /// takes the pane's slot. The card's first frame without the pane shows the same light as the frame before: it keeps
+    /// its own rays, not the pane's dark ones.
+    /// </summary>
+    [Fact]
+    public void AFringeKeepsItsOwnRaysWhenAnObjectBeforeItLeaves()
+    {
+        VulkanRenderer renderer = Renderer(warmUpFrames: 0);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1));
+            RenderSnapshot scene = Dark();
+            AddRoom(
+                scene: scene,
+                box: box,
+                inner: BrdfTesting.Glow(renderer, new(RoomGlow)),
+                outer: Matte(renderer, 0.8f)
+            );
+            RenderInstance pane = Gpu.Instance(
+                mesh: plane,
+                material: ClearGlass(renderer),
+                position: new(0, 0, -6),
+                scale: new(0.2f),
+                rotation: FacingTheCamera,
+                radius: 0.3f,
+                chainDepth: TestChains.CamerasFrame,
+                entity: 70
+            );
+            scene.Instances.Add(pane);
+            RenderInstance card = Card(plane: plane, material: FringeCard(renderer, 1), rotation: FacingTheCamera);
+            card.EntityIndex = 71;
+            scene.Instances.Add(card);
+            float before = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 8));
+            scene.Instances.Remove(pane);
+
+            float after = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 1));
+
+            after
+                .Should()
+                .BeInRange(before * 0.96f, before * 1.04f, "the card reads the rays that it kept, by its entity");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A white fringe card stands in the glowing room, whose glow then halves. Only the glow lights the scene, so the card's
+    /// pixel halves too once every kept ray of the card holds the new glow. It does so by the fourth frame after the change.
+    /// </summary>
+    [Fact]
+    public void AFringeShowsAChangeOfTheRoomsGlowInFullByTheFourthFrame()
+    {
+        VulkanRenderer renderer = Renderer(warmUpFrames: 0);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1));
+            RenderSnapshot scene = Dark();
+            MaterialId bright = BrdfTesting.Glow(renderer, new(RoomGlow));
+            MaterialId dim = BrdfTesting.Glow(renderer, new(RoomGlow / 2));
+            AddRoom(scene: scene, box: box, inner: bright, outer: Matte(renderer, 0.8f));
+            scene.Instances.Add(Card(plane: plane, material: FringeCard(renderer, 1), rotation: FacingTheCamera));
+            float before = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 8));
+            for (int i = 0; i < scene.Instances.Count; i++)
+                if (scene.Instances[i].Material == bright)
+                    scene.Instances[i] = scene.Instances[i] with { Material = dim };
+
+            float fourth = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 4));
+
+            fourth.Should().BeInRange(before * 0.48f, before * 0.52f, "each frame traces one of a cell's four rays");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A clear pane of glass in a gray room whose two side walls glow, turned 45° about y so that it reflects the glowing
+    /// wall at +x. The camera then hands off into a frame whose axes turn a quarter about y (#241). The world keeps its
+    /// look, but each of the pane's cells now points along another direction of the world: the cell toward the glowing
+    /// wall pointed at the gray back wall before. The pane's first frame after the hand-off shows the same light as the
+    /// frame before it.
+    /// </summary>
+    [Fact]
+    public void ClearGlassKeepsItsReflectionAcrossAHandOffIntoTurnedAxes()
+    {
+        VulkanRenderer renderer = Renderer(warmUpFrames: 0);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1));
+            RenderSnapshot scene = Dark();
+            AddRoom(scene: scene, box: box, inner: Matte(renderer, 0.5f), outer: Matte(renderer, 0.8f));
+            MaterialId glow = BrdfTesting.Glow(renderer, new(RoomGlow));
+            const float Skin = 0.02f;
+            scene.Instances.Add(
+                Slab(box: box, material: glow, min: RoomLow, max: RoomHigh with { X = RoomLow.X + Skin }, entity: 60)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: glow, min: RoomLow with { X = RoomHigh.X - Skin }, max: RoomHigh, entity: 61)
+            );
+            scene.Instances.Add(
+                Card(
+                    plane: plane,
+                    material: ClearGlass(renderer),
+                    rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 4) * FacingTheCamera
+                )
+            );
+            TestChains.Of(scene, (1, Quaternion.Identity));
+            float before = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 8));
+            var quarter = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
+            TestChains.Of(scene, (2, Quaternion.Identity), (1, quarter));
+            TestChains.TurnTheView(scene, quarter);
+
+            float after = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 1));
+
+            after
+                .Should()
+                .BeInRange(
+                    before * 0.96f,
+                    before * 1.04f,
+                    "a turn of the axes leaves no kept ray in its cell's direction"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A clear pane of glass deep in the dark room, tilted 30° toward the floor, reflects the room's dark floor and lets
+    /// through the gray back wall. Its pixel shows little more than the wall alone. With the environment map at the eye, it
+    /// reflects the bright yard.
+    /// </summary>
+    [Fact]
+    public void ClearGlassInADarkRoomSeenFromABrightYardReflectsTheDarkRoom()
+    {
+        float wall = WallLight(BrightYard);
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1));
+            RenderSnapshot scene = BrightYard(renderer, box);
+            AddRoom(scene: scene, box: box, inner: Matte(renderer, 0.5f), outer: Matte(renderer, 0.8f));
+            scene.Instances.Add(
+                Card(
+                    plane: plane,
+                    material: ClearGlass(renderer),
+                    rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 6) * FacingTheCamera
+                )
+            );
+            float shown = Luminance(AtSpot(renderer, scene));
+            shown
+                .Should()
+                .BeLessThan(
+                    1.5f * wall + 0.002f,
+                    "the pane reflects the dark room at its own place, and not the bright yard at the eye"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// Under the screen probes, nothing reads nearby geometry from the environment map, so the map draws only the sky:
+    /// a white wall that the sun lights in front of the eye does not show in the map's face toward it, and every texel of
+    /// that face marks the open sky. Without the probes the face shows the wall.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UnderTheProbesAFaceOfTheMapShowsTheSkyWhereAWallStands(bool screenProbes)
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            environmentMap: new SceneEnvironmentMap(FaceSize: EnvironmentScenes.FaceSize, FacesPerFrame: 6),
+            screenProbes: screenProbes
+        );
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitZ, starIrradiance: 3);
+            scene.Instances.Add(
+                Slab(box: box, material: Matte(renderer, 0.8f), min: new(-5, -5, -3.2f), max: new(5, 5, -3), entity: 3)
+            );
+            EnvironmentScenes.Still(renderer, scene, time: 0);
+            Half[] face = EnvironmentScenes.Face(renderer, CubeFace.NegativeZ);
+            Vector4 center = EnvironmentScenes.Texel(
+                face: face,
+                size: EnvironmentScenes.FaceSize,
+                x: EnvironmentScenes.FaceSize / 2,
+                y: EnvironmentScenes.FaceSize / 2
+            );
+            if (screenProbes)
+                center.W.Should().Be(1, "under the probes the map holds only the sky, which marks the open sky");
+            else
+                center.W.Should().Be(0, "without the probes the map shows the wall, which marks no open sky");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+}

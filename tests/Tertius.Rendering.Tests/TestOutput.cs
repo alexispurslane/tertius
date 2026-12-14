@@ -6,8 +6,9 @@ namespace Tertius.Rendering.Tests;
 /// An offscreen output for tests, made through <see cref="VulkanRenderer.CreateOffscreen"/>: a real
 /// <see cref="HeadlessTarget"/>, RGBA as the headless output or BGRA as a window swapchain often is, plus three test
 /// features. It skips the next <see cref="FramesToSkip"/> frames, as a swapchain does while its window
-/// is minimized, it can be <see cref="Minimized"/> until its next resize, and it can refuse captures, as a swapchain
-/// on some surfaces does.
+/// is minimized, it can be <see cref="Minimized"/> until its next resize, it can refuse captures, as a swapchain
+/// on some surfaces does, and it can fail its next <see cref="AcquiresToFail"/> acquires, as a swapchain whose
+/// re-creation fails does.
 /// </summary>
 internal sealed class TestOutput(VulkanDevice device, DeviceAllocator allocator, Extent2D extent, bool bgra)
     : IOutputTarget
@@ -23,6 +24,9 @@ internal sealed class TestOutput(VulkanDevice device, DeviceAllocator allocator,
     /// </summary>
     public bool Minimized { get; set; }
 
+    /// <summary>How many of the next acquires throw a <see cref="VulkanException"/>, as a failed re-creation does.</summary>
+    public int AcquiresToFail { get; set; }
+
     /// <summary>Whether the images allow transfer reads. A swapchain on some surfaces does not.</summary>
     public bool CanCapture { get; init; } = true;
 
@@ -35,6 +39,12 @@ internal sealed class TestOutput(VulkanDevice device, DeviceAllocator allocator,
     {
         if (Minimized)
             return null;
+        if (AcquiresToFail > 0)
+        {
+            AcquiresToFail--;
+            throw new VulkanException("vkAcquireNextImageKHR", Result.ErrorSurfaceLostKhr);
+        }
+
         if (FramesToSkip == 0)
             return target.Acquire(frame);
         FramesToSkip--;

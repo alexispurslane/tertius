@@ -1121,7 +1121,7 @@ Each frame's folder holds these files. Every place is relative to the camera, in
 | `materials.f32` | The GPU's material records, 16 words each, by slot (`GpuMaterial`): base color rgba 0 to 3, glow 4 to 6, metallic 7, roughness 8, reflectance 9, the texture slots of base color 10, normal map 11 (all ones for none) and metallic-roughness 12, shading model 13, alpha cutoff 14. |
 | `lights.f32` | The GPU's light records, 32 words each (`GpuLight`): place 0 to 2, reach 3, intensity rgb 4 to 6, kind 7 (0 point, 1 spot, 2 tube, 3 rectangle), axis or half width 8 to 10, cos outer 11, cos inner 12, radius 13, half height 16 to 18, shadow slot 20. The sun is the light whose reach passes 10¹². |
 | `instances.f32` | 16 floats per placed instance: place 0 to 2, bounding radius 3, mesh 4, material slot 5, render flags 6, alpha 7 (0 opaque, 1 glass, 2 cutout, 3 fringed), 1 if its entity holds a light 8, map 9, hemisphere 10 to 13 as the shaders read it, placed index 14, 1 if two-sided 15. |
-| `textures.i32`, `texels.u8` | 4 ints per texture slot (first byte in `texels.u8`, width, height, 1 for sRGB), and the RGBA8 texels of each texture's first mip of at most 512 texels a side. |
+| `textures.i32`, `texels.u8` | 4 ints per texture slot (first byte in `texels.u8`, width, height, 1 for sRGB), and the RGBA8 texels of each texture's first mip of at most 512 texels a side. A blit decodes a BC7 or BC5 map first. A decoded BC5 normal map holds 0 in B, and the tracer, like the shader, rebuilds z from R and G. |
 | `camera.f32` | 9 float4: right × tan(half width angle), up × tan(half height angle), forward, the render viewport (width, height, 1 / width, 1 / height), the output viewport, and the rows of the near range's view-projection. |
 | `sky.f32` | 4 float4: the hemisphere's sky and ground (0 while the environment map lights the scene), the painted sky, and 1 in x while the environment map is on. |
 | `hdr.f32` | The HDR image, RGBA float per pixel at the render size, rows from the top. |
@@ -1137,7 +1137,7 @@ bash tools/pathtrace/build.sh /tmp/pt          # about 5 s
 /tmp/pt/pt <frame folder> <mode> <input or window> <output> <samples>
 ```
 
-The header of `tools/pathtrace/pt.cpp` documents the modes and their outputs: `irr` (E/π at the first surface of each input ray, split by path length, with standard errors), `img`, `hit`, `spec` (#247's GGX reflection) and `cam` (#268's camera image with the renderer's GGX model). An input ray is 6 doubles, an origin and a direction. `cam` takes a window `x0,y0,x1,y1` or `-` and writes the frame's size of RGBA floats: radiance, and the standard error of the luminance in alpha. `pt` uses every core.
+The header of `tools/pathtrace/pt.cpp` documents the modes and their outputs: `irr` (E/π at the first surface of each input ray, split by path length, with standard errors), `img`, `hit`, `spec` (#247's GGX reflection) and `cam` (#268's camera image with the renderer's GGX model, and the sun's reflection sampled over its disc, #328). An input ray is 6 doubles, an origin and a direction. `cam` takes a window `x0,y0,x1,y1` or `-` and writes the frame's size of RGBA floats: radiance, and the standard error of the luminance in alpha. `pt` uses every core.
 
 A path that meets nothing reads the engine's sky (`missRadiance` in `ray_hit.glsl`): the painted sky while the environment map is on, and otherwise the hemisphere's sky or ground by the up of the surface that it leaves. `NOSKY=1` restores #242's black sky. `NOSUN`, `NOPLANET`, `NOSLOT`, `NODIFFUSE` and `NOSPEC` are in the header. #242's volume modes `cells`, `lobes`, `split` and `rad` read the retired light volume's box, so the tool leaves them out.
 
@@ -1769,11 +1769,12 @@ The Blue Danube scenes draw third-party models: Pioneer's station, lunar shuttle
 bash tools/blue-danube-assets/setup.sh
 ```
 
-It enters the assets dev shell (`nix develop .#assets`, which holds Blender 5.2.2), then does three things for each model:
+It enters the assets dev shell (`nix develop .#assets`, which holds Blender 5.2.2), then does four things for each model:
 
 1. It fetches every file that the model's sidecar pins into the source cache, `content/tertius.demo/bin/sources/blue-danube/`, and checks the file's size and SHA-256. A file in the cache with the right hash is not downloaded again.
 2. It converts the files in headless Blender into one glTF binary with embedded textures, in engine axes: meters, +Y up, the front toward -Z. The output is `content/tertius.demo/bin/assets/blue-danube/<model path>/model.glb`, with `report.json` (bounds, triangles, textures, glow bins) and `convert.log` beside it.
-3. It writes `model.stamp`, the hash of the sidecar, the sources, the converter's Python files and the Blender version. A model whose stamp matches is not converted again. Two conversions of the same inputs give the same bytes.
+3. It runs the texture cook on the `.glb`, which adds a block-compressed copy of each material map (see "Block-compressed textures").
+4. It writes `model.stamp`, the hash of the sidecar, the sources, the converter's Python files, the Blender version and the encoder's build. A model whose stamp matches is not converted again. Two conversions of the same inputs give the same bytes.
 
 The options:
 
@@ -1824,6 +1825,29 @@ nix develop .#assets --command python3 -I tools/test_blue_danube_assets.py
 ```
 
 In the assets dev shell, `TERTIUS_BLENDER` is set, and the class `TheHabitatOverlay` also runs `check_habitat.py` in Blender. Outside it, that class skips.
+
+### Block-compressed textures
+
+The texture cook, `tools/blue-danube-assets/textures.py`, runs after each conversion and in the Earth cook. It writes each material map a second time, as a DDS image in the block format of its role, with every mip level. The renderer uploads these levels as they are (ARCHITECTURE.md, "Material textures").
+
+| Role | Format | bc7enc options |
+|---|---|---|
+| Base color | BC7, sRGB | `-u6 -s`: bc7e.ispc at its best level, with perceptual metrics |
+| Metallic-roughness | BC7, linear | `-u6`. The cook clears R and A, which the engine does not read |
+| Normal | BC5 | `-5 -f`: rgbcx's BC5 of the unit normal's x and y |
+
+- The encoder is `bc7enc` of Rich Geldreich's bc7enc_rdo, which `native/bc7enc.nix` builds from a pinned commit and hash with ISPC. Its code is MIT or public domain, `bc7e.ispc` is Apache 2.0, and LodePNG is zlib. Both dev shells hold it.
+- The cook makes the mip chain itself, as the renderer's blits did: each side halved and rounded down to at least 1, each texel the bilinear mean of the level above at its center. A base color averages in linear light. A normal level holds the unit mean direction of its texels.
+- In a `.glb`, each texture keeps its source image and names its DDS image through the glTF extension `MSFT_texture_dds`. A reader without the extension, such as main before #360, draws the source. The Earth's `material.zip` holds `color.dds`, `normal.dds` and `roughness.dds` beside the PNGs.
+- The cook replaces each file through a rename. So the other hard links of a cooked file keep their old bytes.
+- Two cooks of the same input on one machine give the same bytes. The stamp of a model and the Earth's digest hold the path of the encoder's build in the Nix store, so a new encoder cooks again.
+- `python3 -I tools/blue-danube-assets/textures.py <image> <role> <out.dds>` cooks one image. The fixtures of `BlockCompressedTextureTests` come from it.
+
+The cook's tests run the real encoder in the default shell:
+
+```bash
+nix develop --command python3 -I tools/test_texture_cook.py
+```
 
 ### The runtime side
 

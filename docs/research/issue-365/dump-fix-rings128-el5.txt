@@ -1,0 +1,72 @@
+frame 0: mean light 0.04026, mean change 0, pixels changed by >25% 0.00%
+  ahead   3 side  -4 cascade 0 texel 0.0585 m: residual 0.0002959 m, axis slope 0.778 m/texel, light NaN, g-buffer distance error NaN m, toward the sun NaN m
+  ahead   3 side   0 cascade 0 texel 0.0585 m: residual -0.001968 m, axis slope 0.778 m/texel, light NaN, g-buffer distance error NaN m, toward the sun NaN m
+  ahead   3 side   4 cascade 0 texel 0.0585 m: residual -0.001164 m, axis slope 0.778 m/texel, light NaN, g-buffer distance error NaN m, toward the sun NaN m
+  ahead   6 side  -4 cascade 0 texel 0.0585 m: residual 0.0002032 m, axis slope 0.778 m/texel, light 0.04026, g-buffer distance error -7.67E-05 m, toward the sun -2.914E-05 m
+  ahead   6 side   0 cascade 0 texel 0.0585 m: residual -0.001581 m, axis slope 0.778 m/texel, light 0.04026, g-buffer distance error -7.828E-06 m, toward the sun -5.875E-06 m
+  ahead   6 side   4 cascade 0 texel 0.0585 m: residual -0.0008324 m, axis slope 0.778 m/texel, light 0.04026, g-buffer distance error -6.793E-06 m, toward the sun -6.105E-06 m
+  ahead  12 side  -4 cascade 0 texel 0.0585 m: residual 0.0002627 m, axis slope 0.777 m/texel, light 0.04026, g-buffer distance error 8.285E-05 m, toward the sun 5.214E-05 m
+  ahead  12 side   0 cascade 0 texel 0.0585 m: residual 0.0002348 m, axis slope 0.778 m/texel, light 0.04026, g-buffer distance error -0.0002349 m, toward the sun -0.0001937 m
+  ahead  12 side   4 cascade 0 texel 0.0585 m: residual -0.001986 m, axis slope 0.778 m/texel, light 0.04026, g-buffer distance error -2.79E-05 m, toward the sun -2.616E-05 m
+  ahead  25 side  -4 cascade 0 texel 0.0585 m: residual 0.0003153 m, axis slope 0.773 m/texel, light 0.04026, g-buffer distance error 0.0002136 m, toward the sun 0.0001626 m
+  ahead  25 side   0 cascade 0 texel 0.0585 m: residual 0.0002466 m, axis slope 0.775 m/texel, light 0.04026, g-buffer distance error 0.0003351 m, toward the sun 0.0002853 m
+  ahead  25 side   4 cascade 0 texel 0.0585 m: residual 0.0002467 m, axis slope 0.777 m/texel, light 0.04026, g-buffer distance error -0.0005052 m, toward the sun -0.0004631 m
+  ahead  40 side  -4 cascade 0 texel 0.0585 m: residual 0.0001514 m, axis slope 0.759 m/texel, light 0.04026, g-buffer distance error 0.001199 m, toward the sun 0.0009624 m
+  ahead  40 side   0 cascade 0 texel 0.0585 m: residual 0.003181 m, axis slope 0.763 m/texel, light 0.04026, g-buffer distance error 0.0007821 m, toward the sun 0.0006706 m
+  ahead  40 side   4 cascade 0 texel 0.0585 m: residual 0.0002101 m, axis slope 0.766 m/texel, light 0.04026, g-buffer distance error 0.002587 m, toward the sun 0.00233 m
+  ahead  60 side  -4 cascade 0 texel 0.0585 m: residual 3.352E-05 m, axis slope 0.713 m/texel, light 0.04026, g-buffer distance error 0.03504 m, toward the sun 0.02885 m
+  ahead  60 side   0 cascade 0 texel 0.0585 m: residual 0.0002353 m, axis slope 0.713 m/texel, light 0.04026, g-buffer distance error 0.06628 m, toward the sun 0.05699 m
+  ahead  60 side   4 cascade 0 texel 0.0585 m: residual -0.00673 m, axis slope 0.711 m/texel, light 0.04026, g-buffer distance error 0.1641 m, toward the sun 0.1461 m
+  residuals: min -0.00673 m, max 0.003181 m over 18 points; g-buffer error toward the sun: min -0.0004631 m, max 0.1461 m
+  cascade 0: center <24.906708, -13.038018, 42.12678>, texel 0.0584664, depth half range 957.914, basis z <0.49810824, 0.087157644, -0.86272347>, x <-0.866019, 0, -0.50001097>; cascade 1 center <53.611473, -28.064222, 90.67754>
+frame 1: mean light 0.04026, mean change 0, pixels changed by >25% 0.00%
+  ahead   3 side  -4 cascade 0 texel 0.0585 m: residual 0.0003329 m, axis slope 0.778 m/texel, light NaN, g-buffer distance error NaN m, toward the sun NaN m
+  ahead   3 side   0 cascade 0 texel 0.0585 m: residual -0.002553 m, axis slope 0.778 m/texel, light NaN, g-buffer distance error NaN m, toward the sun NaN m
+  ahead   3 side   4 cascade 0 texel 0.0585 m: residual -0.001392 m, axis slope 0.778 m/texel, light NaN, g-buffer distance error NaN m, toward the sun NaN m
+  ahead   6 side  -4 cascade 0 texel 0.0585 m: residual 0.0002603 m, axis slope 0.778 m/texel, light 0.04026, g-buffer distance error -0.0002919 m, toward the sun -0.0001108 m
+  ahead   6 side   0 cascade 0 texel 0.0585 m: residual -0.002418 m, axis slope 0.778 m/texel, light 0.04026, g-buffer distance error -0.0002285 m, toward the sun -0.0001715 m
+  ahead   6 side   4 cascade 0 texel 0.0585 m: residual -0.002189 m, axis slope 0.778 m/texel, light 0.04026, g-buffer distance error -0.0002757 m, toward the sun -0.0002483 m
+  ahead  12 side  -4 cascade 0 texel 0.0585 m: residual 0.0003198 m, axis slope 0.777 m/texel, light 0.04026, g-buffer distance error -0.000908 m, toward the sun -0.0005712 m
+  ahead  12 side   0 cascade 0 texel 0.0585 m: residual 0.0002731 m, axis slope 0.778 m/texel, light 0.04026, g-buffer distance error -0.0008821 m, toward the sun -0.000727 m
+  ahead  12 side   4 cascade 0 texel 0.0585 m: residual -0.002557 m, axis slope 0.778 m/texel, light 0.04026, g-buffer distance error -0.000778 m, toward the sun -0.0007296 m
+  ahead  25 side  -4 cascade 0 texel 0.0585 m: residual 0.0002708 m, axis slope 0.773 m/texel, light 0.04026, g-buffer distance error -0.001844 m, toward the sun -0.001404 m
+  ahead  25 side   0 cascade 0 texel 0.0585 m: residual 0.0003158 m, axis slope 0.775 m/texel, light 0.04026, g-buffer distance error -0.00207 m, toward the sun -0.001763 m
+  ahead  25 side   4 cascade 0 texel 0.0585 m: residual 0.000226 m, axis slope 0.777 m/texel, light 0.04026, g-buffer distance error -0.002226 m, toward the sun -0.00204 m
+  ahead  40 side  -4 cascade 0 texel 0.0585 m: residual 0.0002297 m, axis slope 0.759 m/texel, light 0.04026, g-buffer distance error -0.003706 m, toward the sun -0.002975 m
+  ahead  40 side   0 cascade 0 texel 0.0585 m: residual 0.003251 m, axis slope 0.763 m/texel, light 0.04026, g-buffer distance error -0.004313 m, toward the sun -0.003698 m
+  ahead  40 side   4 cascade 0 texel 0.0585 m: residual 0.0002672 m, axis slope 0.766 m/texel, light 0.04026, g-buffer distance error -0.0006564 m, toward the sun -0.0005911 m
+  ahead  60 side  -4 cascade 0 texel 0.0585 m: residual 0.000337 m, axis slope 0.713 m/texel, light 0.04026, g-buffer distance error 0.04547 m, toward the sun 0.03743 m
+  ahead  60 side   0 cascade 0 texel 0.0585 m: residual 3.628E-05 m, axis slope 0.713 m/texel, light 0.04026, g-buffer distance error 0.08439 m, toward the sun 0.07256 m
+  ahead  60 side   4 cascade 0 texel 0.0585 m: residual -0.006616 m, axis slope 0.711 m/texel, light 0.04026, g-buffer distance error 0.08271 m, toward the sun 0.07362 m
+  residuals: min -0.006616 m, max 0.003251 m over 18 points; g-buffer error toward the sun: min -0.003698 m, max 0.07362 m
+  cascade 0: center <24.906708, -13.096485, 42.11929>, texel 0.0584664, depth half range 957.914, basis z <0.49810824, 0.087157644, -0.86272347>, x <-0.866019, 0, -0.50001097>; cascade 1 center <53.611473, -28.190071, 90.66142>
+frame 2: mean light 0.04026, mean change 0, pixels changed by >25% 0.00%
+  residuals: min -0.006616 m, max 0.003251 m over 18 points; g-buffer error toward the sun: min -3.274E-05 m, max 0.1092 m
+  cascade 0: center <24.906708, -13.096485, 42.11179>, texel 0.0584664, depth half range 957.914, basis z <0.49810824, 0.087157644, -0.86272347>, x <-0.866019, 0, -0.50001097>; cascade 1 center <53.611473, -28.190071, 90.64528>
+frame 3: mean light 0.04026, mean change 0, pixels changed by >25% 0.00%
+  residuals: min -0.00673 m, max 0.003181 m over 18 points; g-buffer error toward the sun: min -0.0005931 m, max 0.08894 m
+  cascade 0: center <24.906708, -13.154951, 42.104275>, texel 0.0584664, depth half range 957.914, basis z <0.49810824, 0.087157644, -0.86272347>, x <-0.866019, 0, -0.50001097>; cascade 1 center <53.611473, -28.31592, 90.629105>
+frame 4: mean light 0.04026, mean change 0, pixels changed by >25% 0.00%
+  residuals: min -0.00673 m, max 0.003124 m over 18 points; g-buffer error toward the sun: min -0.007062 m, max 0.0396 m
+  cascade 0: center <24.848242, -13.154951, 42.096752>, texel 0.0584664, depth half range 957.914, basis z <0.49810824, 0.087157644, -0.86272347>, x <-0.866019, 0, -0.50001097>; cascade 1 center <53.485626, -28.31592, 90.61291>
+frame 5: mean light 0.04026, mean change 0, pixels changed by >25% 0.00%
+  residuals: min -0.00673 m, max 0.003137 m over 18 points; g-buffer error toward the sun: min -0.0002325 m, max 0.03605 m
+  cascade 0: center <24.848242, -13.213418, 42.089207>, texel 0.0584664, depth half range 957.914, basis z <0.49810824, 0.087157644, -0.86272347>, x <-0.866019, 0, -0.50001097>; cascade 1 center <53.485626, -28.441769, 90.596664>
+frame 6: mean light 0.04026, mean change 0, pixels changed by >25% 0.00%
+  residuals: min -0.006616 m, max 0.003194 m over 18 points; g-buffer error toward the sun: min -0.001295 m, max 0.01045 m
+  cascade 0: center <24.848242, -13.213418, 42.08165>, texel 0.0584664, depth half range 957.914, basis z <0.49810824, 0.087157644, -0.86272347>, x <-0.866019, 0, -0.50001097>; cascade 1 center <53.485626, -28.441769, 90.58041>
+frame 7: mean light 0.04026, mean change 0, pixels changed by >25% 0.00%
+  residuals: min -0.006616 m, max 0.003181 m over 18 points; g-buffer error toward the sun: min -0.009815 m, max 0.01488 m
+  cascade 0: center <24.848242, -13.271884, 42.07408>, texel 0.0584664, depth half range 957.914, basis z <0.49810824, 0.087157644, -0.86272347>, x <-0.866019, 0, -0.50001097>; cascade 1 center <53.485626, -28.567617, 90.56412>
+frame 8: mean light 0.04026, mean change 0, pixels changed by >25% 0.00%
+  residuals: min -0.00673 m, max 0.003124 m over 18 points; g-buffer error toward the sun: min -0.0002221 m, max 0.05717 m
+  cascade 0: center <24.848242, -13.271884, 42.066498>, texel 0.0584664, depth half range 957.914, basis z <0.49810824, 0.087157644, -0.86272347>, x <-0.866019, 0, -0.50001097>; cascade 1 center <53.485626, -28.567617, 90.54779>
+frame 9: mean light 0.04026, mean change 0, pixels changed by >25% 0.00%
+  residuals: min -0.006616 m, max 0.003194 m over 18 points; g-buffer error toward the sun: min -0.001629 m, max 0.07477 m
+  cascade 0: center <24.848242, -13.330351, 42.058903>, texel 0.0584664, depth half range 957.914, basis z <0.49810824, 0.087157644, -0.86272347>, x <-0.866019, 0, -0.50001097>; cascade 1 center <53.485626, -28.693466, 90.53145>
+frame 10: mean light 0.04026, mean change 0, pixels changed by >25% 0.00%
+  residuals: min -0.00673 m, max 0.003137 m over 18 points; g-buffer error toward the sun: min -0.00552 m, max 0.09668 m
+  cascade 0: center <24.848242, -13.330351, 42.051292>, texel 0.0584664, depth half range 957.914, basis z <0.49810824, 0.087157644, -0.86272347>, x <-0.866019, 0, -0.50001097>; cascade 1 center <53.485626, -28.693466, 90.51506>
+frame 11: mean light 0.04026, mean change 0, pixels changed by >25% 0.00%
+  residuals: min -0.00673 m, max 0.003124 m over 18 points; g-buffer error toward the sun: min -0.0002523 m, max 0.1108 m
+  cascade 0: center <24.848242, -13.388817, 42.04367>, texel 0.0584664, depth half range 957.914, basis z <0.49810824, 0.087157644, -0.86272347>, x <-0.866019, 0, -0.50001097>; cascade 1 center <53.485626, -28.819313, 90.49866>

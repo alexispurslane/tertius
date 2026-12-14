@@ -55,11 +55,16 @@ internal delegate void EyeFollower(ReadOnlySpan<RenderInstance> instances, float
 /// Whether rays trace the ray scene (the screen probes or the screen tracer run), so that they hit surfaces off the screen,
 /// and the lights near the eye stay (<see cref="RayScenePass.KeepsLight"/>).
 /// </param>
+/// <param name="screenProbes">
+/// Whether the screen probes run, so that the forward objects take their own light (<see cref="ForwardLightPass"/>) and
+/// the environment faces draw only the sky.
+/// </param>
 internal sealed class SceneBatcher(
     int cascadedLights,
     int shadowMapSize,
     float depthRangeScale,
-    bool raysLeaveTheScreen = false
+    bool raysLeaveTheScreen = false,
+    bool screenProbes = false
 )
 {
     private const float DefaultVerticalFov = MathF.PI / 3f;
@@ -906,7 +911,10 @@ internal sealed class SceneBatcher(
     )
     {
         int opaqueCount = 0;
-        for (int i = 0; i < instances.Length; i++)
+        // Under the screen probes the faces draw only the sky (#261): the forward objects take the light of the scene from
+        // their own place (ForwardLightPass), and the eye's view of the scene would light them from the camera's place.
+        int drawn = screenProbes ? 0 : instances.Length;
+        for (int i = 0; i < drawn; i++)
         {
             ref readonly PreparedInstance instance = ref instances[i];
             if (
@@ -1151,7 +1159,8 @@ internal sealed class SceneBatcher(
                     scene: scene,
                     meshes: meshes,
                     instance: in scene.Visible[item.Index],
-                    currentMesh: ref currentMesh
+                    currentMesh: ref currentMesh,
+                    forwardLight: ForwardLightOf(scene: scene, meshes: meshes, instance: in scene.Visible[item.Index])
                 );
         }
 
@@ -1205,12 +1214,14 @@ internal sealed class SceneBatcher(
     /// <summary>
     /// Writes the GPU instance of <paramref name="instance"/> next in the instance array, and adds it to the last command
     /// when that command draws the same mesh (<paramref name="currentMesh"/>), or appends a command for it.
+    /// <paramref name="forwardLight"/> is the slot of its own light (<see cref="GpuInstance.ForwardLight"/>).
     /// </summary>
     private static void AppendInstanceCommand(
         PreparedScene scene,
         ReadOnlySpan<MeshInfo> meshes,
         in PreparedInstance instance,
-        ref int currentMesh
+        ref int currentMesh,
+        uint forwardLight = GpuInstance.NoForwardLight
     )
     {
         int gpuIndex = scene.InstanceCount++;
@@ -1223,6 +1234,7 @@ internal sealed class SceneBatcher(
             holdsLight: instance.HoldsLight,
             placedIndex: instance.PlacedIndex,
             hemisphere: instance.Hemisphere,
+            forwardLight: forwardLight,
             translation: instance.Translation
         );
         if (instance.Mesh == currentMesh)
@@ -1243,6 +1255,47 @@ internal sealed class SceneBatcher(
             VertexOffset = mesh.VertexOffset,
             FirstInstance = (uint)gpuIndex,
         };
+    }
+
+    /// <summary>
+    /// The slot of the own light of the transparent <paramref name="instance"/> under the screen probes, which
+    /// <see cref="AddForwardProbe"/> adds, or <see cref="GpuInstance.NoForwardLight"/> without them.
+    /// </summary>
+    private uint ForwardLightOf(PreparedScene scene, ReadOnlySpan<MeshInfo> meshes, in PreparedInstance instance) =>
+        screenProbes
+            ? AddForwardProbe(scene: scene, mesh: in meshes[instance.Mesh], instance: in instance)
+            : GpuInstance.NoForwardLight;
+
+    /// <summary>
+    /// Adds the box of <paramref name="instance"/> to <see cref="PreparedScene.ForwardProbes"/>, from which its own light's
+    /// rays start (forward_light.comp), and returns its slot. The box is the turned, scaled <see cref="MeshInfo.Box"/>, or
+    /// for a deformed copy, which has none, the cube around its sphere.
+    /// </summary>
+    private static uint AddForwardProbe(PreparedScene scene, in MeshInfo mesh, in PreparedInstance instance)
+    {
+        Vector3 middle = Vector3.Zero;
+        var half = new Vector3(MeshExtent(instance.Scale, mesh));
+        Quaternion turn = Quaternion.Identity;
+        if (mesh.Box is { } own)
+        {
+            middle = Vector3.Transform((own.Min + own.Max) / 2 * instance.Scale, instance.Rotation);
+            half = Vector3.Abs((own.Max - own.Min) / 2 * instance.Scale);
+            turn = instance.Rotation;
+        }
+        EnsureCapacity(ref scene.ForwardProbes, scene.ForwardProbeCount + 1);
+        EnsureCapacity(ref scene.ForwardProbeKeys, scene.ForwardProbeCount + 1);
+        int slot = scene.ForwardProbeCount++;
+        scene.ForwardProbeKeys[slot] = new ForwardProbeKey(instance.Entity, instance.Part);
+        scene.ForwardProbes[slot] = new GpuForwardProbe
+        {
+            Center = instance.Position + middle,
+            Previous = GpuForwardProbe.NoPrevious,
+            AxisX = new(Vector3.Transform(Vector3.UnitX, turn), half.X),
+            AxisY = new(Vector3.Transform(Vector3.UnitY, turn), half.Y),
+            AxisZ = new(Vector3.Transform(Vector3.UnitZ, turn), half.Z),
+            Hemisphere = GpuInstance.HemisphereOf(instance.Position, instance.Hemisphere),
+        };
+        return (uint)slot;
     }
 
     /// <summary>

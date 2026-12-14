@@ -197,6 +197,7 @@ public sealed class GpuTimingTests
         "harmonics",
         "filter",
         "integration",
+        "lag",
     ];
 
     [Fact]
@@ -337,17 +338,18 @@ public sealed class GpuTimingTests
                         "back faces",
                         "surface test",
                         "pixel slabs",
+                        "sun shadows",
                         "direct light",
-                        "ray scene",
                         "leaving light",
                         "reflection rays",
                         "screen trace resolve",
                         "accumulate indirect specular",
                         "composite",
                     ],
-                    "the back-face pass reads the G-buffer's distance, the pixel slabs read the back share, the rays "
-                        + "read the direct light and the ray scene, the accumulations read the resolve's samples, the filter "
-                        + "reads the diffuse histories, and the composite reads the filtered light and the slow specular history"
+                    "the back-face pass reads the G-buffer's distance, the pixel slabs read the back share, the direct "
+                        + "pass reads the sun shadows' shares, the rays read the direct light and the ray scene, which builds "
+                        + "before the G-buffer, the accumulations read the resolve's samples, the filter reads the diffuse "
+                        + "histories, and the composite reads the filtered light and the slow specular history"
                 );
         }
         finally
@@ -369,15 +371,15 @@ public sealed class GpuTimingTests
             string[] passes = [.. renderer.LastFrameStats.GpuTimings!.Value.Passes.ToArray().Select(pass => pass.Pass)];
             passes
                 .SkipWhile(pass => pass != "G-buffer")
-                .Take(4)
+                .Take(5)
                 .Should()
                 .Equal(
-                    ["G-buffer", "surface test", "direct light", "composite"],
-                    "the composite takes the closed forms, so no pass sits between the direct pass and it"
+                    ["G-buffer", "surface test", "sun shadows", "direct light", "composite"],
+                    "the direct pass reads the sun shadows' shares (#325), and the composite takes the closed forms, so "
+                        + "no pass sits between the direct pass and it"
                 );
-            passes
-                .Should()
-                .NotContain(["back faces", "pixel slabs", "ray scene", "leaving light", "screen trace resolve"]);
+            // The ray scene stays: the ray shadows trace it (#325).
+            passes.Should().NotContain(["back faces", "pixel slabs", "leaving light", "screen trace resolve"]);
         }
         finally
         {

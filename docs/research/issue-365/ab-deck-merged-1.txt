@@ -1,0 +1,13 @@
+GPU frame span without the capture pass, ms, per run:
+  branch: median 8.634, runs 8.635, 8.613, 8.634, 8.645, 8.597, spread 0.049
+  main: median 8.615, runs 8.661, 8.609, 8.603, 8.641, 8.615, spread 0.057
+
+branch against main: +0.020 ms (+0.2%), the runs overlap: within the noise.
+  composite: 0.180 -> 0.162 ms (-0.018)
+  back faces: 0.204 -> 0.188 ms (-0.016)
+  screen probes: 3.782 -> 3.796 ms (+0.014)
+  surface test: 0.096 -> 0.102 ms (+0.007)
+  direct light: 0.378 -> 0.380 ms (+0.002)
+  G-buffer: 0.528 -> 0.526 ms (-0.001)
+  contact occlusion: 0.307 -> 0.308 ms (+0.001)
+  shadow maps: 0.579 -> 0.580 ms (+0.001)

@@ -15,6 +15,7 @@
 #extension GL_EXT_buffer_reference_uvec2 : require
 #include "ray_scene.glsl"
 #include "exposure.glsl"
+#include "harmonics.glsl"
 
 const uint ProbeTile = 16u;
 const uint ProbeCells = 8u;
@@ -23,8 +24,9 @@ const float CellSolidAngle = 4.0 * 3.14159265358979 / float(CellCount);
 // The width of a cell, in rad.
 const float CellAngle = sqrt(CellSolidAngle);
 
-// The most frames of a light's long history (screen_probe_temporal.comp).
+// The most frames of a light's long history and of its short one (screen_probe_temporal.comp).
 const float LongCap = 48.0;
+const float ShortCap = 4.0;
 
 // THE STORED UNIT (#276, #296). The probes' light per pixel, this frame's (pixelLight) and its histories (history,
 // counts), holds the light times the exposure scale of the frame that wrote it: light near display level whatever the
@@ -77,6 +79,8 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 holds;       // the same for this frame
     uvec2 coverage;    // a float per cell: its rays' coverage of this frame (THE CELL'S COVERAGE)
     uint noiseSeed;    // the renderer's noise seed (RendererOptions.NoiseSeed), which moves the probes' random draws
+    uvec2 lag;         // the lag field, then the tiles' samples (THE LAG); std430 leaves 4 bytes free before it
+    uvec2 lagProbes;   // x, y: the probes across and down the frame whose temporal filter wrote those samples; 0 where none did
 } probe;
 #define RAY_SCENE_PUSH probe
 
@@ -95,6 +99,16 @@ const uint ProbeSteering = 1u;
 const uint ProbeGuiding = 2u;
 const uint ProbeBounces = 4u;
 #define RAY_SCENE_BOUNCES ((probe.flags & ProbeBounces) != 0u)
+
+// THE LAG (#327, screen_probe_lag.comp). The lag buffer holds the lag field, a vec4 for each of the LagRegions regions
+// across and down the screen, and from LagSamplesFrom on the tiles' samples, 2 vec4 for each probe tile, in the rows of
+// probe.lagProbes. LagReach is the standard deviation, in regions, of the Gaussian by which a region's pool weighs the
+// regions around it. MostLag bounds a pool's lag.
+const ivec2 LagRegions = ivec2(20, 12);
+const uint LagRegionCount = uint(LagRegions.x * LagRegions.y);
+const float LagReach = 2.0;
+const float MostLag = 0.25;
+const uint LagSamplesFrom = LagRegionCount;
 
 // A probe's record: its surface point, camera-relative in world axes, with its view distance (0: no probe), and its
 // geometric normal with its pixel.
@@ -283,35 +297,6 @@ vec3 cellMiddle(uint cell)
 float lobeShare(vec3 lobe, vec3 n)
 {
     return 0.5 + 0.5 * dot(lobe, n);
-}
-
-// The 9 real spherical harmonics of bands 0 to 2 at a unit direction.
-void harmonicsAt(vec3 d, out float y[9])
-{
-    y[0] = 0.282095;
-    y[1] = 0.488603 * d.y;
-    y[2] = 0.488603 * d.z;
-    y[3] = 0.488603 * d.x;
-    y[4] = 1.092548 * d.x * d.y;
-    y[5] = 1.092548 * d.y * d.z;
-    y[6] = 0.315392 * (3.0 * d.z * d.z - 1.0);
-    y[7] = 1.092548 * d.x * d.z;
-    y[8] = 0.546274 * (d.x * d.x - d.y * d.y);
-}
-
-// The irradiance over π that a probe's harmonics give a surface of unit normal n, from the 27 coefficients in c[]: the
-// radiance's SH convolved with the clamped cosine (Ramamoorthi and Hanrahan 2001), whose bands scale by π, 2π/3 and π/4,
-// then over π. Never negative: the band limit can ring below zero behind a bright side.
-vec3 harmonicIrradiance(vec3 c[9], vec3 n)
-{
-    float y[9];
-    harmonicsAt(n, y);
-    vec3 e = c[0] * y[0];
-    for (int i = 1; i < 4; i++)
-        e += (2.0 / 3.0) * c[i] * y[i];
-    for (int i = 4; i < 9; i++)
-        e += 0.25 * c[i] * y[i];
-    return max(e, vec3(0.0));
 }
 
 void readHarmonics(uint index, out vec3 c[9])

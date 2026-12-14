@@ -1,4 +1,3 @@
-using System.Numerics;
 using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
@@ -7,8 +6,9 @@ namespace Tertius.Rendering;
 /// Every material texture, in one bindless array of sampled images (set 1). The first <see cref="BuiltInCount"/>
 /// slots hold the defaults that a material's <see cref="TextureId.None"/> base color and metallic-roughness maps
 /// resolve to. Texture n from <see cref="VulkanRenderer.CreateTexture"/> lives in slot n + <see cref="BuiltInCount"/>,
-/// so no <see cref="TextureId"/> names a built-in. Textures get a full mip chain made with blits when the format allows
-/// linear blits.
+/// so no <see cref="TextureId"/> names a built-in. A texture holds the levels of its <see cref="TextureData"/>, in RGBA8,
+/// BC7 or BC5 (ARCHITECTURE.md, "Material textures"). An RGBA8 texture of one level gets a full mip chain made with
+/// blits when the format allows linear blits.
 /// </summary>
 internal sealed unsafe class TextureStore : IDisposable
 {
@@ -88,14 +88,14 @@ internal sealed unsafe class TextureStore : IDisposable
             // In slot order: White, DefaultMetallicRoughness. A normal map has no default (GpuMaterial.NoMap).
             Add(
                 commandBuffer: commandBuffer,
-                data: new(Width: 1, Height: 1, Rgba: [255, 255, 255, 255], Srgb: true),
+                data: new(Width: 1, Height: 1, Texels: [255, 255, 255, 255], Format: TextureFormat.Rgba8Srgb),
                 name: "default white",
                 staging: staging,
                 barriers: barriers
             );
             Add(
                 commandBuffer: commandBuffer,
-                data: new(Width: 1, Height: 1, Rgba: [255, 255, 255, 255], Srgb: false),
+                data: new(Width: 1, Height: 1, Texels: [255, 255, 255, 255], Format: TextureFormat.Rgba8Unorm),
                 name: "default metallic-roughness",
                 staging: staging,
                 barriers: barriers
@@ -104,7 +104,7 @@ internal sealed unsafe class TextureStore : IDisposable
 
         foreach ((TextureId id, TextureData data) in pending)
         {
-            // The upload queue hands out dense ids under one lock and drains them in order, so each id names the next
+            // The upload queue hands out dense ids under one lock and hands them over in order, so each id names the next
             // slot. If that broke, a material would sample another texture.
             Contract.Assert(Slot(id) == images.Count);
             Add(
@@ -125,14 +125,19 @@ internal sealed unsafe class TextureStore : IDisposable
         BarrierBatch barriers
     )
     {
-        Format format = data.Srgb ? Format.R8G8B8A8Srgb : Format.R8G8B8A8Unorm;
+        Format format = FormatOf(data);
+        // An RGBA8 texture of one level gets the rest of its chain by blits, where its format allows linear blits. A
+        // block format cannot be a blit's destination, so its texture brings every level that it has.
         FormatFeatureFlags features = device.FormatProperties(format).OptimalTilingFeatures;
         const FormatFeatureFlags blitFeatures =
             FormatFeatureFlags.BlitSrcBit
             | FormatFeatureFlags.BlitDstBit
             | FormatFeatureFlags.SampledImageFilterLinearBit;
-        bool mips = (features & blitFeatures) == blitFeatures;
-        uint levels = mips ? (uint)BitOperations.Log2((uint)Math.Max(data.Width, data.Height)) + 1 : 1;
+        bool blits =
+            !TextureData.IsBlockCompressed(data.Format)
+            && data.Levels == 1
+            && (features & blitFeatures) == blitFeatures;
+        uint levels = blits ? (uint)TextureData.FullChain(data.Width, data.Height) : (uint)data.Levels;
         var image = GpuImage.Create(
             device: device,
             allocator: allocator,
@@ -144,20 +149,40 @@ internal sealed unsafe class TextureStore : IDisposable
         );
         images.Add(image);
 
-        StagingSlice stage = staging.Allocate((ulong)data.Rgba.Length);
-        data.Rgba.CopyTo(stage.Bytes);
-        CopyToLevelZero(commandBuffer: commandBuffer, image: image, levels: levels, stage: stage, barriers: barriers);
-        BlitMipChain(commandBuffer: commandBuffer, image: image, levels: levels, barriers: barriers);
-        ReturnToShaders(commandBuffer: commandBuffer, image: image, levels: levels, barriers: barriers);
+        StagingSlice stage = staging.Allocate((ulong)data.Texels.Length);
+        data.Texels.CopyTo(stage.Bytes);
+        CopyLevels(
+            commandBuffer: commandBuffer,
+            image: image,
+            data: data,
+            levels: levels,
+            stage: stage,
+            barriers: barriers
+        );
+        if (blits)
+            BlitMipChain(commandBuffer: commandBuffer, image: image, levels: levels, barriers: barriers);
+        ReturnToShaders(commandBuffer: commandBuffer, image: image, levels: levels, blitted: blits, barriers: barriers);
     }
 
+    /// <summary>The Vulkan format of <paramref name="data"/>'s format and color space.</summary>
+    internal static Format FormatOf(TextureData data) =>
+        data.Format switch
+        {
+            TextureFormat.Rgba8Srgb => Format.R8G8B8A8Srgb,
+            TextureFormat.Rgba8Unorm => Format.R8G8B8A8Unorm,
+            TextureFormat.Bc7Srgb => Format.BC7SrgbBlock,
+            TextureFormat.Bc7Unorm => Format.BC7UnormBlock,
+            TextureFormat.Bc5Unorm => Format.BC5UnormBlock,
+        };
+
     /// <summary>
-    /// Copies <paramref name="stage"/> into level 0 of <paramref name="image"/>, after a barrier that makes all its
-    /// <paramref name="levels"/> transfer destinations.
+    /// Copies the levels that <paramref name="data"/> holds from <paramref name="stage"/> into <paramref name="image"/>,
+    /// after a barrier that makes all its <paramref name="levels"/> transfer destinations.
     /// </summary>
-    private void CopyToLevelZero(
+    private void CopyLevels(
         CommandBuffer commandBuffer,
         GpuImage image,
+        TextureData data,
         uint levels,
         StagingSlice stage,
         BarrierBatch barriers
@@ -176,24 +201,35 @@ internal sealed unsafe class TextureStore : IDisposable
             dstAccess: AccessFlags2.TransferWriteBit
         );
         barriers.Flush(vk, commandBuffer);
-        var region = new BufferImageCopy
+        // The levels lie one after another. A block level's extent is its own size in texels, which the last blocks of
+        // a row or a column reach past, as Vulkan allows at the edge of a level.
+        Span<BufferImageCopy> regions = stackalloc BufferImageCopy[data.Levels];
+        ulong offset = stage.Offset;
+        for (int level = 0; level < data.Levels; level++)
         {
-            BufferOffset = stage.Offset,
-            ImageSubresource = new(
-                aspectMask: ImageAspectFlags.ColorBit,
-                mipLevel: 0,
-                baseArrayLayer: 0,
-                layerCount: 1
-            ),
-            ImageExtent = new(image.Extent.Width, image.Extent.Height, 1),
-        };
+            int width = Math.Max(1, data.Width >> level),
+                height = Math.Max(1, data.Height >> level);
+            regions[level] = new BufferImageCopy
+            {
+                BufferOffset = offset,
+                ImageSubresource = new(
+                    aspectMask: ImageAspectFlags.ColorBit,
+                    mipLevel: (uint)level,
+                    baseArrayLayer: 0,
+                    layerCount: 1
+                ),
+                ImageExtent = new((uint)width, (uint)height, 1),
+            };
+            offset += (ulong)TextureData.LevelBytes(format: data.Format, width: width, height: height);
+        }
+
         vk.CmdCopyBufferToImage(
             commandBuffer: commandBuffer,
             srcBuffer: stage.Buffer.Handle,
             dstImage: image.Handle,
             dstImageLayout: ImageLayout.TransferDstOptimal,
-            regionCount: 1,
-            pRegions: &region
+            regionCount: (uint)regions.Length,
+            pRegions: regions
         );
     }
 
@@ -253,14 +289,22 @@ internal sealed unsafe class TextureStore : IDisposable
     }
 
     /// <summary>Returns every level of <paramref name="image"/> to the fragment shaders, and records that state.</summary>
-    private void ReturnToShaders(CommandBuffer commandBuffer, GpuImage image, uint levels, BarrierBatch barriers)
+    private void ReturnToShaders(
+        CommandBuffer commandBuffer,
+        GpuImage image,
+        uint levels,
+        bool blitted,
+        BarrierBatch barriers
+    )
     {
-        // Every level but the last is a transfer source now; the last is still a transfer destination.
-        if (levels > 1)
+        // After the blits, every level but the last is a transfer source, and the last is still a transfer destination.
+        // Without blits, every level is a transfer destination.
+        uint sources = blitted ? levels - 1 : 0;
+        if (sources > 0)
             barriers.ImageLevels(
                 image: image,
                 baseMip: 0,
-                mipCount: levels - 1,
+                mipCount: sources,
                 oldLayout: ImageLayout.TransferSrcOptimal,
                 newLayout: ImageLayout.ShaderReadOnlyOptimal,
                 srcStages: PipelineStageFlags2.AllTransferBit,
@@ -270,8 +314,8 @@ internal sealed unsafe class TextureStore : IDisposable
             );
         barriers.ImageLevels(
             image: image,
-            baseMip: levels - 1,
-            mipCount: 1,
+            baseMip: sources,
+            mipCount: levels - sources,
             oldLayout: ImageLayout.TransferDstOptimal,
             newLayout: ImageLayout.ShaderReadOnlyOptimal,
             srcStages: PipelineStageFlags2.AllTransferBit,

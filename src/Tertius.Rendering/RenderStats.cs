@@ -30,7 +30,10 @@ public readonly record struct RenderStats
     /// <summary>Shadow caster indirect commands over all cascades.</summary>
     public int ShadowCommands { get; init; }
 
-    /// <summary>Shadow cascades drawn: 4 for each cascade set, less the far cascades that the frame holds from the frame before (#282).</summary>
+    /// <summary>
+    /// Shadow cascades drawn: 4 for each cascade set, less the far cascades that the frame holds from the frame before (#282).
+    /// 0 under ray shadows (#325), which draw none.
+    /// </summary>
     public int ShadowCascades { get; init; }
 
     /// <summary>Cascade sets drawn: one for each far light whose slot is a cascade set.</summary>
@@ -116,8 +119,27 @@ public readonly record struct RenderStats
     /// </summary>
     public int UndeformedPosedInstances { get; init; }
 
+    /// <summary>
+    /// The frames of the screen probes that the frame ran: 0 with the probes off, 1 for the frame's own, and 1 + 32
+    /// when the probes' cache held no light for the view and the frame warmed it first with 32 frames of the cache
+    /// (ARCHITECTURE.md, "The screen probes' cache").
+    /// </summary>
+    public int ScreenProbeFrames { get; init; }
+
     /// <summary>False when the frame was skipped, for example because the swapchain was out of date.</summary>
     public bool Rendered { get; init; }
+
+    /// <summary>
+    /// The meshes, textures, materials and models that still waited in the upload queue after the frame: resources that
+    /// no snapshot has named yet, which later frames upload one budget at a time (<see cref="RendererOptions.UploadBudget"/>).
+    /// </summary>
+    public int UploadsWaiting { get; init; }
+
+    /// <summary>
+    /// The submissions of uploads alone that the frame made before it drew: one per budget of queued resources before the
+    /// last one that its snapshot names. 0 when the frame's own batch held every queued resource that its snapshot names.
+    /// </summary>
+    public int UploadSubmissions { get; init; }
 
     /// <summary>All indirect commands of the frame.</summary>
     public int IndirectCommands => FarCommands + MiddleCommands + NearCommands + TransparentCommands + ShadowCommands;
