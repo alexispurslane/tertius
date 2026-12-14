@@ -43,7 +43,7 @@
     },
     {
       "do": "run",
-      "ticks": 412
+      "ticks": 409
     },
     {
       "do": "camera",
@@ -59,7 +59,7 @@
     },
     {
       "do": "run",
-      "ticks": 385
+      "ticks": 386
     },
     {
       "do": "camera",
@@ -246,7 +246,7 @@
     },
     {
       "do": "run",
-      "ticks": 1650
+      "ticks": 1608
     },
     {
       "do": "run",
