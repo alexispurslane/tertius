@@ -117,6 +117,9 @@ internal sealed unsafe class RayScenePass : RenderPass
     private readonly DeviceAllocator allocator;
     private readonly KhrAccelerationStructure api;
     private readonly Dictionary<int, Level> statics = [];
+
+    /// <summary>The anchor of each static mesh's vertices when the pass built its bottom level (<see cref="MeshInfo.Anchor"/>).</summary>
+    private readonly Dictionary<int, Double3?> builtAnchors = [];
     private readonly Slot[] slots;
     private readonly List<int> pendingStatics = [];
 
@@ -158,7 +161,7 @@ internal sealed unsafe class RayScenePass : RenderPass
         StepBack? back
     )
     {
-        (Vector4 row0, Vector4 row1, Vector4 row2) = GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale);
+        (Vector4 row0, Vector4 row1, Vector4 row2) = GpuInstance.RowsOf(p.Translation, p.Rotation, p.Scale);
         uint flags =
             (p.HoldsLight ? GpuRayInstance.HoldsLightFlag : 0)
             | (cutout ? GpuRayInstance.CutoutFlag : 0)
@@ -201,7 +204,7 @@ internal sealed unsafe class RayScenePass : RenderPass
             ? null
             : scene
                 .Motions[p.PlacedIndex]
-                .StepBackSinceLastFrame(GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale), scene.PreviousView.Eye);
+                .StepBackSinceLastFrame(GpuInstance.RowsOf(p.Translation, p.Rotation, p.Scale), scene.PreviousView.Eye);
 
     public override void Prepare(FrameContext context)
     {
@@ -209,6 +212,10 @@ internal sealed unsafe class RayScenePass : RenderPass
         PreparedScene scene = context.Scene;
         ReadOnlySpan<PreparedInstance> placed = scene.PlacedSpan;
         ReadOnlySpan<MeshInfo> meshes = scene.Meshes;
+        // The slot's last frame, the newest that could read them, has finished.
+        foreach (Level level in slot.Retired)
+            Destroy(level);
+        slot.Retired.Clear();
         slot.Rays.Clear();
         slot.Tops.Clear();
         slot.Deformed.Clear();
@@ -236,7 +243,7 @@ internal sealed unsafe class RayScenePass : RenderPass
                 deformed = slot.Deformed.Count;
                 slot.Deformed.Add(p.Mesh);
             }
-            else if (!statics.ContainsKey(p.Mesh) && !pendingStatics.Contains(p.Mesh))
+            else if (!pendingStatics.Contains(p.Mesh) && !Built(mesh: p.Mesh, anchor: mesh.Anchor, slot: slot))
                 pendingStatics.Add(p.Mesh);
             slot.Tops.Add(
                 (
@@ -295,6 +302,22 @@ internal sealed unsafe class RayScenePass : RenderPass
         );
     }
 
+    /// <summary>
+    /// Whether the pass holds a bottom level of static mesh <paramref name="mesh"/> built from its vertices relative to
+    /// <paramref name="anchor"/>. A level built from another anchor, before a rebase of the mesh (#97), goes to
+    /// <paramref name="slot"/>'s retired levels, which the slot destroys when its frame comes round again.
+    /// </summary>
+    private bool Built(int mesh, Double3? anchor, Slot slot)
+    {
+        if (!statics.TryGetValue(mesh, out Level? level) || level is null)
+            return false;
+        if (builtAnchors[mesh] == anchor)
+            return true;
+        slot.Retired.Add(level);
+        statics.Remove(mesh);
+        return false;
+    }
+
     /// <summary>Whether the probe rays see an instance: it draws, and it is no glass, which lets light through.</summary>
     private static bool Traces(in PreparedInstance p) => MaskOf(p) != 0 && p.Alpha is not GlassAlpha;
 
@@ -345,6 +368,7 @@ internal sealed unsafe class RayScenePass : RenderPass
                     $"static level {mesh}"
                 );
                 statics[mesh] = targets[i];
+                builtAnchors[mesh] = info.Anchor;
             }
             else
                 targets[i] = slot.DeformedLevel(this, i - pendingStatics.Count, sizes.AccelerationStructureSize);
@@ -582,6 +606,9 @@ internal sealed unsafe class RayScenePass : RenderPass
         public readonly List<(GpuTopInstance Top, int Mesh, int Deformed)> Tops = [];
         public readonly List<int> Deformed = [];
         public readonly List<Level> DeformedLevels = [];
+
+        /// <summary>The bottom levels of rebased meshes that this slot's frame replaced, which no later frame reads.</summary>
+        public readonly List<Level> Retired = [];
         public GpuBuffer? RayTable { get; private set; }
         public GpuBuffer? TopBuffer { get; private set; }
         private GpuBuffer? scratch;
@@ -679,6 +706,9 @@ internal sealed unsafe class RayScenePass : RenderPass
             foreach (Level level in DeformedLevels)
                 pass.Destroy(level);
             DeformedLevels.Clear();
+            foreach (Level level in Retired)
+                pass.Destroy(level);
+            Retired.Clear();
             if (top is not null)
                 pass.Destroy(top);
             RayTable?.Dispose();

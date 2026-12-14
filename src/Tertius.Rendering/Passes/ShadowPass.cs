@@ -191,7 +191,8 @@ internal sealed unsafe class ShadowPass : RenderPass
             map: 0,
             holdsLight: caster.HoldsLight,
             // A shadow image writes no card code.
-            placedIndex: 0
+            placedIndex: 0,
+            translation: caster.Translation
         );
 
     /// <summary>

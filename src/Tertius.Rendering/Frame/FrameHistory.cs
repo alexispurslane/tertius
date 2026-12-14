@@ -46,13 +46,17 @@ internal readonly record struct KeptCopy(int FirstVertex);
 /// <param name="Row0">The first row of the 3 × 4 model matrix that the frame drew, relative to that frame's eye.</param>
 /// <param name="Mesh">The static mesh of the instance's frame mesh.</param>
 /// <param name="Copy">Where the frame kept the instance's deformed copy, or null when it drew the static mesh.</param>
+/// <param name="Anchor">
+/// The anchor of the mesh that the rows drew, or null for a mesh without one (<see cref="MeshInfo.Anchor"/>).
+/// </param>
 internal readonly record struct KeptPlacement(
     PlacementKey Key,
     Vector4 Row0,
     Vector4 Row1,
     Vector4 Row2,
     int Mesh,
-    KeptCopy? Copy
+    KeptCopy? Copy,
+    Double3? Anchor = null
 );
 
 /// <summary>
