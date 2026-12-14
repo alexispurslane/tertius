@@ -106,6 +106,16 @@ public sealed class RendererOptions
     public bool ScreenProbes { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_SCREEN_PROBES") != "0";
 
     /// <summary>
+    /// Ray shadows of the cascaded lights (#325): every surface that a cascaded light (the sun or a star with a cascade set)
+    /// shades takes that light's shadow from a hardware ray toward the light's center through the ray scene, not from a
+    /// depth map. The direct pass softens the ray's hard result over a penumbra that grows with the distance to the
+    /// blocker, as a light of the light's angular size makes it. The cascade maps are then not drawn. Ray shadows need a
+    /// device with ray queries. On a device without them the cascades shadow the light. On by default. The environment
+    /// variable TERTIUS_RAY_SHADOWS=0 turns it off.
+    /// </summary>
+    public bool RayShadows { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_RAY_SHADOWS") != "0";
+
+    /// <summary>
     /// Under <see cref="ScreenTrace"/> and <see cref="ScreenProbes"/>, every glossy reflection ray is a hardware ray through
     /// the probes' ray scene (issue #247). Where the screen shows its hit, the ray takes the light that the screen computed
     /// there. Elsewhere the hit is lit as a probe ray's hit is, and a ray that leaves the scene reads the sky. So a

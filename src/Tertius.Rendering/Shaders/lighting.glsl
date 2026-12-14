@@ -49,6 +49,48 @@ const uint EveryLightView = 0xFFFFFFFEu;
 float rayLightVisibility(GpuLight light, vec3 position, vec3 L, float d, vec3 geometricNormal, float sinTheta);
 #endif
 
+// Ray shadows of the cascaded lights (#325, RendererOptions.RayShadows): a cascaded light draws no cascade, and each
+// surface takes its shadow from a hardware ray toward the light's center. The ray scene's pass writes the frame's
+// rayScene only then.
+bool raySunShadowsOn()
+{
+    return frame.rayScene.xy != uvec2(0u);
+}
+
+#ifdef TERTIUS_SCREEN_SUN_SHADOWS
+// The direct pass and the corner pass of key and fill (#325): the render pixel whose surface they shade, whose
+// penumbra-filtered ray shadow (sun_shadow_filter.comp) stands for the cascaded light's ray. (-1, -1) for none.
+ivec2 sunShadowPixel = ivec2(-1);
+#endif
+
+#ifdef TERTIUS_SUN_RAYS
+#include "shadow_rays.glsl"
+#endif
+
+// The share of the cascaded light of cascade set `set` that reaches `position` under ray shadows: the direct pass's
+// filtered result at its pixel, or else one hard ray toward the light's center, at distance d along L, from 1 cm plus
+// 1 mm per meter off the surface along its geometric normal. A shader that shades a cascaded light under ray shadows
+// defines TERTIUS_SCREEN_SUN_SHADOWS or TERTIUS_SUN_RAYS, and VulkanRenderer creates the others' pipelines only with
+// the cascades (ShaderVariants.SunRays).
+float sunRayShadow(uint set, vec3 position, vec3 L, float d, vec3 geometricNormal)
+{
+#ifdef TERTIUS_SCREEN_SUN_SHADOWS
+    if (sunShadowPixel.x >= 0)
+        return texelFetch(sunShadowScreen, ivec3(sunShadowPixel, int(set)), 0).r;
+#endif
+#ifdef TERTIUS_SUN_RAYS
+    float offset = originOffsetAt(position);
+    float reach = min(d, FarShadowReach) - offset;
+    return reach <= 0.0
+            || rayIsClearIn(frame.rayScene.xy, frame.rayScene.zw, position + geometricNormal * offset, L, reach,
+                RayCasterMask)
+        ? 1.0
+        : 0.0;
+#else
+    return 1.0;
+#endif
+}
+
 // LightUnits.NearestDistance: the floor of the distance, in m, by which a light of radius 0 divides its irradiance.
 const float NearestDistance = 0.01;
 
@@ -523,12 +565,14 @@ float lightVisibility(GpuLight light, vec3 position, vec3 L, float d, vec3 geome
     {
         float visibility = farShadowVisibility(position, L, angularRadius, light.occluders, beyondShadowMaps(position));
         if (visibility > 0.0)
-            visibility *= cascadeShadow(set, position, geometricNormal, sinTheta);
+            visibility *= raySunShadowsOn() ? sunRayShadow(set, position, L, d, geometricNormal)
+                                            : cascadeShadow(set, position, geometricNormal, sinTheta);
         return visibility;
     }
     float visibility = farShadowVisibility(position, L, angularRadius, light.occluders, beyondShadowMapsHolding(set, position));
     if (visibility > 0.0)
-        visibility *= cascadeShadowHolding(set, position, geometricNormal, sinTheta);
+        visibility *= raySunShadowsOn() ? sunRayShadow(set, position, L, d, geometricNormal)
+                                        : cascadeShadowHolding(set, position, geometricNormal, sinTheta);
     return visibility;
 }
 

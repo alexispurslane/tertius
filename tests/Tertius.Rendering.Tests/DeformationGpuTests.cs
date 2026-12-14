@@ -340,7 +340,7 @@ public sealed class DeformationGpuTests
     [Fact]
     public void BentCylinderShadowFollowsItsTip()
     {
-        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height);
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: Width, height: Height);
         try
         {
             MeshData cylinder = Cylinder();

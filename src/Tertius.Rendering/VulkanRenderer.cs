@@ -112,6 +112,18 @@ public sealed unsafe class VulkanRenderer : IRenderer
 
     /// <summary>The screen probe gather under <see cref="RendererOptions.ScreenProbes"/> (issue #223), or null.</summary>
     private ScreenProbePass? screenProbes;
+
+    /// <summary>
+    /// Whether ray shadows take the cascades' place (#325): under <see cref="RendererOptions.RayShadows"/> on a device with
+    /// ray queries and with at least one cascaded light. Without ray queries the cascades stay.
+    /// </summary>
+    private readonly bool rayShadows;
+
+    /// <summary>The ray scene under ray shadows or the screen probes, built after the deform pass, or null.</summary>
+    private RayScenePass? rayScene;
+
+    /// <summary>The trace and the filter of the ray shadows, under <see cref="rayShadows"/>, or null.</summary>
+    private SunShadowPass? sunShadows;
     private readonly BarrierBatch barriers = new();
     private readonly GpuTimer timer;
     private readonly ExposureSetting exposureSetting;
@@ -176,6 +188,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             var historyMode = SpecularHistoryMode.Selected();
             var instrumentation = HistoryInstrumentation.Selected();
             CheckOptionsOnDevice(options, device);
+            rayShadows = options.RayShadows && device.RayQuery && options.CascadedLights > 0;
             Allocator = Own(new DeviceAllocator(device));
             releases = Own(new DeferredReleases());
             ShaderLibrary shaders = device.Objects.Shaders(ShaderLibrary.EngineShaders);
@@ -735,7 +748,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
             impostors: Impostors,
             indirectDrawCalls: context.IndirectDrawCalls,
             gpuTimings: timer.Latest,
-            exposure: Exposure.Latest
+            exposure: Exposure.Latest,
+            rayShadows: rayShadows
         );
         return true;
     }
@@ -1101,14 +1115,15 @@ public sealed unsafe class VulkanRenderer : IRenderer
 
     /// <summary>
     /// What a frame drew, from its prepared scene, its impostors and the indirect draws that its passes recorded, with the
-    /// GPU timings and the exposure of the last frame that finished.
+    /// GPU timings and the exposure of the last frame that finished. Under <paramref name="rayShadows"/> no cascade is drawn.
     /// </summary>
     internal static RenderStats StatsOf(
         PreparedScene scene,
         ImpostorManager? impostors,
         int indirectDrawCalls,
         GpuTimings? gpuTimings,
-        ExposureReading? exposure
+        ExposureReading? exposure,
+        bool rayShadows = false
     ) =>
         new()
         {
@@ -1120,9 +1135,10 @@ public sealed unsafe class VulkanRenderer : IRenderer
             NearCommands = scene.Opaque[DepthRanges.Near].Count,
             TransparentCommands = scene.TransparentCommandCount,
             ShadowCommands = ShadowCommandsOf(scene),
-            ShadowCascades =
-                scene.CascadeSetCount * ShadowCascades.Count
-                - System.Numerics.BitOperations.PopCount((uint)scene.HeldCascades),
+            ShadowCascades = rayShadows
+                ? 0
+                : scene.CascadeSetCount * ShadowCascades.Count
+                    - System.Numerics.BitOperations.PopCount((uint)scene.HeldCascades),
             CascadeSets = scene.CascadeSetCount,
             ShadowCasters = scene.ShadowCasters,
             ShadowInstances = scene.ShadowInstances,
@@ -1198,6 +1214,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
 
         ScatterImages?.Resize(targets);
         keyFillImages?.Resize(targets);
+        sunShadows?.Resize(targets);
         // Before the composite, whose light set binds the open share.
         contactOcclusion?.Resize(targets, surfaceHistory);
         screenProbes?.Resize(targets, surfaceHistory);
@@ -2333,9 +2350,21 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 FrameGraph.Stage.Deformation,
                 new DeformPass(device: device, shaders: shaders, layouts: layouts, deforms: deforms, kept: kept)
             );
+        // After the deform pass, whose positions it reads, and before every pass that traces a ray: the environment
+        // faces, the direct light, the probes and the reflections.
+        if (rayShadows || options.ScreenProbes)
+        {
+            rayScene = new RayScenePass(
+                device: device,
+                allocator: Allocator,
+                framesInFlight: options.FramesInFlight,
+                shadows: rayShadows
+            );
+            Graph.Add(FrameGraph.Stage.Deformation, rayScene);
+        }
         Graph.Add(
             FrameGraph.Stage.ShadowMaps,
-            new ShadowPass(device: device, shaders: shaders, layouts: layouts, map: ShadowMap)
+            new ShadowPass(device: device, shaders: shaders, layouts: layouts, map: ShadowMap, rays: rayShadows)
         );
         LocalShadowPass? localShadowPass = null;
         if (shadowAtlas is { } atlas)
@@ -2354,7 +2383,8 @@ public sealed unsafe class VulkanRenderer : IRenderer
                     shaders: shaders,
                     layouts: layouts,
                     map: map,
-                    constants: FaceConstants
+                    constants: FaceConstants,
+                    sunRays: rayShadows
                 )
             );
             Graph.Add(
@@ -2627,7 +2657,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         // Before the tracer's passes, in their stage, and the composite: the tracer's leaving light and misses and the
         // composite read the probes' light of this frame.
         if (options.ScreenProbes)
-            AddScreenProbePasses(shaders: shaders, options: options, contact: contact);
+            AddScreenProbePasses(shaders: shaders, contact: contact);
         // Before the composite, which reads the tracer's signals.
         ScreenTraceImages? trace = AddScreenTracePasses(
             shaders: shaders,
@@ -2651,13 +2681,12 @@ public sealed unsafe class VulkanRenderer : IRenderer
     }
 
     /// <summary>
-    /// The ray scene and the screen probe gather (issue #223) in <see cref="FrameGraph.Stage.ScreenTrace"/>, after the
-    /// deform pass, the shadow maps and the G-buffer, which they read.
+    /// The screen probe gather (issue #223) in <see cref="FrameGraph.Stage.ScreenTrace"/>, after the ray scene, the shadow
+    /// maps and the G-buffer, which it reads.
     /// </summary>
-    private void AddScreenProbePasses(ShaderLibrary shaders, RendererOptions options, ContactOcclusionPass? contact)
+    private void AddScreenProbePasses(ShaderLibrary shaders, ContactOcclusionPass? contact)
     {
-        var rays = new RayScenePass(device: device, allocator: Allocator, framesInFlight: options.FramesInFlight);
-        Graph.Add(FrameGraph.Stage.ScreenTrace, rays);
+        RayScenePass rays = rayScene ?? throw new UnreachableException("The probes' options build the ray scene.");
         screenProbes = new ScreenProbePass(
             device: device,
             allocator: Allocator,
@@ -2854,11 +2883,30 @@ public sealed unsafe class VulkanRenderer : IRenderer
         ContactOcclusionPass? contact
     )
     {
+        // First in the direct pass's stage: the corner pass of key and fill and the direct pass read its shares.
+        if (rayShadows)
+        {
+            sunShadows = new SunShadowPass(
+                device: device,
+                allocator: Allocator,
+                shaders: shaders,
+                layouts: layouts,
+                targets: targets,
+                lights: options.CascadedLights
+            );
+            Graph.Add(FrameGraph.Stage.DirectLight, sunShadows);
+        }
         CompositePass composite = AddLightingPasses(shaders: shaders, tracer: tracer, contact: contact);
         Graph.Add(FrameGraph.Stage.Haze, new HazePass(device: device, shaders: shaders, layouts: layouts));
         Graph.Add(
             FrameGraph.Stage.Transparent,
-            new TransparentPass(device: device, shaders: shaders, layouts: layouts, constants: ShadingConstants)
+            new TransparentPass(
+                device: device,
+                shaders: shaders,
+                layouts: layouts,
+                constants: ShadingConstants,
+                sunRays: rayShadows
+            )
         );
         if (options.Exposure is AutoExposure auto)
         {

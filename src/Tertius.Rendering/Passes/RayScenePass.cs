@@ -119,11 +119,18 @@ internal sealed unsafe class RayScenePass : RenderPass
     private readonly Dictionary<int, Level> statics = [];
     private readonly Slot[] slots;
     private readonly List<int> pendingStatics = [];
+    private readonly bool shadows;
 
-    public RayScenePass(VulkanDevice device, DeviceAllocator allocator, int framesInFlight)
+    /// <param name="shadows">
+    /// True under <see cref="RendererOptions.RayShadows"/>: the pass writes the addresses of the frame's top level and
+    /// table into <see cref="GpuFrameConstants.RayScene"/>, where every shader that shadows a cascaded light with a ray reads
+    /// them (#325).
+    /// </param>
+    public RayScenePass(VulkanDevice device, DeviceAllocator allocator, int framesInFlight, bool shadows)
     {
         this.device = device;
         this.allocator = allocator;
+        this.shadows = shadows;
         api =
             device.AccelerationStructures
             ?? throw new NotSupportedException($"{device.DeviceName} has no hardware ray queries.");
@@ -134,7 +141,7 @@ internal sealed unsafe class RayScenePass : RenderPass
 
     public override string Name => "ray scene";
 
-    /// <summary>The device address of this frame's top level, after <see cref="Record"/>.</summary>
+    /// <summary>The device address of this frame's top level, after <see cref="Prepare"/>, which allocates it.</summary>
     public ulong TopLevel { get; private set; }
 
     /// <summary>The device address of this frame's table of <see cref="GpuRayInstance"/>, after <see cref="Prepare"/>.</summary>
@@ -258,6 +265,15 @@ internal sealed unsafe class RayScenePass : RenderPass
         (GpuBuffer table, _) = slot.EnsureHostBuffers(device, allocator, Math.Max(InstanceCount, 1));
         CollectionsMarshal.AsSpan(slot.Rays).CopyTo(new Span<GpuRayInstance>(table.Mapped, slot.Rays.Count));
         Instances = table.Address;
+        // Here and not in Record, so that the frame constants, which every shading pass reads, hold the top level's address.
+        TopLevel = PrepareTopLevel(slot).Address;
+        if (shadows)
+            context.Scene.Constants.RayScene = new UInt4(
+                X: (uint)TopLevel,
+                Y: (uint)(TopLevel >> 32),
+                Z: (uint)Instances,
+                W: (uint)(Instances >> 32)
+            );
     }
 
     public override void Record(FrameContext context)
@@ -290,7 +306,10 @@ internal sealed unsafe class RayScenePass : RenderPass
             context: context,
             sourceStage: PipelineStageFlags2.AccelerationStructureBuildBitKhr,
             sourceAccess: AccessFlags2.AccelerationStructureWriteBitKhr,
-            targetStage: PipelineStageFlags2.ComputeShaderBit,
+            // The puffs' vertex stage, the faces', the forward passes' and the direct pass's fragments trace it too (#325).
+            targetStage: PipelineStageFlags2.ComputeShaderBit
+                | PipelineStageFlags2.VertexShaderBit
+                | PipelineStageFlags2.FragmentShaderBit,
             targetAccess: AccessFlags2.AccelerationStructureReadBitKhr | AccessFlags2.ShaderReadBit
         );
     }
@@ -399,38 +418,61 @@ internal sealed unsafe class RayScenePass : RenderPass
         }
     }
 
+    /// <summary>The geometry and the build info of a top level over the instances in <paramref name="topBuffer"/>.</summary>
+    private static (AccelerationStructureGeometryKHR Geometry, AccelerationStructureBuildGeometryInfoKHR Info) TopLevelBuild(
+        GpuBuffer topBuffer
+    ) =>
+        (
+            new AccelerationStructureGeometryKHR
+            {
+                SType = StructureType.AccelerationStructureGeometryKhr,
+                GeometryType = GeometryTypeKHR.InstancesKhr,
+                Geometry = new AccelerationStructureGeometryDataKHR
+                {
+                    Instances = new AccelerationStructureGeometryInstancesDataKHR
+                    {
+                        SType = StructureType.AccelerationStructureGeometryInstancesDataKhr,
+                        ArrayOfPointers = false,
+                        Data = new DeviceOrHostAddressConstKHR { DeviceAddress = topBuffer.Address },
+                    },
+                },
+            },
+            new AccelerationStructureBuildGeometryInfoKHR
+            {
+                SType = StructureType.AccelerationStructureBuildGeometryInfoKhr,
+                Type = AccelerationStructureTypeKHR.TopLevelKhr,
+                Flags = BuildAccelerationStructureFlagsKHR.PreferFastTraceBitKhr,
+                Mode = BuildAccelerationStructureModeKHR.BuildKhr,
+                GeometryCount = 1,
+            }
+        );
+
+    /// <summary>
+    /// Grows the top level of <paramref name="slot"/> to hold this frame's instances and keeps the sizes of its build, so
+    /// that its address is known before any pass records.
+    /// </summary>
+    private Level PrepareTopLevel(Slot slot)
+    {
+        (_, GpuBuffer topBuffer) = slot.EnsureHostBuffers(device, allocator, Math.Max(slot.Tops.Count, 1));
+        (AccelerationStructureGeometryKHR geometry, AccelerationStructureBuildGeometryInfoKHR info) = TopLevelBuild(
+            topBuffer
+        );
+        slot.TopSizes = SizesOf(ref info, ref geometry, (uint)slot.Tops.Count);
+        return slot.TopLevel(this, slot.TopSizes.AccelerationStructureSize);
+    }
+
     private void BuildTopLevel(FrameContext context, Slot slot)
     {
         uint count = (uint)slot.Tops.Count;
         (_, GpuBuffer topBuffer) = slot.EnsureHostBuffers(device, allocator, Math.Max(slot.Tops.Count, 1));
-        var geometry = new AccelerationStructureGeometryKHR
-        {
-            SType = StructureType.AccelerationStructureGeometryKhr,
-            GeometryType = GeometryTypeKHR.InstancesKhr,
-            Geometry = new AccelerationStructureGeometryDataKHR
-            {
-                Instances = new AccelerationStructureGeometryInstancesDataKHR
-                {
-                    SType = StructureType.AccelerationStructureGeometryInstancesDataKhr,
-                    ArrayOfPointers = false,
-                    Data = new DeviceOrHostAddressConstKHR { DeviceAddress = topBuffer.Address },
-                },
-            },
-        };
-        var info = new AccelerationStructureBuildGeometryInfoKHR
-        {
-            SType = StructureType.AccelerationStructureBuildGeometryInfoKhr,
-            Type = AccelerationStructureTypeKHR.TopLevelKhr,
-            Flags = BuildAccelerationStructureFlagsKHR.PreferFastTraceBitKhr,
-            Mode = BuildAccelerationStructureModeKHR.BuildKhr,
-            GeometryCount = 1,
-        };
-        AccelerationStructureBuildSizesInfoKHR sizes = SizesOf(ref info, ref geometry, count);
-        Level top = slot.TopLevel(this, sizes.AccelerationStructureSize);
+        (AccelerationStructureGeometryKHR geometry, AccelerationStructureBuildGeometryInfoKHR info) = TopLevelBuild(
+            topBuffer
+        );
+        Level top = slot.TopLevel(this, slot.TopSizes.AccelerationStructureSize);
         ulong scratch = slot.EnsureScratch(
             device: device,
             allocator: allocator,
-            size: Align(sizes.BuildScratchSize),
+            size: Align(slot.TopSizes.BuildScratchSize),
             alignment: ScratchAlignment
         );
         info.PGeometries = &geometry;
@@ -444,7 +486,6 @@ internal sealed unsafe class RayScenePass : RenderPass
             pInfos: &info,
             ppBuildRangeInfos: &rangePointer
         );
-        TopLevel = top.Address;
     }
 
     private static AccelerationStructureGeometryKHR TrianglesOf(in MeshInfo mesh, ulong indices, ulong vertices) =>
@@ -586,6 +627,9 @@ internal sealed unsafe class RayScenePass : RenderPass
         public GpuBuffer? TopBuffer { get; private set; }
         private GpuBuffer? scratch;
         private Level? top;
+
+        /// <summary>The sizes of this frame's top level build, which <see cref="PrepareTopLevel"/> found.</summary>
+        public AccelerationStructureBuildSizesInfoKHR TopSizes { get; set; }
         private int capacity;
 
         /// <summary>The ray table and the top level's instances, grown to hold at least <paramref name="count"/> instances.</summary>

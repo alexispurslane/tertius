@@ -103,6 +103,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// </summary>
     private const uint ContactOcclusionStorageImages = 7;
 
+    /// <summary>
+    /// The storage images of the sun shadow set (#325, <see cref="SunShadowPass"/>): each pixel's hard result and its
+    /// filtered share. There is one set.
+    /// </summary>
+    private const uint SunShadowStorageImages = 2;
+
     /// <summary>The screen probe sets (issue #223): one, whose images do not alternate (<see cref="ScreenProbePass"/>).</summary>
     private const uint ScreenProbeSets = 1;
 
@@ -332,6 +338,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         // The temporal lighting's sets.
         SurfaceTestSet = CreateSurfaceTestSetLayout();
         ContactOcclusionSet = CreateContactOcclusionSetLayout();
+        SunShadowSet = CreateStorageImagesLayout(images: SunShadowStorageImages, name: "sun shadow set");
         ScreenProbeSet = CreateScreenProbeSetLayout();
         (SignalSet, LightSet) = CreateTemporalSetLayouts();
         ScreenTraceSet = CreateScreenTraceSetLayout();
@@ -357,6 +364,11 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
         (SurfaceTestLayout, AccumulateLayout, ScreenTraceLayout) = CreateTemporalLayouts();
         (ContactOcclusionLayout, ScreenProbeLayout) = CreateDiffuseLayouts();
+        // The push constant is unused: every layout of a compute pass has one.
+        SunShadowLayout = ComputeLayout<uint>(
+            sets: [FrameSet, TextureSet, GBufferSet, SunShadowSet],
+            name: "sun shadow layout"
+        );
 
         (pool, texturePool) = CreatePools(framesInFlight: (uint)framesInFlight, glowSourceSets: (uint)glowLevels + 1);
     }
@@ -574,6 +586,15 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public PipelineLayout ContactOcclusionLayout { get; }
 
     /// <summary>
+    /// Set 3 of <see cref="SunShadowLayout"/> (#325): as storage images for the compute stage, each pixel's hard result
+    /// (binding 0) and its filtered share (binding 1), one layer per cascaded light (Shaders/sun_shadow.glsl).
+    /// </summary>
+    public DescriptorSetLayout SunShadowSet { get; }
+
+    /// <summary>Sets 0 to 2 of <see cref="SceneLayout"/> and the sun shadow set, for the trace and the filter of ray shadows.</summary>
+    public PipelineLayout SunShadowLayout { get; }
+
+    /// <summary>
     /// One part of a signal's images for its accumulation, all storage images for the compute stage: 0 the sample, 1 the
     /// slow history, 2 the last frame's fast history, 3 this frame's, 4 the scratch, 5 the surface test image and 6 the
     /// motion target (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, "Images").
@@ -651,6 +672,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public DescriptorSet AllocateSurfaceTestSet() => Allocate(pool, SurfaceTestSet, null);
 
     public DescriptorSet AllocateContactOcclusionSet() => Allocate(pool, ContactOcclusionSet, null);
+
+    public DescriptorSet AllocateSunShadowSet() => Allocate(pool, SunShadowSet, null);
 
     /// <summary>
     /// Set 3 of <see cref="ScreenProbeLayout"/> (issue #223): the surface test image (binding 0) and the motion target
@@ -883,8 +906,9 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 binding: 0,
                 descriptorType: DescriptorType.SampledImage,
                 descriptorCount: TextureStore.Capacity,
-                // The screen probes' ray hits sample the base color maps (ray_hit.glsl).
-                stageFlags: ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit
+                // The screen probes' ray hits sample the base color maps (ray_hit.glsl), and under ray shadows the lit
+                // puffs' vertex stage tests a cutout caster's coverage (shadow_rays.glsl, #325).
+                stageFlags: ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit | ShaderStageFlags.ComputeBit
             ),
         ];
         DescriptorBindingFlags textureFlags =
@@ -902,8 +926,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// <summary>
     /// The layout of the G-buffer set: five G-buffer images, the shadow cascades, <paramref name="shadowSampler"/> as an
     /// immutable sampler, the local shadow atlas, partially bound, the shading target, the sixth
-    /// G-buffer image, at binding 10, the atlas's bounds, partially bound, and the tile records of key and fill, a storage
-    /// buffer, partially bound. The sampler
+    /// G-buffer image, at binding 10, the atlas's bounds, partially bound, the tile records of key and fill, a storage
+    /// buffer, partially bound, and at binding 9 the shares of the ray shadows (#325), partially bound. The sampler
     /// is immutable because portability implementations may not allow updating comparison sampler descriptors
     /// (VkPhysicalDevicePortabilitySubsetFeaturesKHR::mutableComparisonSamplers).
     /// </summary>
@@ -934,8 +958,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             Image(binding: ShadowAtlas.BoundsBinding, stages: shadows),
             // The direct pass under key and fill reads its pixel's tile record.
             StorageBuffer(binding: KeyFillImages.TilesBinding, stages: ShaderStageFlags.FragmentBit),
+            // The direct pass and the corner pass read each pixel's share of the cascaded lights under ray shadows (#325).
+            Image(binding: SunShadowPass.SharesBinding, stages: shading),
         ];
-        // The flags follow the bindings' order in the list, which skips binding 9.
+        // The flags follow the bindings' order in the list.
         Span<DescriptorBindingFlags> flags = stackalloc DescriptorBindingFlags[gbuffer.Length];
         for (int i = 0; i < gbuffer.Length; i++)
             if (
@@ -943,6 +969,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 is ShadowAtlas.AtlasBinding
                     or ShadowAtlas.BoundsBinding
                     or KeyFillImages.TilesBinding
+                    or SunShadowPass.SharesBinding
             )
                 flags[i] = DescriptorBindingFlags.PartiallyBoundBit;
         return CreateLayout(bindings: gbuffer, name: "g-buffer set", bindingFlags: flags);
@@ -1077,10 +1104,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             // specular map and the irradiance cube, one per glow source set, two for the meter set, one per pyramid level
             // set, one for each pyramid's tail set, two for each prefilter set (the radiance map and the eye-independent
             // light cube), one for the shadow bounds set, two for each surface test set, two for each signal set, two for
-            // each screen tracer set, one for the face surface set and four for the key fill tiles set.
+            // each screen tracer set, one for the face surface set, four for the key fill tiles set and the G-buffer set's
+            // shares of the ray shadows.
             new(
                 DescriptorType.SampledImage,
                 21
+                    + 1
                     + 1
                     + 4
                     + 6 * frames
@@ -1112,6 +1141,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         + 1
         + 4 * SurfaceTestSets
         + ContactOcclusionStorageImages * ContactOcclusionSets
+        + SunShadowStorageImages
         + ScreenProbeStorageImages * ScreenProbeSets
         + SignalSetImages * SignalSets
         + LightSetImages
@@ -1138,6 +1168,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 + EnvironmentLevelsSets
                 + SurfaceTestSets
                 + ContactOcclusionSets
+                + 1
                 + ScreenProbeSets
                 + SignalSets
                 + ScreenTraceSets,
@@ -1338,6 +1369,15 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             Image(binding: 5, stages: ShaderStageFlags.ComputeBit),
         ];
         return CreateLayout(bindings: surface, name: "surface test set");
+    }
+
+    /// <summary>A set of <paramref name="images"/> storage images for the compute stage, at bindings 0 onward.</summary>
+    private DescriptorSetLayout CreateStorageImagesLayout(uint images, string name)
+    {
+        Span<DescriptorSetLayoutBinding> bindings = stackalloc DescriptorSetLayoutBinding[(int)images];
+        for (uint binding = 0; binding < images; binding++)
+            bindings[(int)binding] = StorageImage(binding);
+        return CreateLayout(bindings: bindings, name: name);
     }
 
     /// <summary>The layout of the contact occlusion set (<see cref="ContactOcclusionSet"/>).</summary>

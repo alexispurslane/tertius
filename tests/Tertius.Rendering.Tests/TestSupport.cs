@@ -76,7 +76,8 @@ internal static class Gpu
         bool contactOcclusion = false,
         int contactOcclusionSlices = RendererOptions.DefaultContactOcclusionSlices,
         bool screenProbes = false,
-        bool hardwareReflections = true
+        bool hardwareReflections = true,
+        bool rayShadows = true
     ) =>
         CreateHeadless(
             new()
@@ -107,6 +108,8 @@ internal static class Gpu
                 ScreenProbes = screenProbes,
                 // Set here, so that TERTIUS_HARDWARE_REFLECTIONS in the environment does not switch the tests' path.
                 HardwareReflections = hardwareReflections,
+                // Set here too, for TERTIUS_RAY_SHADOWS. The tests of the cascades' own rules turn it off (#325).
+                RayShadows = rayShadows,
             }
         );
 

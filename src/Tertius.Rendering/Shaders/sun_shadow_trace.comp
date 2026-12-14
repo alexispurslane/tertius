@@ -1,0 +1,44 @@
+#version 460
+// The trace of the cascaded lights' ray shadows (#325, sun_shadow.glsl): for each render pixel and each cascaded light,
+// one ray toward the center of the light's disc, through the shadow casters of the ray scene. It starts 1 cm plus 1 mm
+// per meter of distance from the eye off the surface, along the surface's geometric normal turned toward the light, as
+// the probes' shadow rays do, and reaches the light or 2 km, the cascades' reach, which the far shadows take over from.
+// It keeps the distance to the nearest caster, which sets the width of the penumbra.
+#extension GL_GOOGLE_include_directive : require
+#define TERTIUS_SUN_RAYS
+#include "frame.glsl"
+#include "gbuffer_surface.glsl"
+#include "sun_shadow.glsl"
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, ivec2(frame.viewport.xy))))
+        return;
+    float distanceToEye = texelFetch(gbufferDistance, pixel, 0).r;
+    bool surface = sunShadowSurface(pixel, distanceToEye);
+    vec3 position = sunShadowPosition(pixel, distanceToEye);
+    vec3 normal = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
+    int layers = imageSize(sunShadowHits).z;
+    for (uint i = 0u; i < frame.counts.x; i++)
+    {
+        GpuLight light = lights[i];
+        if (light.shadow.x != CascadeSetSlot || int(light.shadow.y) >= layers)
+            continue;
+        float hit = -1.0;
+        if (surface)
+        {
+            vec3 toCenter = light.positionReach.xyz - position;
+            float d = length(toCenter);
+            vec3 L = toCenter / d;
+            vec3 turned = dot(normal, L) < 0.0 ? -normal : normal;
+            float offset = originOffsetAt(position);
+            float reach = min(d, FarShadowReach) - offset;
+            hit = reach <= 0.0
+                ? 0.0
+                : casterDistanceIn(frame.rayScene.xy, frame.rayScene.zw, position + turned * offset, L, reach);
+            hit = hit > 0.0 ? hit + offset : 0.0;
+        }
+        imageStore(sunShadowHits, ivec3(pixel, int(light.shadow.y)), vec4(hit));
+    }
+}

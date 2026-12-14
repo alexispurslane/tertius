@@ -114,12 +114,15 @@ public sealed partial class ShadowTests
         return snapshot;
     }
 
-    [Fact]
-    public void BoxCastsAShadowOnTheGroundAndTheEclipseTermStillApplies()
+    /// <summary>A box's shadow and a far sphere's, with the cascades and with the ray shadows that take their place (#325).</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BoxCastsAShadowOnTheGroundAndTheEclipseTermStillApplies(bool rayShadows)
     {
         const int width = 960,
             height = 540;
-        VulkanRenderer renderer = Gpu.Headless(width: width, height: height);
+        VulkanRenderer renderer = Gpu.Headless(width: width, height: height, rayShadows: rayShadows);
         try
         {
             var kit = Kit.Create(renderer);
@@ -140,8 +143,8 @@ public sealed partial class ShadowTests
 
             Capture image = Gpu.RenderAndCapture(renderer: renderer, snapshot: snapshot, name: "shadow-box");
             RenderStats stats = renderer.LastFrameStats;
-            stats.ShadowCascades.Should().Be(4);
-            stats.ShadowCasters.Should().Be(2);
+            stats.ShadowCascades.Should().Be(rayShadows ? 0 : 4);
+            stats.ShadowCasters.Should().Be(rayShadows ? 0 : 2);
 
             Vector2 Pixel(Vector3 p) => Gpu.Project(point: p, cameraRotation: camera, width: width, height: height);
             // The top's shadow lands 1.1 m left of the box center; a little further left it is clear of the box itself.
@@ -216,7 +219,7 @@ public sealed partial class ShadowTests
         const int width = 640,
             height = 360;
         const float fov = 0.02f;
-        VulkanRenderer renderer = Gpu.Headless(width: width, height: height);
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: width, height: height);
         try
         {
             var kit = Kit.Create(renderer);
@@ -435,7 +438,7 @@ public sealed partial class ShadowTests
     [Fact]
     public void AFarShadowInTheMapsStaysTheSameWhenAnotherLightsSetGainsACaster()
     {
-        VulkanRenderer renderer = Gpu.Headless(width: UndrawnWidth, height: UndrawnHeight, cascadedLights: 2);
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: UndrawnWidth, height: UndrawnHeight, cascadedLights: 2);
         try
         {
             var kit = Kit.Create(renderer);
@@ -469,7 +472,7 @@ public sealed partial class ShadowTests
     [Fact]
     public void AFarShadowOfACasterThatTheSetDoesNotDrawStaysTheSameWhenTheSetDrawsAnotherCaster()
     {
-        VulkanRenderer renderer = Gpu.Headless(width: UndrawnWidth, height: UndrawnHeight);
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: UndrawnWidth, height: UndrawnHeight);
         try
         {
             var kit = Kit.Create(renderer);
@@ -538,7 +541,7 @@ public sealed partial class ShadowTests
         const int width = 960,
             height = 540;
         const float fov = MathF.PI / 6f;
-        VulkanRenderer renderer = Gpu.Headless(width: width, height: height);
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: width, height: height);
         try
         {
             var kit = Kit.Create(renderer);
@@ -673,7 +676,7 @@ public sealed partial class ShadowTests
             height = 540;
         const float fov = 40f * MathF.PI / 180f;
         const float pitch = 10f * MathF.PI / 180f;
-        VulkanRenderer renderer = Gpu.Headless(width: width, height: height);
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: width, height: height);
         try
         {
             var kit = Kit.Create(renderer);
@@ -817,18 +820,22 @@ public sealed partial class ShadowTests
     /// along the light's y axis, one axis of the texel grid. With the whole scene turned by 45 degrees about the sun,
     /// the slope runs diagonally across the grid, where the filter's corner texels lie farthest uphill and the
     /// slope-scaled bias, which Vulkan takes from the steeper texel axis, covers the least: there the caster bias of
-    /// 2.5 and the normal offset are both needed (ter-kn1d).
+    /// 2.5 and the normal offset are both needed (ter-kn1d). The ray shadows (#325) must keep the ground clean too.
     /// </summary>
     [Theory]
-    [InlineData(20f, 0f)]
-    [InlineData(8f, 0f)]
-    [InlineData(20f, 45f)]
-    [InlineData(8f, 45f)]
-    public void LitGroundHasNoAcne(float sunElevationDegrees, float turnDegrees)
+    [InlineData(20f, 0f, false)]
+    [InlineData(8f, 0f, false)]
+    [InlineData(20f, 45f, false)]
+    [InlineData(8f, 45f, false)]
+    [InlineData(20f, 0f, true)]
+    [InlineData(8f, 0f, true)]
+    [InlineData(20f, 45f, true)]
+    [InlineData(8f, 45f, true)]
+    public void LitGroundHasNoAcne(float sunElevationDegrees, float turnDegrees, bool rayShadows)
     {
         const int width = 960,
             height = 540;
-        VulkanRenderer renderer = Gpu.Headless(width: width, height: height);
+        VulkanRenderer renderer = Gpu.Headless(width: width, height: height, rayShadows: rayShadows);
         try
         {
             var kit = Kit.Create(renderer);
@@ -868,7 +875,7 @@ public sealed partial class ShadowTests
                     );
                 Capture reference = Render(groundCasts: false, suffix: "-reference");
                 Capture image = Render(groundCasts: true, suffix: "");
-                renderer.LastFrameStats.ShadowCascades.Should().Be(4);
+                renderer.LastFrameStats.ShadowCascades.Should().Be(rayShadows ? 0 : 4);
                 AssertLitGroundUnchanged(reference, image, name);
                 // And the lit ground is smooth: small variance in strips across the screen at several distances.
                 AssertLitGroundSmooth(image, name);
@@ -1256,7 +1263,7 @@ public sealed partial class ShadowTests
     [Fact]
     public void TheShadowOfARoofsEdgeTakesTheSunAwayAtTheGeometricEdgeAndLightsTheGroundFullyThreeTexelsOutside()
     {
-        VulkanRenderer renderer = Gpu.Headless(width: RoofWidth, height: RoofHeight);
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: RoofWidth, height: RoofHeight);
         try
         {
             var kit = Kit.Create(renderer);
@@ -1298,7 +1305,7 @@ public sealed partial class ShadowTests
     [Fact]
     public void TheSunRisesOverMoreThanOneTexelOutsideTheShadowOfARoofsEdge()
     {
-        VulkanRenderer renderer = Gpu.Headless(width: RoofWidth, height: RoofHeight);
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: RoofWidth, height: RoofHeight);
         try
         {
             var kit = Kit.Create(renderer);
@@ -1604,7 +1611,7 @@ public sealed partial class ShadowTests
     [Fact]
     public void AStripOneTexelWideLetsAThirdOfTheSunThroughUnderItsMiddle()
     {
-        VulkanRenderer renderer = Gpu.Headless(width: RoofWidth, height: RoofHeight);
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: RoofWidth, height: RoofHeight);
         try
         {
             var kit = Kit.Create(renderer);
@@ -1972,7 +1979,7 @@ public sealed partial class ShadowTests
     {
         const int width = 640,
             height = 360;
-        VulkanRenderer renderer = Gpu.Headless(width: width, height: height);
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: width, height: height);
         try
         {
             var kit = Kit.Create(renderer);
@@ -2060,7 +2067,7 @@ public sealed partial class ShadowTests
     [Fact]
     public void CastersAreSelectedByDistanceFromTheCameraAndCulledPerCascade()
     {
-        VulkanRenderer renderer = Gpu.Headless(width: 320, height: 180);
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: 320, height: 180);
         try
         {
             var kit = Kit.Create(renderer);
@@ -2108,7 +2115,7 @@ public sealed partial class ShadowTests
     [Fact]
     public void WithoutAStarOrACasterNoShadowMapIsDrawn()
     {
-        VulkanRenderer renderer = Gpu.Headless(width: 320, height: 180);
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: 320, height: 180);
         try
         {
             var kit = Kit.Create(renderer);
