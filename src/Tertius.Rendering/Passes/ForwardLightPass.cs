@@ -174,7 +174,12 @@ internal sealed unsafe class ForwardLightPass : RenderPass
             ref GpuForwardObject o = ref scene.ForwardObjects[i];
             ForwardObjectKey key = scene.ForwardObjectKeys[i];
             var half = new Vector3(o.AxisX.W, o.AxisY.W, o.AxisZ.W);
-            float distance = ForwardLattice.EyeDistance(middle: o.Middle, axisX: o.AxisX, axisY: o.AxisY, axisZ: o.AxisZ);
+            float distance = ForwardLattice.EyeDistance(
+                middle: o.Middle,
+                axisX: o.AxisX,
+                axisY: o.AxisY,
+                axisZ: o.AxisZ
+            );
             LatticeSize lattice = ForwardLattice.Choose(
                 halfExtents: half,
                 eyeDistance: distance,
@@ -353,7 +358,8 @@ internal sealed unsafe class ForwardLightPass : RenderPass
         private int puffCapacity = 1;
 
         /// <summary>The probes, one <see cref="GpuForwardProbe"/> each, written by the host.</summary>
-        public GpuBuffer Probes { get; private set; } = HostBuffer<GpuForwardProbe>(device: device, allocator: allocator, count: 1, name: "forward probes");
+        public GpuBuffer Probes { get; private set; } =
+            HostBuffer<GpuForwardProbe>(device: device, allocator: allocator, count: 1, name: "forward probes");
 
         /// <summary>The objects, one <see cref="GpuForwardObject"/> each, written by the host.</summary>
         public GpuBuffer Objects { get; private set; } =
@@ -380,7 +386,12 @@ internal sealed unsafe class ForwardLightPass : RenderPass
                 Light.Dispose();
                 Partials.Dispose();
                 probeCapacity = Math.Max(probeCount, probeCapacity * 2);
-                Probes = HostBuffer<GpuForwardProbe>(device: device, allocator: allocator, count: probeCapacity, name: "forward probes");
+                Probes = HostBuffer<GpuForwardProbe>(
+                    device: device,
+                    allocator: allocator,
+                    count: probeCapacity,
+                    name: "forward probes"
+                );
                 Light = LightBuffer(device, allocator, probeCapacity);
                 Partials = PartialsBuffer(device, allocator, probeCapacity);
             }
@@ -388,7 +399,12 @@ internal sealed unsafe class ForwardLightPass : RenderPass
             {
                 Objects.Dispose();
                 objectCapacity = Math.Max(objectCount, objectCapacity * 2);
-                Objects = HostBuffer<GpuForwardObject>(device: device, allocator: allocator, count: objectCapacity, name: "forward objects");
+                Objects = HostBuffer<GpuForwardObject>(
+                    device: device,
+                    allocator: allocator,
+                    count: objectCapacity,
+                    name: "forward objects"
+                );
             }
             if (puffCount > puffCapacity)
             {

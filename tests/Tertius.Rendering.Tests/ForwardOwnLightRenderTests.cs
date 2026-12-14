@@ -679,7 +679,7 @@ public sealed class ForwardOwnLightRenderTests
         Vector3 middle = new(0, 0, -paneDepth);
         Vector3 aside = new(0.24f, 0, -paneDepth);
         var mirrorEye = new Vector3(0, 0, -2 * paneDepth);
-        Quaternion facingBack = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
+        var facingBack = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
         VulkanRenderer renderer = Renderer();
         try
         {
@@ -690,7 +690,13 @@ public sealed class ForwardOwnLightRenderTests
             {
                 RenderSnapshot scene = Dark();
                 scene.Instances.Add(
-                    Slab(box: box, material: glowing, min: new Vector3(-0.35f, -1.2f, 0.05f) - eye, max: new Vector3(0.35f, 0.25f, 0.55f) - eye, entity: 3)
+                    Slab(
+                        box: box,
+                        material: glowing,
+                        min: new Vector3(-0.35f, -1.2f, 0.05f) - eye,
+                        max: new Vector3(0.35f, 0.25f, 0.55f) - eye,
+                        entity: 3
+                    )
                 );
                 if (withPane)
                     scene.Instances.Add(
@@ -733,7 +739,9 @@ public sealed class ForwardOwnLightRenderTests
                 middleReference = At(reference, Mirrored(middle));
             float atAside = At(pane, Seen(aside)),
                 asideReference = At(reference, Mirrored(aside));
-            middleReference.Should().BeApproximately(glow, 0.1f * glow, "the mirror image sees the box past the pane's middle");
+            middleReference
+                .Should()
+                .BeApproximately(glow, 0.1f * glow, "the mirror image sees the box past the pane's middle");
             asideReference.Should().BeLessThan(0.05f * glow, "the mirror image sees the dark beside the box");
             atMiddle
                 .Should()

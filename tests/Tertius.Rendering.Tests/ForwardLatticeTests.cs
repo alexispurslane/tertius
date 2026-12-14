@@ -62,8 +62,7 @@ public sealed class ForwardLatticeTests
     }
 
     [Fact]
-    public void AnEyeInsideTheBoxIsAtNoDistanceFromIt()
-    {
+    public void AnEyeInsideTheBoxIsAtNoDistanceFromIt() =>
         ForwardLattice
             .EyeDistance(
                 middle: Vector3.Zero,
@@ -73,12 +72,11 @@ public sealed class ForwardLatticeTests
             )
             .Should()
             .Be(0);
-    }
 
     [Fact]
     public void TheEyeDistanceIsTheDistanceToTheBoxsNearestPoint()
     {
-        Quaternion turn = Quaternion.CreateFromAxisAngle(Vector3.Normalize(new(1, 2, 3)), 0.7f);
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.Normalize(new(1, 2, 3)), 0.7f);
         Vector3 x = Vector3.Transform(Vector3.UnitX, turn),
             y = Vector3.Transform(Vector3.UnitY, turn),
             z = Vector3.Transform(Vector3.UnitZ, turn);
@@ -178,8 +176,12 @@ public sealed class ForwardLatticeTests
             Vector3 half = RandomBox(random);
             float middle = RandomDistance(random);
             float sway = 0.1f * (float)random.NextDouble();
-            LatticeSize size = ForwardLattice.Choose(half, middle * (1 + sway * (2 * (float)random.NextDouble() - 1)), null);
-            var changes = new int[3];
+            LatticeSize size = ForwardLattice.Choose(
+                half,
+                middle * (1 + sway * (2 * (float)random.NextDouble() - 1)),
+                null
+            );
+            int[] changes = new int[3];
             for (int step = 0; step < 12; step++)
             {
                 float distance = middle * (1 + (step % 2 == 0 ? sway : -sway) * (float)random.NextDouble());
