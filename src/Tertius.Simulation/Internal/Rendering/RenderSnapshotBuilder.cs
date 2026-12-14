@@ -334,13 +334,11 @@ internal sealed partial class RenderSnapshotBuilder
             VerticalFov = view.VerticalFov,
         };
         snapshot.OriginInFrame = eyeInFrame.Position;
-        (long shifts, Double3 lastShift) = frames.OriginShiftsOf(cameraHome);
         snapshot.Home = new()
         {
             Id = cameraHome.Id,
             Origin = renderOrigin,
-            Shifts = shifts,
-            LastShift = lastShift,
+            Shifts = frames.OriginShiftsOf(cameraHome),
         };
 
         // The instances and the puffs read the depths, so the chain comes first.
@@ -653,7 +651,7 @@ internal sealed partial class RenderSnapshotBuilder
                     boundingRadius: render.BoundingRadius,
                     hemisphere: HemisphereOf(dense, place, current.Position),
                     chainDepth: depth,
-                    flags: CanMove(entity) ? render.Flags | RenderFlags.CanMove : render.Flags,
+                    flags: render.Flags,
                     entityIndex: entity.Index,
                     part: 0,
                     entityGeneration: entity.Generation,
@@ -856,18 +854,6 @@ internal sealed partial class RenderSnapshotBuilder
         if (!owned.IsNull && FrameSeen(owned))
             dense = denseOfFrame[owned.Index];
         return (ushort)chainDepth[dense];
-    }
-
-    /// <summary>
-    /// Whether <paramref name="entity"/> can move on its own in the frame that holds it (<see cref="RenderFlags.CanMove"/>):
-    /// its body, or the body of its attachment chain's root, is not static. A root that owns a frame cannot: its hull moves
-    /// with its frame, so it stays at rest for a camera on board, as everything else in the frame does.
-    /// </summary>
-    private bool CanMove(Entity entity)
-    {
-        Entity root = attachments.RootOf(entity);
-        Entity carrier = root.IsNull ? entity : root;
-        return entities.OwnedFrame(carrier).IsNull && entities.Body(carrier) is { Motion: not BodyMotion.Static };
     }
 
     /// <summary>

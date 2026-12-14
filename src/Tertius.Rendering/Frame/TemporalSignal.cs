@@ -127,6 +127,7 @@ internal sealed unsafe class TemporalSignal : IDisposable
         this.targets = targets;
         this.surfaces = surfaces;
         this.scratch = scratch;
+        scratch.Reserve(parts);
 
         Name = name;
         HistoryMode = parameters.Light == SignalLight.Specular ? scratch.HistoryMode : SpecularHistoryMode.Original;
@@ -479,7 +480,7 @@ internal sealed unsafe class TemporalSignal : IDisposable
     private void Dispatch(FrameContext context, Pipeline pipeline, DescriptorSet set)
     {
         context.BeginComputePass(pipeline: pipeline, layout: layouts.AccumulateLayout, passSet: set);
-        var push = AccumulatePushConstants.Of(Parameters, context.History.Reset, context.History.DrawIndex);
+        var push = AccumulatePushConstants.Of(Parameters, context.History.Reset, context.History.NoiseIndex);
         if (HistoryMode == SpecularHistoryMode.PreciseUncapped)
         {
             push.Cap = float.PositiveInfinity;
