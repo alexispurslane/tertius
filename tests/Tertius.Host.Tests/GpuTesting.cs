@@ -82,27 +82,41 @@ public static class GpuTesting
     /// tests see the ambient light in full and a still draws once, and no environment map. The exposure is fixed at 0
     /// stops unless asked for, so that a pixel does not depend on the frames before it. The skin scatter is off, as in the
     /// renderer tests' fixtures. Local shadows are off, as the impostors are. A still draws once under the fixed exposure.
-    /// The direct pass shades every light pair in full, so that a pixel holds the exact light. The screen probes do not run.
+    /// The direct pass shades every light pair in full, so that a pixel holds the exact light. The screen probes do not run
+    /// (see <see cref="HeadlessWithScreenProbes"/>).
     /// </summary>
     public static VulkanRenderer Headless(int width, int height, ExposureSetting exposure = default) =>
-        VulkanRenderer.CreateHeadless(
-            new()
-            {
-                Validation = true,
-                Width = width,
-                Height = height,
-                Impostors = false,
-                ScreenTrace = new NoScreenTrace(),
-                Exposure = exposure,
-                Bloom = new NoBloom(),
-                Upscaling = new NoUpscaling(),
-                LocalShadows = new NoLocalShadows(),
-                EnvironmentMap = new NoEnvironmentMap(),
-                ScreenProbes = false,
-                Subsurface = new NoSubsurface(),
-                LightPairs = new EveryLightPair(),
-            }
-        );
+        VulkanRenderer.CreateHeadless(HeadlessOptions(width: width, height: height, exposure: exposure));
+
+    /// <summary>
+    /// A renderer like <see cref="Headless"/> whose screen probes run, and with them the ray scene, at a fixed exposure of
+    /// 0 stops.
+    /// </summary>
+    public static VulkanRenderer HeadlessWithScreenProbes(int width, int height)
+    {
+        RendererOptions options = HeadlessOptions(width: width, height: height, exposure: default);
+        options.ScreenProbes = true;
+        return VulkanRenderer.CreateHeadless(options);
+    }
+
+    /// <summary>The options of <see cref="Headless"/>.</summary>
+    private static RendererOptions HeadlessOptions(int width, int height, ExposureSetting exposure) =>
+        new()
+        {
+            Validation = true,
+            Width = width,
+            Height = height,
+            Impostors = false,
+            ScreenTrace = new NoScreenTrace(),
+            Exposure = exposure,
+            Bloom = new NoBloom(),
+            Upscaling = new NoUpscaling(),
+            LocalShadows = new NoLocalShadows(),
+            EnvironmentMap = new NoEnvironmentMap(),
+            ScreenProbes = false,
+            Subsurface = new NoSubsurface(),
+            LightPairs = new EveryLightPair(),
+        };
 
     /// <summary>
     /// A validating headless renderer that shows a demo scene in SI units as a scripted run does: with the renderer's

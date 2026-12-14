@@ -195,7 +195,7 @@ internal sealed record GraphicsPipelineDesc
         uint stageCount = WriteStages(shaders: shaders, entry: entry, constants: constants, stages: stages);
 
         var binding = new VertexInputBindingDescription(0, (uint)Unsafe.SizeOf<GpuVertex>(), VertexInputRate.Vertex);
-        VertexInputAttributeDescription* attributes = stackalloc VertexInputAttributeDescription[5];
+        VertexInputAttributeDescription* attributes = stackalloc VertexInputAttributeDescription[4];
         PipelineVertexInputStateCreateInfo vertexInput = VertexInputState(binding: &binding, attributes: attributes);
 
         var inputAssembly = new PipelineInputAssemblyStateCreateInfo
@@ -309,7 +309,7 @@ internal sealed record GraphicsPipelineDesc
 
     /// <summary>
     /// The vertex input state of <see cref="VertexInput"/>. It writes the attribute descriptions into
-    /// <paramref name="attributes"/> (room for five) and points at them and at <paramref name="binding"/>.
+    /// <paramref name="attributes"/> (room for four) and points at them and at <paramref name="binding"/>.
     /// </summary>
     private unsafe PipelineVertexInputStateCreateInfo VertexInputState(
         VertexInputBindingDescription* binding,
@@ -329,7 +329,7 @@ internal sealed record GraphicsPipelineDesc
             PVertexBindingDescriptions = hasVertices ? binding : null,
             VertexAttributeDescriptionCount = VertexInput switch
             {
-                VertexInput.Mesh => 5u,
+                VertexInput.Mesh => 4u,
                 VertexInput.PositionOnly => 1u,
                 VertexInput.PositionAndTexCoord => 2u,
                 VertexInput.None => 0u,
@@ -379,7 +379,7 @@ internal sealed record GraphicsPipelineDesc
         };
     }
 
-    /// <summary>The five attributes of a <see cref="GpuVertex"/> at locations 0 to 4 of binding 0, into <paramref name="attributes"/>.</summary>
+    /// <summary>The four attributes of a <see cref="GpuVertex"/> at locations 0 to 3 of binding 0, into <paramref name="attributes"/>.</summary>
     private static unsafe void WriteMeshAttributes(VertexInputAttributeDescription* attributes)
     {
         attributes[0] = new(
@@ -405,12 +405,6 @@ internal sealed record GraphicsPipelineDesc
             binding: 0,
             format: Format.R32G32Sfloat,
             offset: (uint)Marshal.OffsetOf<GpuVertex>(nameof(GpuVertex.TexCoord))
-        );
-        attributes[4] = new(
-            location: 4,
-            binding: 0,
-            format: Format.R32Uint,
-            offset: (uint)Marshal.OffsetOf<GpuVertex>(nameof(GpuVertex.Card))
         );
     }
 }

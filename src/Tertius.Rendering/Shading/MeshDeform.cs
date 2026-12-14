@@ -187,7 +187,6 @@ internal sealed partial record MeshDeform
             Normal = NormalizedOr(sn),
             Tangent = new(NormalizedOr(st), source.Tangent.W),
             TexCoord = source.TexCoord,
-            Card = source.Card,
         };
     }
 
@@ -356,7 +355,6 @@ internal sealed partial record MeshDeform
             Joints01 = joints01,
             Joints23 = joints23,
             Weights = weights,
-            Card = vertex.Card,
         };
     }
 

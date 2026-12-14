@@ -16,8 +16,8 @@ layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec4 inTangent;
 layout(location = 3) in vec2 inTexCoord;
-layout(location = 4) flat in uvec4 inInstanceWords;  // x: the material. z: GpuInstance.holdsLight. A face reads no
-                                                     // instance map and no card code (see mesh.vert)
+layout(location = 4) flat in uvec3 inInstanceWords;  // x: the material. z: GpuInstance.holdsLight. A face reads no
+                                                     // instance map (see mesh_vertex.glsl)
 
 void main()
 {
