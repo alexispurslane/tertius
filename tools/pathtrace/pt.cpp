@@ -31,8 +31,9 @@
 //   NOSKY=1      a path that meets nothing brings no light, as #242's tracer did.
 //   NODIFFUSE=1, NOSPEC=1   (cam) leave out the diffuse or the specular term.
 //
-// The model's limits: glass instances are left out, paths bounce diffusely after the first surface, tube lights stop the
-// program, the stars are left out, and a deformed mesh is traced at the pose that the dump holds.
+// The model's limits: glass instances are left out, cutout and fringed instances are traced as solid (the alpha cutoff is
+// not tested), paths bounce diffusely after the first surface, tube lights stop the program, the stars are left out, and
+// a deformed mesh is traced at the pose that the dump holds.
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -123,7 +124,7 @@ template <class T> static vector<T> readFile(const string& path, bool required =
 
 constexpr int TriangleFloats = 27, MaterialWords = 16, LightWords = 32, InstanceFloats = 16;
 constexpr int GlassAlpha = 1;
-constexpr uint32_t CastsShadowFlag = 2, NoMap = 0xffffffffu;
+constexpr uint32_t VisibleFlag = 1, CastsShadowFlag = 2, NoMap = 0xffffffffu;
 constexpr double SunReach = 1e12;
 
 struct Triangle
@@ -131,7 +132,7 @@ struct Triangle
     V a, e1, e2, n;
     float uv[6];
     int instance, material;
-    bool castsShadow;
+    bool visible, castsShadow;
 };
 
 struct Hit
@@ -297,7 +298,7 @@ static bool intersect(const Triangle& t, V o, V d, double tmax, Hit& h)
 }
 
 // The nearest triangle along o + t d below tmax. A shadow ray tests only the triangles that cast shadows and stops at
-// the first one.
+// the first one. Any other ray tests only the visible triangles, as the engine's rays see only visible instances.
 static bool cast(V o, V d, double tmax, Hit& best, bool shadow)
 {
     V inv(1 / d.x, 1 / d.y, 1 / d.z);
@@ -330,7 +331,7 @@ static bool cast(V o, V d, double tmax, Hit& best, bool shadow)
             for (int i = n.first; i < n.first + n.count; i++)
             {
                 const Triangle& t = triangles[order[i]];
-                if (shadow && !t.castsShadow)
+                if (shadow ? !t.castsShadow : !t.visible)
                     continue;
                 Hit h;
                 if (intersect(t, o, d, best.t, h))
@@ -686,7 +687,10 @@ static void load(const string& folder)
         }
         t.instance = instance;
         t.material = s[25];
+        t.visible = ((uint32_t)q[6]) & VisibleFlag;
         t.castsShadow = ((uint32_t)q[6]) & CastsShadowFlag;
+        if (!t.visible && !t.castsShadow)
+            continue;
         triangles.push_back(t);
     }
     for (size_t i = 0; i < triangles.size(); i++)

@@ -18,10 +18,11 @@ def build_tracer(folder):
     return os.path.join(folder, "pt")
 
 
-def write_floor_dump(folder, metallic, roughness, sky, width=8, height=8):
+def write_floor_dump(folder, metallic, roughness, sky, width=8, height=8, roof_flags=None):
     """A square floor 200 m wide, 1 m below the camera, of white base color, under a sky and a ground of radiance sky.
 
-    The camera looks 45 degrees down. No light, no texture but the white default, and the environment map off.
+    The camera looks 45 degrees down. No light, no texture but the white default, and the environment map off. With
+    roof_flags, a roof of the same size lies 2 m above the camera as a second instance with those render flags.
     """
     os.makedirs(folder, exist_ok=True)
 
@@ -29,24 +30,31 @@ def write_floor_dump(folder, metallic, roughness, sky, width=8, height=8):
         with open(os.path.join(folder, name), "wb") as f:
             f.write(struct.pack("<%d%s" % (len(values), fmt), *values))
 
-    corners = [(-100, -1, -100), (100, -1, -100), (100, -1, 100), (-100, -1, 100)]
-    triangles = []
-    for a, b, c in ((0, 2, 1), (0, 3, 2)):
-        record = []
-        for i in (a, b, c):
-            record += corners[i]
-        for _ in range(3):
-            record += [0, 1, 0, 0.5, 0.5]
-        record += [0, 0, 0]
-        triangles += record
+    def square(y, instance, normal_y):
+        corners = [(-100, y, -100), (100, y, -100), (100, y, 100), (-100, y, 100)]
+        records = []
+        for a, b, c in ((0, 2, 1), (0, 3, 2)) if normal_y > 0 else ((0, 1, 2), (0, 2, 3)):
+            for i in (a, b, c):
+                records += corners[i]
+            for _ in range(3):
+                records += [0, normal_y, 0, 0.5, 0.5]
+            records += [instance, 0, 0]
+        return records
+
+    triangles = square(-1, 0, 1)
+    if roof_flags is not None:
+        triangles += square(2, 1, -1)
     write("triangles.f32", "f", triangles)
     material = [1, 1, 1, 1, 0, 0, 0, metallic, roughness, 0.5]
     write("materials.f32", "f", material)
     with open(os.path.join(folder, "materials.f32"), "ab") as f:
         f.write(struct.pack("<6I", 0, 0xFFFFFFFF, 0, 0, 0, 0))
     write("lights.f32", "f", [])
-    # The floor: opaque, casts shadows, hemisphere up along +y.
-    write("instances.f32", "f", [0, -1, 0, 150, 0, 0, 3, 0, 0, 0, 0, 1, 0, 1, 0, 0])
+    # The floor: opaque, visible, casts shadows, hemisphere up along +y.
+    instances = [0, -1, 0, 150, 0, 0, 3, 0, 0, 0, 0, 1, 0, 1, 0, 0]
+    if roof_flags is not None:
+        instances += [0, 2, 0, 150, 0, 0, roof_flags, 0, 0, 0, 0, 1, 0, 1, 1, 0]
+    write("instances.f32", "f", instances)
     write("textures.i32", "i", [0, 1, 1, 0])
     write("texels.u8", "B", [255, 255, 255, 255])
     s = 0.70710678
@@ -85,9 +93,9 @@ class PathTracerTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.work.cleanup()
 
-    def floor(self, name, metallic, roughness, sky):
+    def floor(self, name, metallic, roughness, sky, roof_flags=None):
         folder = os.path.join(self.work.name, name)
-        write_floor_dump(folder, metallic, roughness, sky)
+        write_floor_dump(folder, metallic, roughness, sky, roof_flags=roof_flags)
         return folder
 
     def rays_down(self, folder):
@@ -113,6 +121,15 @@ class PathTracerTests(unittest.TestCase):
         folder = self.floor("nosky", metallic=0, roughness=1, sky=0.5)
         out = struct.unpack("<16d", run(self.tracer, folder, "irr", self.rays_down(folder), 256, {"NOSKY": "1"}))
         self.assertEqual(out[0], 0)
+
+    def test_a_roof_that_only_casts_shadows_hides_no_sky_from_the_floor_below_it(self):
+        # Render flags: 1 visible, 2 casts shadows. The engine's rays see only visible instances.
+        caster = self.floor("caster", metallic=0, roughness=1, sky=0.5, roof_flags=2)
+        out = struct.unpack("<16d", run(self.tracer, caster, "irr", self.rays_down(caster), 1024))
+        self.assertAlmostEqual(out[0], 0.5, delta=1e-9, msg="every path passes the roof and reads the sky")
+        roofed = self.floor("roofed", metallic=0, roughness=1, sky=0.5, roof_flags=3)
+        out = struct.unpack("<16d", run(self.tracer, roofed, "irr", self.rays_down(roofed), 1024))
+        self.assertLess(out[5], 0.1, msg="a visible roof hides the sky from most paths")
 
 
 if __name__ == "__main__":

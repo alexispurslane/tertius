@@ -18,7 +18,9 @@ internal sealed record SceneDumpFiles(
     DumpedInstance[] Instances,
     Vector4[] Camera,
     float[] Sky,
-    float[] Hdr
+    float[] Hdr,
+    DumpedTexture[] Textures,
+    byte[] Texels
 )
 {
     /// <summary>The floats per triangle in triangles.f32.</summary>
@@ -44,6 +46,7 @@ internal sealed record SceneDumpFiles(
         uint[] materials = Words("materials.f32");
         uint[] lights = Words("lights.f32");
         float[] instances = Floats("instances.f32");
+        int[] textures = MemoryMarshal.Cast<byte, int>(File.ReadAllBytes(Path.Combine(folder, "textures.i32"))).ToArray();
         Vector4[] camera = MemoryMarshal.Cast<float, Vector4>(Floats("camera.f32")).ToArray();
         // The camera's fourth row holds the render size's reciprocals in zw.
         int width = (int)MathF.Round(1 / camera[3].Z),
@@ -64,7 +67,19 @@ internal sealed record SceneDumpFiles(
             ],
             Camera: camera,
             Sky: Floats("sky.f32"),
-            Hdr: Floats("hdr.f32")
+            Hdr: Floats("hdr.f32"),
+            Textures:
+            [
+                .. Enumerable
+                    .Range(0, textures.Length / 4)
+                    .Select(i => new DumpedTexture(
+                        Offset: textures[4 * i],
+                        Width: textures[4 * i + 1],
+                        Height: textures[4 * i + 2],
+                        Srgb: textures[4 * i + 3] != 0
+                    )),
+            ],
+            Texels: File.ReadAllBytes(Path.Combine(folder, "texels.u8"))
         );
     }
 
@@ -174,3 +189,6 @@ internal readonly record struct DumpedInstance(
     bool HoldsLight,
     Vector4 Hemisphere
 );
+
+/// <summary>One texture slot of textures.i32: its first byte in texels.u8, its size in texels, and whether it is sRGB.</summary>
+internal readonly record struct DumpedTexture(int Offset, int Width, int Height, bool Srgb);

@@ -121,8 +121,88 @@ public sealed class SceneDumpRenderTests
     }
 
     /// <summary>
+    /// The painted box's color map is an sRGB image of 1024 × 512 texels in blocks of 2 × 2 of one color each. The dump
+    /// holds the map at its first mip of at most 512 texels a side, 512 × 256, marked sRGB, and each texel of that mip
+    /// has its block's color.
+    /// </summary>
+    [Fact]
+    public void ADumpedFrameHoldsEachTextureAtItsFirstMipOfAtMost512TexelsASide()
+    {
+        SceneDumpFiles dump = DumpOfTwoBoxesAndThreeLights();
+
+        uint slot = dump.Materials[dump.Instances[0].Material].BaseColorMap;
+        DumpedTexture map = dump.Textures[slot];
+        (map.Width, map.Height, map.Srgb).Should().Be((512, 256, true), "the map's first mip of at most 512 texels");
+        foreach ((int x, int y) in new[] { (0, 0), (37, 200), (300, 5), (511, 255) })
+        {
+            int at = map.Offset + 4 * (y * map.Width + x);
+            byte[] texel = dump.Texels[at..(at + 4)];
+            byte[] block = BlockColor(blockX: x, blockY: y);
+            for (int channel = 0; channel < 4; channel++)
+                ((int)texel[channel]).Should().BeCloseTo(block[channel], 1, $"channel {channel} of texel ({x}, {y})");
+        }
+    }
+
+    /// <summary>
+    /// The renderer draws a morphing box that its pose stretches and leans, and dumps the frame. Every triangle of the
+    /// box says that its mesh deforms, and its corners are the posed corners that the deformation wrote, not the corners
+    /// of the mesh at rest.
+    /// </summary>
+    [Fact]
+    public void ADumpedFrameHoldsADeformedMeshAtItsPoseAndMarksItsTriangles()
+    {
+        MeshData box = Primitives.MorphingBox(new(0.5f, 0.3f, 0.4f));
+        RigPose pose = box.Rigging!.Rig.Rest with { Weights = [0.5f, -0.75f] };
+        Vector3 stand = new(0, -1, -6);
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height, exposure: new FixedExposure(0));
+        string root = Directory.CreateTempSubdirectory("tertius-dump-").FullName;
+        try
+        {
+            renderer.SceneDump = new SceneDump(root: root, frames: [0]);
+            MaterialId white = renderer.CreateMaterial(MaterialDesc.Color(Vector4.One, roughness: 0.5f));
+            RenderSnapshot scene = Gpu.Snapshot(new(0.3f, 1f, 0.2f));
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: renderer.CreateMesh(box),
+                    material: white,
+                    position: stand,
+                    scale: Vector3.One,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+            scene.AddRigPose(
+                instance: 0,
+                joints: pose.Joints.AsSpan(),
+                previousJoints: pose.Joints.AsSpan(),
+                weights: pose.Weights.AsSpan(),
+                previousWeights: pose.Weights.AsSpan()
+            );
+            renderer.Render(scene, 1f);
+            renderer.LastFrameStats.DeformedInstances.Should().Be(1, "the posed box fits its mesh");
+            Vector3[] posed = [.. renderer.ReadDeformedVertices().Select(v => stand + v.Position)];
+            var dump = SceneDumpFiles.Read(SceneDump.FolderOf(root: root, renderer: 0, frame: 0));
+
+            dump.Triangles.Should().NotBeEmpty().And.OnlyContain(t => t.Deforms, "the box's mesh deforms");
+            foreach (Vector3 corner in dump.Triangles.SelectMany(t => new[] { t.A, t.B, t.C }))
+                posed.Min(p => Vector3.Distance(p, corner)).Should().BeLessThan(1e-4f, $"{corner} is a posed corner");
+            Vector3[] rest = [.. box.Vertices.Select(v => stand + v.Position)];
+            dump.Triangles.Should()
+                .Contain(
+                    t => rest.Min(p => Vector3.Distance(p, t.A)) > 1e-2f,
+                    "the pose moves corners from their places at rest"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>
     /// The renderer draws and dumps a frame. The dump's image is the HDR image that the renderer holds after that frame,
-    /// at the frame's size, and the camera's forward axis is the camera's.
+    /// at the frame's size, and the camera's axes are the camera's: right and up scaled by the tangents of half the field
+    /// of view across and up, and forward.
     /// </summary>
     [Fact]
     public void ADumpedFrameHoldsTheFramesImageAndCamera()
@@ -142,6 +222,17 @@ public sealed class SceneDumpRenderTests
                 new Vector3(dump.Camera[2].X, dump.Camera[2].Y, dump.Camera[2].Z),
                 Vector3.Transform(-Vector3.UnitZ, EyeTurn),
                 "the camera's forward axis"
+            );
+            float tanHalfY = MathF.Tan(scene.Camera.VerticalFov / 2);
+            AssertNear(
+                new Vector3(dump.Camera[0].X, dump.Camera[0].Y, dump.Camera[0].Z),
+                Vector3.Transform(Vector3.UnitX, EyeTurn) * tanHalfY * Width / Height,
+                "the camera's right axis times the tangent of half the field of view across"
+            );
+            AssertNear(
+                new Vector3(dump.Camera[1].X, dump.Camera[1].Y, dump.Camera[1].Z),
+                Vector3.Transform(Vector3.UnitY, EyeTurn) * tanHalfY,
+                "the camera's up axis times the tangent of half the field of view up"
             );
             Directory.Delete(root, recursive: true);
         }
@@ -258,7 +349,11 @@ public sealed class SceneDumpRenderTests
     private static RenderSnapshot TwoBoxesAndThreeLights(VulkanRenderer renderer)
     {
         MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
-        MaterialId[] materials = [renderer.CreateMaterial(Painted), renderer.CreateMaterial(Plain)];
+        MaterialId[] materials =
+        [
+            renderer.CreateMaterial(Painted with { BaseColorMap = renderer.CreateTexture(Blocks()) }),
+            renderer.CreateMaterial(Plain),
+        ];
         RenderSnapshot scene = Gpu.DarkSnapshot();
         scene.Camera.Position = Eye;
         scene.Camera.PreviousPosition = Eye;
@@ -337,6 +432,22 @@ public sealed class SceneDumpRenderTests
             Gpu.DisposeAndAssertClean(renderer);
         }
     }
+
+
+    /// <summary>The painted box's color map: 1024 × 512 sRGB texels in blocks of 2 × 2 of the color <see cref="BlockColor"/>.</summary>
+    private static TextureData Blocks()
+    {
+        const int width = 1024,
+            height = 512;
+        byte[] rgba = new byte[width * height * 4];
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+                BlockColor(blockX: x / 2, blockY: y / 2).CopyTo(rgba, 4 * (y * width + x));
+        return new(Width: width, Height: height, Rgba: rgba);
+    }
+
+    /// <summary>The color of the block of 2 × 2 texels at (<paramref name="blockX"/>, <paramref name="blockY"/>) of <see cref="Blocks"/>.</summary>
+    private static byte[] BlockColor(int blockX, int blockY) => [(byte)blockX, (byte)blockY, 17, 255];
 
     private static void AssertNear(Vector3 actual, Vector3 expected, string what) =>
         Vector3.Distance(actual, expected).Should().BeLessThan(1e-4f, $"{what}: {actual} against {expected}");

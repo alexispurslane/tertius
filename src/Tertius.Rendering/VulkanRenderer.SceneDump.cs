@@ -100,18 +100,53 @@ public sealed partial class VulkanRenderer
         WriteDumpFile(folder, "sky.f32", sky.AsSpan());
     }
 
-    /// <summary>Writes the frame's light images: its HDR color, its direct light, its emission, normals and distances.</summary>
+    /// <summary>
+    /// Writes the frame's light images: its HDR color, its direct light, its emission, normals and distances. Each is the
+    /// corner of its render target that the frame drew, at the render size of dump.json, which is smaller than the target
+    /// while a dynamic render scale draws below its largest scale.
+    /// </summary>
     private void WriteDumpedImages(string folder)
     {
-        WriteDumpFile(folder, "hdr.f32", ReadHdr());
+        Vector4 viewport = LastScene.Constants.Viewport;
+        float[] Drawn(float[] values) =>
+            DrawnCorner(
+                values: values,
+                target: targets.Hdr.Extent,
+                drawn: new Extent2D((uint)viewport.X, (uint)viewport.Y)
+            );
+
+        WriteDumpFile(folder, "hdr.f32", Drawn(ReadHdr()));
 
         (float[] emission, float[] diffuse, float[] specular) = ReadSourceLight();
-        WriteDumpFile(folder, "direct-diffuse.f32", diffuse);
-        WriteDumpFile(folder, "direct-specular.f32", specular);
-        WriteDumpFile(folder, "emission.f32", emission);
+        WriteDumpFile(folder, "direct-diffuse.f32", Drawn(diffuse));
+        WriteDumpFile(folder, "direct-specular.f32", Drawn(specular));
+        WriteDumpFile(folder, "emission.f32", Drawn(emission));
 
-        WriteDumpFile(folder, "normal.f32", ReadNormals());
-        WriteDumpFile(folder, "distance.f32", ReadDistance());
+        WriteDumpFile(folder, "normal.f32", Drawn(ReadNormals()));
+        WriteDumpFile(folder, "distance.f32", Drawn(ReadDistance()));
+    }
+
+    /// <summary>
+    /// The <paramref name="drawn"/> corner, from the top left, of <paramref name="values"/>: an image of
+    /// <paramref name="target"/> pixels with rows from the top and any number of channels per pixel.
+    /// </summary>
+    internal static float[] DrawnCorner(float[] values, Extent2D target, Extent2D drawn)
+    {
+        int targetWidth = (int)target.Width, width = (int)drawn.Width, height = (int)drawn.Height;
+        int channels = values.Length / (targetWidth * (int)target.Height);
+        if (width == targetWidth && height == (int)target.Height)
+            return values;
+
+        float[] corner = new float[width * height * channels];
+        for (int row = 0; row < height; row++)
+            Array.Copy(
+                sourceArray: values,
+                sourceIndex: row * targetWidth * channels,
+                destinationArray: corner,
+                destinationIndex: row * width * channels,
+                length: width * channels
+            );
+        return corner;
     }
 
     /// <summary>The floats of one triangle in triangles.f32.</summary>
@@ -157,7 +192,7 @@ public sealed partial class VulkanRenderer
                     var normal = Vector3.Transform(corner.Normal / instance.Scale, instance.Rotation);
                     output.AddRange([normal.X, normal.Y, normal.Z, corner.TexCoord.X, corner.TexCoord.Y]);
                 }
-                output.AddRange([i, instance.Material, mesh.Deform is null ? 0 : 1]);
+                output.AddRange([i, instance.Material, scene.IsDeformed(instance.Mesh) ? 1 : 0]);
             }
         }
         return [.. output];

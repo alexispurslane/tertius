@@ -1063,15 +1063,17 @@ TERTIUS_SCENE_DUMP=<frames>:<folder>      # for example 100,356:/tmp/dump
 
 Without the variable, `VulkanRenderer.SceneDump` is null, and `Render` checks only that. A test can set the property itself, as `SceneDumpRenderTests` does. A malformed value stops the renderer when it is made.
 
-A demo take:
+Every command in this section runs in the dev shell (`nix develop`), which holds .NET, g++ and numpy. A demo take:
 
 ```sh
 TERTIUS_SCENE_DUMP=23:/tmp/dump dotnet run -c Release --project src/Tertius.Demo -- --script docs/research/issue-242/scripts/orbitcabin.json --headless --out /tmp/orbit --exposure 0
 ```
 
-A test, here the first case of #284's sharpness theory (roughness 0.1). Build the tests first, then:
+A test, here the first case of #284's sharpness theory (roughness 0.1). `tools/gpu-lock.sh` writes its log into a folder that must exist:
 
 ```sh
+dotnet build tests/Tertius.Rendering.Tests -c Checked
+mkdir -p /tmp/r10
 TERTIUS_SCENE_DUMP=100:/tmp/r10 bash tools/gpu-lock.sh --shared /tmp/r10/lock.log \
   tests/Tertius.Rendering.Tests/bin/Checked/net11.0/Tertius.Rendering.Tests \
   -method 'Tertius.Rendering.Tests.GlossyFloorRenderTests+SharpnessAgainstThePathTrace.ASmoothFloorsReflectionKeepsThePathTracesSideEdgeAndLampHalo'
@@ -1100,7 +1102,7 @@ The base color target cannot be copied out, so the dump leaves it out. A script 
 ### Build and run the tracer
 
 ```sh
-bash tools/pathtrace/build.sh /tmp/pt          # g++ from the dev shell, about 5 s
+bash tools/pathtrace/build.sh /tmp/pt          # about 5 s
 /tmp/pt/pt <frame folder> <mode> <input or window> <output> <samples>
 ```
 
@@ -1108,11 +1110,11 @@ The header of `tools/pathtrace/pt.cpp` documents the modes and their outputs: `i
 
 A path that meets nothing reads the engine's sky (`missRadiance` in `ray_hit.glsl`): the painted sky while the environment map is on, and otherwise the hemisphere's sky or ground by the up of the surface that it leaves. `NOSKY=1` restores #242's black sky. `NOSUN`, `NOPLANET`, `NOSLOT`, `NODIFFUSE` and `NOSPEC` are in the header. #242's volume modes `cells`, `lobes`, `split` and `rad` read the retired light volume's box, so the tool leaves them out.
 
-The model's limits: glass is left out, paths bounce diffusely after the first surface, tube lights stop the program, the stars are left out, and a light that the main view drops still lights the trace.
+The model's limits: glass is left out, cutout and fringed instances are traced as solid (`pt` does not test the alpha cutoff), paths bounce diffusely after the first surface, tube lights stop the program, the stars are left out, and a light that the main view drops still lights the trace. As in the engine, a shadow ray sees only the instances that cast shadows, and every other ray sees only the visible instances.
 
 ### Reproduce #284's comparison at roughness 0.1
 
-From `main`, after the test dump above:
+From `main`, in the dev shell, after the test dump above:
 
 ```sh
 bash tools/pathtrace/build.sh /tmp/pt
