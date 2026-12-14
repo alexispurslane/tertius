@@ -100,7 +100,7 @@ The whole Rendering suite in Checked, on aleph through the shared GPU lock:
 | Tree | Total | Passed | Failed | Skipped |
 |---|---:|---:|---:|---:|
 | main 6b1535c2c | 4012 | 4001 | 0 | 11 |
-| branch 6061b8bf5 | 4013 | 4002 | 0 | 11 |
+| branch ce145a643 | 4013 | 4002 | 0 | 11 |
 
 The one more test is the film test. The suite's shadow tests pass unchanged, among them a thin caster
 (`GroundJustBelowAThinCasterUnderAHighSunIsInItsShadow`), a closed box (`BoxCastsAShadowOnTheGroundAndTheEclipseTermStillApplies`),
@@ -132,8 +132,17 @@ An interleaved deck A/B against main (`tools/ab-timing/ab_run.sh`, `scripts/temp
 
 | Tree | Median GPU frame span without the capture pass | Runs |
 |---|---:|---|
-| main 6b1535c2c | 8.630 ms | 8.585 to 8.657 ms |
-| branch | 8.619 ms | 8.603 to 8.659 ms |
+| main 6b1535c2c | 8.679 ms | 8.571 to 8.776 ms |
+| branch ce145a643 | 8.611 ms | 8.603 to 8.700 ms |
 
-The branch is −0.011 ms against main, and the runs overlap: within the noise. The G-buffer pass went from 0.529 to
-0.527 ms.
+The branch is −0.068 ms against main, and the runs overlap: within the noise. The back-face pass went from 0.205 to
+0.189 ms, because its vertex shaders no longer pass the position. A first A/B on 6061b8bf5, before the review's fix of
+the back-face pass, gave −0.011 ms (8.619 against 8.630 ms), and the G-buffer pass went from 0.529 to 0.527 ms.
+
+## The review's fix
+
+The review found that the back-face pass compared its fragments' distance, still from the interpolated position, with
+the G-buffer's inside a band of 10⁻⁴. On a large two-sided triangle, the two could fall out of the band. Both passes
+now take the point from `mainViewPoint` (`main_view_point.glsl`). The films and the A/B above were taken again on the
+final head ce145a643. Its boarding and deck films differ from main as the first head's did (0.622 and 0.224 levels on
+average), and its slow rise differs from the first head's by 0.016 levels on average.
