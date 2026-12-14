@@ -135,6 +135,13 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     /// <summary>The most bytes of queued resources that one submission stages (<see cref="RendererOptions.UploadBudget"/>).</summary>
     private readonly long uploadBudget;
 
+    /// <summary>
+    /// The batch that the queue handed over and that no <see cref="Upload"/> has recorded yet. A frame that throws after
+    /// its take and before its upload, as at a failed acquire, keeps it here, and the next frame records it in place of
+    /// a new take. Without it the batch's resources would count as arrived and never reach their stores (issue #359).
+    /// </summary>
+    private UploadQueue.Pending? unrecordedBatch;
+
     // The readback buffer of each frame slot, made at its first capture. A slot reuses its buffer only after it handed
     // over the capture of its last frame.
     private readonly GpuBuffer?[] captureBuffers;
@@ -799,12 +806,14 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     private (UploadQueue.Pending Batch, int Submissions) TakeUploadsFor(RenderSnapshot snapshot, FrameResources frame)
     {
         int submissions = 0;
-        UploadQueue.Pending batch = uploads.Take(uploadBudget);
+        UploadQueue.Pending batch = unrecordedBatch ?? uploads.Take(uploadBudget);
+        unrecordedBatch = batch;
         while (NamesWaitingResource(snapshot, uploads.Waits()))
         {
             SubmitUploads(frame: frame, batch: batch);
             submissions++;
             batch = uploads.Take(uploadBudget);
+            unrecordedBatch = batch;
         }
 
         return (batch, submissions);
@@ -1216,6 +1225,9 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             ScatterImages?.Upload(commandBuffer: commandBuffer, staging: frame.Staging, barriers: barriers);
             device.EndLabel(commandBuffer);
         }
+
+        // The stores hold the batch now, so a retry must not record it again.
+        unrecordedBatch = null;
     }
 
     /// <summary>

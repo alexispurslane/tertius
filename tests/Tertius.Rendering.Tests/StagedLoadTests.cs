@@ -97,13 +97,55 @@ public sealed class StagedLoadTests
         return snapshot;
     }
 
-    /// <summary>The captures and stats of <paramref name="frames"/> frames of <see cref="Scene"/> under <paramref name="budget"/>.</summary>
-    private static (Capture[] Images, RenderStats[] Stats) Frames(long budget, int before, int after, int frames)
+    /// <summary>
+    /// The captures and stats of <paramref name="frames"/> frames of <see cref="Scene"/> under <paramref name="budget"/>.
+    /// When <paramref name="failedAcquire"/>, a first draw of the scene throws at its acquire, after its take, and the
+    /// frames follow it.
+    /// </summary>
+    private static (Capture[] Images, RenderStats[] Stats) Frames(
+        long budget,
+        int before,
+        int after,
+        int frames,
+        bool failedAcquire = false
+    )
     {
-        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height, uploadBudget: budget);
+        TestOutput? output = null;
+        VulkanRenderer renderer = Gpu.CreateOffscreen(
+            // The settings of Gpu.Headless: no temporal signal, so each frame is one draw.
+            options: new()
+            {
+                Validation = true,
+                Width = Width,
+                Height = Height,
+                Impostors = false,
+                Exposure = default,
+                Bloom = new NoBloom(),
+                Upscaling = default,
+                LocalShadows = default,
+                EnvironmentMap = new NoEnvironmentMap(),
+                Subsurface = default,
+                ScreenTrace = default,
+                LightPairs = default,
+                ContactOcclusion = false,
+                ScreenProbes = false,
+                UploadBudget = budget,
+            },
+            createOutput: (device, allocator, extent) =>
+                output = new TestOutput(device: device, allocator: allocator, extent: extent, bgra: false)
+        );
         try
         {
             RenderSnapshot snapshot = Scene(renderer, before: before, after: after);
+            if (failedAcquire)
+            {
+                output!.AcquiresToFail = 1;
+                FluentActions
+                    .Invoking(() => renderer.Render(snapshot, alpha: 1f))
+                    .Should()
+                    .ThrowExactly<VulkanException>();
+            }
+
             var images = new Capture[frames];
             var stats = new RenderStats[frames];
             for (int frame = 0; frame < frames; frame++)
@@ -166,6 +208,31 @@ public sealed class StagedLoadTests
         // Then every frame drew, and the unnamed textures arrived one per frame
         stats.Select(s => s.Rendered).Should().AllSatisfy(rendered => rendered.Should().BeTrue());
         stats.Select(s => s.UploadsWaiting).Should().Equal(after, after - 1, after - 2, after - 3, 0);
+    }
+
+    [Fact]
+    public void AFrameThatFailsAfterItsTakeLosesNoUpload()
+    {
+        // Given a scene larger than the budget, and textures after it that no snapshot names
+        const int after = 2;
+
+        // When the first draw takes its uploads and then fails at its acquire, and the game draws again
+        (Capture[] retried, RenderStats[] retriedStats) = Frames(
+            budget: Budget,
+            before: 0,
+            after: after,
+            frames: after + 1,
+            failedAcquire: true
+        );
+        (Capture[] unlimited, _) = Frames(budget: long.MaxValue, before: 0, after: after, frames: after + 1);
+
+        // Then every resource still arrives, and each frame equals the frame of a load without a limit and a failure
+        retriedStats[^1].UploadsWaiting.Should().Be(0);
+        for (int frame = 0; frame < retried.Length; frame++)
+            retried[frame]
+                .Rgba.SequenceEqual(unlimited[frame].Rgba)
+                .Should()
+                .BeTrue("frame {0} after the failed draw must equal frame {0} of a load without a limit", frame);
     }
 
     [Fact]
