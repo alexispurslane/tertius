@@ -15,6 +15,9 @@
 // 2. THE FILTER. Elsewhere, the share is the lit part of FilterTaps hard results on the disc of the penumbra's radius,
 //    on the receiver's plane, with the stretch of θ. A radius under half a pixel keeps the hard result.
 //
+// Before both, the filter reads the search's hard results alone: where they all agree with the pixel's own, the share is
+// the pixel's own hard result, which the search would give too.
+//
 // Both steps read fixed patterns with no random part, so the filter adds no noise. A neighbour off the receiver's plane,
 // such as a wall behind the receiver's edge, counts in neither step, so no light crosses from one surface to the next.
 // The search reach clamps the penumbra: a band wider than SearchRadius pixels keeps that width.
@@ -80,8 +83,28 @@ float neighbour(ivec2 pixel, vec2 offset, int layer, out vec3 position)
     return imageLoad(sunShadowHits, ivec3(q, layer)).r;
 }
 
+// The hard result of the pixel `pixel + offset`, or -1 off the screen.
+float hardAt(ivec2 pixel, vec2 offset, int layer)
+{
+    ivec2 q = ivec2(floor(vec2(pixel) + 0.5 + offset));
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(frame.viewport.xy))))
+        return -1.0;
+    return imageLoad(sunShadowHits, ivec3(q, layer)).r;
+}
+
 float share(ivec2 pixel, int layer, float hard, Receiver r, float tanAlpha)
 {
+    // THE AGREEMENT. The search's plane test only drops taps, so where the hard results of all its taps agree with the
+    // pixel's own, the share is the pixel's own, and the search needs no tap's position.
+    bool disagree = false;
+    for (int i = 0; i < SearchTaps && !disagree; i++)
+    {
+        float h = hardAt(pixel, discTap(i, SearchTaps) * SearchRadius, layer);
+        disagree = h >= 0.0 && (h > 0.0) != (hard > 0.0);
+    }
+    if (!disagree)
+        return hard > 0.0 ? 0.0 : 1.0;
+
     // THE SEARCH
     float radius = hard > 0.0 ? hard * tanAlpha : 0.0;
     bool anyLit = hard == 0.0;

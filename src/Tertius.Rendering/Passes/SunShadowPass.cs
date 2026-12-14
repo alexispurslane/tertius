@@ -110,12 +110,15 @@ internal sealed class SunShadowPass : RenderPass
         barriers.Image(targets.Distance, ImageUse.SampledCompute);
         barriers.Image(targets.Normal, ImageUse.SampledCompute);
         barriers.Image(targets.BaseColor, ImageUse.SampledCompute);
+        // The trace reads each pixel's shading model: a strand takes the light from either side.
+        barriers.Image(targets.Shading, ImageUse.SampledCompute);
         // Discarded: each dispatch writes every pixel of the active rectangle in every layer that a light names, and no
         // reader reads beyond it.
         barriers.Image(Hits, ImageUse.StorageCompute, discard: true);
         barriers.Image(Shares, ImageUse.StorageCompute, discard: true);
         context.BeginComputePass(pipeline: trace, layout: layouts.SunShadowLayout, passSet: set);
         Dispatch(context);
+        context.TimeStep("trace");
         // The filter reads the hard results of each pixel's neighbors, which other groups of the trace wrote. Both
         // pipelines share the layout, so the sets stay bound.
         barriers.Image(Hits, ImageUse.StorageCompute);
@@ -123,6 +126,7 @@ internal sealed class SunShadowPass : RenderPass
         barriers.Flush(context.Vk, context.CommandBuffer);
         context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Compute, filter);
         Dispatch(context);
+        context.TimeStep("filter");
         // For the corner pass of key and fill and the direct pass, which read the shares next in this stage.
         barriers.Image(Shares, ImageUse.SampledFragment);
     }
