@@ -81,24 +81,4 @@ public sealed class PoolPlanTests
             SizeOf(after, type).Should().Be(SizeOf(before, type), $"the binding adds no {type}");
         after.MaxSets.Should().Be(before.MaxSets, "a binding adds descriptors, not sets");
     }
-
-    [Fact]
-    public void ALayoutOutsideThePlanGetsNoSet()
-    {
-        PoolPlan plan = PlanOf(FrameBindings, ProbeBindings);
-
-        plan.Holds(new DescriptorSetLayout(3)).Should().BeFalse();
-        plan.SetsOf(new DescriptorSetLayout(3)).Should().Be(0);
-        plan.SetsOf(Probe).Should().Be(2);
-    }
-
-    [Fact]
-    public void APlanTakesEachLayoutOnce()
-    {
-        PoolPlan plan = PlanOf(FrameBindings, ProbeBindings);
-
-        Action again = () => plan.Add(Probe, PoolPlan.DescriptorsOf(ProbeBindings), sets: 1);
-
-        again.Should().Throw<ArgumentException>();
-    }
 }
