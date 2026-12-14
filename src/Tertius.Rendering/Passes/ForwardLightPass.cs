@@ -28,8 +28,9 @@ internal struct ForwardLightPush
 
 /// <summary>
 /// The forward objects' own light (issue #261, forward_light.glsl): under the screen probes, light probes for each
-/// instance that the transparent pass draws and for each lit puff, which their forward shading reads as its ambient light
-/// in place of the environment map's. The map holds only the sky under the probes.
+/// instance that the transparent pass draws, for each impostor capture of the frame (issue #375) and for each lit puff,
+/// which their forward shading reads as its ambient light in place of the environment map's. The map holds only the sky
+/// under the probes.
 /// </summary>
 /// <remarks>
 /// <para>An instance's object has a probe at its box's middle, whose harmonics are its diffuse light. A wide object
@@ -42,14 +43,15 @@ internal struct ForwardLightPush
 /// the scene holds still. The harmonics: one invocation per probe adds up its workgroups' shares. One workgroup per
 /// object, with each lane tracing 16 rays in a row, took 1.67 ms in the exit cabin, because too few lanes ran at once.</para>
 /// <para>A probe traces one of each cell's <see cref="RaysPerCell"/> rays per frame, in turn, and keeps the others from
-/// the last traced frame: the kept rays of the probe with the same <see cref="ForwardProbeKey"/>, whose slot
-/// <see cref="GpuForwardProbe.Previous"/> gives. A probe new to the view traces all its rays. Tracing all of them each
-/// frame took 0.33 ms on the deck. The kept rays live in two buffers that change roles each traced frame.</para>
+/// the last submitted frame: the kept rays of the probe with the same <see cref="ForwardProbeKey"/>, whose slot
+/// <see cref="GpuForwardProbe.Previous"/> gives. A probe new to the view, or returning after a submitted frame that
+/// traced no forward probes, traces all its rays. Tracing all of them each frame took 0.33 ms on the deck. The kept rays
+/// live in two buffers that change roles each traced frame.</para>
 /// <para>Each frame in flight has its own buffers, so a frame's rays never write the light that an earlier frame's
 /// forward passes still read.</para>
-/// <para>The count of traced frames and the last traced frame's slots change only in <see cref="Drew"/>, after the
-/// frame's submission (#379). A frame that throws before it leaves them as they were, so its retry reads the same kept
-/// rays and writes the same buffer.</para>
+/// <para>The count of traced frames and the last submitted frame's slots and lattices change only in <see cref="Drew"/>,
+/// after the frame's submission (#379). A frame that throws before it leaves them as they were, so its retry reads the
+/// same kept rays and writes the same buffer.</para>
 /// </remarks>
 internal sealed unsafe class ForwardLightPass : RenderPass
 {
@@ -82,7 +84,7 @@ internal sealed unsafe class ForwardLightPass : RenderPass
     /// <summary>The traced frames that were submitted.</summary>
     private long traced;
 
-    /// <summary>The slots of the last submitted traced frame's probes, and of this frame's, which the next frame reads.</summary>
+    /// <summary>The slots of the last submitted frame's probes, and of this frame's, which the next frame reads.</summary>
     private Dictionary<ForwardProbeKey, int> lastSlots = [];
     private Dictionary<ForwardProbeKey, int> slotsNow = [];
 
@@ -267,7 +269,7 @@ internal sealed unsafe class ForwardLightPass : RenderPass
             Dispatch(context: context, push: push with { Step = 1 }, groups: (probeCount + 63) / 64);
         }
         tracedNow = true;
-        // The transparent pass's vertex and fragment stages read the records.
+        // The vertex and fragment stages of the transparent pass and of the impostor captures read the records.
         Barrier(context: context, readers: PipelineStageFlags2.VertexShaderBit | PipelineStageFlags2.FragmentShaderBit);
     }
 
@@ -330,26 +332,23 @@ internal sealed unsafe class ForwardLightPass : RenderPass
     }
 
     /// <summary>
-    /// The frame is submitted: a traced frame's slots become the last traced frame's, and its kept rays the ones that the
-    /// next traced frame reads.
+    /// The frame is submitted: this frame's probe slots and lattices become the last submitted frame's, and a traced frame
+    /// advances the kept rays' parity. A submitted frame with no probes swaps in empty slots, while a thrown frame never
+    /// reaches here and leaves <see cref="lastSlots"/> intact for its retry (#379).
     /// </summary>
     public override void Drew()
     {
         (lastLattices, latticesNow) = (latticesNow, lastLattices);
+        (lastSlots, slotsNow) = (slotsNow, lastSlots);
         if (tracedNow)
-        {
             traced++;
-            (lastSlots, slotsNow) = (slotsNow, lastSlots);
-        }
-        else if (forgetsLast)
-            lastSlots.Clear();
         tracedNow = false;
         raysNew = false;
     }
 
     /// <summary>
-    /// Gives each of the frame's probes its slot in the last traced frame, or <see cref="GpuForwardProbe.NoPrevious"/>, and
-    /// records this frame's slots for the next one.
+    /// Gives each of the frame's probes its slot in the last submitted frame, or <see cref="GpuForwardProbe.NoPrevious"/>,
+    /// and records this frame's slots for the next one.
     /// </summary>
     private void MatchLastSlots()
     {

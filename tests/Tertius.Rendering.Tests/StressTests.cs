@@ -106,8 +106,8 @@ public sealed class StressTests(ITestOutputHelper output)
             RenderStats first = renderer.LastFrameStats;
             output.WriteLine($"first frame: {first}");
             first.ImpostorCaptures.Should().Be(4);
-            // Every visible object here is below 200 px.
-            first.ImpostorsWaiting.Should().Be(first.VisibleInstances - 4);
+            // Every visible object here is below 200 px, and the frame's 4 captures draw from the next frame.
+            first.ImpostorsWaiting.Should().Be(first.VisibleInstances);
 
             AssertFullBudgetWhileTilesAreFree(renderer, snapshot);
 

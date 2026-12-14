@@ -105,6 +105,8 @@ public sealed class ImpostorTests(ITestOutputHelper output)
                         chainDepth: TestChains.CamerasFrame
                     )
                 );
+                // The first frame at each height captures a new impostor, and the second draws it.
+                renderer.Render(snapshot, 1f);
                 Capture image = Gpu.RenderAndCapture(
                     renderer: renderer,
                     snapshot: snapshot,
@@ -256,9 +258,12 @@ public sealed class ImpostorTests(ITestOutputHelper output)
                 name: "impostor-accuracy-geometry"
             );
             renderer.LastFrameStats.Impostors.Should().Be(0);
-            // Below 200 px: captured and drawn as an impostor in the same frame.
-            Gpu.RenderAndCapture(renderer: renderer, snapshot: Scene(far), name: "impostor-accuracy-195px");
+            // Below 200 px: captured, and drawn as an impostor from the next frame.
+            renderer.Render(Scene(far), 1f);
             renderer.LastFrameStats.ImpostorCaptures.Should().Be(1);
+            renderer.LastFrameStats.Impostors.Should().Be(0);
+            Gpu.RenderAndCapture(renderer: renderer, snapshot: Scene(far), name: "impostor-accuracy-195px");
+            renderer.LastFrameStats.ImpostorCaptures.Should().Be(0);
             renderer.LastFrameStats.Impostors.Should().Be(1);
             // Back at 210 px it stays an impostor (hysteresis). It moved along its view ray, so only the perspective
             // changed: r / d grew by 0.0145, times h = 210 that is above 2, so it is captured again.
@@ -342,7 +347,10 @@ public sealed class ImpostorTests(ITestOutputHelper output)
                 return renderer.LastFrameStats.ImpostorCaptures;
             }
 
-            Captures(Orbit(0f), "impostor-recapture-0").Should().Be(1);
+            // The first frame captures the box, and the next draws the capture.
+            renderer.Render(Orbit(0f), 1f);
+            renderer.LastFrameStats.ImpostorCaptures.Should().Be(1);
+            Captures(Orbit(0f), "impostor-recapture-0").Should().Be(0);
             Captures(Orbit(0.5f * limit)).Should().Be(0);
             Captures(Orbit(0.95f * limit)).Should().Be(0);
             Captures(Orbit(1.05f * limit)).Should().Be(1);
@@ -416,9 +424,11 @@ public sealed class ImpostorTests(ITestOutputHelper output)
                 frames++;
                 RenderStats stats = renderer.LastFrameStats;
                 stats.ImpostorCaptures.Should().Be(Math.Min(4, 50 - captured), "the budget is four captures per frame");
+                // The captures of the earlier frames draw; this frame's draw from the next.
+                int drawn = captured;
                 captured += stats.ImpostorCaptures;
-                stats.Impostors.Should().Be(captured);
-                stats.ImpostorsWaiting.Should().Be(50 - captured);
+                stats.Impostors.Should().Be(drawn);
+                stats.ImpostorsWaiting.Should().Be(50 - drawn);
                 stats.VisibleInstances.Should().Be(50);
                 stats.ImpostorTilesInUse.Should().Be(captured);
             }
@@ -428,7 +438,7 @@ public sealed class ImpostorTests(ITestOutputHelper output)
             renderer.LastFrameStats.ImpostorCaptures.Should().Be(0);
             renderer.LastFrameStats.Impostors.Should().Be(50);
 
-            // The first frame had 4 impostors and 46 objects as geometry; the last has 50 impostors. They look the same.
+            // The first frame drew all 50 objects as geometry; the last draws 50 impostors. They look the same.
             double sum = 0;
             int pixels = 0;
             for (int y = 0; y < height; y++)
@@ -578,10 +588,11 @@ public sealed class ImpostorTests(ITestOutputHelper output)
             );
             Tile(6).Should().Be(tiles[2]);
             AssertTileShows(tiles[2], 6);
+            // Object 6 waits one more frame as geometry, which draws its capture.
             stats = renderer.LastFrameStats;
             (stats.Impostors, stats.ImpostorsWaiting, stats.ImpostorCaptures, stats.ImpostorTilesInUse)
                 .Should()
-                .Be((4, 0, 1, 4));
+                .Be((3, 1, 1, 4));
         }
         finally
         {
@@ -1026,6 +1037,7 @@ public sealed class ImpostorTests(ITestOutputHelper output)
                     chainDepth: TestChains.CamerasFrame
                 )
             );
+            renderer.Render(snapshot, 1f);
             Capture image = Gpu.RenderAndCapture(renderer: renderer, snapshot: snapshot, name: "impostor-one-tile");
             renderer.LastFrameStats.Impostors.Should().Be(1);
             Vector3 center = image.Color(160, 90);
@@ -1099,7 +1111,7 @@ public sealed class ImpostorTests(ITestOutputHelper output)
                     )
                 );
             renderer.Render(snapshot, 1f);
-            renderer.LastFrameStats.Impostors.Should().Be(1, "a ball 12 m away is about 50 px high");
+            renderer.LastFrameStats.ImpostorCaptures.Should().Be(1, "a ball 12 m away is about 50 px high");
             ImpostorStatus status = renderer
                 .Impostors!.Status(
                     new(

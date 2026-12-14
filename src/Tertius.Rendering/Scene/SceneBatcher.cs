@@ -56,8 +56,8 @@ internal delegate void EyeFollower(ReadOnlySpan<RenderInstance> instances, float
 /// and the lights near the eye stay (<see cref="RayScenePass.KeepsLight"/>).
 /// </param>
 /// <param name="screenProbes">
-/// Whether the screen probes run, so that the forward objects take their own light (<see cref="ForwardLightPass"/>) and
-/// the environment faces draw only the sky.
+/// Whether the screen probes run, so that the forward objects and the impostor captures take their own light
+/// (<see cref="ForwardLightPass"/>, <see cref="PreparedScene.OwnLight"/>) and the environment faces draw only the sky.
 /// </param>
 internal sealed class SceneBatcher(
     int cascadedLights,
@@ -178,6 +178,7 @@ internal sealed class SceneBatcher(
         expansion.Expand(snapshot, models);
         alpha = ClampAlpha(alpha);
         scene.Reset();
+        scene.OwnLight = screenProbes;
         scene.Camera = InterpolateCamera(
             snapshot: snapshot,
             alpha: alpha,
@@ -1161,7 +1162,7 @@ internal sealed class SceneBatcher(
                     meshes: meshes,
                     instance: in scene.Visible[item.Index],
                     currentMesh: ref currentMesh,
-                    forwardLight: ForwardLightOf(scene: scene, meshes: meshes, instance: in scene.Visible[item.Index])
+                    forwardLight: scene.AddForwardObject(in scene.Visible[item.Index])
                 );
         }
 
@@ -1256,49 +1257,6 @@ internal sealed class SceneBatcher(
             VertexOffset = mesh.VertexOffset,
             FirstInstance = (uint)gpuIndex,
         };
-    }
-
-    /// <summary>
-    /// The slot of the own light of the transparent <paramref name="instance"/> under the screen probes, which
-    /// <see cref="AddForwardObject"/> adds, or <see cref="GpuInstance.NoForwardLight"/> without them.
-    /// </summary>
-    private uint ForwardLightOf(PreparedScene scene, ReadOnlySpan<MeshInfo> meshes, in PreparedInstance instance) =>
-        screenProbes
-            ? AddForwardObject(scene: scene, mesh: in meshes[instance.Mesh], instance: in instance)
-            : GpuInstance.NoForwardLight;
-
-    /// <summary>
-    /// Adds the box of <paramref name="instance"/> to <see cref="PreparedScene.ForwardObjects"/>, inside which its own
-    /// light's probes lie and from which their rays start (forward_light.comp), and returns its slot. The box is the
-    /// turned, scaled <see cref="MeshInfo.Box"/> (<see cref="MeshBox.Scaled"/>), which lies in the mesh's principal axes
-    /// where they hold a smaller box, so a pane whose mesh holds its slant gets the pane's box. A deformed copy, which has
-    /// no box, gets the cube around its sphere.
-    /// </summary>
-    private static uint AddForwardObject(PreparedScene scene, in MeshInfo mesh, in PreparedInstance instance)
-    {
-        Vector3 middle = Vector3.Zero;
-        var half = new Vector3(MeshExtent(instance.Scale, mesh));
-        Quaternion turn = Quaternion.Identity;
-        if (mesh.Box is { } own)
-        {
-            (Vector3 boxMiddle, Quaternion boxTurn, Vector3 boxHalf) = own.Scaled(instance.Scale);
-            middle = Vector3.Transform(boxMiddle, instance.Rotation);
-            half = boxHalf;
-            turn = instance.Rotation * boxTurn;
-        }
-        EnsureCapacity(ref scene.ForwardObjects, scene.ForwardObjectCount + 1);
-        EnsureCapacity(ref scene.ForwardObjectKeys, scene.ForwardObjectCount + 1);
-        int slot = scene.ForwardObjectCount++;
-        scene.ForwardObjectKeys[slot] = new ForwardObjectKey(instance.Entity, instance.Part);
-        scene.ForwardObjects[slot] = new GpuForwardObject
-        {
-            Middle = instance.Position + middle,
-            AxisX = new(Vector3.Transform(Vector3.UnitX, turn), half.X),
-            AxisY = new(Vector3.Transform(Vector3.UnitY, turn), half.Y),
-            AxisZ = new(Vector3.Transform(Vector3.UnitZ, turn), half.Z),
-            Hemisphere = GpuInstance.HemisphereOf(instance.Position, instance.Hemisphere),
-        };
-        return (uint)slot;
     }
 
     /// <summary>

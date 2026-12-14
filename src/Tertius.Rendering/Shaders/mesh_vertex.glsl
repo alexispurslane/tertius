@@ -26,8 +26,8 @@ layout(location = 5) flat out vec4 outHemisphere;
 layout(location = 6) out vec3 outMotionNow;
 layout(location = 7) out vec3 outMotionLast;
 #ifdef TERTIUS_FORWARD_LIGHT
-// The slot of the instance's own light (GpuInstance.ForwardLight), which the transparent pass's glass and fringes read
-// (mesh_forward.vert). No other pass's fragment stage reads it.
+// The slot of the instance's own light (GpuInstance.ForwardLight), which the transparent pass's glass and fringes and the
+// impostor captures read (mesh_forward.vert). No other pass's fragment stage reads it.
 layout(location = 8) flat out uint outForwardLight;
 #endif
 

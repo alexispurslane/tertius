@@ -155,10 +155,13 @@ public sealed class ShadingTargetTests
             );
 
             renderer.Render(snapshot, 1f);
+            renderer.LastFrameStats.ImpostorCaptures.Should().Be(1, "a 2 m card 6 m away covers fewer than 200 pixels");
+            // The next frame draws the capture as a billboard.
+            renderer.Render(snapshot, 1f);
+            renderer.LastFrameStats.Impostors.Should().Be(1);
             byte[] shading = renderer.ReadShading();
             float[] distance = renderer.ReadDistance();
 
-            renderer.LastFrameStats.ImpostorCaptures.Should().Be(1, "a 2 m card 6 m away covers fewer than 200 pixels");
             Vector2 middle = Gpu.Project(point: center, width: width, height: height);
             distance[(int)middle.Y * width + (int)middle.X].Should().BePositive("the billboard covers the middle");
             At(shading: shading, point: center, width: width, height: height)
