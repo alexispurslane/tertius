@@ -70,6 +70,47 @@ internal sealed unsafe class GpuBuffer : IDisposable
         BufferUsageFlags usage,
         MemoryUsage memoryUsage,
         string name
+    ) =>
+        CreateCore(
+            device: device,
+            allocator: allocator,
+            size: size,
+            usage: usage,
+            memoryUsage: memoryUsage,
+            name: name,
+            transient: false
+        );
+
+    /// <summary>
+    /// Creates a short-lived buffer through <see cref="DeviceAllocator.AllocateTransient"/> so freeing it does not leave a
+    /// new permanent block behind.
+    /// </summary>
+    public static GpuBuffer CreateTransient(
+        VulkanDevice device,
+        DeviceAllocator allocator,
+        ulong size,
+        BufferUsageFlags usage,
+        MemoryUsage memoryUsage,
+        string name
+    ) =>
+        CreateCore(
+            device: device,
+            allocator: allocator,
+            size: size,
+            usage: usage,
+            memoryUsage: memoryUsage,
+            name: name,
+            transient: true
+        );
+
+    private static GpuBuffer CreateCore(
+        VulkanDevice device,
+        DeviceAllocator allocator,
+        ulong size,
+        BufferUsageFlags usage,
+        MemoryUsage memoryUsage,
+        string name,
+        bool transient
     )
     {
         ArgumentOutOfRangeException.ThrowIfZero(size);
@@ -86,12 +127,9 @@ internal sealed unsafe class GpuBuffer : IDisposable
         try
         {
             device.Vk.GetBufferMemoryRequirements(device.Device, buffer, out MemoryRequirements requirements);
-            MemoryAllocation memory = allocator.Allocate(
-                requirements: requirements,
-                usage: memoryUsage,
-                linear: true,
-                name: name
-            );
+            MemoryAllocation memory = transient
+                ? allocator.AllocateTransient(requirements: requirements, usage: memoryUsage, linear: true, name: name)
+                : allocator.Allocate(requirements: requirements, usage: memoryUsage, linear: true, name: name);
             Result bind = device.Vk.BindBufferMemory(
                 device: device.Device,
                 buffer: buffer,
