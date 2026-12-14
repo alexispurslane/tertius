@@ -290,8 +290,8 @@ internal abstract class RenderPass : IDisposable
 /// <see cref="RendererOptions.Deformation"/>), <see cref="Stage.ShadowMaps"/> (<see cref="ShadowPass"/>, then
 /// <see cref="LocalShadowPass"/> under <see cref="LocalShadowAtlas"/>), the environment map's
 /// stages (<see cref="EnvironmentFacePass"/> and <see cref="EnvironmentPrefilterPass"/>, under
-/// <see cref="SceneEnvironmentMap"/>), <see cref="Stage.ImpostorCaptures"/> (<see cref="ImpostorPass"/>, when impostors are on) and
-/// <see cref="Stage.GBuffer"/> through <see cref="Stage.Readback"/>, the screen tracer's passes and the pixel slabs
+/// <see cref="SceneEnvironmentMap"/>), and <see cref="Stage.GBuffer"/> through <see cref="Stage.Readback"/>, with
+/// <see cref="Stage.ImpostorCaptures"/> (<see cref="ImpostorPass"/>, when impostors are on) after the exposure pass, the screen tracer's passes and the pixel slabs
 /// (under <see cref="ScreenTrace"/>), the skin scatter (<see cref="SkinScatterPass"/>, under
 /// <see cref="SeparableSubsurface"/>), the exposure pass
 /// (<see cref="ExposurePass"/>, under <see cref="AutoExposure"/>), FSR and the overlay (<see cref="OutlinePass"/>) included. Draws
@@ -324,10 +324,9 @@ internal sealed class FrameGraph : IDisposable
 
         /// <summary>
         /// The specular map and the irradiance cube, after the faces, because they derive from the faces of this frame, and
-        /// before every reader of the map, the impostor captures first.
+        /// before every reader of the map, the G-buffer pass first.
         /// </summary>
         EnvironmentPrefilter,
-        ImpostorCaptures,
         GBuffer,
 
         /// <summary>
@@ -385,6 +384,13 @@ internal sealed class FrameGraph : IDisposable
 
         /// <summary>The exposure's meter and adapt step, under <see cref="AutoExposure"/>: after every writer of the HDR image, before the tone map reads it.</summary>
         Exposure,
+
+        /// <summary>
+        /// The impostor captures, when impostors are on: after the forward light pass in <see cref="ScreenTrace"/>, whose
+        /// probes the captures read (issue #375), so the next frame's G-buffer pass draws them. Among the passes after the
+        /// render size, because a capture's cost follows its tile's size, not the render size.
+        /// </summary>
+        ImpostorCaptures,
         Upscale,
 
         /// <summary>

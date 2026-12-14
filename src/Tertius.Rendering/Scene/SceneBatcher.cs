@@ -56,8 +56,8 @@ internal delegate void EyeFollower(ReadOnlySpan<RenderInstance> instances, float
 /// and the lights near the eye stay (<see cref="RayScenePass.KeepsLight"/>).
 /// </param>
 /// <param name="screenProbes">
-/// Whether the screen probes run, so that the forward objects take their own light (<see cref="ForwardLightPass"/>) and
-/// the environment faces draw only the sky.
+/// Whether the screen probes run, so that the forward objects and the impostor captures take their own light
+/// (<see cref="ForwardLightPass"/>, <see cref="PreparedScene.OwnLight"/>) and the environment faces draw only the sky.
 /// </param>
 internal sealed class SceneBatcher(
     int cascadedLights,
@@ -178,6 +178,7 @@ internal sealed class SceneBatcher(
         expansion.Expand(snapshot, models);
         alpha = ClampAlpha(alpha);
         scene.Reset();
+        scene.OwnLight = screenProbes;
         scene.Camera = InterpolateCamera(
             snapshot: snapshot,
             alpha: alpha,
@@ -1160,7 +1161,7 @@ internal sealed class SceneBatcher(
                     meshes: meshes,
                     instance: in scene.Visible[item.Index],
                     currentMesh: ref currentMesh,
-                    forwardLight: ForwardLightOf(scene: scene, meshes: meshes, instance: in scene.Visible[item.Index])
+                    forwardLight: scene.AddForwardProbe(in scene.Visible[item.Index])
                 );
         }
 
@@ -1255,47 +1256,6 @@ internal sealed class SceneBatcher(
             VertexOffset = mesh.VertexOffset,
             FirstInstance = (uint)gpuIndex,
         };
-    }
-
-    /// <summary>
-    /// The slot of the own light of the transparent <paramref name="instance"/> under the screen probes, which
-    /// <see cref="AddForwardProbe"/> adds, or <see cref="GpuInstance.NoForwardLight"/> without them.
-    /// </summary>
-    private uint ForwardLightOf(PreparedScene scene, ReadOnlySpan<MeshInfo> meshes, in PreparedInstance instance) =>
-        screenProbes
-            ? AddForwardProbe(scene: scene, mesh: in meshes[instance.Mesh], instance: in instance)
-            : GpuInstance.NoForwardLight;
-
-    /// <summary>
-    /// Adds the box of <paramref name="instance"/> to <see cref="PreparedScene.ForwardProbes"/>, from which its own light's
-    /// rays start (forward_light.comp), and returns its slot. The box is the turned, scaled <see cref="MeshInfo.Box"/>, or
-    /// for a deformed copy, which has none, the cube around its sphere.
-    /// </summary>
-    private static uint AddForwardProbe(PreparedScene scene, in MeshInfo mesh, in PreparedInstance instance)
-    {
-        Vector3 middle = Vector3.Zero;
-        var half = new Vector3(MeshExtent(instance.Scale, mesh));
-        Quaternion turn = Quaternion.Identity;
-        if (mesh.Box is { } own)
-        {
-            middle = Vector3.Transform((own.Min + own.Max) / 2 * instance.Scale, instance.Rotation);
-            half = Vector3.Abs((own.Max - own.Min) / 2 * instance.Scale);
-            turn = instance.Rotation;
-        }
-        EnsureCapacity(ref scene.ForwardProbes, scene.ForwardProbeCount + 1);
-        EnsureCapacity(ref scene.ForwardProbeKeys, scene.ForwardProbeCount + 1);
-        int slot = scene.ForwardProbeCount++;
-        scene.ForwardProbeKeys[slot] = new ForwardProbeKey(instance.Entity, instance.Part);
-        scene.ForwardProbes[slot] = new GpuForwardProbe
-        {
-            Center = instance.Position + middle,
-            Previous = GpuForwardProbe.NoPrevious,
-            AxisX = new(Vector3.Transform(Vector3.UnitX, turn), half.X),
-            AxisY = new(Vector3.Transform(Vector3.UnitY, turn), half.Y),
-            AxisZ = new(Vector3.Transform(Vector3.UnitZ, turn), half.Z),
-            Hemisphere = GpuInstance.HemisphereOf(instance.Position, instance.Hemisphere),
-        };
-        return (uint)slot;
     }
 
     /// <summary>

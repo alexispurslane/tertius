@@ -568,8 +568,9 @@ internal sealed class PreparedScene
     public int PuffCount;
 
     /// <summary>
-    /// Under the screen probes, the boxes of the instances that the transparent pass draws, whose own light
-    /// <see cref="ForwardLightPass"/> traces, in the order of their slots (<see cref="GpuInstance.ForwardLight"/>).
+    /// Under the screen probes, the boxes of the instances that the transparent pass draws and of this frame's impostor
+    /// captures, whose own light <see cref="ForwardLightPass"/> traces, in the order of their slots
+    /// (<see cref="GpuInstance.ForwardLight"/>, <see cref="ImpostorCapture.ForwardLight"/>).
     /// </summary>
     public GpuForwardProbe[] ForwardProbes = new GpuForwardProbe[16];
 
@@ -580,6 +581,12 @@ internal sealed class PreparedScene
     public ForwardProbeKey[] ForwardProbeKeys = new ForwardProbeKey[16];
 
     public int ForwardProbeCount;
+
+    /// <summary>
+    /// Whether the forward objects and the impostor captures take their ambient light from a probe of their own place
+    /// (<see cref="AddForwardProbe"/>): under the screen probes, whose environment maps hold only the sky.
+    /// </summary>
+    public bool OwnLight;
 
     /// <summary>
     /// The lights of the frame, in the order of the snapshot: those that shine and can reach a view. Instance processors
@@ -856,6 +863,42 @@ internal sealed class PreparedScene
         Occluders[OccluderCount++] = sphere;
     }
 
+    /// <summary>
+    /// The slot of the own light of <paramref name="instance"/>, a forward object or an impostor capture, under
+    /// <see cref="OwnLight"/>, or <see cref="GpuInstance.NoForwardLight"/> without it. Adds the instance's box to
+    /// <see cref="ForwardProbes"/>, from which its own light's rays start (forward_light.comp). The box is the turned,
+    /// scaled <see cref="MeshInfo.Box"/>, or for a deformed copy, which has none, the cube around its sphere.
+    /// </summary>
+    public uint AddForwardProbe(in PreparedInstance instance)
+    {
+        if (!OwnLight)
+            return GpuInstance.NoForwardLight;
+        MeshInfo mesh = Meshes[instance.Mesh];
+        Vector3 middle = Vector3.Zero;
+        var half = new Vector3(SceneBatcher.MeshExtent(instance.Scale, mesh));
+        Quaternion turn = Quaternion.Identity;
+        if (mesh.Box is { } own)
+        {
+            middle = Vector3.Transform((own.Min + own.Max) / 2 * instance.Scale, instance.Rotation);
+            half = Vector3.Abs((own.Max - own.Min) / 2 * instance.Scale);
+            turn = instance.Rotation;
+        }
+        EnsureRoom(ref ForwardProbes, ForwardProbeCount + 1);
+        EnsureRoom(ref ForwardProbeKeys, ForwardProbeCount + 1);
+        int slot = ForwardProbeCount++;
+        ForwardProbeKeys[slot] = new ForwardProbeKey(instance.Entity, instance.Part);
+        ForwardProbes[slot] = new GpuForwardProbe
+        {
+            Center = instance.Position + middle,
+            Previous = GpuForwardProbe.NoPrevious,
+            AxisX = new(Vector3.Transform(Vector3.UnitX, turn), half.X),
+            AxisY = new(Vector3.Transform(Vector3.UnitY, turn), half.Y),
+            AxisZ = new(Vector3.Transform(Vector3.UnitZ, turn), half.Z),
+            Hemisphere = GpuInstance.HemisphereOf(instance.Position, instance.Hemisphere),
+        };
+        return (uint)slot;
+    }
+
     /// <summary>Adds a GPU instance after batching, for a pass's own draws. Returns its index for firstInstance.</summary>
     public int AppendInstance(in GpuInstance instance)
     {
@@ -929,7 +972,7 @@ internal sealed class PreparedScene
 /// Edits the visible instances after placement, culling, lights and occluders, and before batching, on the render
 /// thread. <see cref="ImpostorManager"/> is one: it takes the objects it draws as impostors out of
 /// <see cref="PreparedScene.Visible"/> and queues atlas captures, which <see cref="ImpostorPass"/> renders in
-/// <see cref="FrameGraph.Stage.ImpostorCaptures"/> before the G-buffer pass. Register processors with
+/// <see cref="FrameGraph.Stage.ImpostorCaptures"/>, for the next frame's G-buffer pass. Register processors with
 /// <see cref="SceneBatcher.Processors"/>.
 /// </summary>
 internal interface IInstanceProcessor

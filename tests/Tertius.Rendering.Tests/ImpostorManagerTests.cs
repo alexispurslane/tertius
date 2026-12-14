@@ -63,7 +63,7 @@ public sealed class ImpostorManagerTests
 
     private sealed class Harness
     {
-        public readonly SceneBatcher Batcher = Batchers.Default();
+        public readonly SceneBatcher Batcher;
         public readonly PreparedScene Scene = new();
         public readonly ImpostorManager Manager;
 
@@ -71,8 +71,15 @@ public sealed class ImpostorManagerTests
         private readonly ModelDesc[] models;
         private readonly FrameHistory history = new(StillRule.Window);
 
-        public Harness(int tiles = 64, DeformRegion region = default, ModelDesc[]? models = null)
+        /// <param name="screenProbes">Whether the batcher prepares frames for the screen probes, whose forward objects take their own light.</param>
+        public Harness(
+            int tiles = 64,
+            DeformRegion region = default,
+            ModelDesc[]? models = null,
+            bool screenProbes = false
+        )
         {
+            Batcher = screenProbes ? ProbesBatcher() : Batchers.Default();
             Manager = new(tiles);
             Batcher.Processors.Add(Manager);
             this.region = region;
@@ -105,6 +112,16 @@ public sealed class ImpostorManagerTests
             return Scene;
         }
 
+        /// <summary>
+        /// Batches <paramref name="snapshot"/> twice: the frame that captures its new impostors, and the frame that first
+        /// draws those captures.
+        /// </summary>
+        public PreparedScene Settle(RenderSnapshot snapshot)
+        {
+            Run(snapshot);
+            return Run(snapshot);
+        }
+
         public ImpostorStatus Status(uint entity, ushort part = 0, MaterialId? material = null)
         {
             ImpostorStatus? status = Manager.Status(Key(entity, part, material));
@@ -112,6 +129,16 @@ public sealed class ImpostorManagerTests
             return status.Value;
         }
     }
+
+    /// <summary>A batcher with the default cascaded lights for a renderer under the screen probes.</summary>
+    private static SceneBatcher ProbesBatcher() =>
+        new(
+            cascadedLights: new RendererOptions().CascadedLights,
+            shadowMapSize: ShadowMap.DefaultSize,
+            depthRangeScale: 16f,
+            raysLeaveTheScreen: true,
+            screenProbes: true
+        );
 
     private static RenderSnapshot Snapshot(Vector3? sun = null, float intensity = 3f)
     {
@@ -226,7 +253,7 @@ public sealed class ImpostorManagerTests
         {
             RenderSnapshot snapshot = Snapshot();
             snapshot.Instances.Add(Ball(entity: 1, position: new(0, 0, -DistanceFor(h))));
-            PreparedScene scene = harness.Run(snapshot);
+            PreparedScene scene = harness.Settle(snapshot);
             harness.Status(1).Impostor.Should().Be(expected, "at {0} px", h);
             // An impostor with a capture leaves the mesh batch; geometry stays in it.
             scene.VisibleCount.Should().Be(expected ? 0 : 1);
@@ -262,7 +289,7 @@ public sealed class ImpostorManagerTests
         far.Model = new(0);
         snapshot.Instances.Add(far);
 
-        harness.Run(snapshot);
+        harness.Settle(snapshot);
 
         harness.Status(5, part: 0, material: OtherMaterial).Impostor.Should().BeTrue();
         harness.Status(5, part: 1, material: OtherMaterial).Impostor.Should().BeTrue();
@@ -277,7 +304,7 @@ public sealed class ImpostorManagerTests
         snapshot.Instances.Add(Ball(entity: 1, position: new(-30, 0, -200), flags: RenderFlags.NoImpostor));
         snapshot.Instances.Add(Ball(entity: 2, position: new(-10, 0, -200), flags: RenderFlags.Celestial));
         snapshot.Instances.Add(Ball(entity: 4, position: new(30, 0, -200)));
-        PreparedScene scene = harness.Run(snapshot);
+        PreparedScene scene = harness.Settle(snapshot);
         scene.VisibleCount.Should().Be(2, "the impostor leaves the geometry");
         harness.Manager.Draws.Length.Should().Be(1);
         harness.Manager.Status(Key(1)).Should().BeNull("NoImpostor objects are never considered");
@@ -327,7 +354,7 @@ public sealed class ImpostorManagerTests
     {
         var harness = new Harness(region: DeformRegion.None);
 
-        PreparedScene scene = harness.Run(SmallPosedBox());
+        PreparedScene scene = harness.Settle(SmallPosedBox());
 
         scene.UndeformedPosedInstances.Should().Be(1);
         harness.Manager.Draws.Length.Should().Be(1, "drawn as uploaded, it is a static instance");
@@ -393,10 +420,11 @@ public sealed class ImpostorManagerTests
         RenderSnapshot snapshot = Snapshot();
         snapshot.Instances.Add(Ball(entity: 5, position: new(-5, 0, -100)));
         snapshot.Instances.Add(Ball(entity: 5, position: new(5, 0, -100)));
+        harness.Run(snapshot);
+        harness.Manager.Captures.Length.Should().Be(1);
         PreparedScene scene = harness.Run(snapshot);
         harness.Manager.Draws.Length.Should().Be(1);
         scene.VisibleCount.Should().Be(1);
-        harness.Manager.Captures.Length.Should().Be(1);
     }
 
     [Fact]
@@ -405,7 +433,7 @@ public sealed class ImpostorManagerTests
         var harness = new Harness();
         RenderSnapshot first = Snapshot();
         first.Instances.Add(Ball(entity: 1, position: new(0, 0, -DistanceFor(150))) with { EntityGeneration = 1 });
-        harness.Run(first);
+        harness.Settle(first);
         harness.Manager.Draws.Length.Should().Be(1, "the old ball draws as an impostor below 200 px");
         RenderSnapshot second = Snapshot();
         second.Instances.Add(Ball(entity: 1, position: new(0, 0, -DistanceFor(250))) with { EntityGeneration = 2 });
@@ -433,9 +461,10 @@ public sealed class ImpostorManagerTests
             return snapshot;
         }
 
-        // Both parts are below 200 px: each gets its own capture and tile, and both draw as impostors.
-        PreparedScene scene = harness.Run(Scene(far));
+        // Both parts are below 200 px: each gets its own capture and tile, and both draw as impostors from the next frame.
+        harness.Run(Scene(far));
         harness.Manager.Captures.Length.Should().Be(2);
+        PreparedScene scene = harness.Run(Scene(far));
         harness.Manager.Draws.Length.Should().Be(2);
         scene.VisibleCount.Should().Be(0);
         ImpostorStatus first = harness.Status(1, part: 0),
@@ -471,7 +500,10 @@ public sealed class ImpostorManagerTests
         harness.Status(1, part: 1).Tile.Should().Be(second.Tile);
     }
 
-    /// <summary>Captures an object at <paramref name="height"/> px and returns the harness and the object's distance.</summary>
+    /// <summary>
+    /// Captures an object at <paramref name="height"/> px, draws the capture in the next frame, and returns the harness and
+    /// the object's distance.
+    /// </summary>
     private static (Harness Harness, float Distance) Captured(
         float height,
         Vector3? sun = null,
@@ -484,6 +516,8 @@ public sealed class ImpostorManagerTests
         snapshot.Instances.Add(Ball(entity: 1, position: new(0, 0, -distance), hemisphere: hemisphere));
         harness.Run(snapshot);
         harness.Manager.Captures.Length.Should().Be(1, "the first sight of an impostor is captured");
+        harness.Run(snapshot);
+        harness.Manager.Draws.Length.Should().Be(1, "the next frame draws the capture");
         return (harness, distance);
     }
 
@@ -1476,11 +1510,13 @@ public sealed class ImpostorManagerTests
             frames++;
             int captures = harness.Manager.Captures.Length;
             captures.Should().Be(Math.Min(4, 50 - captured));
+            // The captures of the earlier frames draw; this frame's draw from the next.
+            int drawn = captured;
             captured += captures;
-            harness.Manager.Draws.Length.Should().Be(captured);
-            harness.Manager.Waiting.Should().Be(50 - captured);
+            harness.Manager.Draws.Length.Should().Be(drawn);
+            harness.Manager.Waiting.Should().Be(50 - drawn);
             // Waiting objects still draw as geometry.
-            scene.VisibleCount.Should().Be(50 - captured);
+            scene.VisibleCount.Should().Be(50 - drawn);
             harness.Manager.TilesInUse.Should().Be(captured);
         }
 
@@ -1521,6 +1557,7 @@ public sealed class ImpostorManagerTests
             return snapshot;
         }
 
+        harness.Run(Scene(0));
         harness.Run(Scene(0));
         harness.Run(Scene(0));
         harness.Manager.Draws.Length.Should().Be(6);
@@ -1586,12 +1623,116 @@ public sealed class ImpostorManagerTests
             .Should()
             .NotContain(d => d.Tile == 0, "a stale capture is not drawn after a spell as geometry");
         scene.VisibleSpan.ToArray().Should().Contain(v => v.Entity.Index == 1, "it draws as geometry meanwhile");
-        // With the budget free again it is recaptured and drawn in the same frame.
+        // With the budget free again it is recaptured, and the next frame draws the recapture.
         RenderSnapshot alone = Snapshot();
         alone.Instances.Add(Ball(entity: 1, position: At(far, 0.6f)));
         harness.Run(alone);
         harness.Manager.Captures[0].Tile.Should().Be(0);
+        harness.Manager.Draws.Length.Should().Be(0, "the stale capture is not drawn after a spell as geometry");
+        harness.Run(alone);
         harness.Manager.Draws[0].Tile.Should().Be(0);
+    }
+
+    /// <summary>
+    /// A capture is drawn from the frame after it: the capture pass runs after the forward light pass, whose probe it reads
+    /// (issue #375), and so after the G-buffer pass. Until then the object draws as geometry.
+    /// </summary>
+    [Fact]
+    public void AFirstCaptureDrawsFromTheNextFrameAndTheObjectDrawsAsGeometryUntilThen()
+    {
+        var harness = new Harness();
+        RenderSnapshot snapshot = Snapshot();
+        snapshot.Instances.Add(Ball(entity: 1, position: new(0, 0, -DistanceFor(150f))));
+
+        PreparedScene scene = harness.Run(snapshot);
+        harness.Manager.Captures.Length.Should().Be(1, "the first sight of an impostor is captured");
+        harness.Manager.Draws.Length.Should().Be(0, "the capture is rendered after the G-buffer pass of its frame");
+        scene.VisibleSpan.ToArray().Should().ContainSingle("the object draws as geometry meanwhile");
+        harness.Manager.Waiting.Should().Be(1);
+
+        scene = harness.Run(snapshot);
+        harness.Manager.Captures.Length.Should().Be(0);
+        harness.Manager.Draws.ToArray().Should().ContainSingle().Which.Tile.Should().Be(harness.Status(1).Tile);
+        scene.VisibleCount.Should().Be(0);
+        harness.Manager.Waiting.Should().Be(0);
+    }
+
+    /// <summary>
+    /// In the frame of a recapture the billboard still shows the tile's previous capture, so it keeps the axes that capture
+    /// was taken with. The next frame shows the new capture with its own axes.
+    /// </summary>
+    [Fact]
+    public void ARecapturesFrameDrawsThePreviousCaptureWithTheAxesItWasTakenWith()
+    {
+        (Harness harness, float distance) = Captured(150f);
+
+        RenderSnapshot Scene(float angle)
+        {
+            RenderSnapshot snapshot = Snapshot();
+            snapshot.Instances.Add(
+                Ball(
+                    entity: 1,
+                    position: Vector3.Transform(new(0, 0, -distance), Quaternion.CreateFromAxisAngle(Vector3.UnitY, angle))
+                )
+            );
+            return snapshot;
+        }
+
+        Vector3 Toward() => Vector3.Normalize(harness.Manager.Draws[0].Toward);
+
+        harness.Run(Scene(0f));
+        Vector3 before = Toward();
+
+        // The camera orbits the object far past the 2 / h rule: the object is recaptured from the new side.
+        const float turn = 0.1f;
+        harness.Run(Scene(turn));
+        harness.Manager.Captures.Length.Should().Be(1);
+        Vector3.Distance(Toward(), before).Should().BeLessThan(1e-5f, "the tile still holds the capture from before the turn");
+
+        harness.Run(Scene(turn));
+        harness.Manager.Captures.Length.Should().Be(0);
+        Vector3 eye = -Vector3.Normalize(
+            Vector3.Transform(new(0, 0, -distance), Quaternion.CreateFromAxisAngle(Vector3.UnitY, turn))
+        );
+        Vector3.Distance(Toward(), eye).Should().BeLessThan(1e-5f, "the new capture was taken from the eye's new side");
+    }
+
+    /// <summary>
+    /// Under the screen probes, each capture of the frame takes its ambient light from a forward light probe of its own
+    /// place (issue #375): a box around the object, named by its entity and part, as a pane of glass has one.
+    /// </summary>
+    [Fact]
+    public void UnderTheProbesEachCaptureReadsAForwardLightProbeOfItsOwnPlace()
+    {
+        var harness = new Harness(screenProbes: true);
+        var position = new Vector3(1, 0.5f, -DistanceFor(150f));
+        RenderSnapshot snapshot = Snapshot();
+        snapshot.Instances.Add(Ball(entity: 7, position: position, part: 2));
+
+        PreparedScene scene = harness.Run(snapshot);
+        ImpostorCapture capture = harness.Manager.Captures.ToArray().Should().ContainSingle().Subject;
+        capture.ForwardLight.Should().NotBe(GpuInstance.NoForwardLight);
+        int slot = (int)capture.ForwardLight;
+        slot.Should().BeLessThan(scene.ForwardProbeCount);
+        scene.ForwardProbeKeys[slot].Should().Be(new ForwardProbeKey(new(Index: 7, Generation: 0), 2));
+        Vector3.Distance(scene.ForwardProbes[slot].Center, position).Should().BeLessThan(1e-3f);
+
+        // A frame without a capture traces no probe for the impostor.
+        scene = harness.Run(snapshot);
+        harness.Manager.Captures.Length.Should().Be(0);
+        scene.ForwardProbeCount.Should().Be(0);
+    }
+
+    /// <summary>Without the screen probes the environment map holds the scene, and a capture reads it.</summary>
+    [Fact]
+    public void WithoutTheProbesACaptureReadsItsMap()
+    {
+        var harness = new Harness();
+        RenderSnapshot snapshot = Snapshot();
+        snapshot.Instances.Add(Ball(entity: 1, position: new(0, 0, -DistanceFor(150f))));
+        PreparedScene scene = harness.Run(snapshot);
+        harness.Manager.Captures.ToArray().Should().ContainSingle().Which.ForwardLight.Should().Be(GpuInstance.NoForwardLight);
+        scene.ForwardProbeCount.Should().Be(0);
     }
 
     [Fact]
@@ -1638,7 +1779,7 @@ public sealed class ImpostorManagerTests
         harness.Run(Scene((2, close), (3, far), (4, far), (5, far), (6, far)));
         harness.Status(2).Impostor.Should().BeFalse();
         Tile(6).Should().Be(tiles[2]);
-        harness.Manager.Waiting.Should().Be(0);
+        harness.Manager.Waiting.Should().Be(1, "G draws its capture from the next frame");
         harness.Manager.TilesInUse.Should().Be(4);
         harness.Manager.TileOwner(tiles[2]).Should().Be(Key(6));
     }
@@ -1679,7 +1820,7 @@ public sealed class ImpostorManagerTests
         snapshot.Instances.Add(Ball(entity: 1, position: new(0, 0, -2_050f), scale: new Vector3(300f)));
         snapshot.Instances.Add(Ball(entity: 2, position: new(0, 0, -50_000f), scale: new Vector3(300f)));
         snapshot.Instances.Add(Ball(entity: 3, position: new(0, 0, -200f)));
-        harness.Run(snapshot);
+        harness.Settle(snapshot);
         ImpostorDraw[] draws = harness.Manager.Draws.ToArray();
         draws.Should().HaveCount(3);
         int Ranges(float z) => draws.Single(d => MathF.Abs(d.Center.Z - z) < 1f).Ranges;

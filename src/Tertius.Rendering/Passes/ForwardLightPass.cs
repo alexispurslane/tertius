@@ -26,8 +26,9 @@ internal struct ForwardLightPush
 
 /// <summary>
 /// The forward objects' own light (issue #261, forward_light.glsl): under the screen probes, a light probe for each
-/// instance that the transparent pass draws and for each lit puff, which their forward shading reads as its ambient light
-/// in place of the environment map's. The map holds only the sky under the probes.
+/// instance that the transparent pass draws, for each impostor capture of the frame (issue #375) and for each lit puff,
+/// which their forward shading reads as its ambient light in place of the environment map's. The map holds only the sky
+/// under the probes.
 /// </summary>
 /// <remarks>
 /// <para>Two dispatches, after the screen probes, which ready the hash grid cache that the probes' hits read. The rays:
@@ -175,7 +176,7 @@ internal sealed unsafe class ForwardLightPass : RenderPass
         }
         traced++;
         (lastSlots, slotsNow) = (slotsNow, lastSlots);
-        // The transparent pass's vertex and fragment stages read the records.
+        // The vertex and fragment stages of the transparent pass and of the impostor captures read the records.
         Barrier(context: context, readers: PipelineStageFlags2.VertexShaderBit | PipelineStageFlags2.FragmentShaderBit);
     }
 
