@@ -136,7 +136,7 @@ public sealed class ReflectionHistoryStoreTests
                 _ => new(v.Y, v.Z, v.X),
             };
 
-        string? Wrong((Vector3 History, Vector3 Light)[] means)
+        static string? Wrong((Vector3 History, Vector3 Light)[] means)
         {
             var wrong = new List<string>();
             for (int i = 0; i < means.Length; i++)
