@@ -167,7 +167,8 @@ float share(ivec2 pixel, int layer, float hard, Receiver r, float tanAlpha)
 }
 
 // What the tiles of the 5 × 5 workgroups around this one hold per layer: TileLit and TileShadowed. A tap of the
-// search lies at most SearchRadius = 12 pixels from its pixel, so from tile g - 2 to tile g + 2 on each axis.
+// search lies at most SearchRadius = 12 pixels from its pixel, so from tile g - 2 to tile g + 2 on each axis. Only the
+// tiles of the render size hold this frame's trace: the image has the largest size, and the rest is undefined.
 shared uint nearHolds[MaxSunShadowLayers];
 
 void filterPixel(ivec2 pixel, int layers);
@@ -182,7 +183,7 @@ void main()
     {
         uint i = gl_LocalInvocationIndex;
         ivec2 tile = ivec2(gl_WorkGroupID.xy) + ivec2(int(i % 5u), int(i / 5u)) - 2;
-        if (all(greaterThanEqual(tile, ivec2(0))) && all(lessThan(tile, imageSize(sunShadowTiles).xy)))
+        if (all(greaterThanEqual(tile, ivec2(0))) && all(lessThan(tile, (ivec2(frame.viewport.xy) + 7) / 8)))
             for (int layer = 0; layer < layers; layer++)
                 atomicOr(nearHolds[layer], imageLoad(sunShadowTiles, ivec3(tile, layer)).r);
     }

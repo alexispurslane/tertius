@@ -73,7 +73,7 @@ ivec2 sunShadowPixel = ivec2(-1);
 // filtered result at its pixel, or else one hard ray toward the light's center, at distance d along L, from 1 cm plus
 // 1 mm per meter off the surface along its geometric normal. A shader that shades a cascaded light under ray shadows
 // defines TERTIUS_SCREEN_SUN_SHADOWS or TERTIUS_SUN_RAYS, and VulkanRenderer creates the others' pipelines only with
-// the cascades (ShaderVariants.SunRays).
+// the cascades (SunShadowPass.Variant, and the SunRayShader items of Tertius.Rendering.csproj).
 float sunRayShadow(uint set, vec3 position, vec3 L, float d, vec3 geometricNormal)
 {
 #ifdef TERTIUS_SCREEN_SUN_SHADOWS

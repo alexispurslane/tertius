@@ -2266,7 +2266,8 @@ public sealed partial class ShadowTests
     [Fact]
     public void CascadesKeepTheirWorldTexelGridWhileTheCameraMovesAndTurns()
     {
-        VulkanRenderer renderer = Gpu.Headless(width: 320, height: 180);
+        // The texel grid is the cascades' rule, so it holds only where they are drawn: with ray shadows off.
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: 320, height: 180);
         try
         {
             var kit = Kit.Create(renderer);
@@ -2333,7 +2334,8 @@ public sealed partial class ShadowTests
         // The render thread draws the latest snapshot, so it can miss ticks. The camera walks on a planet, 6,371 km
         // from its frame's origin, by steps that are not whole texels, and the renderer sees ticks 1, 2, 4 and 7 only.
         // Accumulating the camera's motion from the ticks it sees would lose ticks 3, 5 and 6.
-        VulkanRenderer renderer = Gpu.Headless(width: 320, height: 180);
+        // The texel grid is the cascades' rule, so it holds only where they are drawn: with ray shadows off.
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: 320, height: 180);
         try
         {
             var kit = Kit.Create(renderer);
@@ -2426,7 +2428,8 @@ public sealed partial class ShadowTests
         // The camera walks on the ground (frame 1), steps into a ship (frame 2) whose origin is 40 m away, walks in
         // it for a few ticks with one skipped, and steps back out. The frames share their axes, so a camera position
         // in frame 2 is the one in frame 1 minus the ship's origin.
-        VulkanRenderer renderer = Gpu.Headless(width: 320, height: 180);
+        // The texel grid is the cascades' rule, so it holds only where they are drawn: with ray shadows off.
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: 320, height: 180);
         try
         {
             var kit = Kit.Create(renderer);

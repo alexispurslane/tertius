@@ -2600,7 +2600,9 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     /// <summary>
     /// The cascades' shadow map and, under <see cref="LocalShadowAtlas"/>, the local shadow atlas with its bounds, which the
     /// renderer owns, written into the G-buffer set once: no image changes, and resizing rewrites only the other G-buffer
-    /// bindings. Without the atlas its two bindings stay empty: they are partially bound.
+    /// bindings. Without the atlas its two bindings stay empty: they are partially bound. Under ray shadows nothing draws
+    /// or reads the cascades, but their binding is not partially bound, so the map takes the least size: 1 MiB per
+    /// cascaded light in place of 64 MiB at the default size.
     /// </summary>
     private (ShadowMap Map, ShadowAtlas? Atlas) CreateShadowImages(RendererOptions options)
     {
@@ -2608,7 +2610,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             new ShadowMap(
                 device: device,
                 allocator: Allocator,
-                size: options.ShadowMapSize,
+                size: rayShadows ? ShadowMap.MinimumSize : options.ShadowMapSize,
                 sets: options.CascadedLights
             )
         );
@@ -2679,7 +2681,9 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     private SceneBatcher CreateBatcher(RendererOptions options) =>
         new(
             cascadedLights: options.CascadedLights,
-            shadowMapSize: ShadowMap.Size,
+            // The option, not the map's size: under ray shadows the map is a placeholder, and the boxes stay those of
+            // the cascades that the option asks for.
+            shadowMapSize: options.ShadowMapSize,
             depthRangeScale: ShadowMap.DepthRangeScale,
             raysLeaveTheScreen: TracesTheRayScene(options),
             screenProbes: options.ScreenProbes
