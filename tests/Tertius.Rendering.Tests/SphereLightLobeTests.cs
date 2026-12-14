@@ -277,7 +277,12 @@ public sealed class SphereLightLobeTests
             {
                 double offset = 1.5 * radius * step / 12;
                 Double3 toLight = Direction(zenithDegrees: viewZenith - offset * 180 / Math.PI, azimuthDegrees: 180);
-                double shine = SphereLobeOracle.Shine(material: mirror, toView: toView, toLight: toLight, sine: SunSine);
+                double shine = SphereLobeOracle.Shine(
+                    material: mirror,
+                    toView: toView,
+                    toLight: toLight,
+                    sine: SunSine
+                );
                 double lobe = SphereLobeOracle.OverTheSphere(
                     material: mirror,
                     toView: toView,
@@ -285,7 +290,9 @@ public sealed class SphereLightLobeTests
                     sine: SunSine
                 );
                 if (Math.Abs(shine / lobe - 1) > MirrorSunError)
-                    misses.Add($"view {viewZenith}°, offset {offset:F5} rad: the shine is {shine / lobe:F3} of the lobe");
+                    misses.Add(
+                        $"view {viewZenith}°, offset {offset:F5} rad: the shine is {shine / lobe:F3} of the lobe"
+                    );
             }
         }
         foreach (string miss in misses)

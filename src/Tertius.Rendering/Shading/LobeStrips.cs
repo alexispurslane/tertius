@@ -53,12 +53,24 @@ internal static class LobeStrips
     public static Strips OverDisk(Double3 normal, Double3 toView, Double3 toLight, double sine, double alpha)
     {
         double radius = sine / Math.Sqrt(Math.Max(1 - sine * sine, 1e-12));
-        Lens lens = Lens.At(normal: normal, toView: toView, center: toLight);
+        var lens = Lens.At(normal: normal, toView: toView, center: toLight);
         if (!lens.Valid)
             return Strips.None;
         (Flat fast, Flat slow) = lens.Singular();
-        Axes byFast = lens.AxesFor(middle: default, along: fast * radius, across: slow * radius, twist: default, alpha: alpha),
-            bySlow = lens.AxesFor(middle: default, along: slow * radius, across: fast * radius, twist: default, alpha: alpha);
+        Axes byFast = lens.AxesFor(
+                middle: default,
+                along: fast * radius,
+                across: slow * radius,
+                twist: default,
+                alpha: alpha
+            ),
+            bySlow = lens.AxesFor(
+                middle: default,
+                along: slow * radius,
+                across: fast * radius,
+                twist: default,
+                alpha: alpha
+            );
         Axes axes = byFast.Width <= bySlow.Width ? byFast : bySlow;
         double sum = 0;
         foreach ((double node, double weight) in Chebyshev)
@@ -79,7 +91,7 @@ internal static class LobeStrips
     public static Strips OverQuad(Double3 normal, Double3 toView, Double3 toCenter, Double3[] corners, double alpha)
     {
         Double3 center = toCenter.Normalized();
-        Lens lens = Lens.At(normal: normal, toView: toView, center: center);
+        var lens = Lens.At(normal: normal, toView: toView, center: center);
         if (!lens.Valid)
             return Strips.None;
         var plane = new Flat[corners.Length];
@@ -145,7 +157,8 @@ internal static class LobeStrips
         [(-ChebyshevNode, Math.PI / 8), (0, Math.PI / 4), (ChebyshevNode, Math.PI / 8)];
 
     /// <summary>The 3 nodes of Gauss–Legendre quadrature and their weights.</summary>
-    private static (double Node, double Weight)[] Legendre => [(-LegendreNode, 5.0 / 9), (0, 8.0 / 9), (LegendreNode, 5.0 / 9)];
+    private static (double Node, double Weight)[] Legendre =>
+        [(-LegendreNode, 5.0 / 9), (0, 8.0 / 9), (LegendreNode, 5.0 / 9)];
 
     /// <summary>
     /// The lobe's integral over the image, ∫ P₂₂(s) n · l dω, the image's <paramref name="Width"/>, how far 3 chords are
@@ -436,7 +449,15 @@ internal static class LobeStrips
             if (Math.Abs(a) < 1e-12)
                 return b >= 0 ? chord : chord with { Most = chord.Least };
             double edge = -b / a;
-            return a > 0 ? chord with { Least = Math.Max(chord.Least, edge) } : chord with { Most = Math.Min(chord.Most, edge) };
+            return a > 0
+                ? chord with
+                {
+                    Least = Math.Max(chord.Least, edge),
+                }
+                : chord with
+                {
+                    Most = Math.Min(chord.Most, edge),
+                };
         }
 
         /// <summary><paramref name="chord"/> cut where its direction falls below the horizon.</summary>

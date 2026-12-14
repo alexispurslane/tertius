@@ -330,7 +330,11 @@ public sealed class RectLightTests
             .BeApproximately(diffuse, 1e-6 * diffuse, "the far face lights the point as a point light would");
         terms
             .Specular.X.Should()
-            .BeApproximately(shine, 0.02 * shine, "a smooth lobe keeps the face's shape, so a mirror still shows a rectangle");
+            .BeApproximately(
+                shine,
+                0.02 * shine,
+                "a smooth lobe keeps the face's shape, so a mirror still shows a rectangle"
+            );
     }
 
     [Fact]

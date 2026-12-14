@@ -23,8 +23,13 @@ internal static class SphereView
     /// <paramref name="lightSine"/> whose center lies along the unit <paramref name="toLight"/>, for a surface of normal
     /// <paramref name="normal"/> seen from <paramref name="toView"/>. The integral is cut at the LTC's own horizon.
     /// </summary>
-    public static double LtcShare(Double3 normal, Double3 toView, Double3 toLight, double lightSine, LtcMatrix inverse) =>
-        LtcImage(normal: normal, toView: toView, toLight: toLight, lightSine: lightSine, inverse: inverse).Share;
+    public static double LtcShare(
+        Double3 normal,
+        Double3 toView,
+        Double3 toLight,
+        double lightSine,
+        LtcMatrix inverse
+    ) => LtcImage(normal: normal, toView: toView, toLight: toLight, lightSine: lightSine, inverse: inverse).Share;
 
     /// <summary>
     /// <see cref="LtcShare"/>, and the clearance of the sphere's image above the LTC's own horizon: the height of the

@@ -117,7 +117,9 @@ public sealed class RectLightTailTests
             bool core = lobe >= CoreShare * peak;
             bool held = Held(sweep: sweep, core: core, share: share, ltcShare: ltcShare);
             if (!held)
-                misses.Add($"{sweep}, offset {offset}: shine {share:F3} of the lobe over the face, the LTC {ltcShare:F3}");
+                misses.Add(
+                    $"{sweep}, offset {offset}: shine {share:F3} of the lobe over the face, the LTC {ltcShare:F3}"
+                );
         }
     }
 
@@ -153,7 +155,10 @@ public sealed class RectLightTailTests
         double share = face.LtcShare(
             normal: Double3.UnitZ,
             toView: toView,
-            inverse: LtcTable.Shared.Sample(roughness: material.Lobe.Roughness, nDotV: Math.Clamp(toView.Z, MaterialSample.MinViewCosine, 1))
+            inverse: LtcTable.Shared.Sample(
+                roughness: material.Lobe.Roughness,
+                nDotV: Math.Clamp(toView.Z, MaterialSample.MinViewCosine, 1)
+            )
         );
         return material.CompensatedSpecularAlbedo(normal: Double3.UnitZ, toView: toView, tables: BrdfTables.Shared).X
             * share;
