@@ -356,3 +356,207 @@ Proposal (no build yet):
 1. **Measure first.** Run the walk measures of #290 over phases whose draw offsets lie far apart, such as prerolls of 0, 37, 101, 211 and 503 frames. State the walk peak bar against the still ray mean, as a mean over the phases with an allowance for the noise of a short history. "Worst of five phases ≥ 1.0 of the path trace" cannot hold for any history short enough to follow the streak. At 0.20 one frame's band mean has a relative standard deviation of 0.56, so a 5-frame mean has about 0.25, and the worst of five such means is near 0.7 of the expectation. Predicted effect: main reads 0.27 / 0.24 mean, the K = 0 ceiling 0.93 / 0.61, and the bar becomes reachable.
 2. **Then the cut.** Port the probes' `blended` rule (section 8.4). Its measured noise and rise limit should keep the shards that K = 2 broke. Predicted: a walk peak mean between K = 2's 0.42 and K = 0's 0.93 at 0.20, with the lag glow between 9.1 and 4.4.
 3. **Check the other gates' phases.** The same phases 0 to 4 feed the other walk gates (mottle, shards, edges, foot grain). Those average many pixels, so they suffer less, but their "worst of five phases" is one window of draws as well.
+
+## 10. Fifth pass: the cut ported, the hit distance, and the place share (2026-12-13 to 2026-12-14)
+
+Result: no variant passes, and #290 closes as research. The walk's streak loss has two causes:
+
+1. The slow history keeps the walk's dark frames (sections 7 and 8).
+2. The reflected place is registered by a hit distance that does not belong to the light.
+
+A light-weighted hit distance fixes the registration. Each way of splitting the history between the two places that I tested then fails a different bar. The best candidate, variant V (section 10.6), passes every doorway bar and halves the doorway foot's grain. It fails on the walked shards at 0.1 and on a lag trail toward the doorway.
+
+All numbers are on aleph (RX 9060 XT, RADV), doorway walk, at the noise seeds 0, 37, 101, 211 and 503 (#314). Sections 10.1 to 10.3 use main ab6bead7c, and sections 10.4 to 10.7 use main 6b1535c2c (after #339 and #358). Main reads alike on both bases. "PT" is the path trace's band peak (0.7904 at 0.2, 1.2705 at 0.25). The still ray mean on 6b1535c2c is 0.934 / 0.672 of the PT at 0.2 / 0.25.
+
+Terms used in this section:
+
+- **Surface place**: where this floor point was in the last frame.
+- **Reflected place**: where the mirror image of the hit was in the last frame, `reflectedPlaceOf(point, hitDistance)`.
+- **Place share**: the reflected place's weight in the blend of the two places' histories (`historyPlaceOf` in `accumulate_temporal.comp`).
+- **Overshoot**: the walk peak divided by the still ray mean.
+- **Smear**: the walk's light minus the settled still's light outside the still's streak region (still ≥ 0.1 of its peak, dilated 2 px, floor rows 174 to 250, columns lamp ± 45), as a share of the still's light inside the region.
+- **Walk spread**: the doorway foot's noise under the walk. In walk frames 30 to 56, each pixel's sample standard deviation over the five seeds at the same frame (3 × 3 blurred), RMS over the foot band of main's five-seed mean (`FootBandOf`), over the band's plateau.
+
+### 10.1 The ported cut and its BoxWidth sweep
+
+#331's shared cut (the probes' `blended` rule, section 8.4) was ported to the specular slow history ([scripts/pass5/ported-cut.patch](scripts/pass5/ported-cut.patch)). `BoxWidth` is the cut's half width in short-history standard deviations.
+
+| Variant | Walk peak / PT, 0.2 / 0.25 (bar 0.757 / 0.546) | Lag glow / PT | Band slow length at frame 79 (frames) | Walked shards 0.1 / 0.2 / 0.25 / 0.3 (≤ 83 / 16 / 16 / 16) | Fringe mottle 0.2 (≤ 0.0742) |
+|---|---|---|---|---|---|
+| main | 0.342 / 0.275 | 10.3 / 4.4 | 104 / 101 | – | 0.0701 |
+| BoxWidth 4 | 0.466 / 0.322 | 8.6 / 3.6 | 25 / 61 | 22.8 / 9.4 / 11.2 / **25.2** | 0.057 to 0.065 |
+| BoxWidth 2 | 0.469 / 0.330 | 7.7 / 3.5 | – | 19.2 / 8.2 / 11.6 / **19.0** | 0.060 to 0.071 |
+| BoxWidth 1 | 0.515 / 0.422 | 6.4 / 2.7 | 15 / 26 | 18.0 / 11.4 / 13.2 / 15.8 | 0.073 to **0.082** |
+
+Results: [results/pass5/old-base-gate-cut-boxwidth4.txt](results/pass5/old-base-gate-cut-boxwidth4.txt), [results/pass5/old-base-gate-cut-boxwidth2.txt](results/pass5/old-base-gate-cut-boxwidth2.txt), [results/pass5/old-base-gate-cut-boxwidth1.txt](results/pass5/old-base-gate-cut-boxwidth1.txt).
+
+The cut fires, but it has no power on this band's noise. The short history's relative standard deviation, √(noise / 7), is 0.40 at 0.2 and 0.28 at 0.25:
+
+- At BoxWidth 4 the half width is 1.6 times the short level, so a slow level below the short level never leaves the box, and an arrival almost never fires the cut.
+- At BoxWidth 1 the half width is 0.4 times the short level. The slow history settles at 0.77 to 0.82 of the fast history, and the mottle breaks.
+
+This is the same trade-off curve as section 8's K sweep: every step toward the bar adds shards or mottle.
+
+![crops at 0.2 and 0.25: main, BoxWidth 4, path trace](media/pass5-crops-r020-r025-main-bw4-pt.png)
+
+### 10.2 The rise-limit bias
+
+The ported cut limits a sample's rise to `RiseShare` (2) times the fast history. With per-sample noise near 100 %, it clips the bright samples every frame. BoxWidth 1's fast history is 0.74 to 0.81 of the uncut fast history at the same seeds and samples. That is a lasting bias of about 20 % low, not a lag of a few frames. With the cut's slow level at 0.77 to 0.82 of the fast history, BoxWidth 1 keeps about 0.64 of ceiling A's slow light (section 10.3).
+
+Turning the rise limit off (`RiseShare` 1e6) breaks `risenLight`: the fast history reads NaN at 7 of 10 seed and roughness pairs. So no rise limit is not a variant either.
+
+### 10.3 The two ceilings
+
+| Ceiling | Walk peak / PT, 0.2 / 0.25 | Lag glow / PT | Band slow length |
+|---|---|---|---|
+| A: every slow history cut to the fast cap | **0.931 / 0.602** | 4.2 / 2.1 | 5 / 5 |
+| B: history length 1 | 1.255 / 0.896 (one seed 3.07, median 0.80 / 0.82) | 0.7 / 0.6 | 1 / 1 |
+
+Results: [results/pass5/old-base-record-ceiling-a-fast-cap.txt](results/pass5/old-base-record-ceiling-a-fast-cap.txt), [results/pass5/old-base-record-ceiling-b-length1.txt](results/pass5/old-base-record-ceiling-b-length1.txt).
+
+A 5-frame history reaches the bar on average over the seeds. So the walk's rays bring the light (section 9), and a cut that empties the slow history could clear criterion 1. But ceiling A fails the grain bounds (98 / 162 dark shards in section 8.2). No cut between main and ceiling A clears both.
+
+### 10.4 The hit distance of the pixel's own ray
+
+The place record ([scripts/pass5/GlossyFloorRenderTests.Diag290.cs](scripts/pass5/GlossyFloorRenderTests.Diag290.cs), with the noise history widened to rgba32f in [scripts/pass5/record-and-share-variants.patch](scripts/pass5/record-and-share-variants.patch)) shows where each band pixel takes its history in frames 60 to 79:
+
+- Every band pixel has a sample, tries the reflected place, and both places hold history. So the surface fallback for a pixel without a sample never runs.
+- The fit-based share gives the reflected place 0.52 to 0.55.
+
+The resolve stored, as the sample's hit distance, the distance of the pixel's own ray or of its block's ray:
+
+```glsl
+// The history reprojects the sample by the hit distance of the pixel's own ray, or of its block's.
+hitDistance = recordAt(pixel, plan).light.a;
+```
+
+where
+
+- `recordAt(pixel, plan).light.a` = the hit distance of one ray, in m, 0 for a miss.
+
+In the band, the own ray brings 3 to 4 % of the sample's weight at 0.2 and 0 % at 0.25 (section 9.2). When it misses the lamp, the reflected place follows the far wall, not the lamp's mirror image. Forcing the place share to 1 on main shows it: the reflected place's slow history in the band is dark (0.06 to 0.09, against a fast history of 0.3 to 0.8), and the walk peak falls to 0.136 / 0.095 ([results/pass5/old-base-record-reflected-share1-main.txt](results/pass5/old-base-record-reflected-share1-main.txt)).
+
+### 10.5 The light-weighted hit distance, unsmoothed and smoothed
+
+The resolve writes the light-weighted mean of the hit distances of the rays that hit and bring light ([scripts/pass5/light-weighted-distance-smoothed.patch](scripts/pass5/light-weighted-distance-smoothed.patch)):
+
+```glsl
+float lightWeight = omega * luminance(light);
+if (hitDistance > 0.0 && lightWeight > 0.0)
+{
+    rays.hitWeights += lightWeight;
+    rays.hitMoment += lightWeight * hitDistance;
+}
+...
+float lightHitDistanceOf(FittingRays rays, float ownDistance)
+{
+    return rays.hitWeights > 0.0 ? rays.hitMoment / rays.hitWeights : ownDistance;
+}
+```
+
+where
+
+- `omega` = the ray's weight in the resolve.
+- `light` = the ray's light. `luminance(light)` is its luminance.
+- `hitDistance` = the ray's hit distance from the pixel's own origin, in m. A borrowed ray's hit is rebuilt from its sender's origin (#358), so all rays measure from one origin.
+- `ownDistance` = the old distance, for a pixel whose rays all miss or bring no light.
+
+"Smoothed" also takes the place distance over the slow history's 3 × 3 edge-stopped filter square: the mean of the taps' distances at each tap's edge-stop weight times its luminance, over the taps that hit.
+
+| On 6b1535c2c | main | (a) unsmoothed | (a) smoothed |
+|---|---|---|---|
+| Walk peak / PT, 0.2 / 0.25 | 0.338 / 0.260 | 1.009 / 0.672 | 1.196 / 0.788 |
+| Overshoot | 0.36 / 0.39 | 1.08 / 1.00 | 1.28 / 1.17 |
+| Lag glow / PT | 10.1 / 4.3 | 9.2 / 4.0 | 6.6 / 3.0 |
+| Still slow history / ray mean | 0.76 to 0.79 / 0.78 to 0.81 | – | 0.97 to 0.99 / 1.01 to 1.06 |
+| Walked shards 0.1 / 0.2 / 0.25 / 0.3 | 6.6 / 5.4 / 6.6 / 13.6 | – | 13.2 / 10.8 / 9.2 / **17.6** |
+| Foot grain 0.2 / 0.25 / 0.3 (lock 0.0134 / 0.0085 / 0.0057) | 0.0117 to 0.0124 / 0.0069 to 0.0075 / 0.0047 to 0.0052 | – | 0.0119 to 0.0130 / 0.0078 to 0.0081 / **0.0056 to 0.0060** |
+| Walk spread 0.2 / 0.25 / 0.3 | 0.0149 / 0.0089 / 0.0056 | – | 0.0189 / 0.0121 / 0.0079 |
+| Smear 0.2 / 0.25 | −0.000 / +0.004 | – | +0.038 / +0.045 |
+| Neighbour jump at frame 79 | 0.000 to 0.045 | 0.136 to 0.399 | 0.081 to 0.140 |
+
+Results: [results/pass5/record-m-main.txt](results/pass5/record-m-main.txt), [results/pass5/record-m-a.txt](results/pass5/record-m-a.txt), [results/pass5/record-m-s.txt](results/pass5/record-m-s.txt), [results/pass5/gate-main-6b1535c2c.txt](results/pass5/gate-main-6b1535c2c.txt), [results/pass5/gate-smoothed.txt](results/pass5/gate-smoothed.txt), [results/pass5/smear-smoothed.txt](results/pass5/smear-smoothed.txt), [results/pass5/doorway-boil-smoothed.txt](results/pass5/doorway-boil-smoothed.txt). On the older base, unsmoothed (a) also failed the walked shards at 0.25 (17.0) and the foot grain ([results/pass5/old-base-record-lw-a.txt](results/pass5/old-base-record-lw-a.txt)).
+
+The overshoot is not a doubled count. Over the lamp windows, the smoothed walk holds only 4 % more floor light than its settled still (main 10 % less). The extra light sits in the streak's tail: rows 178 to 180 match the still, rows 181 to 194 are up to 1.6 times brighter, and the streak ends early at row 195. #314's band (rows 186 to 199) lies on that tail ([results/pass5/streak-rows-r020.txt](results/pass5/streak-rows-r020.txt)).
+
+![the streak's light by row at 0.2, walk frame 79 against the settled still, main and smoothed](media/pass5-streak-rows-r020.png)
+
+![crops: main, smoothed (a), path trace](media/pass5-crops-main-smoothed-pt.png)
+
+Walk videos, main left, smoothed (a) right, game speed: [0.2](media/walk-r020-main-vs-smoothed.mp4), [0.25](media/walk-r025-main-vs-smoothed.mp4).
+
+Films against main ([results/pass5/films-smoothed.txt](results/pass5/films-smoothed.txt)). Main against main repeats exactly in all three films:
+
+- Deck: no frame has 20 px changed by more than 8 levels.
+- Exit cabin: at most 2 levels.
+- Orbit cabin: a different blotch pattern on the ceiling and floor, up to 195 levels, with the same boil (ceiling 0.0176 → 0.0172, [results/pass5/films-boil-smoothed.txt](results/pass5/films-boil-smoothed.txt)).
+
+![orbit cabin frame 116, ceiling: main, smoothed, difference x 8](media/pass5-orbit-ceiling-116-main-smoothed-diff.png)
+
+### 10.6 The place share
+
+#300's fit-based share is
+
+```glsl
+float surfaceOff = abs(luminance(lastSlowAt(surface).rgb) - mean);
+float reflectedOff = abs(luminance(lastSlowAt(reflected).rgb) - mean);
+places.secondShare = surfaceOff / max(surfaceOff + reflectedOff, 1e-12);
+```
+
+where
+
+- `mean` = `meanSampleLuminance(pixel)`, the mean luminance of this frame's raw samples over the pixel's 3 × 3 same-surface square.
+- `surfaceOff`, `reflectedOff` = how far each place's slow history lies from that mean.
+- `secondShare` = the reflected place's share.
+
+The share stays near 0.55 in the band because `mean` is one frame's noisy estimate. One frame's band light at 0.2 has a relative standard deviation of 0.56 (section 9.4), and the 3 × 3 neighbours share most of their rays, so the mean barely lowers it. The two slow histories differ by much less than that noise. So the two offsets are about equally large on average, their ratio scatters around 1/2, and the rule cannot tell which place holds the streak.
+
+Two runs force the share, with the smoothed distance ([results/pass5/record-m-mode4.txt](results/pass5/record-m-mode4.txt), [results/pass5/record-m-mode5.txt](results/pass5/record-m-mode5.txt)):
+
+| Share | Walk peak / PT | Overshoot | Lag glow / PT |
+|---|---|---|---|
+| 1, the reflected place alone | 0.96 / 0.66 | 1.03 / 0.99 | 11.2 / **5.2** |
+| 0.5 fixed | 1.25 / 0.79 | 1.34 / 1.18 | 7.0 / 3.2 |
+| fit rule (smoothed) | 1.20 / 0.79 | 1.28 / 1.17 | 6.6 / 3.0 |
+
+So the surface place's share brings the tail's extra light, and the reflected place alone hits the ray mean but lags.
+
+This round tested two rules. Both store the smoothed distance in the fast history's alpha, so that `sameHit` compares smoothed with smoothed:
+
+- **V, validity share.** The reflected place takes the share of its taps' weight whose stored hit distance passes `sameHit` with this frame's distance. The rest follows the fit rule: `secondShare = mix(fit, 1, valid)`.
+- **W, V with a footprint fall.** Where the two places lie within the lobe's own screen footprint (2 α × hit distance, seen at the virtual point's distance, α = roughness²), both read the same blurred light. There the surface place takes the history, because it needs no hit distance. The share rises from 0 at one footprint to V's at two.
+
+Both rules are in [scripts/pass5/record-and-share-variants.patch](scripts/pass5/record-and-share-variants.patch) (`R290_MODE` 6 and 7). Each table cell is a mean or a range over the five seeds, ordered by the orchestrator's bars: the doorway first, then the lamp.
+
+| Bar | main | V | W |
+|---|---|---|---|
+| Walk spread 0.2 / 0.25 / 0.3 (≤ main) | 0.0149 / 0.0089 / 0.0056 | **0.0059 / 0.0032 / 0.0029** | 0.0239 / 0.0150 / 0.0101 ✗ |
+| Walked shards 0.3 (≤ main) | 13.6 | **5.6** | 4.6 |
+| Foot grain 0.2 (≤ main) | 0.0117 to 0.0124 | **0.0044 to 0.0050** | 0.0153 to 0.0164 ✗ |
+| Foot grain 0.25 | 0.0069 to 0.0075 | **0.0020 to 0.0023** | 0.0102 to 0.0105 ✗ |
+| Foot grain 0.3 | 0.0047 to 0.0052 | **0.0012 to 0.0013** | 0.0079 to 0.0080 ✗ |
+| Walked shards 0.1 / 0.2 / 0.25 (≤ 83 / 16 / 16) | 6.6 / 5.4 / 6.6 | **94.4 ✗** / 8.0 / 5.4 | **109.6 ✗** / 2.2 / 0.6 |
+| Fringe mottle 0.2 (≤ 0.0742) | 0.056 to 0.059 | 0.031 to 0.033 | **0.091 to 0.118 ✗** |
+| Walk peak / PT, 0.2 / 0.25 | 0.338 / 0.260 | 1.004 / 0.667 | 1.397 / 0.866 |
+| Overshoot | 0.36 / 0.39 | 1.08 / 0.99 | 1.50 / 1.29 ✗ |
+| Lag glow / PT (≤ 11.25 / 4.86) | 10.1 / 4.3 | 9.7 / 4.5 | 3.3 / 1.5 |
+| Smear 0.2 / 0.25 | −0.000 / +0.004 | +0.040 / +0.047 ✗ | +0.045 / +0.049 ✗ |
+| Reflected share in the band | 0.52 to 0.56 | 0.91 to 0.93 / 0.96 | 0.11 to 0.13 / 0.04 to 0.05 |
+| `sameHit` fail, smoothed against smoothed | 0.7 to 3.0 % (own against own) | 9.2 to 13.6 % / 2.5 to 5.3 % | same distances as V |
+
+Results: [results/pass5/gate-V.txt](results/pass5/gate-V.txt), [results/pass5/gate-W.txt](results/pass5/gate-W.txt), [results/pass5/record-v-V.txt](results/pass5/record-v-V.txt), [results/pass5/record-v-W.txt](results/pass5/record-v-W.txt), [results/pass5/walk-spread-and-smear-V-W.txt](results/pass5/walk-spread-and-smear-V-W.txt), [results/pass5/smear-W.txt](results/pass5/smear-W.txt).
+
+V tracks the doorway's mirror image wherever hits agree. That removes most of the doorway foot's noise and holds the 0.3 shards. It fails in two ways:
+
+1. **The walked shards at 0.1 (82 to 109 per seed).** At 0.1 the lamp is a rare target for the rays (section 2.3), so the light-weighted distance jumps between the lamp and the wall from frame to frame, and V hands whole pixels to a place that the next frame does not confirm.
+2. **A lag trail toward the doorway.** In the crops, V's walked streak drags a diagonal trail up and inward from each lamp. It lies above the lamps' contact row, so the smear window (rows 174 and down) and the lag glow windows (rows 174 to 185) do not see all of it. The measured smear splits into light beside the streak toward the doorway (+0.024 / +0.025, main +0.017 / +0.016) and below the still's region (+0.016 / +0.027, main −0.013 / −0.005) ([results/pass5/smear-where.txt](results/pass5/smear-where.txt)).
+
+![crops: main, V, path trace](media/pass5-crops-main-V-pt.png)
+
+W moves the history to the surface place almost everywhere in the band, so it overshoots the most and fails every doorway bar. Its share (0.04 to 0.13) shows that the two places lie within one footprint in most band pixels at this walk's speed. So "the choice does not matter there" does not hold: a history adds up the per-frame offsets over its whole length.
+
+### 10.7 What follows from this pass
+
+- The light-weighted hit distance is the right registration for the reflected place. Every rule that used it raised the walk peak from 0.34 to 1.0 of the PT at 0.2.
+- The place share decides everything after that. A fit rule cannot separate the places on this noise. A validity rule follows the light and fixes the doorway, but it trusts a single frame's agreement. A next candidate would need a validity that persists over frames (for example a validity history per pixel, so that a rare lamp hit at 0.1 does not hand the pixel over at once), and a test of the trail above the contact row, which the current windows miss.
+- The doorway in this test is a bare emitter. In the demo content a lamp that holds a light reflects through the analytic lobe (#369), so this fault shows for bare emitters, screens and windows.

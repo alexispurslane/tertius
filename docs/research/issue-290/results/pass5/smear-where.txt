@@ -1,0 +1,6 @@
+main 51 above region rows: +0.0000 beside, toward the doorway: +0.0172 beside, away: -0.0045 below region: -0.0125
+main 64 above region rows: +0.0000 beside, toward the doorway: +0.0159 beside, away: -0.0069 below region: -0.0047
+s 51 above region rows: +0.0000 beside, toward the doorway: +0.0127 beside, away: +0.0015 below region: +0.0240
+s 64 above region rows: +0.0000 beside, toward the doorway: +0.0121 beside, away: -0.0021 below region: +0.0355
+v-V 51 above region rows: +0.0000 beside, toward the doorway: +0.0238 beside, away: +0.0000 below region: +0.0163
+v-V 64 above region rows: +0.0000 beside, toward the doorway: +0.0252 beside, away: -0.0038 below region: +0.0267

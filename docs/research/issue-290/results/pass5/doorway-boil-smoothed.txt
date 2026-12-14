@@ -1,0 +1,27 @@
+roughness 0.20: band 3356 px, plateau 2.766
+  still boil, 3x3 blurred r290-main    0.0040  seeds 0.0040 0.0040 0.0040 0.0040 0.0039
+  still boil, 3x3 blurred r290-branch  0.0041  seeds 0.0041 0.0041 0.0041 0.0041 0.0040
+  still boil, unblurred   r290-main    0.0054  seeds 0.0055 0.0054 0.0054 0.0054 0.0053
+  still boil, unblurred   r290-branch  0.0055  seeds 0.0055 0.0055 0.0055 0.0055 0.0054
+  walk seed spread, 3x3 blurred r290-main    0.0149
+  walk seed spread, 3x3 blurred r290-branch  0.0189
+  walk seed spread, unblurred   r290-main    0.0187
+  walk seed spread, unblurred   r290-branch  0.0225
+roughness 0.25: band 4880 px, plateau 2.710
+  still boil, 3x3 blurred r290-main    0.0018  seeds 0.0019 0.0019 0.0019 0.0017 0.0018
+  still boil, 3x3 blurred r290-branch  0.0020  seeds 0.0020 0.0020 0.0020 0.0018 0.0019
+  still boil, unblurred   r290-main    0.0023  seeds 0.0024 0.0023 0.0024 0.0022 0.0023
+  still boil, unblurred   r290-branch  0.0024  seeds 0.0025 0.0024 0.0025 0.0022 0.0024
+  walk seed spread, 3x3 blurred r290-main    0.0089
+  walk seed spread, 3x3 blurred r290-branch  0.0121
+  walk seed spread, unblurred   r290-main    0.0110
+  walk seed spread, unblurred   r290-branch  0.0144
+roughness 0.30: band 6409 px, plateau 2.635
+  still boil, 3x3 blurred r290-main    0.0013  seeds 0.0014 0.0013 0.0013 0.0013 0.0013
+  still boil, 3x3 blurred r290-branch  0.0015  seeds 0.0015 0.0014 0.0014 0.0015 0.0015
+  still boil, unblurred   r290-main    0.0016  seeds 0.0016 0.0016 0.0015 0.0016 0.0016
+  still boil, unblurred   r290-branch  0.0017  seeds 0.0017 0.0017 0.0016 0.0017 0.0017
+  walk seed spread, 3x3 blurred r290-main    0.0056
+  walk seed spread, 3x3 blurred r290-branch  0.0079
+  walk seed spread, unblurred   r290-main    0.0070
+  walk seed spread, unblurred   r290-branch  0.0097

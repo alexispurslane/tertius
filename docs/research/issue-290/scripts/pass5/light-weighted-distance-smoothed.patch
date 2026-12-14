@@ -1,0 +1,201 @@
+diff --git a/src/Tertius.Rendering/Shaders/accumulate_temporal.comp b/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
+index a4971ea78..4449ffa22 100644
+--- a/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
++++ b/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
+@@ -227,12 +227,17 @@ struct FilteredSample
+     vec3 light;         // the edge-stopped mean of the finite samples of the pixel's surface around it
+     float spread;       // the root mean square of the samples' spread over the filter's square, in luminance
+     vec2 gradient;      // the change of the samples' luminance per render pixel, a weighted fit over the filter's taps
++    float hitDistance;  // the hit distance by which the history reprojects the filtered light, in m (filteredSampleAt)
+ };
+ 
+ // The filtered sample over the square of FilterRadius around the pixel. Each finite sample of the pixel's surface weighs
+ // exp(−|its luminance − the centre| / (EdgeStopSpreads × (spread + the centre's spread))), where the centre is the mean
+ // sample luminance over CentreRadius. So a bright lamp's reflection keeps its edge, and the noise of a flat area
+-// averages out.
++// averages out. The filtered light's hit distance is the mean of the taps' hit distances at each tap's weight times its
++// luminance, over the taps that hit, as the resolve weighs the rays (lightHitDistanceOf in screen_trace_resolve.comp):
++// the slow history blends this light, so its reflected place follows the same rays. One pixel's own distance jumped
++// between the lamp and the wall behind it from pixel to pixel, and the neighbors' reflected places split apart (#290).
++// Where no tap hits with light, the pixel keeps its own sample's distance.
+ FilteredSample filteredSampleAt(ivec2 pixel)
+ {
+     SurfaceKey key = surfaceKeyAt(pixel);
+@@ -265,7 +270,10 @@ FilteredSample filteredSampleAt(ivec2 pixel)
+     float centreSpread = spread / sqrt(max(centreTaps * CentreIndependentShare, 1.0));
+ 
+     // The mean is a step from the pixel's own sample, so that equal samples give exactly that sample.
+-    vec3 own = imageLoad(sampleImage, pixel).rgb;
++    vec4 own4 = imageLoad(sampleImage, pixel);
++    vec3 own = own4.rgb;
++    float hitWeights = 0.0;
++    float hitMoment = 0.0;
+     vec3 steps = vec3(0.0);
+     float weights = 0.0;
+     // The moments of the fit of the luminance steps against the taps' offsets.
+@@ -280,7 +288,8 @@ FilteredSample filteredSampleAt(ivec2 pixel)
+         ivec2 neighbor = pixel + offset;
+         if (!insideImages(neighbor) || !sameSurface(key, surfaceKeyAt(neighbor)))
+             continue;
+-        vec3 sampled = imageLoad(sampleImage, neighbor).rgb;
++        vec4 sampled4 = imageLoad(sampleImage, neighbor);
++        vec3 sampled = sampled4.rgb;
+         if (!finiteSample(sampled))
+             continue;
+         float weight = exp(-abs(luminance(sampled) - centre) / (EdgeStopSpreads * (spread + centreSpread) + 1e-6)
+@@ -292,12 +301,19 @@ FilteredSample filteredSampleAt(ivec2 pixel)
+         squaredOffsets += weight * vec2(offset * offset);
+         offsetSteps += weight * vec2(offset) * step;
+         luminanceSteps += weight * step;
++        float lightWeight = weight * luminance(sampled);
++        if (sampled4.a > 0.0 && lightWeight > 0.0)
++        {
++            hitWeights += lightWeight;
++            hitMoment += lightWeight * sampled4.a;
++        }
+     }
+     // Where the spread is 0, every sample off the centre weighs 0, and the pixel keeps its own sample.
+     FilteredSample filtered;
+     filtered.light = weights > 0.0 ? own + steps / weights : own;
+     filtered.spread = spread;
+     filtered.gradient = vec2(0.0);
++    filtered.hitDistance = hitWeights > 0.0 ? hitMoment / hitWeights : (isnan(own4.a) ? 0.0 : own4.a);
+     if (weights > 0.0)
+     {
+         vec2 spreads = squaredOffsets - offsets * offsets / weights;
+@@ -524,14 +540,18 @@ void main()
+         // A pixel too rough for the trace has no rays, and its sample no spread: the filter would weigh only its own
+         // sample, so it reads no taps.
+         bool traced = imageLoad(sampleSpread, pixel).g >= 0.0;
+-        filtered = traced ? filteredSampleAt(pixel) : FilteredSample(sampled, 0.0, vec2(0.0));
++        filtered = traced ? filteredSampleAt(pixel) : FilteredSample(sampled, 0.0, vec2(0.0), hitDistance);
+         slowSample = filtered.light;
+     }
+ #endif
+ 
+     // Step 1: the bilinear weights of the places over the 2 × 2 texels of the last frame's images around them, times the
+     // pass bits. A failing tap and a tap outside the last image hold no weight: the surface test fails it.
+-    HistoryPlaces places = historyPlaceOf(pixel, roughness, hasSample, hitDistance);
++    float placeDistance = hitDistance;
++#ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
++    placeDistance = filters ? filtered.hitDistance : hitDistance;
++#endif
++    HistoryPlaces places = historyPlaceOf(pixel, roughness, hasSample, placeDistance);
+     Reprojection r = places.first;
+     vec4 slow = lastSlowOf(places);
+     vec4 lastFast4 = lastFastOf(places);
+diff --git a/src/Tertius.Rendering/Shaders/screen_trace_resolve.comp b/src/Tertius.Rendering/Shaders/screen_trace_resolve.comp
+index c23472fd7..b8a086c73 100644
+--- a/src/Tertius.Rendering/Shaders/screen_trace_resolve.comp
++++ b/src/Tertius.Rendering/Shaders/screen_trace_resolve.comp
+@@ -53,9 +53,10 @@ RayRecord recordAt(ivec2 pixel, uint plan)
+ // The rays that fit a pixel, each at a weight ω and a light ℓ, whose ratio estimate Σ ω ℓ / Σ ω is the pixel's sample:
+ // the sums of the weights and of the weighted light, and the moments of the sample's spread. The sums are kept over the
+ // largest luminance of a weight so far, as ScaledSquares keeps its squares, since the ratio does not change with the
+-// weights' scale: no sum overflows. Also the youngest age code of the rays that bring light (0 where none brings an age)
+-// and whether one of them hit a moved surface. Under the diagnostic, also the fewest frames seen plus 1 of the
+-// never-changed surfaces that those rays hit (0 where none hits one).
++// weights' scale: no sum overflows. Also the light-weighted sums of the rays' hit distances (lightHitDistanceOf), the
++// youngest age code of the rays that bring light (0 where none brings an age) and whether one of them hit a moved
++// surface. Under the diagnostic, also the fewest frames seen plus 1 of the never-changed surfaces that those rays hit (0
++// where none hits one).
+ struct FittingRays
+ {
+     float scale;            // the largest luminance of a ray's weight so far, 0 before the first weight above 0
+@@ -65,6 +66,8 @@ struct FittingRays
+     float squaredWeights;   // Σ ω'²
+     float crossMoment;      // Σ ω' (ω' ℓ'), where ℓ' is the luminance of ℓ
+     ScaledSquares squares;  // the squares of ω' ℓ'
++    float hitWeights;       // Σ ω' ℓ' over the rays that hit and bring light
++    float hitMoment;        // Σ ω' ℓ' d over the same rays, where d is the hit's distance from the pixel's origin
+     uint ageCode;
+     bool moved;
+ #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
+@@ -72,9 +75,10 @@ struct FittingRays
+ #endif
+ };
+ 
+-// Adds one ray of `record` at the weight `weight` and the light `light`. A ray that brings no light (`brings` false),
+-// such as one below the pixel's plane or one that did not trace, adds its weight with no light.
+-void addRay(inout FittingRays rays, RayRecord record, vec3 weight, vec3 light, bool brings)
++// Adds one ray of `record` at the weight `weight` and the light `light`, whose hit lies `hitDistance` m from the pixel's
++// origin, 0 for a miss. A ray that brings no light (`brings` false), such as one below the pixel's plane or one that did
++// not trace, adds its weight with no light.
++void addRay(inout FittingRays rays, RayRecord record, vec3 weight, vec3 light, bool brings, float hitDistance)
+ {
+     float largest = luminance(weight);
+     if (largest > rays.scale)
+@@ -87,6 +91,8 @@ void addRay(inout FittingRays rays, RayRecord record, vec3 weight, vec3 light, b
+         rays.squaredWeights *= ratio * ratio;
+         rays.crossMoment *= ratio * ratio;
+         rays.squares.scale *= ratio;
++        rays.hitWeights *= ratio;
++        rays.hitMoment *= ratio;
+         rays.scale = largest;
+     }
+     if (!(largest > 0.0))
+@@ -102,6 +108,12 @@ void addRay(inout FittingRays rays, RayRecord record, vec3 weight, vec3 light, b
+     addSquare(rays.squares, omega * luminance(light));
+     if (!brings)
+         return;
++    float lightWeight = omega * luminance(light);
++    if (hitDistance > 0.0 && lightWeight > 0.0)
++    {
++        rays.hitWeights += lightWeight;
++        rays.hitMoment += lightWeight * hitDistance;
++    }
+ #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
+     uint code = ageCodeOfRecord(record.ray);
+     if (code != 0u && (rays.ageCode == 0u || code < rays.ageCode))
+@@ -126,6 +138,8 @@ FittingRays noRays()
+     rays.squaredWeights = 0.0;
+     rays.crossMoment = 0.0;
+     rays.squares = noSquares();
++    rays.hitWeights = 0.0;
++    rays.hitMoment = 0.0;
+     rays.ageCode = 0u;
+     rays.moved = false;
+ #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
+@@ -152,10 +166,12 @@ void addSenderRay(inout CoreSplit rays, inout float nearestHit, TracingPixel p,
+     bool inCore;
+     vec3 weight = borrowedRayWeight(p, lobes, factors, s, direction, h, densityOfCode(record.ray.z), inCore);
+     bool brings = (record.ray.w & RayTraced) != 0u && dot(direction, p.s.geometricNormal) > 0.0;
++    // The hit's distance from the pixel's own origin: the sender's rebuilt hit lies there (#340).
++    float d = h > 0.0 ? length(rebuiltHitOf(s, direction, h) - p.origin) : 0.0;
+     if (inCore)
+-        addRay(rays.core, record, min(weight, vec3(MostRatioWeight)), record.light.rgb, brings);
++        addRay(rays.core, record, min(weight, vec3(MostRatioWeight)), record.light.rgb, brings, d);
+     else
+-        addRay(rays.outside, record, min(weight, vec3(MostRatioWeight)), record.light.rgb, brings);
++        addRay(rays.outside, record, min(weight, vec3(MostRatioWeight)), record.light.rgb, brings, d);
+     if (h > 0.0 && (nearestHit == 0.0 || h < nearestHit))
+         nearestHit = h;
+ }
+@@ -244,6 +260,17 @@ FittingRays fittingRaysOf(ivec2 pixel, TracingPixel p, SurfaceLobes lobes, Mater
+ // FittingRays and taken over the largest ω ℓ, S: Σ ω² (ℓ − m)² = S² (Σ (ω ℓ / S)² − 2 (m / S) (Σ ω (ω ℓ) / S) +
+ // (m / S)² Σ ω²). Since the largest ω is 1, m is at most 5 + FootprintBlocks times S, the most rays that a pixel
+ // takes, and no term overflows.
++// The hit distance by which the history reprojects the sample, in m: the mean distance of the hits that bring its light,
++// weighted by each ray's ω' ℓ', so that the reflected place follows where the light comes from (#290). The pixel's own
++// ray, or its block's, brought 3 to 4 % of a lamp streak's light at roughness 0.2, and where it missed the lamp, the
++// reflected place followed the wall behind it: the streak's history stayed where the streak had been under a walking eye,
++// at a third of its light. A miss, of distance 0, has no place to follow and counts in neither sum. Where no ray hits
++// with light, the sample keeps that own ray's distance, 0 for a miss.
++float lightHitDistanceOf(FittingRays rays, float ownDistance)
++{
++    return rays.hitWeights > 0.0 ? rays.hitMoment / rays.hitWeights : ownDistance;
++}
++
+ float spreadOf(FittingRays rays, float m)
+ {
+     float scale = rays.squares.scale;
+@@ -307,8 +334,7 @@ void main()
+ #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
+         seenCode = rays.seenCode;
+ #endif
+-        // The history reprojects the sample by the hit distance of the pixel's own ray, or of its block's.
+-        hitDistance = recordAt(pixel, plan).light.a;
++        hitDistance = lightHitDistanceOf(rays, recordAt(pixel, plan).light.a);
+     }
+     imageStore(specularSample, pixel, vec4(specularLight, hitDistance));
+ #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY

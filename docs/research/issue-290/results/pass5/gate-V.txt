@@ -1,0 +1,59 @@
+dark shard pixels 0 at roughness 0.25; main 64, seed 0
+dark shard pixels 104 at roughness 0.10; main 335, seed 503
+dark shard pixels 109 at roughness 0.10; main 335, seed 0
+dark shard pixels 10 at roughness 0.25; main 64, seed 101
+dark shard pixels 10 at roughness 0.30; main 64, seed 503
+dark shard pixels 1 at roughness 0.30; main 64, seed 211
+dark shard pixels 2 at roughness 0.25; main 64, seed 211
+dark shard pixels 3 at roughness 0.30; main 64, seed 37
+dark shard pixels 5.4 on average over the five seeds at roughness 0.25; at most 16
+dark shard pixels 5.6 on average over the five seeds at roughness 0.30; at most 16
+dark shard pixels 6 at roughness 0.20; main 64, seed 37
+dark shard pixels 6 at roughness 0.30; main 64, seed 0
+dark shard pixels 7 at roughness 0.25; main 64, seed 37
+dark shard pixels 8.0 on average over the five seeds at roughness 0.20; at most 16
+dark shard pixels 82 at roughness 0.10; main 335, seed 37
+dark shard pixels 85 at roughness 0.10; main 335, seed 211
+dark shard pixels 8 at roughness 0.20; main 64, seed 0
+dark shard pixels 8 at roughness 0.20; main 64, seed 211
+dark shard pixels 8 at roughness 0.25; main 64, seed 503
+dark shard pixels 8 at roughness 0.30; main 64, seed 101
+dark shard pixels 92 at roughness 0.10; main 335, seed 101
+dark shard pixels 94.4 on average over the five seeds at roughness 0.10; at most 83
+dark shard pixels 9 at roughness 0.20; main 64, seed 101
+dark shard pixels 9 at roughness 0.20; main 64, seed 503
+doorway foot grain 0.0012 at roughness 0.30; lock 0.0057, seed 0
+doorway foot grain 0.0012 at roughness 0.30; lock 0.0057, seed 101
+doorway foot grain 0.0013 at roughness 0.30; lock 0.0057, seed 211
+doorway foot grain 0.0013 at roughness 0.30; lock 0.0057, seed 37
+doorway foot grain 0.0013 at roughness 0.30; lock 0.0057, seed 503
+doorway foot grain 0.0020 at roughness 0.25; lock 0.0085, seed 503
+doorway foot grain 0.0021 at roughness 0.25; lock 0.0085, seed 0
+doorway foot grain 0.0021 at roughness 0.25; lock 0.0085, seed 101
+doorway foot grain 0.0022 at roughness 0.25; lock 0.0085, seed 37
+doorway foot grain 0.0023 at roughness 0.25; lock 0.0085, seed 211
+doorway foot grain 0.0044 at roughness 0.20; lock 0.0134, seed 101
+doorway foot grain 0.0045 at roughness 0.20; lock 0.0134, seed 0
+doorway foot grain 0.0046 at roughness 0.20; lock 0.0134, seed 37
+doorway foot grain 0.0049 at roughness 0.20; lock 0.0134, seed 503
+doorway foot grain 0.0050 at roughness 0.20; lock 0.0134, seed 211
+fringe mottle 0.0220 at roughness 0.25; main 0.0742, seed 37
+fringe mottle 0.0261 at roughness 0.30; main 0.0742, seed 0
+fringe mottle 0.0261 at roughness 0.30; main 0.0742, seed 37
+fringe mottle 0.0262 at roughness 0.25; main 0.0742, seed 503
+fringe mottle 0.0263 at roughness 0.30; main 0.0742, seed 503
+fringe mottle 0.0265 at roughness 0.25; main 0.0742, seed 101
+fringe mottle 0.0275 at roughness 0.30; main 0.0742, seed 101
+fringe mottle 0.0283 at roughness 0.25; main 0.0742, seed 211
+fringe mottle 0.0287 at roughness 0.25; main 0.0742, seed 0
+fringe mottle 0.0312 at roughness 0.30; main 0.0742, seed 211
+fringe mottle 0.0314 at roughness 0.20; main 0.0742, seed 503
+fringe mottle 0.0316 at roughness 0.20; main 0.0742, seed 101
+fringe mottle 0.0320 at roughness 0.20; main 0.0742, seed 0
+fringe mottle 0.0329 at roughness 0.20; main 0.0742, seed 37
+fringe mottle 0.0333 at roughness 0.20; main 0.0742, seed 211
+fringe mottle 0.0712 at roughness 0.10; main 0.2118, seed 37
+fringe mottle 0.0756 at roughness 0.10; main 0.2118, seed 101
+fringe mottle 0.0779 at roughness 0.10; main 0.2118, seed 211
+fringe mottle 0.0798 at roughness 0.10; main 0.2118, seed 0
+fringe mottle 0.0854 at roughness 0.10; main 0.2118, seed 503

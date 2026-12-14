@@ -1,0 +1,214 @@
+diff --git a/src/Tertius.Rendering/Shaders/accumulate.glsl b/src/Tertius.Rendering/Shaders/accumulate.glsl
+index 613603074..f76937bf6 100644
+--- a/src/Tertius.Rendering/Shaders/accumulate.glsl
++++ b/src/Tertius.Rendering/Shaders/accumulate.glsl
+@@ -9,6 +9,8 @@
+ #include "signals.glsl"
+ #include "specular_history.glsl"
+ #include "sample_age.glsl"
++// The cut of a slow history against its fast one, which the reflections' spread box runs (THE BOX).
++#include "history_box.glsl"
+ 
+ layout(local_size_x = 8, local_size_y = 8) in;
+ 
+diff --git a/src/Tertius.Rendering/Shaders/accumulate_temporal.comp b/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
+index a4971ea78..fba052c9f 100644
+--- a/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
++++ b/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
+@@ -536,8 +536,13 @@ void main()
+     vec4 slow = lastSlowOf(places);
+     vec4 lastFast4 = lastFastOf(places);
+     vec3 fast = lastFast4.rgb;
+-    // The diffuse signal's retained deviation; the specular signal's alpha holds its hit distance.
++    // The diffuse signal's retained deviation; the specular signal's alpha holds its hit distance, or under the spread box
++    // the fast history's noise (THE BOX in history_box.glsl).
+     float deviation = parameters.light == DiffuseLight ? lastFast4.a : 0.0;
++#ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
++    bool boxes = keepsSpreadBox() && parameters.light == SpecularLight;
++    float fastNoise = boxes ? lastFast4.a : 0.0;
++#endif
+     vec2 guide = vec2(0.0);
+     if (reflectionSharingPrototype && parameters.light == SpecularLight)
+         guide = lastReflectionGuideAt(r).rg;
+@@ -701,18 +706,54 @@ void main()
+ #endif
+         // The weight 1 / length, written as a step toward the sample, so that a sample equal to the history leaves it
+         // exact. A length of 1 takes the sample itself.
++        vec3 lastSlow = slow.rgb;
+         slow.rgb = historyLength <= 1.0 ? slowSample : slow.rgb + (slowSample - slow.rgb) / historyLength;
+         if (reflectionSharingPrototype && parameters.light == SpecularLight)
+         {
+             vec2 sampledGuide = reflectionDistanceSample(hitDistance);
+             guide = historyLength <= 1.0 ? sampledGuide : guide + (sampledGuide - guide) / historyLength;
+         }
++#ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
++        // The spread box's slow and fast histories are THE BOX's long and short ones (history_box.glsl): the fast history
++        // takes the filtered sample, the light that the slow history averages, with its rise limited, and where the slow
++        // history's level leaves the fast one's box after the blend, the slow history keeps only the frames that the box
++        // gives, and blends the filtered sample again at that length. A new history, and a cap no longer than the fast
++        // cap, blend both alike. The slow history so follows a lamp's streak that arrives at a pixel or leaves it, where
++        // the spread box, wider than the step, kept the walk's frames for hundreds of frames (#290). A fast history of the
++        // pixel's own samples differs from the filtered light wherever the reflection changes across pixels, so the box
++        // cut there in every frame.
++        if (boxes && historyLength > 1.0 && cap > fastCapOf(cap))
++        {
++            float scale = exposureScale();
++            ShortHistory s = shortHistoryStep(fast, fastNoise, slowSample, fastLength, historyLength, scale);
++            fast = s.light;
++            fastNoise = s.noise;
++            float kept = boxFrames(boxLevelOf(slow.rgb, scale), boxLevelOf(fast, scale), fastNoise, historyLength,
++                fastCapOf(cap));
++            if (kept < historyLength)
++            {
++                historyLength = kept;
++                vec3 risen = risenLight(slowSample, boxLevelOf(slowSample, scale), s.risen);
++                slow.rgb = lastSlow + (risen - lastSlow) / kept;
++            }
++        }
++        else
++        {
++            vec3 fastSample = boxes ? slowSample : sampled;
++            fast = fastLength <= 1.0 ? fastSample : fast + (fastSample - fast) / fastLength;
++            fastNoise = boxes && historyLength <= 1.0 ? 0.0 : fastNoise;
++        }
++#else
+         fast = fastLength <= 1.0 ? sampled : fast + (sampled - fast) / fastLength;
++#endif
+     }
+     // Glossy light stays float32. Diffuse feedback and geometric guides take the nearest half float.
+-    // The hit distance is this draw's sample, which no blend reads.
++    // The hit distance is this draw's sample, which only the narrow box's place test reads, so under the spread box the
++    // fast history's alpha keeps its noise instead.
+     imageStore(scratch, pixel, slowHistoryValue(vec4(slow.rgb, historyLength)));
+-#ifdef TERTIUS_SCENE_SPECULAR
++#ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
++    imageStore(fastHistory, pixel, vec4(fast, boxes ? fastNoise : hitDistance));
++#elif defined(TERTIUS_SCENE_SPECULAR)
+     imageStore(fastHistory, pixel, vec4(fast, hitDistance));
+ #else
+     imageStore(fastHistory, pixel, vec4(nearestHalf(fast), nearestHalf(deviation)));
+diff --git a/tests/Tertius.Rendering.Tests/AccumulatorSpreadBoxTests.cs b/tests/Tertius.Rendering.Tests/AccumulatorSpreadBoxTests.cs
+index 4bda5ac30..ea01f2320 100644
+--- a/tests/Tertius.Rendering.Tests/AccumulatorSpreadBoxTests.cs
++++ b/tests/Tertius.Rendering.Tests/AccumulatorSpreadBoxTests.cs
+@@ -65,6 +65,75 @@ public sealed partial class AccumulatorRenderTests
+                 }
+             );
+ 
++        [Fact]
++        public void ALastingStepThatTheSamplesOwnNoiseDoesNotExplainCutsTheSlowHistoryWithinAFewFrames() =>
++            WithSpreadBox(
++                (renderer, sample, scene) =>
++                {
++                    // The rays claim a wide spread, so the spread box keeps the history, but the samples themselves hold
++                    // still: their own noise is 0. A lamp's streak that arrives at a pixel is such a step, and a history
++                    // that no cut shortens keeps the dark frames from before it for its whole length (#290).
++                    sample.Spread = 1;
++                    sample.Value = Vector4.One;
++                    renderer.Render(scene, 1);
++                    Continue(renderer, scene, frames: 39);
++                    sample.Value = new(new Vector3(2), 1);
++
++                    Continue(renderer, scene, frames: 12);
++
++                    CenterOf(renderer, sample, part: 0)
++                        .Light.X.Should()
++                        .BeGreaterThan(1.5f, "the cut lets the slow history follow the short one across the step");
++                }
++            );
++
++        [Fact]
++        public void ALoneSparkleInADimReflectionKeepsMostOfTheSlowHistorysLength() =>
++            WithSpreadBox(
++                (renderer, sample, scene) =>
++                {
++                    // A sparkle: for one frame, one pixel's ray hits a lamp. The short history takes at most a limited
++                    // rise of it, so the cut does not empty the slow history to a short one. A cut that let the sparkle in
++                    // cut the slow history at every sparse sparkle of a lamp's tail, and brought dark shards back (#290's
++                    // research, section 8).
++                    sample.Spread = 1;
++                    sample.Value = new(new Vector3(0.05f), 1);
++                    renderer.Render(scene, 1);
++                    Continue(renderer, scene, frames: 39);
++                    sample.Samples = (column, row) =>
++                        new(new Vector3(column == Width / 2 && row == Height / 2 ? 81 : 0.05f), 1);
++                    Continue(renderer, scene, frames: 1);
++                    sample.Samples = null;
++
++                    Continue(renderer, scene, frames: 4);
++
++                    CenterOf(renderer, sample, part: 0)
++                        .Length.Should()
++                        .BeGreaterThan(30, "a sparkle does not cut the slow history to the short history's few frames");
++                }
++            );
++
++        [Fact]
++        public void ASteadyLightWhoseSamplesAreNoisyKeepsTheSlowHistoryLong() =>
++            WithSpreadBox(
++                (renderer, sample, scene) =>
++                {
++                    // The samples step between 0.5 and 1.5 from frame to frame around a steady mean of 1. The short
++                    // history follows each step, and the cut measures that noise from the steps, so the slow history keeps
++                    // averaging them.
++                    sample.Spread = 0.5f;
++                    for (int frame = 0; frame < 48; frame++)
++                    {
++                        sample.Value = new(new Vector3(frame % 2 == 0 ? 0.5f : 1.5f), 1);
++                        Continue(renderer, scene, frames: 1);
++                    }
++
++                    CenterOf(renderer, sample, part: 0)
++                        .Length.Should()
++                        .Be(48, "the samples' steps are their noise, not a change of the light");
++                }
++            );
++
+         [Fact]
+         public void ANewHistoryTakesTheHalfPullInItsFirstFrames() =>
+             WithSpreadBox(
+diff --git a/tests/Tertius.Rendering.Tests/GlossyFloorRenderTests.cs b/tests/Tertius.Rendering.Tests/GlossyFloorRenderTests.cs
+index 531210c33..bbff3a72b 100644
+--- a/tests/Tertius.Rendering.Tests/GlossyFloorRenderTests.cs
++++ b/tests/Tertius.Rendering.Tests/GlossyFloorRenderTests.cs
+@@ -13,7 +13,7 @@ namespace Tertius.Rendering.Tests;
+ /// and the lag also reads 0.6.
+ /// </summary>
+ [Collection(GpuCollection.Name)]
+-public sealed class GlossyFloorRenderTests
++public sealed partial class GlossyFloorRenderTests
+ {
+     private static VulkanRenderer Demo(int seed, bool upscaling = false) =>
+         Gpu.Headless(
+@@ -1396,7 +1396,7 @@ public sealed class GlossyFloorRenderTests
+             List<(int X, int Y)> window = [];
+             for (int y = LampTop; y <= LampBottom; y++)
+             for (int x = middle - LampHalfWidth; x <= middle + LampHalfWidth; x++)
+-                if (ShowsFloor(x, y))
++                if (ShowsFloor(x, y, SharpnessFrame))
+                     window.Add((x, y));
+             float peak = window.Max(p => image[p.Y, p.X]);
+             halo += window.Count(p => image[p.Y, p.X] > 0.1f * peak);
+@@ -1408,10 +1408,10 @@ public sealed class GlossyFloorRenderTests
+     private static readonly float[] LampSides = [-2.5f, 2.2f];
+ 
+     /// <summary>
+-    /// Whether the view ray through the centre of pixel (<paramref name="x"/>, <paramref name="y"/>) at the pose of
+-    /// <see cref="SharpnessFrame"/> meets the floor before the doorway and the lamps.
++    /// Whether the view ray through the centre of pixel (<paramref name="x"/>, <paramref name="y"/>) at the pose of walk
++    /// frame <paramref name="frame"/> meets the floor before the doorway and the lamps.
+     /// </summary>
+-    private static bool ShowsFloor(int x, int y)
++    private static bool ShowsFloor(int x, int y, int frame)
+     {
+         float tanY = MathF.Tan(Gpu.Fov / 2);
+         Vector3 view = new(
+@@ -1420,7 +1420,7 @@ public sealed class GlossyFloorRenderTests
+             -1
+         );
+         var direction = Vector3.Normalize(Vector3.Transform(view, WalkerLook));
+-        Vector3 eye = EyeAt(SharpnessFrame);
++        Vector3 eye = EyeAt(frame);
+         if (direction.Y >= 0)
+             return false;
+         float toFloor = (FloorHeight - eye.Y) / direction.Y;

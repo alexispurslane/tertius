@@ -1,0 +1,21 @@
+roughness 0.20 walk spread 3x3: main 0.0149, v-V 0.0059, v-W 0.0239
+roughness 0.20 walk spread 1x1: main 0.0187, v-V 0.0069, v-W 0.0286
+roughness 0.25 walk spread 3x3: main 0.0089, v-V 0.0032, v-W 0.0150
+roughness 0.25 walk spread 1x1: main 0.0110, v-V 0.0035, v-W 0.0182
+roughness 0.30 walk spread 3x3: main 0.0056, v-V 0.0029, v-W 0.0101
+roughness 0.30 walk spread 1x1: main 0.0070, v-V 0.0030, v-W 0.0128
+roughness 0.20, streak region: still >= 0.1 of its peak, dilated 2 px
+  variant      mask     signed smear   positive smear   walk out / still out   per seed signed
+  main         own      -0.0001        0.0315           0.999                 +0.003 -0.004 +0.004 -0.002 -0.001
+  main         main     -0.0001        0.0315           0.999                 +0.003 -0.004 +0.004 -0.002 -0.001
+  s            own      +0.0380        0.0439           1.356                 +0.039 +0.037 +0.043 +0.037 +0.034
+  s            main     +0.0385        0.0445           1.354                 +0.040 +0.036 +0.043 +0.039 +0.034
+  v-V          own      +0.0399        0.0466           1.377                 +0.041 +0.034 +0.044 +0.040 +0.040
+--
+roughness 0.25, streak region: still >= 0.1 of its peak, dilated 2 px
+  variant      mask     signed smear   positive smear   walk out / still out   per seed signed
+  main         own      +0.0037        0.0444           1.021                 +0.014 -0.010 +0.004 +0.003 +0.006
+  main         main     +0.0037        0.0444           1.021                 +0.014 -0.010 +0.004 +0.003 +0.006
+  s            own      +0.0449        0.0567           1.228                 +0.054 +0.036 +0.042 +0.045 +0.047
+  s            main     +0.0452        0.0571           1.227                 +0.055 +0.036 +0.043 +0.045 +0.047
+  v-V          own      +0.0474        0.0591           1.241                 +0.058 +0.036 +0.046 +0.047 +0.051

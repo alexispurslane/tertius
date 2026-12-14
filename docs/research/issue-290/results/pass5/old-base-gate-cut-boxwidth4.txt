@@ -1,0 +1,121 @@
+dark shard pixels 10 at roughness 0.20; main 64, seed 503
+dark shard pixels 11.2 on average over the five seeds at roughness 0.25; at most 16
+dark shard pixels 11 at roughness 0.20; main 64, seed 101
+dark shard pixels 11 at roughness 0.20; main 64, seed 211
+dark shard pixels 11 at roughness 0.20; main 64, seed 37
+dark shard pixels 11 at roughness 0.25; main 64, seed 503
+dark shard pixels 13 at roughness 0.30; main 64, seed 37
+dark shard pixels 19 at roughness 0.10; main 335, seed 0
+dark shard pixels 20 at roughness 0.10; main 335, seed 211
+dark shard pixels 20 at roughness 0.10; main 335, seed 37
+dark shard pixels 21 at roughness 0.25; main 64, seed 0
+dark shard pixels 22.8 on average over the five seeds at roughness 0.10; at most 83
+dark shard pixels 23 at roughness 0.30; main 64, seed 211
+dark shard pixels 25.2 on average over the five seeds at roughness 0.30; at most 16
+dark shard pixels 25 at roughness 0.10; main 335, seed 101
+dark shard pixels 25 at roughness 0.30; main 64, seed 503
+dark shard pixels 30 at roughness 0.10; main 335, seed 503
+dark shard pixels 30 at roughness 0.30; main 64, seed 0
+dark shard pixels 35 at roughness 0.30; main 64, seed 101
+dark shard pixels 4 at roughness 0.20; main 64, seed 0
+dark shard pixels 7 at roughness 0.25; main 64, seed 37
+dark shard pixels 8 at roughness 0.25; main 64, seed 101
+dark shard pixels 9.4 on average over the five seeds at roughness 0.20; at most 16
+dark shard pixels 9 at roughness 0.25; main 64, seed 211
+doorway foot grain 0.0047 at roughness 0.30; lock 0.0057, seed 101
+doorway foot grain 0.0047 at roughness 0.30; lock 0.0057, seed 503
+doorway foot grain 0.0048 at roughness 0.30; lock 0.0057, seed 211
+doorway foot grain 0.0048 at roughness 0.30; lock 0.0057, seed 37
+doorway foot grain 0.0049 at roughness 0.30; lock 0.0057, seed 0
+doorway foot grain 0.0069 at roughness 0.25; lock 0.0085, seed 503
+doorway foot grain 0.0071 at roughness 0.25; lock 0.0085, seed 101
+doorway foot grain 0.0072 at roughness 0.25; lock 0.0085, seed 37
+doorway foot grain 0.0077 at roughness 0.25; lock 0.0085, seed 0
+doorway foot grain 0.0077 at roughness 0.25; lock 0.0085, seed 211
+doorway foot grain 0.0121 at roughness 0.20; lock 0.0134, seed 0
+doorway foot grain 0.0122 at roughness 0.20; lock 0.0134, seed 503
+doorway foot grain 0.0123 at roughness 0.20; lock 0.0134, seed 101
+doorway foot grain 0.0127 at roughness 0.20; lock 0.0134, seed 211
+doorway foot grain 0.0130 at roughness 0.20; lock 0.0134, seed 37
+fringe mottle 0.0311 at roughness 0.30; main 0.0742, seed 0
+fringe mottle 0.0356 at roughness 0.30; main 0.0742, seed 503
+fringe mottle 0.0364 at roughness 0.30; main 0.0742, seed 101
+fringe mottle 0.0409 at roughness 0.25; main 0.0742, seed 503
+fringe mottle 0.0413 at roughness 0.30; main 0.0742, seed 37
+fringe mottle 0.0426 at roughness 0.30; main 0.0742, seed 211
+fringe mottle 0.0458 at roughness 0.25; main 0.0742, seed 0
+fringe mottle 0.0467 at roughness 0.25; main 0.0742, seed 37
+fringe mottle 0.0475 at roughness 0.25; main 0.0742, seed 211
+fringe mottle 0.0500 at roughness 0.25; main 0.0742, seed 101
+fringe mottle 0.0566 at roughness 0.20; main 0.0742, seed 211
+fringe mottle 0.0593 at roughness 0.20; main 0.0742, seed 0
+fringe mottle 0.0619 at roughness 0.20; main 0.0742, seed 37
+fringe mottle 0.0646 at roughness 0.20; main 0.0742, seed 503
+fringe mottle 0.0653 at roughness 0.20; main 0.0742, seed 101
+fringe mottle 0.1078 at roughness 0.10; main 0.2118, seed 503
+fringe mottle 0.1433 at roughness 0.10; main 0.2118, seed 37
+fringe mottle 0.1475 at roughness 0.10; main 0.2118, seed 211
+fringe mottle 0.1748 at roughness 0.10; main 0.2118, seed 0
+fringe mottle 0.1810 at roughness 0.10; main 0.2118, seed 101
+still at roughness 0.20: slow history 0.776 of the ray mean in the streak's band, seed 503
+still at roughness 0.20: slow history 0.792 of the ray mean in the streak's band, seed 37
+still at roughness 0.20: slow history 0.795 of the ray mean in the streak's band, seed 211
+still at roughness 0.20: slow history 0.825 of the ray mean in the streak's band, seed 0
+still at roughness 0.20: slow history 0.859 of the ray mean in the streak's band, seed 101
+still at roughness 0.25: slow history 0.880 of the ray mean in the streak's band, seed 101
+still at roughness 0.25: slow history 0.901 of the ray mean in the streak's band, seed 37
+still at roughness 0.25: slow history 0.904 of the ray mean in the streak's band, seed 0
+still at roughness 0.25: slow history 0.914 of the ray mean in the streak's band, seed 503
+still at roughness 0.25: slow history 0.915 of the ray mean in the streak's band, seed 211
+still dark shard pixels 0 at roughness 0.25; main's walk 64, seed 0
+still dark shard pixels 0 at roughness 0.25; main's walk 64, seed 503
+still dark shard pixels 0 at roughness 0.30; main's walk 64, seed 0
+still dark shard pixels 2 at roughness 0.20; main's walk 64, seed 211
+still dark shard pixels 2 at roughness 0.25; main's walk 64, seed 211
+still dark shard pixels 2 at roughness 0.25; main's walk 64, seed 37
+still dark shard pixels 2 at roughness 0.30; main's walk 64, seed 211
+still dark shard pixels 3 at roughness 0.25; main's walk 64, seed 101
+still dark shard pixels 3 at roughness 0.30; main's walk 64, seed 503
+still dark shard pixels 40 at roughness 0.10; main's walk 335, seed 503
+still dark shard pixels 43 at roughness 0.10; main's walk 335, seed 211
+still dark shard pixels 44 at roughness 0.10; main's walk 335, seed 101
+still dark shard pixels 46 at roughness 0.10; main's walk 335, seed 37
+still dark shard pixels 47 at roughness 0.10; main's walk 335, seed 0
+still dark shard pixels 4 at roughness 0.30; main's walk 64, seed 101
+still dark shard pixels 5 at roughness 0.20; main's walk 64, seed 0
+still dark shard pixels 5 at roughness 0.20; main's walk 64, seed 503
+still dark shard pixels 5 at roughness 0.30; main's walk 64, seed 37
+still dark shard pixels 6 at roughness 0.20; main's walk 64, seed 37
+still dark shard pixels 7 at roughness 0.20; main's walk 64, seed 101
+walk at roughness 0.20: lag glow 7.82 of the path trace's, at most 10.70, seed 211
+walk at roughness 0.20: lag glow 8.34 of the path trace's, at most 10.70, seed 101
+walk at roughness 0.20: lag glow 8.69 of the path trace's, at most 10.70, seed 0
+walk at roughness 0.20: lag glow 8.86 of the path trace's, at most 10.70, seed 37
+walk at roughness 0.20: lag glow 9.09 of the path trace's, at most 10.70, seed 503
+walk at roughness 0.20: streak 10.0 x 13.0 px, path trace 10 x 15, seed 503
+walk at roughness 0.20: streak 11.0 x 12.0 px, path trace 10 x 15, seed 101
+walk at roughness 0.20: streak 11.0 x 12.5 px, path trace 10 x 15, seed 211
+walk at roughness 0.20: streak 9.5 x 11.5 px, path trace 10 x 15, seed 37
+walk at roughness 0.20: streak 9.5 x 13.0 px, path trace 10 x 15, seed 0
+walk at roughness 0.20: streak peak 0.419 of the path trace's, seed 211
+walk at roughness 0.20: streak peak 0.444 of the path trace's, seed 37
+walk at roughness 0.20: streak peak 0.451 of the path trace's, seed 101
+walk at roughness 0.20: streak peak 0.466 of the path trace's over the seeds, at least 0.757
+walk at roughness 0.20: streak peak 0.496 of the path trace's, seed 0
+walk at roughness 0.20: streak peak 0.520 of the path trace's, seed 503
+walk at roughness 0.25: lag glow 3.29 of the path trace's, at most 4.60, seed 211
+walk at roughness 0.25: lag glow 3.46 of the path trace's, at most 4.60, seed 37
+walk at roughness 0.25: lag glow 3.70 of the path trace's, at most 4.60, seed 101
+walk at roughness 0.25: lag glow 3.86 of the path trace's, at most 4.60, seed 0
+walk at roughness 0.25: lag glow 3.86 of the path trace's, at most 4.60, seed 503
+walk at roughness 0.25: streak 10.5 x 14.0 px, path trace 10 x 15.5, seed 503
+walk at roughness 0.25: streak 10.5 x 14.5 px, path trace 10 x 15.5, seed 37
+walk at roughness 0.25: streak 11.0 x 14.5 px, path trace 10 x 15.5, seed 101
+walk at roughness 0.25: streak 11.0 x 14.5 px, path trace 10 x 15.5, seed 211
+walk at roughness 0.25: streak 11.0 x 15.0 px, path trace 10 x 15.5, seed 0
+walk at roughness 0.25: streak peak 0.291 of the path trace's, seed 211
+walk at roughness 0.25: streak peak 0.306 of the path trace's, seed 101
+walk at roughness 0.25: streak peak 0.314 of the path trace's, seed 0
+walk at roughness 0.25: streak peak 0.319 of the path trace's, seed 37
+walk at roughness 0.25: streak peak 0.322 of the path trace's over the seeds, at least 0.546
+walk at roughness 0.25: streak peak 0.379 of the path trace's, seed 503

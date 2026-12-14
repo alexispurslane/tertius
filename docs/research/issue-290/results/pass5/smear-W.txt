@@ -1,0 +1,24 @@
+roughness 0.20, streak region: still >= 0.1 of its peak, dilated 2 px
+  variant      mask     signed smear   positive smear   walk out / still out   per seed signed
+  main         own      -0.0001        0.0315           0.999                 +0.003 -0.004 +0.004 -0.002 -0.001
+  main         main     -0.0001        0.0315           0.999                 +0.003 -0.004 +0.004 -0.002 -0.001
+  v-W          own      +0.0451        0.0493           1.419                 +0.046 +0.049 +0.051 +0.044 +0.036
+  v-W          main     +0.0457        0.0499           1.418                 +0.046 +0.049 +0.051 +0.046 +0.037
+roughness 0.20, streak region: still >= 0.05 of its peak, dilated 2 px
+  variant      mask     signed smear   positive smear   walk out / still out   per seed signed
+  main         own      +0.0086        0.0264           1.116                 +0.010 +0.004 +0.010 +0.009 +0.010
+  main         main     +0.0086        0.0264           1.116                 +0.010 +0.004 +0.010 +0.009 +0.010
+  v-W          own      +0.0309        0.0345           1.419                 +0.033 +0.032 +0.035 +0.028 +0.027
+  v-W          main     +0.0330        0.0367           1.413                 +0.035 +0.036 +0.037 +0.030 +0.027
+roughness 0.25, streak region: still >= 0.1 of its peak, dilated 2 px
+  variant      mask     signed smear   positive smear   walk out / still out   per seed signed
+  main         own      +0.0037        0.0444           1.021                 +0.014 -0.010 +0.004 +0.003 +0.006
+  main         main     +0.0037        0.0444           1.021                 +0.014 -0.010 +0.004 +0.003 +0.006
+  v-W          own      +0.0492        0.0613           1.250                 +0.056 +0.043 +0.046 +0.051 +0.050
+  v-W          main     +0.0493        0.0615           1.249                 +0.057 +0.044 +0.045 +0.051 +0.050
+roughness 0.25, streak region: still >= 0.05 of its peak, dilated 2 px
+  variant      mask     signed smear   positive smear   walk out / still out   per seed signed
+  main         own      +0.0108        0.0388           1.068                 +0.021 +0.002 +0.009 +0.009 +0.014
+  main         main     +0.0108        0.0388           1.068                 +0.021 +0.002 +0.009 +0.009 +0.014
+  v-W          own      +0.0367        0.0477           1.229                 +0.044 +0.030 +0.033 +0.037 +0.039
+  v-W          main     +0.0391        0.0504           1.232                 +0.046 +0.033 +0.036 +0.041 +0.040

@@ -1,0 +1,8 @@
+deck: 180 frames, 180 with any change, 0 with >= 20 px changed by > 8 levels, largest change 18 levels, mean change 0.000 levels, most-changed frame deck-000140.png (2 px > 8)
+  crop rows 253..319, columns 425..490: /tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-7a778756-915598a7d8ca394d/4fb17758-69e4-4430-838d-152a595fdf9a/scratchpad/films/deck-diff.png
+deck-control: 180 frames, 0 with any change, 0 with >= 20 px changed by > 8 levels, largest change 0 levels, mean change 0.000 levels, most-changed frame None (0 px > 8)
+exit-cabin: 180 frames, 107 with any change, 0 with >= 20 px changed by > 8 levels, largest change 2 levels, mean change 0.000 levels, most-changed frame None (0 px > 8)
+exit-cabin-control: 180 frames, 0 with any change, 0 with >= 20 px changed by > 8 levels, largest change 0 levels, mean change 0.000 levels, most-changed frame None (0 px > 8)
+orbit-cabin: 180 frames, 180 with any change, 158 with >= 20 px changed by > 8 levels, largest change 195 levels, mean change 1.321 levels, most-changed frame walk-000116.png (12199 px > 8)
+  crop rows 0..720, columns 0..1280: /tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-7a778756-915598a7d8ca394d/4fb17758-69e4-4430-838d-152a595fdf9a/scratchpad/films/orbit-cabin-diff.png
+orbit-cabin-control: 180 frames, 0 with any change, 0 with >= 20 px changed by > 8 levels, largest change 0 levels, mean change 0.000 levels, most-changed frame None (0 px > 8)
