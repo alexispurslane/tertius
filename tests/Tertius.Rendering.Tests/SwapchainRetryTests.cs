@@ -140,7 +140,9 @@ public sealed unsafe class SwapchainRetryTests
         public Flight()
         {
             if (!Vk.GetApi().IsInstanceExtensionPresent(ExtHeadlessSurface.ExtensionName))
-                Assert.Skip("The driver offers no VK_EXT_headless_surface, so no swapchain can be made without a window.");
+                Assert.Skip(
+                    "The driver offers no VK_EXT_headless_surface, so no swapchain can be made without a window."
+                );
             device = VulkanDevice.Create(
                 validation: true,
                 surfaceExtensions: [KhrSurface.ExtensionName, ExtHeadlessSurface.ExtensionName],
