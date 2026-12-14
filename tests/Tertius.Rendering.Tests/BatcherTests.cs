@@ -2196,8 +2196,9 @@ public sealed class BatcherTests
     [Fact]
     public void TheFrameConstantsMatchTheShadersFrameBlock()
     {
-        Unsafe.SizeOf<GpuFrameConstants>().Should().Be(3872, "the forward objects end the block (#383)");
-        ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.ForwardObjects))).Should().Be(3856);
+        Unsafe.SizeOf<GpuFrameConstants>().Should().Be(3888, "the forward objects end the block (#383)");
+        ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.RayScene))).Should().Be(3856);
+        ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.ForwardObjects))).Should().Be(3872);
         ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.ScreenProbes))).Should().Be(3808);
         ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.PreviousTurn))).Should().Be(3824);
         ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.ForwardLight))).Should().Be(3840);

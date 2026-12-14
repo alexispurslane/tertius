@@ -766,6 +766,13 @@ internal struct GpuFrameConstants
     public UInt4 ForwardLight;
 
     /// <summary>
+    /// The ray scene of this frame (#325): X and Y the low and high words of the address of its top level, Z and W those of
+    /// its table of <see cref="GpuRayInstance"/>. All 0 without ray shadows. <see cref="RayScenePass"/> writes it, and every
+    /// shader that traces a shadow ray toward a cascaded light reads it (shadow_rays.glsl).
+    /// </summary>
+    public UInt4 RayScene;
+
+    /// <summary>
     /// The forward objects (<see cref="GpuForwardObject"/>, issue #383): X and Y the low and high words of their address.
     /// All 0 when the forward light pass does not run.
     /// </summary>

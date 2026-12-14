@@ -47,6 +47,9 @@ internal struct ForwardLightPush
 /// frame took 0.33 ms on the deck. The kept rays live in two buffers that change roles each traced frame.</para>
 /// <para>Each frame in flight has its own buffers, so a frame's rays never write the light that an earlier frame's
 /// forward passes still read.</para>
+/// <para>The count of traced frames and the last traced frame's slots change only in <see cref="Drew"/>, after the
+/// frame's submission (#379). A frame that throws before it leaves them as they were, so its retry reads the same kept
+/// rays and writes the same buffer.</para>
 /// </remarks>
 internal sealed unsafe class ForwardLightPass : RenderPass
 {
@@ -75,13 +78,15 @@ internal sealed unsafe class ForwardLightPass : RenderPass
     /// <summary>The kept rays: <c>rays[traced &amp; 1]</c> takes this frame's, the other holds the last traced frame's.</summary>
     private readonly GpuBuffer[] rays = new GpuBuffer[2];
     private int raysCapacity = 1;
+
+    /// <summary>The traced frames that were submitted.</summary>
     private long traced;
 
-    /// <summary>The slots of the last traced frame's probes, and of this frame's, which the next frame reads.</summary>
+    /// <summary>The slots of the last submitted traced frame's probes, and of this frame's, which the next frame reads.</summary>
     private Dictionary<ForwardProbeKey, int> lastSlots = [];
     private Dictionary<ForwardProbeKey, int> slotsNow = [];
 
-    /// <summary>The lattice of each object in the last prepared frame, and in this one, for the lattices' hysteresis.</summary>
+    /// <summary>The lattice of each object in the last submitted frame, and in this one, for the lattices' hysteresis.</summary>
     private Dictionary<ForwardObjectKey, LatticeSize> lastLattices = [];
     private Dictionary<ForwardObjectKey, LatticeSize> latticesNow = [];
 
@@ -89,6 +94,14 @@ internal sealed unsafe class ForwardLightPass : RenderPass
     private GpuForwardProbe[] probeList = new GpuForwardProbe[16];
     private ForwardProbeKey[] probeKeys = new ForwardProbeKey[16];
     private uint probeCount;
+
+    // Whether this frame traced its rays, and whether it keeps none of the last traced frame's: after a cut, a turn of the
+    // axes or new buffers of kept rays.
+    private bool tracedNow;
+    private bool forgetsLast;
+
+    // Whether the kept rays' buffers are new since the last submitted frame, so that they hold no last frame.
+    private bool raysNew;
     private uint puffs;
 
     public ForwardLightPass(
@@ -133,15 +146,13 @@ internal sealed unsafe class ForwardLightPass : RenderPass
         PreparedScene scene = context.Scene;
         Slot slot = slots[context.Frame.Index];
         // A cut moves the eye, and a turn of the axes turns every cell's direction: no kept ray then holds its cell's light.
-        if (context.History.Reset || !context.History.KeepsTheLastAxes)
-        {
-            lastSlots.Clear();
-            lastLattices.Clear();
-        }
-        AddProbes(scene);
+        tracedNow = false;
+        bool reset = context.History.Reset || !context.History.KeepsTheLastAxes;
+        AddProbes(scene: scene, reset: reset);
         puffs = (uint)scene.PuffCount;
         slot.Ensure(probeCount: (int)probeCount, objectCount: scene.ForwardObjectCount, puffCount: scene.PuffCount);
         EnsureRays(probeCount: (int)probeCount, frame: context.Number);
+        forgetsLast = reset || raysNew;
         MatchLastSlots();
         probeList.AsSpan(0, (int)probeCount).CopyTo(new Span<GpuForwardProbe>(slot.Probes.Mapped, (int)probeCount));
         scene
@@ -165,7 +176,7 @@ internal sealed unsafe class ForwardLightPass : RenderPass
     /// probes, and writes their slots into the object. The lattice follows the eye's distance to the object's box, with the
     /// hysteresis of <see cref="ForwardLattice.Choose"/> against the object's lattice of the last frame.
     /// </summary>
-    private void AddProbes(PreparedScene scene)
+    private void AddProbes(PreparedScene scene, bool reset)
     {
         probeCount = 0;
         latticesNow.Clear();
@@ -183,7 +194,7 @@ internal sealed unsafe class ForwardLightPass : RenderPass
             LatticeSize lattice = ForwardLattice.Choose(
                 halfExtents: half,
                 eyeDistance: distance,
-                last: lastLattices.TryGetValue(key, out LatticeSize last) ? last : null
+                last: !reset && lastLattices.TryGetValue(key, out LatticeSize last) ? last : null
             );
             latticesNow.TryAdd(key, lattice);
             o.MiddleProbe = AddProbe(center: o.Middle, objectSlot: i, key: new ForwardProbeKey(key, default, 0));
@@ -191,14 +202,16 @@ internal sealed unsafe class ForwardLightPass : RenderPass
             for (int k = 0; lattice.Count > 1 && k < lattice.Count; k++)
             {
                 Vector3 along = ForwardLattice.ProbeOffset(size: lattice, halfExtents: half, index: k);
-                Vector3 center = o.Middle + Axis(o.AxisX) * along.X + Axis(o.AxisY) * along.Y + Axis(o.AxisZ) * along.Z;
-                uint added = AddProbe(center: center, objectSlot: i, key: new ForwardProbeKey(key, lattice, k));
+                uint added = AddProbe(
+                    center: o.Middle + Axis(o.AxisX) * along.X + Axis(o.AxisY) * along.Y + Axis(o.AxisZ) * along.Z,
+                    objectSlot: i,
+                    key: new ForwardProbeKey(key, lattice, k)
+                );
                 if (k == 0)
                     first = added;
             }
             o.Lattice = new UInt4(X: (uint)lattice.X, Y: (uint)lattice.Y, Z: (uint)lattice.Z, W: first);
         }
-        (lastLattices, latticesNow) = (latticesNow, lastLattices);
     }
 
     private static Vector3 Axis(Vector4 axis) => new(axis.X, axis.Y, axis.Z);
@@ -253,8 +266,7 @@ internal sealed unsafe class ForwardLightPass : RenderPass
             Barrier(context: context, readers: PipelineStageFlags2.ComputeShaderBit);
             Dispatch(context: context, push: push with { Step = 1 }, groups: (probeCount + 63) / 64);
         }
-        traced++;
-        (lastSlots, slotsNow) = (slotsNow, lastSlots);
+        tracedNow = true;
         // The transparent pass's vertex and fragment stages read the records.
         Barrier(context: context, readers: PipelineStageFlags2.VertexShaderBit | PipelineStageFlags2.FragmentShaderBit);
     }
@@ -314,7 +326,25 @@ internal sealed unsafe class ForwardLightPass : RenderPass
             releases.Retire(rays[i], frame);
             rays[i] = RaysBuffer(device: device, allocator: allocator, count: raysCapacity, index: i);
         }
-        lastSlots.Clear();
+        raysNew = true;
+    }
+
+    /// <summary>
+    /// The frame is submitted: a traced frame's slots become the last traced frame's, and its kept rays the ones that the
+    /// next traced frame reads.
+    /// </summary>
+    public override void Drew()
+    {
+        (lastLattices, latticesNow) = (latticesNow, lastLattices);
+        if (tracedNow)
+        {
+            traced++;
+            (lastSlots, slotsNow) = (slotsNow, lastSlots);
+        }
+        else if (forgetsLast)
+            lastSlots.Clear();
+        tracedNow = false;
+        raysNew = false;
     }
 
     /// <summary>
@@ -327,7 +357,8 @@ internal sealed unsafe class ForwardLightPass : RenderPass
         for (int i = 0; i < probeCount; i++)
         {
             ForwardProbeKey key = probeKeys[i];
-            probeList[i].Previous = lastSlots.TryGetValue(key, out int last) ? (uint)last : GpuForwardProbe.NoPrevious;
+            probeList[i].Previous =
+                !forgetsLast && lastSlots.TryGetValue(key, out int last) ? (uint)last : GpuForwardProbe.NoPrevious;
             slotsNow.TryAdd(key, i);
         }
     }
