@@ -168,7 +168,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         clock = headless ? FrameClock.Film : FrameClock.Window;
         exposureSetting = options.Exposure;
         deformation = options.Deformation;
-        history = new(StillRule.For(options, headless));
+        history = new(StillRule.For(options, headless), options.NoiseSeed);
         log = device.Log;
         logStart = log.Count;
         try
@@ -843,7 +843,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             ScaleController?.Measure(timings);
         Exposure.Collect(frame.Index, frame.Number);
         environmentMap?.Collect(frame.Index, frame.Number);
-        frame.Staging.Reset();
+        frame.Staging.Reset(frame.Number);
         // So that a sink that takes this slot's capture reads the readings of the captured frame.
         LastFrameStats = LastFrameStats with
         {
@@ -1026,7 +1026,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             previousJitter =
                 debugJitter == DebugJitter.Held
                     ? jitter
-                    : Fsr3Upscaler.JitterOffset((int)((pending.DrawIndex - 1) % phases), phases);
+                    : Fsr3Upscaler.JitterOffset((int)(unchecked(pending.NoiseIndex - 1u) % (uint)phases), phases);
         }
         LastScene.Constants.PreviousJitter = new(previousJitter, 0, 0);
         Extent2D outputSize = targets.OutputExtent;
