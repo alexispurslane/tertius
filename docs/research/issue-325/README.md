@@ -65,7 +65,7 @@ The radius is clamped to 12 pixels of footprint. Under half a pixel the hard res
 
 ### Cost
 
-Interleaved A/B, 5 runs per tree, 1920 × 1080 output at 2/3 render scale, aleph RX 9060 XT RADV. Main is 1a07c1736. The branch is 40133830e (before the tile check).
+Interleaved A/B, 5 runs per tree, 1920 × 1080 output at 2/3 render scale, aleph RX 9060 XT RADV. Main is 1a07c1736. The branch is 40133830e (before the tile check). Both A/B trees read the shared cooked Blue Danube content (`content/tertius.demo/bin/assets/blue-danube`, cooked with BC7 and BC5 DDS maps by `tools/blue-danube-assets/setup.sh` after #360 and #376; all ten models and Earth were current before both A/B runs).
 
 | Scene | Main, ms | Branch, ms | Change, ms |
 |---|---|---|---|
@@ -155,6 +155,6 @@ In each image the cascades are on the left (`RayShadows` off, main's model) and 
 | `images/closed-box.png` | `TheInsideOfAClosedBoxOnALitFloorStaysDark`, the view from inside the box after 240 frames, with probes. The cascades let light in (#235). The rays keep it black. |
 | `images/thin-slab.png` | `AThinSlabOnAFloorUnderALowSunDoesNotShadowItsTop` at 8° of sun: the cascades darken the slab's lit top. |
 | `images/stair-blocks.png` | `ASunInFrontOfAStairOfBlocksLightsTheFootOfEachRiserWithoutAcne` at 10° and 20°: the cascades draw teeth along each riser's foot (#313, #319). |
-| `images/thin-rod.png` | `AThinCastersShadowNearTheCameraIsAnEvenDarkLineAtEveryStepOfItsMove`, step 0: the cascades break the rod's shadow into facets (#7). |
+| `images/thin-rod.jpg` | `AThinCastersShadowNearTheCameraIsAnEvenDarkLineAtEveryStepOfItsMove`, step 0: the cascades break the rod's shadow into facets (#7). |
 | `images/boarding-railing.jpg` | Boarding frame 120, main left: the railing's shadow on the hull. |
 | `images/pad-stair.jpg`, `images/pad-floor.jpg` | Pad frame 200, main left: the pilot's shadow on the stair, and the sun patches under the shuttle. |
