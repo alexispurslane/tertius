@@ -1,0 +1,66 @@
+using System.Numerics;
+using Tertius.Testing;
+
+namespace Tertius.Rendering.Tests;
+
+/// <summary>
+/// Research code (#365): writes the direct light of thin, closed and convex casters on lit ground into the file that
+/// TERTIUS_I365_CASTERS names, so that two trees' images can be compared pixel by pixel. It does nothing without it.
+/// </summary>
+public sealed partial class ShadowTests
+{
+    [Fact]
+    public void ResearchCastersDump()
+    {
+        if (Environment.GetEnvironmentVariable("TERTIUS_I365_CASTERS") is not { Length: > 0 } output)
+            return;
+        const int width = 960,
+            height = 540;
+        VulkanRenderer renderer = Gpu.Headless(width: width, height: height);
+        try
+        {
+            var kit = Kit.Create(renderer);
+            Quaternion camera = Gpu.PitchDown(0.35f);
+            const float ground = -2f;
+            using var file = new BinaryWriter(File.Create(output));
+            foreach (float degrees in (float[])[8f, 25f, 50f, 80f])
+            {
+                float elevation = degrees * MathF.PI / 180;
+                var sun = Vector3.Normalize(
+                    new(MathF.Cos(elevation) * 0.8f, MathF.Sin(elevation), MathF.Cos(elevation) * 0.6f)
+                );
+                RenderSnapshot snapshot = Gpu.Snapshot(sun);
+                snapshot.Camera.Rotation = camera;
+                snapshot.Camera.PreviousRotation = camera;
+                void Add(MeshId mesh, Vector3 position, Vector3 scale, Quaternion? rotation = null) =>
+                    snapshot.Instances.Add(
+                        Gpu.Instance(
+                            mesh: mesh,
+                            material: mesh == kit.Plane ? kit.Ground : kit.White,
+                            position: position,
+                            scale: scale,
+                            rotation: rotation,
+                            flags: Caster,
+                            chainDepth: TestChains.CamerasFrame
+                        )
+                    );
+                Add(mesh: kit.Plane, position: new(0, ground, -15), scale: new(40, 1, 40));
+                // Convex and closed: a sphere resting on the ground and a turned box.
+                Add(mesh: kit.Sphere, position: new(-2.5f, ground + 1, -8), scale: new(1));
+                Add(mesh: kit.Box, position: new(1.5f, ground + 0.75f, -9), scale: new(1.5f), rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.6f));
+                // Thin: a 2 cm plate held 0.3 m over the ground, and a 2 cm post standing on it.
+                Add(mesh: kit.Box, position: new(4.5f, ground + 0.3f, -7), scale: new(2, 0.02f, 1.5f));
+                Add(mesh: kit.Box, position: new(-0.5f, ground + 1, -6), scale: new(0.02f, 2, 0.02f));
+                // A tilted thin slab, lit on one face, at a grazing angle to some suns.
+                Add(mesh: kit.Box, position: new(0, ground + 1, -12), scale: new(3, 0.02f, 2), rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.5f));
+                renderer.Render(snapshot, 1f);
+                foreach (float value in renderer.ReadDirectDiffuse())
+                    file.Write(value);
+            }
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+}

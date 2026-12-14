@@ -1,0 +1,25 @@
+uptime-start:  02:15:36  up 6 days 17:55,  1 user,  load average: 19.82, 20.02, 18.82
+waited: 354s
+mode: shared, with up to 3 shared runs at once
+xUnit.net v3 In-Process Runner v4.0.2+0c7aa4991f (64-bit .NET 11.0.0-rc.1.26425.128)
+[37m  Discovering: Tertius.Rendering.Tests
+[0m[37m  Discovered:  Tertius.Rendering.Tests
+[0m[37m  Starting:    Tertius.Rendering.Tests
+[0mWARNING: radv is not a conformant Vulkan implementation, testing use only.
+[91m    Tertius.Rendering.Tests.ShadowTests.TheSunsLightOnALargeCoarseMeshStaysStillWhileTheCameraRisesSlowly [FAIL]
+[0m[37m      Expected collection to contain only items matching (share < 0.5) because nothing but the globe can shade the globe, which faces the sun, but {35.88, 14.16, 35.76, 34.08, 33.9, 35.96, 50.63, 18.4, 38.75, 45.98, 41.74, 2.52} do(es) not match.
+[0m[90m      Stack Trace:
+[0m[37m           at AwesomeAssertions.Execution.LateBoundTestFramework.Throw(String message)
+[0m[37m           at AwesomeAssertions.Execution.GivenSelector`1.FailWith(String message, Func`2[] args)
+[0m[37m           at AwesomeAssertions.Collections.GenericCollectionAssertions`3.<>c__DisplayClass88_0.<OnlyContain>b__0(AssertionChain chain)
+[0m[37m           at AwesomeAssertions.Execution.AssertionChain.WithExpectation(String message, Action`1 chain, Object[] args)
+[0m[37m           at AwesomeAssertions.Collections.GenericCollectionAssertions`3.OnlyContain(Expression`1 predicate, String because, Object[] becauseArgs)
+[0m[37m        tests/Tertius.Rendering.Tests/ShadowTests.LargeCoarseMesh.cs(30,0): at Tertius.Rendering.Tests.ShadowTests.TheSunsLightOnALargeCoarseMeshStaysStillWhileTheCameraRisesSlowly()
+[0m[37m           at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+[0m[37m           at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[0m[90m      Output:
+[0m[37m        globe under a rising camera: % of pixels in shadow per frame 35.88, 14.16, 35.76, 34.08, 33.90, 35.96, 50.63, 18.40, 38.75, 45.98, 41.74, 2.52; % whose light changed by a quarter from the frame before 51.60, 37.02, 51.48, 32.74, 43.00, 55.03, 38.70, 25.12, 70.33, 71.09, 47.15
+[0m[37m  Finished:    Tertius.Rendering.Tests (ID = '0c041cb44b7f21eef5bddf85a508e0bd6189f51fec4da4c9258f08c7ce9df653')
+[0m[37m=== TEST EXECUTION SUMMARY ===
+[0m[37m   Tertius.Rendering.Tests  Total: 1, Errors: 0, Failed: 1, Skipped: 0, Not Run: 0, Time: 1.532s
+[0m[0muptime-end:  02:15:39  up 6 days 17:55,  1 user,  load average: 19.82, 20.02, 18.82

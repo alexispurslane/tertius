@@ -1,0 +1,267 @@
+diff --git a/tests/Tertius.Rendering.Tests/ResearchGlobeCapShadow.cs b/tests/Tertius.Rendering.Tests/ResearchGlobeCapShadow.cs
+new file mode 100644
+index 000000000..6e9fa847b
+--- /dev/null
++++ b/tests/Tertius.Rendering.Tests/ResearchGlobeCapShadow.cs
+@@ -0,0 +1,261 @@
++using System.Globalization;
++using System.Numerics;
++using Tertius.Testing;
++
++namespace Tertius.Rendering.Tests;
++
++// Research harness of #365 (not for merge): a globe like demo-surface's under a low sun, the camera rising 5 mm a
++// frame. It writes, per frame, the direct light's change on the globe and a dump of the finest cascade that holds each
++// sample point: the depth that the cascade stores there against the depth of the point's own triangle.
++[Collection(GpuCollection.Name)]
++public sealed class ResearchGlobeCapShadow
++{
++    private const int Width = 320;
++    private const int Height = 180;
++    private const float GlobeRadius = 6371e3f - 1;
++
++    [Fact]
++    public void Dump()
++    {
++        string? path = Environment.GetEnvironmentVariable("TERTIUS_I365_OUT");
++        if (path is null)
++            return;
++        float elevation = float.Parse(
++            Environment.GetEnvironmentVariable("TERTIUS_I365_ELEVATION") ?? "10",
++            CultureInfo.InvariantCulture
++        );
++        int frames = int.Parse(Environment.GetEnvironmentVariable("TERTIUS_I365_FRAMES") ?? "12", CultureInfo.InvariantCulture);
++        int rings = int.Parse(Environment.GetEnvironmentVariable("TERTIUS_I365_RINGS") ?? "128", CultureInfo.InvariantCulture);
++        var log = new System.Text.StringBuilder();
++        float el = elevation * MathF.PI / 180;
++        // The sun stands in front of the camera and to its right, low, so the camera looks along its shadows.
++        Vector3 sun = Vector3.Normalize(new(MathF.Cos(el) * 0.5f, MathF.Sin(el), -MathF.Cos(el) * 0.866f));
++        var target = new Double3(-30, GlobeRadius + 0.5, 50);
++        Quaternion previousRotation = Quaternion.Identity;
++        MeshData globeMesh = Primitives.Sphere(GlobeRadius, 2 * rings, rings);
++        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height);
++        try
++        {
++            MeshId globe = renderer.CreateMesh(globeMesh);
++            MaterialId gray = renderer.CreateMaterial(MaterialDesc.Color(new(x: 0.5f, y: 0.5f, z: 0.5f, w: 1), roughness: 1));
++            // The camera's place in the globe's frame, whose origin is the globe's center: 2 m above the globe's
++            // surface, 30 m and 58 m off its pole, as demo-surface's rise camera stands.
++            float[]? last = null;
++            for (int frame = 0; frame < frames; frame++)
++            {
++                double rise = 0.005 * frame;
++                var eye = new Double3(-30, GlobeRadius + 2 + rise, 58);
++                var previous = new Double3(-30, GlobeRadius + 2 + rise - 0.005, 58);
++                Quaternion rotation = LookAt(ToFloat(target - eye));
++                if (frame == 0)
++                    previousRotation = rotation;
++                RenderSnapshot snapshot = Gpu.Snapshot(sun);
++                snapshot.Ambient.Intensity = 0;
++                snapshot.Time = frame / 60.0;
++                snapshot.Camera.Rotation = rotation;
++                snapshot.Camera.PreviousRotation = previousRotation;
++                previousRotation = rotation;
++                snapshot.Camera.PreviousPosition = frame == 0 ? Vector3.Zero : ToFloat(previous - eye);
++                snapshot.Home = new() { Id = 1, Origin = eye };
++                snapshot.Instances.Add(
++                    Gpu.Instance(
++                        mesh: globe,
++                        material: gray,
++                        position: ToFloat(new Double3(0, 0, 0) - eye),
++                        scale: Vector3.One,
++                        chainDepth: TestChains.CamerasFrame,
++                        flags: RenderFlags.CastsShadow,
++                        radius: GlobeRadius
++                    ) with
++                    {
++                        PositionInHome = new Double3(0, 0, 0),
++                    }
++                );
++                renderer.Render(snapshot, 1f);
++                float[] direct = renderer.ReadDirectDiffuse();
++                int changed = 0,
++                    globePixels = 0;
++                double sumChange = 0,
++                    sumLight = 0;
++                for (int y = Height / 2; y < Height; y++)
++                for (int x = 0; x < Width; x++)
++                {
++                    int i = (y * Width + x) * 4 + 1;
++                    globePixels++;
++                    sumLight += direct[i];
++                    if (last is not null)
++                    {
++                        float d = MathF.Abs(direct[i] - last[i]);
++                        sumChange += d;
++                        if (d > 0.25f * MathF.Max(direct[i], last[i]))
++                            changed++;
++                    }
++                }
++
++                last = direct;
++                log.AppendLine(
++                    CultureInfo.InvariantCulture,
++                    $"frame {frame}: mean light {sumLight / globePixels:G4}, mean change {sumChange / globePixels:G4}, pixels changed by >25% {100.0 * changed / globePixels:F2}%"
++                );
++                DumpCascades(renderer: renderer, mesh: globeMesh, eye: eye, log: log, direct: direct, sun: sun, rotation: rotation, detail: frame < 2);
++            }
++        }
++        finally
++        {
++            Gpu.DisposeAndAssertClean(renderer);
++        }
++
++        File.WriteAllText(path, log.ToString());
++    }
++
++    private static Quaternion LookAt(Vector3 direction)
++    {
++        Vector3 f = Vector3.Normalize(direction);
++        Vector3 r = Vector3.Normalize(Vector3.Cross(f, Vector3.UnitY));
++        Vector3 u = Vector3.Cross(r, f);
++        var m = Matrix4x4.Identity;
++        m.M11 = r.X; m.M12 = r.Y; m.M13 = r.Z;
++        m.M21 = u.X; m.M22 = u.Y; m.M23 = u.Z;
++        m.M31 = -f.X; m.M32 = -f.Y; m.M33 = -f.Z;
++        return Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(m));
++    }
++
++    private static Vector3 ToFloat(Double3 v) => new((float)v.X, (float)v.Y, (float)v.Z);
++
++    private static void DumpCascades(
++        VulkanRenderer renderer,
++        MeshData mesh,
++        Double3 eye,
++        System.Text.StringBuilder log,
++        float[] direct,
++        Vector3 sun,
++        Quaternion rotation,
++        bool detail
++    )
++    {
++        PreparedScene scene = renderer.LastScene;
++        int size = renderer.ShadowMap.Size;
++        var maps = new float[ShadowCascades.Count][];
++        var residuals = new List<double>();
++        var distanceErrors = new List<double>();
++        float[] distances = renderer.ReadDistance();
++        // Sample points on the globe ahead of the camera, 3 to 60 m away, on the triangle under each.
++        foreach (double ahead in (double[])[3, 6, 12, 25, 40, 60])
++        foreach (double side in (double[])[-4, 0, 4])
++        {
++            Vector3 forward = Vector3.Transform(-Vector3.UnitZ, rotation) with { Y = 0 };
++            forward = Vector3.Normalize(forward);
++            var right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
++            Double3 ground = eye + new Double3(forward.X * ahead + right.X * side, 0, forward.Z * ahead + right.Z * side);
++            (Double3 p, Double3 n) = OnTriangle(mesh, ground);
++            // The GPU places the globe at its float position: the place that it renders.
++            Vector3 placed = ToFloat(new Double3(0, 0, 0) - eye);
++            Vector3 rel = ToFloat(new Double3(placed.X, placed.Y, placed.Z) + p);
++            for (int c = 0; c < ShadowCascades.Count; c++)
++            {
++                ShadowCascade cascade = scene.CascadeSets[0][c];
++                var clip = Vector4.Transform(new Vector4(rel, 1), cascade.ViewProjection);
++                if (MathF.Abs(clip.X) >= 0.98f || MathF.Abs(clip.Y) >= 0.98f || clip.Z is < 0 or > 1)
++                    continue;
++                maps[c] ??= renderer.ReadShadowCascade(set: 0, cascade: c);
++                float u = (clip.X * 0.5f + 0.5f) * size,
++                    v = (clip.Y * 0.5f + 0.5f) * size;
++                float stored = maps[c][(int)v * size + (int)u];
++                // The plane's depth across the map, from two more points of the triangle's plane 1 m away.
++                var nf = new Vector3((float)n.X, (float)n.Y, (float)n.Z);
++                Vector3 t1 = Vector3.Normalize(Vector3.Cross(nf, Vector3.UnitX)),
++                    t2 = Vector3.Cross(nf, t1);
++                var cb = Vector4.Transform(new Vector4(rel + t1, 1), cascade.ViewProjection);
++                var cc = Vector4.Transform(new Vector4(rel + t2, 1), cascade.ViewProjection);
++                double du1 = (cb.X - clip.X) * 0.5 * size, dv1 = (cb.Y - clip.Y) * 0.5 * size, dz1 = cb.Z - clip.Z;
++                double du2 = (cc.X - clip.X) * 0.5 * size, dv2 = (cc.Y - clip.Y) * 0.5 * size, dz2 = cc.Z - clip.Z;
++                double det = du1 * dv2 - du2 * dv1;
++                double dzdu = (dz1 * dv2 - dz2 * dv1) / det, dzdv = (du1 * dz2 - du2 * dz1) / det;
++                double zCenter = clip.Z + dzdu * (Math.Floor(u) + 0.5 - u) + dzdv * (Math.Floor(v) + 0.5 - v);
++                // Vulkan's slope-scaled bias: the factor times the larger of the two axes' depth slopes, away from the light.
++                double expected = zCenter - ShadowBias.SlopeBias * Math.Max(Math.Abs(dzdu), Math.Abs(dzdv));
++                float metersPerDepth = 2 * cascade.DepthHalfRange;
++                double residual = (stored - expected) * metersPerDepth;
++                double slopeMeters = Math.Max(Math.Abs(dzdu), Math.Abs(dzdv)) * metersPerDepth;
++                Vector2 pixel = Gpu.Project(point: rel, cameraRotation: rotation, width: Width, height: Height);
++                float light = float.NaN;
++                double distanceError = double.NaN,
++                    lightError = double.NaN;
++                if (pixel.X >= 0 && pixel.X < Width && pixel.Y >= 0 && pixel.Y < Height)
++                {
++                    light = direct[((int)pixel.Y * Width + (int)pixel.X) * 4 + 1];
++                    // The ray through the pixel's center, and its true distance to the point's triangle plane.
++                    float tanY = MathF.Tan(Gpu.Fov / 2),
++                        tanX = tanY * Width / Height;
++                    float ndcX = (((int)pixel.X + 0.5f) / Width - 0.5f) * 2,
++                        ndcY = (0.5f - ((int)pixel.Y + 0.5f) / Height) * 2;
++                    Vector3 dir = Vector3.Normalize(Vector3.Transform(new Vector3(ndcX * tanX, ndcY * tanY, -1), rotation));
++                    var d = new Double3(dir.X, dir.Y, dir.Z);
++                    var relD = new Double3(rel.X, rel.Y, rel.Z);
++                    double trueDistance = Double3.Dot(relD, n) / Double3.Dot(d, n);
++                    distanceError = distances[(int)pixel.Y * Width + (int)pixel.X] - trueDistance;
++                    lightError = distanceError * Double3.Dot(d, new Double3(sun.X, sun.Y, sun.Z));
++                    distanceErrors.Add(lightError);
++                }
++                residuals.Add(residual);
++                if (detail)
++                    log.AppendLine(
++                        CultureInfo.InvariantCulture,
++                        $"  ahead {ahead,3} side {side,3} cascade {c} texel {cascade.TexelSize:G3} m: residual {residual:G4} m, axis slope {slopeMeters:G3} m/texel, light {light:G4}, g-buffer distance error {distanceError:G4} m, toward the sun {lightError:G4} m"
++                    );
++                break;
++            }
++        }
++
++        log.AppendLine(
++            CultureInfo.InvariantCulture,
++            $"  residuals: min {residuals.Min():G4} m, max {residuals.Max():G4} m over {residuals.Count} points; g-buffer error toward the sun: min {distanceErrors.DefaultIfEmpty().Min():G4} m, max {distanceErrors.DefaultIfEmpty().Max():G4} m"
++        );
++        ShadowCascade c0 = scene.CascadeSets[0][0];
++        ShadowCascade c1 = scene.CascadeSets[0][1];
++        log.AppendLine(
++            CultureInfo.InvariantCulture,
++            $"  cascade 0: center {c0.Center}, texel {c0.TexelSize:G6}, depth half range {c0.DepthHalfRange:G6}, basis z {c0.Basis.Z}, x {c0.Basis.X}; cascade 1 center {c1.Center}"
++        );
++    }
++
++    // The point of the globe's triangle under `ground` (a point near the globe's surface, in the globe's frame), and the
++    // triangle's normal, found by a vertical line through the triangles of the pole's fan and the first rings.
++    private static (Double3 Point, Double3 Normal) OnTriangle(MeshData mesh, Double3 ground)
++    {
++        uint[] idx = mesh.Indices;
++        for (int t = 0; t < idx.Length; t += 3)
++        {
++            Double3 a = D(mesh.Vertices[idx[t]].Position),
++                b = D(mesh.Vertices[idx[t + 1]].Position),
++                c = D(mesh.Vertices[idx[t + 2]].Position);
++            if (a.Y < GlobeRadius * 0.99 || b.Y < GlobeRadius * 0.99 || c.Y < GlobeRadius * 0.99)
++                continue;
++            Double3 n = Double3.Cross(b - a, c - a);
++            if (n.Length < 1e-3)
++                continue;
++            n = n.Normalized();
++            if (n.Y < 0)
++                n = -n;
++            // The line through ground along +Y meets the plane at ground + s Y.
++            double s = Double3.Dot(a - ground, n) / n.Y;
++            Double3 p = ground + new Double3(0, s, 0);
++            // Inside test in the XZ plane.
++            if (Inside(p: p, a: a, b: b, c: c))
++                return (p, n);
++        }
++
++        throw new InvalidOperationException("no triangle under the point");
++    }
++
++    private static bool Inside(Double3 p, Double3 a, Double3 b, Double3 c)
++    {
++        static double Edge(Double3 p, Double3 a, Double3 b) => (b.X - a.X) * (p.Z - a.Z) - (b.Z - a.Z) * (p.X - a.X);
++        double e0 = Edge(p, a, b),
++            e1 = Edge(p, b, c),
++            e2 = Edge(p, c, a);
++        return (e0 >= 0 && e1 >= 0 && e2 >= 0) || (e0 <= 0 && e1 <= 0 && e2 <= 0);
++    }
++
++    private static Double3 D(Vector3 v) => new(v.X, v.Y, v.Z);
++}
