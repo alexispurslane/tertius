@@ -1,5 +1,3 @@
-using Tertius.Testing;
-
 namespace Tertius.Rendering.Tests;
 
 /// <summary>

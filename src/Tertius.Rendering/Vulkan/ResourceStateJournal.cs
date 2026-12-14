@@ -63,6 +63,5 @@ internal sealed class ResourceStateJournal
         IsOpen = false;
     }
 
-    public void CheckInvariants() =>
-        Contract.Invariant(IsOpen || (images.Count == 0 && buffers.Count == 0));
+    public void CheckInvariants() => Contract.Invariant(IsOpen || (images.Count == 0 && buffers.Count == 0));
 }

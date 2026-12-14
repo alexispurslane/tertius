@@ -707,7 +707,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     // the camera's frame continues without a reset.
     private void CarryCacheFrame(Double3 eye, in RenderHome home, in PreviousView previous, bool reset)
     {
-        bool changed = home.Id != frame.CacheHome || home.Shifts != frame.CacheShifts || previous.Turn != Quaternion.Identity;
+        bool changed =
+            home.Id != frame.CacheHome || home.Shifts != frame.CacheShifts || previous.Turn != Quaternion.Identity;
         if (!frame.CacheOriginSet || !changed || reset)
             return;
         frame.CacheOrigin = CarriedCacheOrigin(
