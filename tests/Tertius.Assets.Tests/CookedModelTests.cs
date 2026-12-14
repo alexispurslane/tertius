@@ -378,7 +378,10 @@ public sealed class CookedModelTests
         CookedModel model = Read(glb.Build());
 
         int map = model.Materials.Single().BaseColorMap!.Value;
-        model.Textures[map].Should().BeEquivalentTo(new TextureData(Width: 2, Height: 2, Texels: rgba, Format: TextureFormat.Rgba8Srgb));
+        model
+            .Textures[map]
+            .Should()
+            .BeEquivalentTo(new TextureData(Width: 2, Height: 2, Texels: rgba, Format: TextureFormat.Rgba8Srgb));
     }
 
     [Fact]

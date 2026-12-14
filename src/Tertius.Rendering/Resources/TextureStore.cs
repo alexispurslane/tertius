@@ -134,7 +134,9 @@ internal sealed unsafe class TextureStore : IDisposable
             | FormatFeatureFlags.BlitDstBit
             | FormatFeatureFlags.SampledImageFilterLinearBit;
         bool blits =
-            !TextureData.IsBlockCompressed(data.Format) && data.Levels == 1 && (features & blitFeatures) == blitFeatures;
+            !TextureData.IsBlockCompressed(data.Format)
+            && data.Levels == 1
+            && (features & blitFeatures) == blitFeatures;
         uint levels = blits ? (uint)TextureData.FullChain(data.Width, data.Height) : (uint)data.Levels;
         var image = GpuImage.Create(
             device: device,

@@ -164,12 +164,18 @@ public sealed class SceneDumpRenderTests
                 {
                     BaseColorMap = renderer.CreateTexture(
                         BlockCompressedTextureTests.Read(
-                            CookedTexture.FromDds(BlockCompressedTextureTests.Fixture("cart-base.dds"), MapRole.BaseColor)
+                            CookedTexture.FromDds(
+                                BlockCompressedTextureTests.Fixture("cart-base.dds"),
+                                MapRole.BaseColor
+                            )
                         )
                     ),
                     NormalMap = renderer.CreateTexture(
                         BlockCompressedTextureTests.Read(
-                            CookedTexture.FromDds(BlockCompressedTextureTests.Fixture("cart-normal.dds"), MapRole.Normal)
+                            CookedTexture.FromDds(
+                                BlockCompressedTextureTests.Fixture("cart-normal.dds"),
+                                MapRole.Normal
+                            )
                         )
                     ),
                 }
@@ -195,7 +201,13 @@ public sealed class SceneDumpRenderTests
         }
 
         DumpedMaterial dumped = dump.Materials[dump.Instances[0].Material];
-        AssertDecoded(dump: dump, slot: dumped.BaseColorMap, png: "cart-base.png", role: MapRole.BaseColor, channels: 3);
+        AssertDecoded(
+            dump: dump,
+            slot: dumped.BaseColorMap,
+            png: "cart-base.png",
+            role: MapRole.BaseColor,
+            channels: 3
+        );
         AssertDecoded(dump: dump, slot: dumped.NormalMap, png: "cart-normal.png", role: MapRole.Normal, channels: 2);
         DumpedTexture normal = dump.Textures[dumped.NormalMap];
         dump.Texels[(normal.Offset + 2)..(normal.Offset + 4 * normal.Width * normal.Height)]
@@ -218,9 +230,7 @@ public sealed class SceneDumpRenderTests
         double difference = 0;
         for (int texel = 0; texel < 128 * 128; texel++)
         for (int channel = 0; channel < channels; channel++)
-            difference += Math.Abs(
-                dump.Texels[map.Offset + 4 * texel + channel] - source.Texels[4 * texel + channel]
-            );
+            difference += Math.Abs(dump.Texels[map.Offset + 4 * texel + channel] - source.Texels[4 * texel + channel]);
         (difference / (128 * 128 * channels)).Should().BeLessThan(4, $"{png} decodes to its source within BC's error");
     }
 

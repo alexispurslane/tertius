@@ -283,7 +283,7 @@ public sealed partial class VulkanRenderer
         if (decoded is not { } format)
             return ReadLevel(image: image, layer: 0, mip: mip);
         var extent = new Extent2D(Math.Max(image.Extent.Width >> mip, 1), Math.Max(image.Extent.Height >> mip, 1));
-        using GpuImage rgba = GpuImage.Create(
+        using var rgba = GpuImage.Create(
             device: device,
             allocator: Allocator,
             extent: extent,
@@ -309,7 +309,12 @@ public sealed partial class VulkanRenderer
         var corner = new Offset3D((int)target.Extent.Width, (int)target.Extent.Height, 1);
         var blit = new ImageBlit
         {
-            SrcSubresource = new(aspectMask: ImageAspectFlags.ColorBit, mipLevel: (uint)mip, baseArrayLayer: 0, layerCount: 1),
+            SrcSubresource = new(
+                aspectMask: ImageAspectFlags.ColorBit,
+                mipLevel: (uint)mip,
+                baseArrayLayer: 0,
+                layerCount: 1
+            ),
             DstSubresource = new(aspectMask: ImageAspectFlags.ColorBit, mipLevel: 0, baseArrayLayer: 0, layerCount: 1),
         };
         blit.SrcOffsets[1] = corner;

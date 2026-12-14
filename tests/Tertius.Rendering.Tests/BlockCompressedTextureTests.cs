@@ -62,7 +62,10 @@ public sealed class BlockCompressedTextureTests
         VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height);
         try
         {
-            (TextureData baseColor, TextureData metallicRoughness, TextureData normal) = Maps(fixture: fixture, cooked: cooked);
+            (TextureData baseColor, TextureData metallicRoughness, TextureData normal) = Maps(
+                fixture: fixture,
+                cooked: cooked
+            );
             MaterialId material = renderer.CreateMaterial(
                 new(
                     BaseColor: Vector4.One,

@@ -80,7 +80,12 @@ public static partial class DemoScenes
         float tilt = (float)(HairRugTilt * Math.PI / 180);
         static byte Code(float value) => (byte)MathF.Round((value + 1) / 2 * 255);
         TextureId leaning = resources.CreateTexture(
-            new(Width: 1, Height: 1, Texels: [128, Code(MathF.Sin(tilt)), Code(MathF.Cos(tilt)), 255], Format: TextureFormat.Rgba8Unorm)
+            new(
+                Width: 1,
+                Height: 1,
+                Texels: [128, Code(MathF.Sin(tilt)), Code(MathF.Cos(tilt)), 255],
+                Format: TextureFormat.Rgba8Unorm
+            )
         );
         float rugRadius = HairRugHalfSize * MathF.Sqrt(2);
         scene.Add(
