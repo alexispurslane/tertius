@@ -2224,6 +2224,16 @@ A still is a headless draw whose clock step in `Render` is 0, endless, or at lea
 
 Each invocation writes only its own texel or contribution, and sums in a fixed order. On one GPU the same draw sequence gives the same bits.
 
+The pass's time on aleph (RX 9060 XT, RADV) at 1920 × 1080 and the render scale of 2/3 is in the table below (#46, 2026-12-13). The tool was `tools/ab-timing`: 5 interleaved runs of each tree after a warm-up run. Each cell gives the median of the runs' medians and the highest 95th percentile of a run. The two old trees have no converted art on Linux, so they ran with `--gray-box`. Main ran with the art on the cabin and the deck, and with the gray box on the hallway walk. With the gray box, main takes the same time as with the art (0.0559 against 0.0555 ms on the cabin).
+
+| Walk | Before #26, `d3123fe71` | After #26 (PR #38), `8b0929e01` | Main, `24ac4fbe9` |
+|---|---|---|---|
+| Exit cabin (`scripts/ter-kh4g-cabin-timing.json`) | 0.075 ms (p95 0.114) | 0.046 ms (p95 0.064) | 0.056 ms (p95 0.057) |
+| Deck (`scripts/temporal-upscale-timing.json`) | 0.075 ms (p95 0.076) | 0.043 ms (p95 0.060) | 0.051 ms (p95 0.052) |
+| Hallway walk (`scripts/hallway-walk.json`, three served maps) | 0.114 ms (p95 0.116) | 0.047 ms (p95 0.068) | 0.054 ms (p95 0.080) |
+
+The contributions per captured face of #26 made the pass faster, although the combine now runs for every served map on every draw. Every run after #26 lies below every run before it. The probable reason, not measured with counters: the earlier convolution ran 32 workgroups for each output face, and each read the whole source of 6,144 texels. This GPU has 32 compute units, so that is about one workgroup for each. The contributions run 192 workgroups for each captured face. Main's 0.007 to 0.010 ms over `8b0929e01` holds later work, such as the eye-independent light's mips (#74) and the eased specular levels (#45, #112). This take does not separate them.
+
 #### Reading the map
 
 `environmentAmbient` in `lighting.glsl` is the map as an ambient source (see "Shading"), and `environment.glsl` holds its reads. Each read names its map, `ShadingInput.map`, and turns its direction into the map's axes first, `inMapAxes(map, v)`: the inverse of R_i, `frame.mapAxes[map]`, by the quaternion sandwich with the conjugate.
