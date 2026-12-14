@@ -64,16 +64,17 @@ const float CacheMaxSamples = 8.0;
 // How far a read's guard ray runs above the two surfaces, as a share of the cell's side. A ray that grazes a floor
 // walks the boxes of all its triangles; this one passes over them, and a wall still blocks it.
 const float CacheGuardLift = 0.25;
-// The flag of a cell whose anchor is set.
+// The flag of a cell whose anchor is set. Written only by the sweep between pipeline barriers.
 const uint CacheAnchored = 1u;
 
 // The lobes of a cell's guide (THE GUIDE in probe_guide.glsl).
 const uint GuideLobes = 4u;
 
 // One cell: head (x the last frame that a probe ray read it or a probe stood in it, y the last frame that a read kept
-// it alive, z the ticket, w the flags), the anchor (xyz its place from the cache's fixed point, w its normal by
-// packCacheNormal), its irradiance in the two parities of the frames (rgb, a the samples), its guide's lobes (THE GUIDE
-// in probe_guide.glsl) and the sums from which this frame's probes teach them.
+// it alive, z the ticket before CacheAnchored is set and the demand after it, w the flags), the anchor (xyz its place
+// from the cache's fixed point, w its normal by packCacheNormal), its irradiance in the two parities of the frames
+// (rgb, a the samples), its guide's lobes (THE GUIDE in probe_guide.glsl) and the sums from which this frame's probes
+// teach them.
 struct CacheCell
 {
     uvec4 head;
@@ -83,15 +84,37 @@ struct CacheCell
     ivec4 learn[GuideLobes];
 };
 
-// The table: the header (x y z the arguments of the update's indirect dispatch, w the active cells; then xyz the eye's
-// place in the cache, w unused; then a quaternion that turns a direction in the camera frame's axes into the cache's
-// axes; then 16 bytes unused), the cells' keys (0 for a free cell), the list of active cells, then the cells. The keys
-// of a bucket fill one line of 64 bytes, so a scan of a bucket reads one line.
-layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheHeader { uvec4 dispatch; vec4 offset; vec4 axes; vec4 unused; };
+// The table: the header (128 bytes, two 64-byte cache lines so every bucket of 16 keys stays on one cache line:
+// dispatch: x y z the arguments of the plan and warm-up indirect dispatch, w the active cells; offset: xyz the eye's
+// place in the cache, w unused; axes: a quaternion that turns a direction in the camera frame's axes into the cache's
+// axes; demand: x the sum of the active cells' demand, and 12 bytes unused; rayDispatch: x y z the arguments of the
+// flat ray trace's indirect dispatch, w the planned rays; reduceDispatch: x y z the arguments of the reduction's
+// indirect dispatch, w the updating cells; pad0 and pad1 keep the header at 128 bytes), the cells' keys (0 for a free
+// cell), the list of active cells, the cells, the updating cells' list, the flat ray jobs, and the flat ray lights.
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheHeader
+{
+    uvec4 dispatch;
+    vec4 offset;
+    vec4 axes;
+    uvec4 demand;
+    uvec4 rayDispatch;
+    uvec4 reduceDispatch;
+    uvec4 pad0;
+    uvec4 pad1;
+};
 layout(buffer_reference, std430, buffer_reference_align = 4) buffer CacheWords { uint words[]; };
+layout(buffer_reference, std430, buffer_reference_align = 8) buffer CacheUpdateEntries { uvec2 entries[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheCells_ { CacheCell cells[]; };
-const uint CacheHeaderBytes = 64u;
+const uint CacheHeaderBytes = 128u;
 const uint CacheWordsBytes = 4u * CacheCells;
+const uint CacheCellBytes = 64u + 32u * GuideLobes;
+// The most update rays that one cell may trace in a single frame (THE RAYS BY DEMAND).
+const uint CacheMaxRays = 64u;
+// Capacity of the flat ray list: every active cell traces at most floor(share) + 1 rays, and the shares sum to the
+// active cell count, so total planned rays never exceed 2 * active <= 2 * CacheCells.
+const uint CacheMaxPlannedRays = 2u * CacheCells;
+const uint CacheUpdateListBytes = 8u * CacheCells;
+const uint CacheRayJobsBytes = 4u * CacheMaxPlannedRays;
 
 CacheHeader cacheHeader()
 {
@@ -119,6 +142,21 @@ CacheWords cacheList()
 CacheCells_ cacheCells()
 {
     return CacheCells_(cacheAt(CacheHeaderBytes + 2u * CacheWordsBytes));
+}
+
+CacheUpdateEntries cacheUpdateList()
+{
+    return CacheUpdateEntries(cacheAt(CacheHeaderBytes + 2u * CacheWordsBytes + CacheCellBytes * CacheCells));
+}
+
+CacheWords cacheRayJobs()
+{
+    return CacheWords(cacheAt(CacheHeaderBytes + 2u * CacheWordsBytes + CacheCellBytes * CacheCells + CacheUpdateListBytes));
+}
+
+ProbeVectors cacheRayLights()
+{
+    return ProbeVectors(cacheAt(CacheHeaderBytes + 2u * CacheWordsBytes + CacheCellBytes * CacheCells + CacheUpdateListBytes + CacheRayJobsBytes));
 }
 
 // A direction in world axes, in the cache's axes.
@@ -269,7 +307,13 @@ vec3 cachedIrradiance(vec3 position, vec3 normal, uint claimRay)
             return vec3(0.0);
         vec4 anchor = cells.cells[at].anchor;
         if (cacheSees(position, normal, placeOfCache(anchor.xyz), directionOfCache(unpackCacheNormal(anchor.w))))
+        {
+            // A probe ray's read is the demand for the cell's light (THE RAYS BY DEMAND in screen_probe_cache.comp).
+            // Once CacheAnchored is set, head.z holds the demand while head.w stays read-only outside the sweep.
+            if (probeRay)
+                atomicAdd(cells.cells[at].head.z, 1u);
             return cells.cells[at].light[lastParity].rgb;
+        }
     }
     return vec3(0.0);
 }

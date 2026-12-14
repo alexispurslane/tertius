@@ -1,8 +1,12 @@
 #version 460
 // The hash grid cache's sweep (issue #227, probe_cache.glsl): one invocation per cell of the table, after the probes'
-// rays. A cell that no ray read for CacheDecay frames is freed, with its light. A cell without an anchor takes the hit of
-// the ray that its ticket names. Every other live cell joins the list of active cells, and the list's length sets the
-// arguments of the update's indirect dispatch (screen_probe_cache.comp), one invocation per active cell.
+// rays. A cell that no ray read for CacheDecay frames is freed, with its light. A cell without an anchor takes the hit
+// of the ray that its ticket names, sets CacheAnchored and clears head.z so head.z holds its demand from the next
+// frame on (its zero sample count in light marks it fresh for the update). Every other live cell joins the list of
+// active cells, adds its demand to the header's sum of the demand, which spreads the update's rays (THE RAYS BY DEMAND
+// in screen_probe_cache.comp), and folds its guide's lesson (foldGuide), so the guide follows the probes' rays of every
+// frame. The update's rays then read the folded guides of their cells. The list's length sets the arguments of the
+// update's indirect dispatch, one invocation per active cell.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -10,6 +14,7 @@
 #include "gbuffer_surface.glsl"
 #include "sky.glsl"
 #include "ray_hit.glsl"
+#include "probe_guide.glsl"
 
 layout(local_size_x = 64) in;
 
@@ -34,15 +39,21 @@ void main()
         }
         return;
     }
+    uint demand = head.z;
     if ((head.w & CacheAnchored) == 0u)
     {
         if (head.z == 0u)
             return;
         cells.cells[at].anchor = ProbeVectors(probe.claims).v[~head.z];
+        cells.cells[at].head.z = 0u;
         cells.cells[at].head.w = head.w | CacheAnchored;
+        demand = 0u;
     }
     CacheHeader header = cacheHeader();
     uint place = atomicAdd(header.dispatch.w, 1u);
     cacheList().words[place] = at;
     atomicMax(header.dispatch.x, place / 64u + 1u);
+    atomicAdd(header.demand.x, demand);
+    if ((probe.flags & ProbeGuiding) != 0u)
+        foldGuide(at);
 }

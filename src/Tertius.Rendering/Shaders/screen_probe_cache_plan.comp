@@ -1,0 +1,119 @@
+#version 460
+// The hash grid cache's update plan (issue #345, probe_cache.glsl): one invocation per active cell, by the indirect
+// dispatch that the sweep counted. Computes each cell's ray count from its demand (THE RAYS BY DEMAND), halves its
+// demand in head.z, carries over the light of cells with 0 rays, and appends each updating cell's rays to the flat
+// global ray list (cacheRayJobs) so screen_probe_cache.comp traces one ray per lane without multi-round barriers or
+// cross-workgroup tail skew.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+#include "screen_probe.glsl"
+#define TERTIUS_RAY_SHADOWS
+#include "gbuffer_surface.glsl"
+#include "sky.glsl"
+#include "ray_hit.glsl"
+
+layout(local_size_x = 64) in;
+
+// THE RAYS BY DEMAND (#345). With one ray per cell, the light of the far walls of a hallway drifted over seconds.
+// Rays by the area of each cell's face cut the drift, but they took the rays of the cells near the eye: a cell of
+// 1/8 m traced a ray in 1 of 16 updates, and a new cell waited 20 frames for its first ray. So a cell's share of the
+// update's rays follows its demand, the probe rays that read it in the last frames (head.z once anchored): the cells
+// whose error reaches the picture. Few probe rays read each of the Earth's cells of kilometres in the orbit's windows, so
+// they take few rays. Every cell keeps CacheFloorRays per update for the light that reaches the picture only through
+// other cells' rays, and a fresh cell updates at once. The shares sum to the count of listed cells, so the frame
+// traces as many rays as one ray for each cell that updates. A share's whole part is that many rays. Its fraction
+// gives one more ray in that fraction of the cell's updates, spread evenly from a phase that a hash of the cell's key
+// draws, so that no order of the GPU's invocations changes it. A cell traces at most CacheMaxRays.
+const float CacheFloorRays = 0.25;
+// Mixes the cell's key into the hash of its phase.
+const uint RaysSalt = 0x5bd1e995u;
+
+// The update rays of the cell at `at`, whose demand is `cellDemand`, in this frame: CacheFloorRays and its share of the
+// demand, with the fraction spread evenly over its updates (THE RAYS BY DEMAND).
+uint updateRays(CacheHeader header, uint at, uint cellDemand)
+{
+    float demand = float(cellDemand) / float(max(header.demand.x, 1u));
+    float share = CacheFloorRays + (1.0 - CacheFloorRays) * float(header.dispatch.w) * demand;
+    // A cell updates every other frame, so frameIndex / 2 counts its updates.
+    float update = float((probe.frameIndex >> 1u) & 4095u);
+    float phase = float(probeHash(cacheKeys().words[at] ^ RaysSalt) >> 8) / 16777216.0;
+    float fraction = fract(share);
+    uint extra = uint(floor((update + 1.0) * fraction + phase) - floor(update * fraction + phase));
+    return min(uint(share) + extra, CacheMaxRays);
+}
+
+shared uint wgRays[64];
+shared uint wgActive[64];
+shared uint wgRayBase;
+shared uint wgSlotBase;
+
+void main()
+{
+    CacheHeader header = cacheHeader();
+    uint i = gl_GlobalInvocationID.x;
+    uint lane = gl_LocalInvocationID.x;
+    CacheCells_ cells = cacheCells();
+    uint at = 0u;
+    uint rays = 0u;
+    if (i < header.dispatch.w)
+    {
+        at = cacheList().words[i];
+        // Half of the cells update in each frame, by the parity of their key; the others carry their light over. The
+        // key, not the index: the index of a cell in its bucket depends on the order in which the GPU ran the
+        // inserts. A fresh cell has 0 samples in the last parity and updates at once, with a ray at least.
+        uint demand = cells.cells[at].head.z;
+        vec4 previous = cells.cells[at].light[1u - cacheWriteParity()];
+        rays = updateRays(header, at, demand);
+        if (previous.a == 0.0)
+            rays = max(rays, 1u);
+        else if (((cacheKeys().words[at] ^ probe.frameIndex) & 1u) != 0u || rays == 0u)
+        {
+            cells.cells[at].light[cacheWriteParity()] = previous;
+            rays = 0u;
+        }
+        // The demand halves in each frame, so it counts the reads of the last frames. No update ray reads or writes
+        // head.z, and head.w stays read-only outside the sweep.
+        cells.cells[at].head.z = demand / 2u;
+    }
+    uint activeCell = rays > 0u ? 1u : 0u;
+    wgRays[lane] = rays;
+    wgActive[lane] = activeCell;
+    barrier();
+    uint rayOffset = 0u;
+    uint slotOffset = 0u;
+    for (uint c = 0u; c < lane; c++)
+    {
+        rayOffset += wgRays[c];
+        slotOffset += wgActive[c];
+    }
+    if (lane == 63u)
+    {
+        uint totalRays = rayOffset + rays;
+        uint totalSlots = slotOffset + activeCell;
+        wgRayBase = totalRays > 0u ? atomicAdd(header.rayDispatch.w, totalRays) : 0u;
+        wgSlotBase = totalSlots > 0u ? atomicAdd(header.reduceDispatch.w, totalSlots) : 0u;
+        if (totalRays > 0u)
+        {
+            uint end = min(wgRayBase + totalRays, CacheMaxPlannedRays);
+            if (end > 0u)
+                atomicMax(header.rayDispatch.x, (end - 1u) / 64u + 1u);
+        }
+        if (totalSlots > 0u)
+            atomicMax(header.reduceDispatch.x, (wgSlotBase + totalSlots - 1u) / 64u + 1u);
+    }
+    barrier();
+    if (rays == 0u)
+        return;
+    uint first = wgRayBase + rayOffset;
+    uint slot = wgSlotBase + slotOffset;
+    uint count = first < CacheMaxPlannedRays ? min(rays, CacheMaxPlannedRays - first) : 0u;
+    cacheUpdateList().entries[slot] = uvec2(at | (count << 18u), first);
+    if (count == 0u)
+        return;
+    // The update's rays keep the cells that they read alive only while a probe ray reads this cell (THE LIFE OF A CELL).
+    uint keep = probe.frameIndex - cells.cells[at].head.x <= CacheDecay ? 1u : 0u;
+    uint base = at | (keep << 24u);
+    CacheWords jobs = cacheRayJobs();
+    for (uint k = 0u; k < count; k++)
+        jobs.words[first + k] = base | (k << 18u);
+}
