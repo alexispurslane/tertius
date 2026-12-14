@@ -1215,7 +1215,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
                 barriers: barriers,
                 releases: releases,
                 frame: FrameNumber,
-                waiting: uploads.WaitingGeometry()
+                waiting: uploads.WaitingGeometry(),
+                reserveDeformCopies: deformation
             );
             deforms.Upload(
                 commandBuffer: commandBuffer,
@@ -1550,6 +1551,11 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
                 light[i] /= scale;
         return light;
     }
+
+    /// <summary>The bytes of build scratch that the ray scene holds over its frame slots (issue #8). A test hook.</summary>
+    /// <exception cref="InvalidOperationException">The ray scene is off.</exception>
+    internal ulong RaySceneScratchBytes =>
+        (rayScene ?? throw new InvalidOperationException("The ray scene is off.")).ScratchBytes;
 
     /// <summary>
     /// The count of the hash grid cache's active cells that the last frame's sweep listed (issue #227). A test hook: it

@@ -27,13 +27,16 @@ public sealed class UploadQueueBudgetModelTests
         Model,
     }
 
-    /// <summary>A resource of the model: its kind, its id, the bytes that it stages.</summary>
+    /// <summary>
+    /// A resource of the model: its kind, its id, the bytes that it stages, and for a mesh the vertex slots and the indices
+    /// that it takes in the geometry store.
+    /// </summary>
     [SuppressMessage(
         "Tertius.Unions",
         "TU0005",
-        Justification = "The kind says which id space the id counts in. The id and the bytes mean something for every kind."
+        Justification = "The kind says which id space the id counts in. The id and the bytes mean something for every kind, the slots and the indices are 0 but for a mesh."
     )]
-    private sealed record Entry(Kind Kind, int Id, long Bytes);
+    private sealed record Entry(Kind Kind, int Id, long Bytes, long VertexSlots = 0, long Indices = 0);
 
     /// <summary>The most padding that a staging slice's alignment of 16 bytes adds, which a take counts for each slice.</summary>
     private const long SlicePadding = 15;
@@ -120,12 +123,37 @@ public sealed class UploadQueueBudgetModelTests
             _ => long.MaxValue,
         };
 
+    /// <summary>
+    /// Adds an RGBA8 texture of one level or a block-compressed texture of one to its full chain of levels (issue #360).
+    /// A take counts the texels that the texture stages, so a compressed texture counts its blocks, not RGBA8's bytes.
+    /// </summary>
     private static void AddTexture(UploadQueue queue, Model model, Random random)
     {
         int width = 1 << random.Next(0, 8);
         int height = 1 << random.Next(0, 8);
-        TextureId id = queue.AddTexture(new(Width: width, Height: height, Rgba: new byte[width * height * 4]));
-        model.Added.Add(new(Kind: Kind.Texture, Id: id.Value, Bytes: (long)width * height * 4 + SlicePadding));
+        if (random.Next(2) == 0)
+        {
+            TextureId plain = queue.AddTexture(new(Width: width, Height: height, Texels: new byte[width * height * 4]));
+            model.Added.Add(new(Kind: Kind.Texture, Id: plain.Value, Bytes: (long)width * height * 4 + SlicePadding));
+            return;
+        }
+
+        TextureFormat format = random.Next(2) == 0 ? TextureFormat.Bc7Srgb : TextureFormat.Bc5Unorm;
+        int fullChain = 1 + (int)Math.Log2(Math.Max(width, height));
+        int levels = random.Next(1, fullChain + 1);
+        // Each level is rows of 4 × 4 blocks of 16 bytes, and the edge blocks reach past a side that 4 does not divide.
+        long bytes = 0;
+        for (int level = 0; level < levels; level++)
+        {
+            int levelWidth = Math.Max(1, width >> level);
+            int levelHeight = Math.Max(1, height >> level);
+            bytes += 16L * ((levelWidth + 3) / 4) * ((levelHeight + 3) / 4);
+        }
+
+        TextureId id = queue.AddTexture(
+            new(Width: width, Height: height, Texels: new byte[bytes], Format: format, Levels: levels)
+        );
+        model.Added.Add(new(Kind: Kind.Texture, Id: id.Value, Bytes: bytes + SlicePadding));
     }
 
     private static void AddMesh(UploadQueue queue, Model model, Random random)
@@ -141,7 +169,15 @@ public sealed class UploadQueueBudgetModelTests
             (long)mesh.Vertices.Length * Unsafe.SizeOf<GpuVertex>()
             + (long)mesh.Indices.Length * sizeof(uint)
             + 2 * SlicePadding;
-        model.Added.Add(new(Kind: Kind.Mesh, Id: id.Value, Bytes: bytes));
+        model.Added.Add(
+            new(
+                Kind: Kind.Mesh,
+                Id: id.Value,
+                Bytes: bytes,
+                VertexSlots: mesh.Vertices.Length,
+                Indices: mesh.Indices.Length
+            )
+        );
     }
 
     private static void AddMaterial(UploadQueue queue, Model model, Random random)
@@ -214,6 +250,20 @@ public sealed class UploadQueueBudgetModelTests
     private static void CheckQueued(UploadQueue queue, Model model, int step)
     {
         queue.Waiting.Should().Be(model.Added.Count - model.Taken, "after step {0}", step);
+        // The rigid meshes of the model take one range each and deform not.
+        List<Entry> waiting = [.. model.Added.Skip(model.Taken)];
+        queue
+            .WaitingGeometry()
+            .Should()
+            .Be(
+                new QueuedGeometry(
+                    VertexSlots: waiting.Sum(entry => entry.VertexSlots),
+                    Indices: waiting.Sum(entry => entry.Indices),
+                    DeformVertices: 0
+                ),
+                "after step {0}",
+                step
+            );
         foreach (Kind kind in Enum.GetValues<Kind>())
         {
             for (int id = 0; id <= model.Count(kind); id++)
