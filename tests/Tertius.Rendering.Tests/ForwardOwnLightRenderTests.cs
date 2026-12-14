@@ -776,9 +776,9 @@ public sealed class ForwardOwnLightRenderTests
     {
         const float glow = 4;
         Vector3 middle = new(0, 0, -1.5f);
-        Quaternion slant = Quaternion.Concatenate(FacingTheCamera, Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.7f));
-        Vector3 normal = Vector3.Transform(Vector3.UnitY, slant);
-        Vector3 toMiddle = Vector3.Normalize(middle);
+        var slant = Quaternion.Concatenate(FacingTheCamera, Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.7f));
+        var normal = Vector3.Transform(Vector3.UnitY, slant);
+        var toMiddle = Vector3.Normalize(middle);
         Vector3 reflected = toMiddle - 2 * Vector3.Dot(toMiddle, normal) * normal;
         Vector3 glowing = middle + 0.6f * reflected;
         float cos = -Vector3.Dot(toMiddle, normal);
@@ -800,7 +800,10 @@ public sealed class ForwardOwnLightRenderTests
                                 {
                                     Position = Vector3.Transform(v.Position * scale, slant),
                                     Normal = Vector3.Transform(v.Normal, slant),
-                                    Tangent = new(Vector3.Transform(new Vector3(v.Tangent.X, v.Tangent.Y, v.Tangent.Z), slant), v.Tangent.W),
+                                    Tangent = new(
+                                        Vector3.Transform(new Vector3(v.Tangent.X, v.Tangent.Y, v.Tangent.Z), slant),
+                                        v.Tangent.W
+                                    ),
                                 }
                             ),
                         ],

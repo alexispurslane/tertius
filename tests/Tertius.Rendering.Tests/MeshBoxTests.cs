@@ -47,7 +47,7 @@ public sealed class MeshBoxTests
             _ => Cloud(random),
         };
         Quaternion turn = random.Next(4) == 0 ? Quaternion.Identity : RandomTurn(random);
-        var place = new Vector3((float)Gauss(random), (float)Gauss(random), (float)Gauss(random)) * 3;
+        Vector3 place = new Vector3((float)Gauss(random), (float)Gauss(random), (float)Gauss(random)) * 3;
         return Turned(mesh: shape, scale: RandomScale(random), turn: turn, place: place);
     }
 
@@ -77,7 +77,7 @@ public sealed class MeshBoxTests
     [Fact]
     public void APaneWhoseMeshHoldsItsSlantGetsTheBoxOfThePane()
     {
-        Quaternion slant = Quaternion.Concatenate(
+        var slant = Quaternion.Concatenate(
             Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.9f),
             Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.6f)
         );
@@ -96,7 +96,7 @@ public sealed class MeshBoxTests
         sides[0].Should().BeLessThan(1e-4f, "the pane is flat");
         sides[1].Should().BeApproximately(0.34f, 1e-3f, "the pane's short half side");
         sides[2].Should().BeApproximately(1.5f, 1e-3f, "the pane's long half side");
-        Vector3 normal = Vector3.Transform(Vector3.UnitY, slant);
+        var normal = Vector3.Transform(Vector3.UnitY, slant);
         Vector3 thin = Array.IndexOf([half.X, half.Y, half.Z], sides[0]) switch
         {
             0 => Vector3.UnitX,
@@ -131,7 +131,8 @@ public sealed class MeshBoxTests
             foreach (uint index in mesh.Indices)
             {
                 Vector3 corner = InOwnAxes(box, mesh.Vertices[index].Position);
-                Vector3.Max(box.Min - corner, corner - box.Max)
+                Vector3
+                    .Max(box.Min - corner, corner - box.Max)
                     .Should()
                     .Match<Vector3>(
                         v => v.X <= 1e-4f * size + 1e-6f && v.Y <= 1e-4f * size + 1e-6f && v.Z <= 1e-4f * size + 1e-6f,
@@ -178,9 +179,7 @@ public sealed class MeshBoxTests
             MeshBox box = StagedMesh.Of(pane).Box!.Value;
             Vector3 size = box.Max - box.Min;
             float thinnest = MathF.Min(size.X, MathF.Min(size.Y, size.Z));
-            thinnest
-                .Should()
-                .BeLessThan(1e-3f * MathF.Max(scale.X, scale.Z), "case {0}: a flat mesh's box is flat", i);
+            thinnest.Should().BeLessThan(1e-3f * MathF.Max(scale.X, scale.Z), "case {0}: a flat mesh's box is flat", i);
         }
     }
 }

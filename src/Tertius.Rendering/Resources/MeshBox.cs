@@ -18,13 +18,11 @@ internal readonly record struct MeshBox(Vector3 Min, Vector3 Max)
     /// <summary>How much smaller than the box in the mesh's axes the turned box must be to replace it.</summary>
     private const float TurnedShare = 0.99f;
 
-    private readonly Quaternion turn;
-
     /// <summary>The turn from the box's own axes into the mesh's space: identity for a box in the mesh's axes.</summary>
     public Quaternion Turn
     {
-        get => turn == default ? Quaternion.Identity : turn;
-        init => turn = value;
+        get => field == default ? Quaternion.Identity : field;
+        init;
     }
 
     /// <summary>
@@ -68,7 +66,7 @@ internal readonly record struct MeshBox(Vector3 Min, Vector3 Max)
 
     private float Volume()
     {
-        Vector3 side = Vector3.Max(Max - Min, new Vector3(LeastSide));
+        var side = Vector3.Max(Max - Min, new Vector3(LeastSide));
         return side.X * side.Y * side.Z;
     }
 
@@ -79,7 +77,7 @@ internal readonly record struct MeshBox(Vector3 Min, Vector3 Max)
         var max = new Vector3(float.NegativeInfinity);
         foreach (uint index in indices)
         {
-            Vector3 corner = Vector3.Transform(vertices[(int)index].Position, back);
+            var corner = Vector3.Transform(vertices[(int)index].Position, back);
             min = Vector3.Min(min, corner);
             max = Vector3.Max(max, corner);
         }
@@ -94,7 +92,7 @@ internal readonly record struct MeshBox(Vector3 Min, Vector3 Max)
     /// </summary>
     private static Quaternion PrincipalAxes(ReadOnlySpan<GpuVertex> vertices, ReadOnlySpan<uint> indices)
     {
-        var seen = new bool[vertices.Length];
+        bool[] seen = new bool[vertices.Length];
         var used = new List<Vector3>();
         foreach (uint index in indices)
             if (!seen[index])
@@ -108,7 +106,7 @@ internal readonly record struct MeshBox(Vector3 Min, Vector3 Max)
         foreach (Vector3 p in used)
             (mx, my, mz) = (mx + p.X, my + p.Y, mz + p.Z);
         (mx, my, mz) = (mx / used.Count, my / used.Count, mz / used.Count);
-        var a = new double[3, 3];
+        double[,] a = new double[3, 3];
         foreach (Vector3 p in used)
         {
             double[] d = [p.X - mx, p.Y - my, p.Z - mz];
@@ -121,7 +119,7 @@ internal readonly record struct MeshBox(Vector3 Min, Vector3 Max)
         var e1 = new Vector3((float)v[0, 1], (float)v[1, 1], (float)v[2, 1]);
         e0 = Vector3.Normalize(e0);
         e1 = Vector3.Normalize(e1 - Vector3.Dot(e1, e0) * e0);
-        Vector3 e2 = Vector3.Cross(e0, e1);
+        var e2 = Vector3.Cross(e0, e1);
         var rows = new Matrix4x4(
             m11: e0.X,
             m12: e0.Y,
@@ -146,7 +144,12 @@ internal readonly record struct MeshBox(Vector3 Min, Vector3 Max)
     /// <summary>The eigenvectors of the symmetric 3 × 3 matrix <paramref name="a"/>, as the columns of the result.</summary>
     private static double[,] Eigenvectors(double[,] a)
     {
-        var v = new double[3, 3] { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+        double[,] v = new double[3, 3]
+        {
+            { 1, 0, 0 },
+            { 0, 1, 0 },
+            { 0, 0, 1 },
+        };
         for (int sweep = 0; sweep < 50; sweep++)
         {
             double off = a[0, 1] * a[0, 1] + a[0, 2] * a[0, 2] + a[1, 2] * a[1, 2];
