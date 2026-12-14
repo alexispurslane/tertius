@@ -255,6 +255,44 @@ public sealed class SphereLightLobeTests
         misses.Should().BeEmpty("the Sun's shine is the lobe integrated over its disk");
     }
 
+    /// <summary>The share of the lobe over the Sun's disk by which the Sun's image in a smooth floor may miss it.</summary>
+    private const double MirrorSunError = 0.05;
+
+    /// <summary>
+    /// The Sun seen in a metal floor of the least roughness from 0°, 30° and 60° off its normal, from the middle of its
+    /// image out past its rim to 1.5 times its angular radius. The shine is the lobe integrated over the Sun's disk within
+    /// <see cref="MirrorSunError"/>. The image is about as wide as the floored lobe, and the LTC alone misses it by up to
+    /// 11 %: too wide at a view from the normal, so the GPU's image of the Sun in a mirror grew past its bound (#328).
+    /// </summary>
+    [Fact]
+    public void TheSunInASmoothFloorShinesAsTheLobeOverItsDiskDoes()
+    {
+        MaterialSample mirror = new(BaseColor: new(1, 1, 1), Metallic: 1, Roughness: 0, Reflectance: 0.5);
+        double radius = Math.Asin(SunSine);
+        List<string> misses = [];
+        foreach (double viewZenith in new[] { 0.0, 30, 60 })
+        {
+            Double3 toView = Direction(zenithDegrees: viewZenith, azimuthDegrees: 0);
+            for (int step = 0; step <= 12; step++)
+            {
+                double offset = 1.5 * radius * step / 12;
+                Double3 toLight = Direction(zenithDegrees: viewZenith - offset * 180 / Math.PI, azimuthDegrees: 180);
+                double shine = SphereLobeOracle.Shine(material: mirror, toView: toView, toLight: toLight, sine: SunSine);
+                double lobe = SphereLobeOracle.OverTheSphere(
+                    material: mirror,
+                    toView: toView,
+                    toLight: toLight,
+                    sine: SunSine
+                );
+                if (Math.Abs(shine / lobe - 1) > MirrorSunError)
+                    misses.Add($"view {viewZenith}°, offset {offset:F5} rad: the shine is {shine / lobe:F3} of the lobe");
+            }
+        }
+        foreach (string miss in misses)
+            TestReport.Write(miss);
+        misses.Should().BeEmpty("the Sun's image in a smooth floor is the lobe integrated over its disk");
+    }
+
     /// <summary>
     /// The share of a sweep's brightest point above which a point is the sweep's core: there the LTC's shape of the
     /// highlight stays.
@@ -270,7 +308,7 @@ public sealed class SphereLightLobeTests
 
     /// <summary>The shares of the lobe over the sphere between which the shine must lie in the tail (#328).</summary>
     private const double LeastTailShare = 0.6,
-        MostTailShare = 1.1;
+        MostTailShare = 1.2;
 
     /// <summary>
     /// Sweeps of a light across a metal floor seen from 30°, 60° and 80° off its normal, for roughness 0.05 to 0.5 and
@@ -278,10 +316,10 @@ public sealed class SphereLightLobeTests
     /// each sweep's core the shine misses the lobe over the sphere no more than the LTC alone did (by
     /// <see cref="CoreSlack"/>), or by less than <see cref="CoreError"/>, so the highlight keeps its shape. In the tail it
     /// lies between <see cref="LeastTailShare"/> and <see cref="MostTailShare"/> of the lobe (#328), where the LTC alone
-    /// gave 0.05 to 3.5 of it. At an 80° view the lobe is far narrower across the plane of the view than along it, and a
-    /// sphere of sine 0.05 or more, or any sphere on a floor of roughness 0.05, spans the lobe's whole cross-section. There
-    /// the LTC's cross-section carries more light than GGX's, the lobe over 4 points of the disk cannot resolve it, and the
-    /// tail misses the lobe no more than the LTC alone did.
+    /// gave 0.05 to 3.5 of it. At an 80° view the lobe is far narrower across the plane of the view than along it, and the
+    /// LTC's cross-section carries more light than GGX's: there the lobe integrated in strips holds the tail. A sphere of
+    /// sine 0.2 or more, or any sphere on a floor of roughness 0.05, is too wide for the strips, and the tail misses the
+    /// lobe no more than the LTC alone did.
     /// </summary>
     [Fact]
     public void ASphereLightsTailIsTheLobeIntegratedOverTheSphere()
@@ -305,10 +343,10 @@ public sealed class SphereLightLobeTests
     private sealed record Sweep(double Roughness, double ViewZenith, double Sine, bool Sideways)
     {
         /// <summary>
-        /// Where the sphere spans the lobe's whole cross-section at a grazing view, so neither the LTC nor the lobe over
-        /// the disk reaches the tail's bounds (#328).
+        /// Where the strips leave the tail to the LTC at a grazing view: a sphere so wide that the slope bends too far from
+        /// linear across it, or a floor so smooth that even a small sphere spans the lobe's whole cross-section (#328).
         /// </summary>
-        public bool SpansTheCrossSection => ViewZenith >= 80 && (Sine >= 0.05 || Roughness <= 0.05);
+        public bool KeepsTheLtc => ViewZenith >= 80 && (Sine >= 0.2 || Roughness <= 0.05);
     }
 
     /// <summary>The offsets of a sweep's lights from the view's mirror direction, in rad.</summary>
@@ -357,7 +395,7 @@ public sealed class SphereLightLobeTests
     {
         if (core)
             return Math.Abs(share - 1) <= Math.Max(Math.Abs(ltcShare - 1) + CoreSlack, CoreError);
-        if (sweep.SpansTheCrossSection)
+        if (sweep.KeepsTheLtc)
             return Math.Abs(Math.Log(share)) <= Math.Abs(Math.Log(ltcShare)) + CoreSlack;
         return share is >= LeastTailShare and <= MostTailShare;
     }

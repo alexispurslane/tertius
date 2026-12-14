@@ -278,7 +278,7 @@ float cutSphere(float formFactor, float height)
 // lights"). The sphere shows the disk of its tangent cone, which faces the point, and the LTC maps the disk to an
 // ellipse. Where the ellipse lies wholly above the horizon, its form factor times its height is exact. Where the
 // horizon cuts it, the sphere of the same vector form factor is cut instead.
-float sphereLtcShare(vec3 N, vec3 V, vec3 L, float lightSine, vec4 inverse)
+float sphereLtcShare(vec3 N, vec3 V, vec3 L, float lightSine, vec4 inverse, out float clearance)
 {
     vec3 first;
     vec3 second;
@@ -292,95 +292,376 @@ float sphereLtcShare(vec3 N, vec3 V, vec3 L, float lightSine, vec4 inverse)
     vec3 center = ltcMap(inverse, local * (cosine * cosine));
     vec3 axisA = ltcMap(inverse, across * (sine * cosine));
     vec3 axisB = ltcMap(inverse, up * (sine * cosine));
-    bool uncut = center.z >= length(vec2(axisA.z, axisB.z));
+    float reach = length(vec2(axisA.z, axisB.z));
+    clearance = center.z / max(reach, 1e-12);
+    bool uncut = center.z >= reach;
     vec2 form = ellipseFormFactor(center, axisA, axisB);
     return uncut ? form.x * form.y : cutSphere(form.x, form.y);
 }
 
-// SphereView.HalfWayError: the point lobe's error at which the shine is half the LTC's and half the disk lobe's.
-const float SphereHalfWayError = 0.3;
-// SphereView.WeightCut: below it the shine is the LTC's alone, above 1 minus it the disk lobe's alone.
-const float SphereWeightCut = 1e-3;
+// LobeStrips (ARCHITECTURE.md, "Sized lights"): the GGX lobe integrated over a light's image in strips (#328), which the
+// sphere and the rectangle lights share. The slope of the half vector s = (h·t₁, h·t₂) / (h·n) carries D as
+// α² (1 + |s|²)² / (π (α² + |s|²)²). The light's directions lie on the plane through c, the direction to its center,
+// at the coordinates q, where s ≈ s₀ + J q. Along a line of that plane D integrates in closed form, and so do its
+// first and second moments. 3 chords across the image's narrow axis sum the strips. Vis · n·l dω / dq is sampled at D's
+// mean ± its standard deviation along a chord, the horizon cuts the chord, and the caller takes F and the energy
+// compensation at c. stripWeight blends the strips with the LTC.
+// LobeStrips.HalfWayWidth: the image's width at which the strips and the LTC each give half of the shine.
+const float StripHalfWayWidth = 1.5;
+// LobeStrips.SizeScale: the image's half extent in the plane through c that adds 1 to its width.
+const float StripSizeScale = 0.15;
+// LobeStrips.HalfWayTail: the squared distance from s = 0 to the image over α² at which the LTC keeps half its trust.
+const float StripHalfWayTail = 16.0;
+// LobeStrips.WeightCut: below it the shine is the LTC's alone, above 1 minus it the strips' alone.
+const float StripWeightCut = 1e-3;
 
-// SphereView.PointLobeError: ε, how far the point lobe at the sphere's center misses the lobe integrated over the disk of
-// the sine `sine`, relative to it. Over a disk of angular radius r the miss is r² / 8 times the mean of D's second
-// derivatives over D along the disk's axes. A step of the light within the plane of V and L moves the half vector half as
-// far, and a step across that plane 1 / (2 V·H) as far. With c = cos θ_h, s = sin θ_h and q = α² c² + s², ln D falls by
-// g′ = 4 (1 − α²) c s / q along θ_h, its second derivative there over D is g″ + g′², and across θ_h it is g′ c / s.
-float spherePointLobeError(vec3 N, vec3 V, vec3 L, float sine, float alpha)
+// LobeStrips.Lens: the slope over the plane through `center`, spanned by `first` and `second`.
+struct StripLens
 {
-    vec3 H = halfVectorOf(L, V, N);
-    float c = clamp(dot(N, H), 0.0, 1.0);
-    float s2 = max(1.0 - c * c, 1e-12);
-    float viewHalf = max(dot(V, H), 1e-4);
+    vec3 N;
+    vec3 V;
+    vec3 center;
+    vec3 first;
+    vec3 second;
+    vec3 tangent;
+    vec3 bitangent;
+    vec2 slope;      // s₀, at the center
+    vec2 rateFirst;  // J's columns
+    vec2 rateSecond;
+    float viewCosine;
+};
+
+// LobeStrips.Axes: the image's middle, its half extents along its chords and across them, its twist, so that the
+// point (τ, o) is middle + τ along + o across + τ o twist, and its width across the chords in the slope's plane, squared
+// over the lobe's there.
+struct StripAxes
+{
+    vec2 middle;
+    vec2 along;
+    vec2 across;
+    vec2 twist;
+    float width;
+    float tail;
+};
+
+// RectView.Basis: two unit vectors that complete `n` to a right-handed frame.
+void stripBasis(vec3 n, out vec3 first, out vec3 second)
+{
+    first = normalize(cross(abs(n.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), n));
+    second = cross(n, first);
+}
+
+// The slope of the unit half vector `h` in the lens's frame.
+vec2 stripSlopeOf(StripLens lens, vec3 h)
+{
+    float rise = max(dot(h, lens.N), 1e-6);
+    return vec2(dot(h, lens.tangent), dot(h, lens.bitangent)) / rise;
+}
+
+// Lens.At: false where the half vector toward the center lies on or below the surface.
+bool stripLensAt(vec3 N, vec3 V, vec3 center, out StripLens lens)
+{
+    lens.N = N;
+    lens.V = V;
+    lens.center = center;
+    stripBasis(center, lens.first, lens.second);
+    stripBasis(N, lens.tangent, lens.bitangent);
+    lens.viewCosine = clamp(dot(N, V), MinNdotV, 1.0);
+    vec3 sum = V + center;
+    float len = length(sum);
+    vec3 h = sum / len;
+    float rise = dot(h, N);
+    if (rise <= 1e-6)
+        return false;
+    lens.slope = vec2(dot(h, lens.tangent), dot(h, lens.bitangent)) / rise;
+    // dl / dq = e at the center, and dh = (e − h (h·e)) / |V + l|.
+    vec3 turnFirst = (lens.first - h * dot(h, lens.first)) / len;
+    vec3 turnSecond = (lens.second - h * dot(h, lens.second)) / len;
+    lens.rateFirst = (vec2(dot(turnFirst, lens.tangent), dot(turnFirst, lens.bitangent))
+        - lens.slope * dot(turnFirst, N)) / rise;
+    lens.rateSecond = (vec2(dot(turnSecond, lens.tangent), dot(turnSecond, lens.bitangent))
+        - lens.slope * dot(turnSecond, N)) / rise;
+    return true;
+}
+
+// J q.
+vec2 stripRate(StripLens lens, vec2 q)
+{
+    return lens.rateFirst * q.x + lens.rateSecond * q.y;
+}
+
+// The exact slope toward the direction at `q`.
+vec2 stripSlopeAt(StripLens lens, vec2 q)
+{
+    vec3 toLight = normalize(lens.center + lens.first * q.x + lens.second * q.y);
+    return stripSlopeOf(lens, normalize(lens.V + toLight));
+}
+
+// n · (c + q).
+float stripRise(StripLens lens, vec2 q)
+{
+    return dot(lens.N, lens.center) + q.x * dot(lens.N, lens.first) + q.y * dot(lens.N, lens.second);
+}
+
+float stripCross(vec2 a, vec2 b)
+{
+    return a.x * b.y - a.y * b.x;
+}
+
+// Lens.Singular: J's right singular vectors, of the larger rate first.
+void stripSingular(StripLens lens, out vec2 fast, out vec2 slow)
+{
+    float a = dot(lens.rateFirst, lens.rateFirst);
+    float b = dot(lens.rateFirst, lens.rateSecond);
+    float c = dot(lens.rateSecond, lens.rateSecond);
+    float angle = 0.5 * atan(2.0 * b, a - c);
+    fast = vec2(cos(angle), sin(angle));
+    slow = vec2(-fast.y, fast.x);
+}
+
+// Lens.AxesFor.
+StripAxes stripAxesFor(StripLens lens, vec2 middle, vec2 along, vec2 across, vec2 twist, float alpha)
+{
+    vec2 alongRate = stripRate(lens, along);
+    vec2 acrossRate = stripRate(lens, across);
+    float alongLength = sqrt(max(dot(alongRate, alongRate), 1e-24));
+    vec2 direction = alongRate / alongLength;
+    float width = abs(stripCross(acrossRate, direction));
+    float reach = alongLength + abs(dot(acrossRate, direction));
+    vec2 center = lens.slope + stripRate(lens, middle);
+    float beyond = max(abs(dot(center, direction)) - reach, 0.0);
+    float aside = max(abs(stripCross(center, direction)) - width, 0.0);
+    vec2 atMiddle = stripSlopeAt(lens, middle);
+    vec2 alongBend = 0.5 * (stripSlopeAt(lens, middle + along) + stripSlopeAt(lens, middle - along) - 2.0 * atMiddle);
+    vec2 acrossBend = 0.5 * (stripSlopeAt(lens, middle + across) + stripSlopeAt(lens, middle - across) - 2.0 * atMiddle);
+    float scale = alpha * alpha + beyond * beyond + aside * aside;
+    StripAxes axes;
+    axes.middle = middle;
+    axes.along = along;
+    axes.across = across;
+    axes.twist = twist;
+    axes.tail = (beyond * beyond + aside * aside) / (alpha * alpha);
+    axes.width = (width * width + dot(alongBend, alongBend) + dot(acrossBend, acrossBend)) / scale
+               + max(dot(along, along), dot(across, across)) / (StripSizeScale * StripSizeScale);
+    return axes;
+}
+
+// Lens.Cut: the chord [range.x, range.y] cut to where τ a + b ≥ 0.
+vec2 stripCut(vec2 range, float a, float b)
+{
+    if (abs(a) < 1e-12)
+        return b >= 0.0 ? range : vec2(range.x);
+    float edge = -b / a;
+    return a > 0.0 ? vec2(max(range.x, edge), range.y) : vec2(range.x, min(range.y, edge));
+}
+
+// Lens.CutAtHorizon.
+vec2 stripCutAtHorizon(StripLens lens, StripAxes axes, float offset, vec2 range)
+{
+    float atStart = stripRise(lens, axes.middle + axes.across * offset);
+    float rate = stripRise(lens, axes.along + axes.twist * offset) - stripRise(lens, vec2(0.0));
+    return stripCut(range, rate, atStart);
+}
+
+// Lens.Shade: Vis · n·l at n·l = `cosine`.
+float stripShade(StripLens lens, float cosine, float alpha)
+{
     float a2 = alpha * alpha;
-    float spread = 1.0 - a2;
-    float q = a2 * c * c + s2;
-    float slope = -4.0 * spread * c * sqrt(s2) / q;
-    float bend = -4.0 * spread * ((c * c - s2) * q - 2.0 * spread * c * c * s2) / (q * q);
-    float along = abs(bend + slope * slope);
-    float around = abs(4.0 * spread * c * c / q);
-    // β turns the plane's axis from θ_h's direction: cos² β of `along` lies in the plane, sin² β across it.
-    vec3 meridian = N - c * H;
-    vec3 inPlane = V - dot(V, H) * H;
-    float cos2 = 1.0;
-    if (dot(inPlane, inPlane) > 1e-18 && dot(meridian, meridian) > 1e-18)
+    float nv = lens.viewCosine;
+    float viewPart = sqrt(nv * nv * (1.0 - a2) + a2);
+    float lightPart = sqrt(cosine * cosine * (1.0 - a2) + a2);
+    return 0.5 * cosine / (cosine * viewPart + nv * lightPart);
+}
+
+// Lens.Shine: Vis · n·l times dω / dq = 1 / |c + q|³ at `q`.
+float stripShine(StripLens lens, vec2 q, float alpha)
+{
+    float reachSquared = 1.0 + dot(q, q);
+    float reach = sqrt(reachSquared);
+    return stripShade(lens, max(stripRise(lens, q) / reach, 0.0), alpha) / (reachSquared * reach);
+}
+
+// Lens.OverLine: ∫ D dy, ∫ y D dy and ∫ y² D dy from `least` to `most` along a line at the squared distance `aside`
+// from s = 0.
+vec3 stripOverLine(float alpha, float aside, float least, float most)
+{
+    float a2 = alpha * alpha + aside;
+    float root = sqrt(a2);
+    float k = 1.0 - alpha * alpha;
+    float span = most - least;
+    float atLeast = a2 + least * least;
+    float atMost = a2 + most * most;
+    float angle = atan(root * span, a2 + least * most);
+    float fraction = span * (a2 - least * most) / (atLeast * atMost);
+    float inverseSquare = fraction / (2.0 * a2) + angle / (2.0 * a2 * root);
+    float squares = span * (least + most);
+    float cubes = span * (least * least + least * most + most * most);
+    float density = span + 2.0 * k * angle / root + k * k * inverseSquare;
+    float moment = 0.5 * squares + k * log(atMost / atLeast) + k * k * squares / (2.0 * atLeast * atMost);
+    float second = cubes / 3.0 + 2.0 * k * (span - root * angle) + k * k * (angle / (2.0 * root) - 0.5 * fraction);
+    return vec3(density, moment, second) * (alpha * alpha / PI);
+}
+
+// Lens.AreaShine: Vis n·l dω / dq at `tau` along the chord at `offset`, clamped to `range`, times the image's area per
+// unit τ and per unit offset there.
+float stripAreaShine(StripLens lens, StripAxes axes, float offset, vec2 range, float tau, float alpha)
+{
+    float along = clamp(tau, range.x, range.y);
+    vec2 stepAlong = axes.along + axes.twist * offset;
+    vec2 side = axes.across + axes.twist * along;
+    vec2 q = axes.middle + axes.across * offset + stepAlong * along;
+    return stripShine(lens, q, alpha) * abs(stripCross(stepAlong, side));
+}
+
+// Lens.Along: ∫ D Vis n·l dω along the chord at `offset` across the image, over `range` along it, per unit offset.
+float stripAlong(StripLens lens, StripAxes axes, float offset, vec2 range, float alpha)
+{
+    if (range.y <= range.x)
+        return 0.0;
+    vec2 stepAlong = axes.along + axes.twist * offset;
+    vec2 rate = stripRate(lens, stepAlong);
+    float speed = sqrt(max(dot(rate, rate), 1e-12));
+    vec2 direction = rate / speed;
+    vec2 base = axes.middle + axes.across * offset;
+    float nearest = 0.5 * (range.x + range.y);
+    for (int step = 0; step < 2; step++)
     {
-        float projection = dot(normalize(inPlane), normalize(meridian));
-        cos2 = projection * projection;
+        float miss = dot(stripSlopeAt(lens, base + stepAlong * nearest), direction) / speed;
+        nearest = clamp(nearest - miss, range.x, range.y);
     }
-    float across = 1.0 / (viewHalf * viewHalf);
-    float alongShare = cos2 + (1.0 - cos2) * across;
-    float aroundShare = (1.0 - cos2) + cos2 * across;
-    return sine * sine / 32.0 * (alongShare * along + aroundShare * around);
+    vec2 foot = stripSlopeAt(lens, base + stepAlong * nearest);
+    float footAlong = dot(foot, direction);
+    float least = footAlong + (range.x - nearest) * speed;
+    float most = footAlong + (range.y - nearest) * speed;
+    vec3 line = stripOverLine(alpha, max(dot(foot, foot) - footAlong * footAlong, 0.0), least, most);
+    // Vis n·l dω / dq times the image's area per unit τ, at the D-weighted mean ± one standard deviation.
+    float mean = line.y / line.x;
+    float spread = sqrt(max(line.z / line.x - mean * mean, 0.0));
+    float toTau = 1.0 / speed;
+    float start = nearest - footAlong * toTau;
+    float atLow = stripAreaShine(lens, axes, offset, range, start + (mean - spread) * toTau, alpha);
+    float atHigh = stripAreaShine(lens, axes, offset, range, start + (mean + spread) * toTau, alpha);
+    return 0.5 * (atLow + atHigh) * line.x * toTau;
 }
 
-// SphereView.DiskWeight: the weight of the disk lobe against the LTC, 1 / (1 + (ε / SphereHalfWayError)⁶), stretched so
-// that it reaches 0 and 1 exactly within SphereWeightCut.
-float sphereDiskWeight(vec3 N, vec3 V, vec3 L, float sine, float alpha)
+// LobeStrips.Strips: the image's lens and axes, and whether it has strips at all.
+struct StripImage
 {
-    float ratio = spherePointLobeError(N, V, L, sine, alpha) / SphereHalfWayError;
-    float ratio3 = ratio * ratio * ratio;
-    float weight = 1.0 / (1.0 + ratio3 * ratio3);
-    return clamp((weight - SphereWeightCut) / (1.0 - 2.0 * SphereWeightCut), 0.0, 1.0);
-}
+    StripLens lens;
+    StripAxes axes;
+    bool valid;
+    bool disk;
+};
 
-// MaterialSample.DiskSpecular: the point lobe, compensated, times N·l, averaged over SphereView.DiskDirections, the 4
-// directions ϕ / √2 from L along the surface and across it. The rule integrates any cubic over the disk exactly, and a
-// direction below the horizon adds nothing (specularResponse).
-vec3 sphereDiskSpecular(SurfaceLobes lobes, vec3 N, vec3 V, vec3 L, float sine)
+// LobeStrips.Weight: the strips' share of the shine against the LTC's. The strips hold where the image is narrow next
+// to the lobe, and the LTC takes the rest only near the lobe's core and where its own horizon leaves the image whole.
+float stripWeight(StripImage image, float clearance)
 {
-    vec3 side = cross(L, N);
-    if (dot(side, side) <= 1e-12)
-        side = cross(abs(L.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), L);
-    vec3 across = normalize(side);
-    vec3 up = cross(across, L);
-    float angle = asin(sine) / sqrt(2.0);
-    vec3 center = cos(angle) * L;
-    vec3 sideStep = sin(angle) * across;
-    vec3 upStep = sin(angle) * up;
-    vec3 sum = specularResponse(lobes, N, V, center + sideStep) + specularResponse(lobes, N, V, center - sideStep)
-             + specularResponse(lobes, N, V, center + upStep) + specularResponse(lobes, N, V, center - upStep);
-    return sum * 0.25;
+    if (!image.valid)
+        return 0.0;
+    float ratio = image.axes.width / StripHalfWayWidth;
+    float tail = image.axes.tail / StripHalfWayTail;
+    float narrow = 1.0 / (1.0 + ratio * ratio * ratio);
+    float core = 1.0 / (1.0 + tail * tail);
+    float clear = clamp(clearance, 0.0, 1.0);
+    float weight = 1.0 - (1.0 - narrow) * core * (clear * clear * (3.0 - 2.0 * clear));
+    return clamp((weight - StripWeightCut) / (1.0 - 2.0 * StripWeightCut), 0.0, 1.0);
 }
 
-// MaterialSample's shine of a sphere light per unit irradiance (ARCHITECTURE.md, "Sized lights"). Where the sphere is
-// wide next to the lobe, it is W times sphereLtcShare over π sin² ϕ, as the sphere's face radiance is its irradiance over
-// π sin² ϕ. Where the lobe changes little across the sphere, it is sphereDiskSpecular, which tends to the point lobe times
-// the solid angle as the sphere shrinks. sphereDiskWeight blends the two, and most pixels run one model alone (#328).
+// LobeStrips.OverDisk's image: the sphere's disk of the sine `sine` about L, with its chords along J's fast or slow
+// singular vector, whichever image is narrower.
+StripImage stripsImageOfDisk(vec3 N, vec3 V, vec3 L, float sine, float alpha)
+{
+    StripImage image;
+    image.disk = true;
+    image.valid = stripLensAt(N, V, L, image.lens);
+    if (!image.valid)
+        return image;
+    float radius = sine / sqrt(max(1.0 - sine * sine, 1e-12));
+    vec2 fast;
+    vec2 slow;
+    stripSingular(image.lens, fast, slow);
+    StripAxes byFast = stripAxesFor(image.lens, vec2(0.0), fast * radius, slow * radius, vec2(0.0), alpha);
+    StripAxes bySlow = stripAxesFor(image.lens, vec2(0.0), slow * radius, fast * radius, vec2(0.0), alpha);
+    image.axes = byFast.width <= bySlow.width ? byFast : bySlow;
+    return image;
+}
+
+// LobeStrips.OverQuad's image: the rectangle of `corners`, −w −h, −w +h, +w +h, +w −h, from its corners' mean, half
+// sides and twist. A corner behind the plane through the center leaves it without strips.
+StripImage stripsImageOfQuad(vec3 N, vec3 V, vec3 toCenter, vec3 corners[4], float alpha)
+{
+    StripImage image;
+    image.disk = false;
+    vec3 center = normalize(toCenter);
+    image.valid = stripLensAt(N, V, center, image.lens);
+    if (!image.valid)
+        return image;
+    vec2 plane[4];
+    for (int i = 0; i < 4; i++)
+    {
+        float depth = dot(corners[i], center);
+        image.valid = image.valid && depth > 0.0;
+        vec3 q = corners[i] / max(depth, 1e-6);
+        plane[i] = vec2(dot(q, image.lens.first), dot(q, image.lens.second));
+    }
+    if (!image.valid)
+        return image;
+    vec2 middle = 0.25 * (plane[0] + plane[1] + plane[2] + plane[3]);
+    vec2 width = 0.25 * (plane[2] + plane[3] - plane[0] - plane[1]);
+    vec2 height = 0.25 * (plane[1] + plane[2] - plane[0] - plane[3]);
+    vec2 twist = 0.25 * (plane[0] + plane[2] - plane[1] - plane[3]);
+    StripAxes byWidth = stripAxesFor(image.lens, middle, width, height, twist, alpha);
+    StripAxes byHeight = stripAxesFor(image.lens, middle, height, width, twist, alpha);
+    image.axes = byWidth.width <= byHeight.width ? byWidth : byHeight;
+    return image;
+}
+
+// LobeStrips.OverDisk and OverQuad: ∫ D Vis n·l dω over the image, 3 chords across it. A disk takes Gauss–Chebyshev
+// nodes of the second kind, ±√½ of weight π / 8 and 0 of weight π / 4, and a rectangle Gauss–Legendre nodes, ±√0.6 of
+// weight 5 / 9 and 0 of weight 8 / 9.
+float stripsIntegral(StripImage image, float alpha)
+{
+    float node = image.disk ? 0.70710678 : 0.77459667;
+    float sum = 0.0;
+    for (int i = -1; i <= 1; i++)
+    {
+        float offset = float(i) * node;
+        float halfLength = image.disk ? sqrt(1.0 - offset * offset) : 1.0;
+        float weight = image.disk ? (i == 0 ? PI / 4.0 : PI / 8.0) / halfLength : (i == 0 ? 8.0 / 9.0 : 5.0 / 9.0);
+        vec2 range = stripCutAtHorizon(image.lens, image.axes, offset, vec2(-halfLength, halfLength));
+        sum += weight * stripAlong(image.lens, image.axes, offset, range, alpha);
+    }
+    return sum;
+}
+
+// MaterialSample.StripsSpecular: the strips' ∫ D Vis n·l dω times F and the energy compensation toward L.
+vec3 stripsSpecular(SurfaceLobes lobes, vec3 V, vec3 L, float integral)
+{
+    vec3 H = normalize(V + L);
+    return schlickFresnel(lobes.f0, dot(V, H)) * lobes.energyCompensation * integral;
+}
+
+// MaterialSample's shine of a sphere light per unit irradiance (ARCHITECTURE.md, "Sized lights"): the lobe integrated
+// over the sphere's disk in strips, and where the sphere is wide next to the lobe near its core, W times sphereLtcShare,
+// each over π sin² ϕ, as the sphere's face radiance is its irradiance over π sin² ϕ. stripWeight blends the two (#328).
 vec3 sphereSpecular(ShadingInput s, SurfaceLobes lobes, vec3 V, vec3 L, float lightSine)
 {
     float sine = min(lightSine, SphereMaxSine);
-    float weight = sphereDiskWeight(s.normal, V, L, sine, lobes.alpha);
+    StripImage image = stripsImageOfDisk(s.normal, V, L, sine, lobes.alpha);
+    // The strips' least share is the one with the LTC fully trusted: where even that is 1, the LTC is not needed.
+    float weight = stripWeight(image, 1.0);
     vec3 result = vec3(0.0);
     if (weight < 1.0)
     {
-        float share = sphereLtcShare(s.normal, V, L, sine, ltcAt(lobes.NdotV, flooredRoughness(s.roughness)));
-        result += specularWeight(lobes) * (share / (PI * sine * sine)) * (1.0 - weight);
+        float clearance;
+        float share = sphereLtcShare(s.normal, V, L, sine, ltcAt(lobes.NdotV, flooredRoughness(s.roughness)), clearance);
+        weight = stripWeight(image, clearance);
+        result = specularWeight(lobes) * share * (1.0 - weight);
     }
     if (weight > 0.0)
-        result += sphereDiskSpecular(lobes, s.normal, V, L, sine) * weight;
-    return result;
+        result += stripsSpecular(lobes, V, L, stripsIntegral(image, lobes.alpha)) * weight;
+    return result / (PI * sine * sine);
 }
 
 // MaterialSample.ReflectedTerms: f · max(N·L, 0) in its two parts, c_diff / π · (N·L) toward the light's center, and the
@@ -967,7 +1248,12 @@ DirectTerms rectResponse(bool fiber, ShadingInput s, SurfaceLobes lobes, vec3 V,
     if (cosine <= 0.0)
         return terms;
     terms.diffuse = lobes.diffuseColor / PI * cosine;
-    terms.specular = specularWeight(lobes) * (cutCosine(lobe) / PI);
+    StripImage image = stripsImageOfQuad(N, V, c, corners, lobes.alpha);
+    float weight = stripWeight(image, 1.0);
+    if (weight < 1.0)
+        terms.specular = specularWeight(lobes) * (cutCosine(lobe) / PI) * (1.0 - weight);
+    if (weight > 0.0)
+        terms.specular += stripsSpecular(lobes, V, normalize(c), stripsIntegral(image, lobes.alpha)) * weight;
     return terms;
 }
 
