@@ -24,7 +24,7 @@
 //
 // THE LEARNING. Each probe sums its rays' weighed directions and weights by quarter in a fixed order, divides them by its
 // total weight, and adds them to the cell's sums in fixed point (learn): integer additions give the same sum in any
-// order, so the same frames give the same guide. The cache update folds the frame's sums into the guide, moving it a
+// order, so the same frames give the same guide. The cache sweep folds the frame's sums into the guide, moving it a
 // share GuideRate toward their mean over the probes, so the guide follows a change of the light, such as an opening that
 // closes, in a few frames.
 #ifndef TERTIUS_PROBE_GUIDE_GLSL

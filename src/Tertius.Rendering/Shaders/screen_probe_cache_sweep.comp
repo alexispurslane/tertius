@@ -1,10 +1,11 @@
 #version 460
 // The hash grid cache's sweep (issue #227, probe_cache.glsl): one invocation per cell of the table, after the probes'
 // rays. A cell that no ray read for CacheDecay frames is freed, with its light. A cell without an anchor takes the hit
-// of the ray that its ticket names, and is fresh. Every other live cell joins the list of active cells, and adds its
-// demand to the header's sum of the demand, which spreads the update's rays (THE RAYS BY DEMAND in
-// screen_probe_cache.comp). The list's length sets the arguments of the update's indirect dispatch, one invocation per
-// active cell.
+// of the ray that its ticket names, and is fresh. Every other live cell joins the list of active cells, adds its demand
+// to the header's sum of the demand, which spreads the update's rays (THE RAYS BY DEMAND in screen_probe_cache.comp),
+// and folds its guide's lesson (foldGuide), so the guide follows the probes' rays of every frame. The update's rays
+// then read the folded guides of their cells. The list's length sets the arguments of the update's indirect dispatch,
+// one invocation per active cell.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -12,6 +13,7 @@
 #include "gbuffer_surface.glsl"
 #include "sky.glsl"
 #include "ray_hit.glsl"
+#include "probe_guide.glsl"
 
 layout(local_size_x = 64) in;
 
@@ -48,4 +50,6 @@ void main()
     cacheList().words[place] = at;
     atomicMax(header.dispatch.x, place / 64u + 1u);
     atomicAdd(header.demand.x, head.w >> CacheDemandShift);
+    if ((probe.flags & ProbeGuiding) != 0u)
+        foldGuide(at);
 }
