@@ -1,0 +1,13 @@
+clocks: /sys/class/drm/card1/device every 0.5 s into /tmp/claude-1000/-home-alexis--t3-worktrees-tertius-t3-b487272c-54fa5c703e905725/b5e1aa6e-f642-4517-8616-165c694fa4b1/scratchpad/ab97b-deck/out/clocks.csv
+warming up with main
+main run 1: GPU frame span: mean 8.885 ms, median 8.874 ms, p95 9.106 ms over 120 frames, load 4.72 to 4.58
+branch run 1: GPU frame span: mean 8.953 ms, median 8.936 ms, p95 9.145 ms over 120 frames, load 4.58 to 4.29
+branch run 2: GPU frame span: mean 8.940 ms, median 8.925 ms, p95 9.156 ms over 120 frames, load 4.29 to 4.19
+main run 2: GPU frame span: mean 8.922 ms, median 8.904 ms, p95 9.123 ms over 120 frames, load 4.19 to 3.93
+main run 3: GPU frame span: mean 8.905 ms, median 8.892 ms, p95 9.098 ms over 120 frames, load 3.93 to 3.48
+branch run 3: GPU frame span: mean 8.898 ms, median 8.887 ms, p95 9.119 ms over 120 frames, load 3.48 to 3.28
+branch run 4: GPU frame span: mean 8.885 ms, median 8.870 ms, p95 9.119 ms over 120 frames, load 3.28 to 3.02
+main run 4: GPU frame span: mean 8.946 ms, median 8.923 ms, p95 9.121 ms over 120 frames, load 3.02 to 2.86
+main run 5: GPU frame span: mean 8.938 ms, median 8.927 ms, p95 9.124 ms over 120 frames, load 2.86 to 2.79
+branch run 5: GPU frame span: mean 8.920 ms, median 8.909 ms, p95 9.121 ms over 120 frames, load 2.79 to 2.72
+deck rc 0
