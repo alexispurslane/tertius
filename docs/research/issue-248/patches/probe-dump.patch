@@ -1,0 +1,60 @@
+diff --git a/src/Tertius.Rendering/Passes/ScreenProbePass.cs b/src/Tertius.Rendering/Passes/ScreenProbePass.cs
+index 4a074053c..cbc8a36e5 100644
+--- a/src/Tertius.Rendering/Passes/ScreenProbePass.cs
++++ b/src/Tertius.Rendering/Passes/ScreenProbePass.cs
+@@ -552,6 +552,11 @@ internal sealed unsafe class ScreenProbePass : RenderPass
+     /// </summary>
+     internal GpuBuffer RawCells => radiance[0];
+ 
++    // Research (#248): the probe buffers that the scene dump writes.
++    internal GpuBuffer HarmonicsForDump => harmonicsBuffer;
++    internal GpuBuffer PixelLightForDump => pixelLight;
++    internal GpuBuffer PointsForDump => points;
++
+     /// <summary>The hash grid cache: its header, keys, list of active cells and cells (probe_cache.glsl).</summary>
+     internal GpuBuffer CacheTable { get; }
+ 
+diff --git a/src/Tertius.Rendering/VulkanRenderer.SceneDump.cs b/src/Tertius.Rendering/VulkanRenderer.SceneDump.cs
+index 549b6cae8..80b262747 100644
+--- a/src/Tertius.Rendering/VulkanRenderer.SceneDump.cs
++++ b/src/Tertius.Rendering/VulkanRenderer.SceneDump.cs
+@@ -24,6 +24,7 @@ public sealed partial class VulkanRenderer
+ 
+         WriteDumpedView(folder: folder, scene: scene);
+         WriteDumpedImages(folder);
++        WriteDumpedProbes(folder);
+ 
+         File.WriteAllText(
+             Path.Combine(folder, "dump.json"),
+@@ -31,6 +32,31 @@ public sealed partial class VulkanRenderer
+         );
+     }
+ 
++    // Research (#248): the screen probes' records, harmonics, cell points, this frame's light per pixel before the temporal
++    // filter (pixel-light.f32) and the history after it (probe-diffuse.f32), both in physical units, and the exposure's floats.
++    private void WriteDumpedProbes(string folder)
++    {
++        if (screenProbes is not { } pass)
++            return;
++        float[] exposure = ReadExposureFloats();
++        WriteDumpFile(folder, "exposure.f32", exposure);
++        WriteDumpFile(folder, "probes.f32", ReadBufferWords(pass.PlacedRecords, offset: 0, bytes: pass.PlacedRecords.Size));
++        WriteDumpFile(folder, "harmonics.f32", ReadBufferWords(pass.HarmonicsForDump, offset: 0, bytes: pass.HarmonicsForDump.Size));
++        WriteDumpFile(folder, "points.u32", ReadBufferWords(pass.PointsForDump, offset: 0, bytes: pass.PointsForDump.Size));
++        WriteDumpFile(folder, "cells.f32", ReadBufferWords(pass.RawCells, offset: 0, bytes: pass.RawCells.Size));
++        float[] light =
++        [
++            .. ReadBufferWords(pass.PixelLightForDump, offset: 0, bytes: 16ul * pass.WrittenSize.Width * pass.WrittenSize.Height)
++                .Select(BitConverter.UInt32BitsToSingle),
++        ];
++        float scale = MathF.Pow(2, exposure[2]);
++        for (int i = 0; i < light.Length; i++)
++            if (i % 4 != 3)
++                light[i] /= scale;
++        WriteDumpFile(folder, "pixel-light.f32", light);
++        WriteDumpFile(folder, "probe-diffuse.f32", ReadScreenProbeDiffuse());
++    }
++
+     /// <summary>Writes the bytes of <paramref name="data"/> to the file <paramref name="name"/> of <paramref name="folder"/>.</summary>
+     private static void WriteDumpFile<T>(string folder, string name, ReadOnlySpan<T> data)
+         where T : unmanaged => File.WriteAllBytes(Path.Combine(folder, name), MemoryMarshal.AsBytes(data).ToArray());

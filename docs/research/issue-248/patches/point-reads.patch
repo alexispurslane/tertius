@@ -1,0 +1,26 @@
+diff --git a/src/Tertius.Rendering/Shaders/screen_probe_cache.comp b/src/Tertius.Rendering/Shaders/screen_probe_cache.comp
+index 7d2195a58..daf98411c 100644
+--- a/src/Tertius.Rendering/Shaders/screen_probe_cache.comp
++++ b/src/Tertius.Rendering/Shaders/screen_probe_cache.comp
+@@ -27,7 +27,7 @@ layout(constant_id = 15) const bool cacheWarmUp = false;
+ // (CacheMaxSamples) quiets it nearly as much for 0.04 ms.
+ const uint CacheRays = cacheWarmUp ? 4u : 1u;
+ // The cone of one update ray, in rad, which picks the texture's level at the hit.
+-const float CacheRaySpread = 0.8;
++const float CacheRaySpread = 0.0;
+ // Mixes the frame into the hash of each ray's choice to aim, apart from the rays' places.
+ const uint AimSalt = 0x1b873593u;
+ 
+diff --git a/src/Tertius.Rendering/Shaders/screen_probe_trace.comp b/src/Tertius.Rendering/Shaders/screen_probe_trace.comp
+index 71e5a0eb5..82455e923 100644
+--- a/src/Tertius.Rendering/Shaders/screen_probe_trace.comp
++++ b/src/Tertius.Rendering/Shaders/screen_probe_trace.comp
+@@ -23,7 +23,7 @@
+ layout(local_size_x = 64) in;
+ 
+ // The cone of one cell's ray, in rad: the side of a square of the cell's solid angle.
+-const float CellSpread = 0.443;
++const float CellSpread = 0.0;
+ // The importance that every cell above the surface keeps, as a share of the probe's mean, so that a probe without a
+ // history (a new surface, or the first frame) still gives its rays by the cosine alone.
+ const float ImportanceFloor = 0.1;

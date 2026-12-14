@@ -183,6 +183,72 @@ public sealed partial class ProbeLevelRenderTests
     }
 
     /// <summary>
+    /// A tinted glowing matte floor lies open under an even sky of radiance L and an overhead lamp (#248). View 0
+    /// includes the lamp's direct light and the floor's glow. Debug view 1 shows the floor's diffuse color times the
+    /// probes' E / π without direct light or glow. Debug view 4 (TERTIUS_PROBE_VIEW=4) shows the probes' E / π alone,
+    /// without diffuse color, direct light, or glow, so every channel reads L directly.
+    /// </summary>
+    [Fact]
+    public void ProbeDebugViewFourShowsIrradianceOverPiWithoutTheSurfacesDiffuseColor()
+    {
+        const float sky = 0.5f;
+        Vector4 tint = new(x: 0.25f, y: 0.50f, z: 0.80f, w: 1);
+        Vector3 glow = new(0.4f, 0.2f, 0.1f);
+        (Vector3 ViewZero, Vector3 ViewOne, Vector3 ViewFour) result = WithRenderer(renderer =>
+        {
+            renderer.ScreenProbeCacheBounces = false;
+            renderer.ScreenProbeSteering = false;
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId tinted = renderer.CreateMaterial(
+                new(BaseColor: tint, Roughness: 1, Reflectance: 0, Emissive: glow)
+            );
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Ambient = new()
+            {
+                SkyColor = new(sky),
+                GroundColor = new(sky),
+                Intensity = 1,
+            };
+            Vector3 lampAt = new(0, 2, 0);
+            var down = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2);
+            scene.Lights.Add(
+                new RectRenderLight(
+                    EntityIndex: Gpu.LampEntity,
+                    EntityGeneration: 0,
+                    Position: lampAt,
+                    PreviousPosition: lampAt,
+                    Rotation: down,
+                    PreviousRotation: down,
+                    Color: Vector3.One,
+                    Power: 400,
+                    Width: 1,
+                    Height: 1,
+                    CastsShadow: false,
+                    ChainDepth: TestChains.CamerasFrame
+                )
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: tinted, min: new(-40, -1.1f, -40), max: new(40, -1, 40), entity: 1)
+            );
+            Look(scene: scene, position: new(0, 0.5f, 0), yaw: 0, pitchUp: -90);
+            renderer.ScreenProbeDebugView = 0;
+            Vector3 viewZero = MeanPatchColor(renderer: renderer, scene: scene, settle: 20, frames: 10);
+            renderer.ScreenProbeDebugView = 1;
+            Vector3 viewOne = MeanPatchColor(renderer: renderer, scene: scene, settle: 4, frames: 30);
+            renderer.ScreenProbeDebugView = 4;
+            Vector3 viewFour = MeanPatchColor(renderer: renderer, scene: scene, settle: 4, frames: 30);
+            return (ViewZero: viewZero, ViewOne: viewOne, ViewFour: viewFour);
+        });
+        result.ViewZero.X.Should().BeGreaterThan(sky + glow.X, "view 0 includes the lamp's direct light and the glow");
+        result.ViewOne.X.Should().BeApproximately(sky * tint.X, 0.03f * sky, "view 1 multiplies E / π by red albedo");
+        result.ViewOne.Y.Should().BeApproximately(sky * tint.Y, 0.03f * sky, "view 1 multiplies E / π by green albedo");
+        result.ViewOne.Z.Should().BeApproximately(sky * tint.Z, 0.03f * sky, "view 1 multiplies E / π by blue albedo");
+        result.ViewFour.X.Should().BeApproximately(sky, 0.03f * sky, "view 4 shows red E / π without albedo");
+        result.ViewFour.Y.Should().BeApproximately(sky, 0.03f * sky, "view 4 shows green E / π without albedo");
+        result.ViewFour.Z.Should().BeApproximately(sky, 0.03f * sky, "view 4 shows blue E / π without albedo");
+    }
+
+    /// <summary>
     /// The exact radiance of the white ceiling at the pixels that the test reads: the glow's light through the opening,
     /// E / π, averaged over the patch's points on the ceiling. A line from the ceiling reaches the glow only where it
     /// passes both faces of the opening, so the sum runs over points of the opening's outer face and keeps a point only
@@ -359,6 +425,34 @@ public sealed partial class ProbeLevelRenderTests
             means[frame] = sum / (4 * Patch * Patch);
         }
         return means;
+    }
+
+    /// <summary>
+    /// The mean RGB radiance of the square of <see cref="Patch"/> pixels around the image's center, over
+    /// <paramref name="frames"/> frames after <paramref name="settle"/> frames.
+    /// </summary>
+    private static Vector3 MeanPatchColor(VulkanRenderer renderer, RenderSnapshot scene, int settle, int frames)
+    {
+        for (int frame = 0; frame < settle; frame++)
+            renderer.Render(scene, 1f);
+        double r = 0,
+            g = 0,
+            b = 0;
+        for (int frame = 0; frame < frames; frame++)
+        {
+            renderer.Render(scene, 1f);
+            float[] rgba = renderer.ReadHdr();
+            for (int y = Height / 2 - Patch; y < Height / 2 + Patch; y++)
+            for (int x = Width / 2 - Patch; x < Width / 2 + Patch; x++)
+            {
+                int at = 4 * (y * Width + x);
+                r += rgba[at];
+                g += rgba[at + 1];
+                b += rgba[at + 2];
+            }
+        }
+        double samples = frames * 4.0 * Patch * Patch;
+        return new((float)(r / samples), (float)(g / samples), (float)(b / samples));
     }
 
     private static T WithRenderer<T>(Func<VulkanRenderer, T> run)

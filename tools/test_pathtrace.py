@@ -149,6 +149,44 @@ class PathTracerTests(unittest.TestCase):
             for k in range(4):
                 self.assertAlmostEqual(ray[k], pixel[k], delta=1e-6 * (1 + abs(pixel[k])), msg=(x, y, k))
 
+    def test_texture_file_rejects_invalid_slot_non_positive_size_and_missing_file(self):
+        folder = self.floor("texfile", metallic=0, roughness=1, sky=0.5)
+        rays = self.rays_down(folder)
+        out = os.path.join(folder, "out.bin")
+        tex = os.path.join(folder, "one.rgba")
+        with open(tex, "wb") as f:
+            f.write(bytes([255, 255, 255, 255]))
+        missing = os.path.join(folder, "missing.rgba")
+        for spec in (f"-1:{tex}:1:1", f"1:{tex}:1:1", f"0:{tex}:0:1", f"0:{tex}:-1:-1", f"0:{missing}:1:1"):
+            proc = subprocess.run(
+                [self.tracer, folder, "irr", rays, out, "16"],
+                env={**os.environ, "TEXTURE_FILE": spec},
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(proc.returncode, 0, msg=(spec, proc.stderr))
+
+    def test_cone_later_works_without_cone_and_zero_cone_skips_chains(self):
+        folder = self.floor("conelater", metallic=0, roughness=1, sky=0.5)
+        rays = self.rays_down(folder)
+        out = os.path.join(folder, "out.bin")
+        later = subprocess.run(
+            [self.tracer, folder, "irr", rays, out, "16"],
+            env={**os.environ, "CONE_LATER": "0.8"},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertIn("cone 0 rad (first) and 0.8 rad (later)", later.stderr)
+        zero = subprocess.run(
+            [self.tracer, folder, "irr", rays, out, "16"],
+            env={**os.environ, "CONE": "0"},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertNotIn("textures read by cone", zero.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -484,6 +484,131 @@ public sealed class SceneDumpRenderTests
         }
     }
 
+    /// <summary>
+    /// A floor 8 m wide lies under the Sun, 30° above the horizon, with no sky light. Its color map is 64 × 64 sRGB
+    /// texels, white where world x is below 0 and black where it is above, and two small plates hang 0.3 m over the
+    /// floor at x = -0.5 m and x = +0.5 m, one over each half. The tracer's mode <c>irr</c> gives the light of the
+    /// floor that reaches each plate's underside (field 2). With nearest texels, the plate over the white half takes more
+    /// than 5 times the light of the plate over the black half. With <c>CONE</c> so wide that every hit reads the map's
+    /// coarsest level of 1 × 1 texels, the two plates take the same light, and it is the mean of the two plates' light
+    /// with nearest texels, because the plates are mirror images over the line where the halves meet (#248).
+    /// </summary>
+    [Fact]
+    public void AWideConeReadsTheFloorsColorMapAtItsCoarsestLevel()
+    {
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height, exposure: new FixedExposure(0));
+        string root = Directory.CreateTempSubdirectory("tertius-dump-").FullName;
+        try
+        {
+            renderer.SceneDump = new SceneDump(root: root, frames: [0]);
+            renderer.Render(PlatesOverHalves(renderer), 1f);
+            string folder = SceneDump.FolderOf(root: root, renderer: 0, frame: 0);
+            (double Light, double Error)[] nearest = TraceThePlates(folder: folder, environment: null);
+            (double Light, double Error)[] cone = TraceThePlates(
+                folder: folder,
+                environment: new() { ["CONE"] = "1000" }
+            );
+
+            nearest[0].Light.Should().BeGreaterThan(5 * nearest[1].Light, "the white half lights the first plate");
+            double coneError = Math.Sqrt(cone[0].Error * cone[0].Error + cone[1].Error * cone[1].Error);
+            cone[0]
+                .Light.Should()
+                .BeApproximately(cone[1].Light, 3 * coneError, "both plates see a floor of the map's mean color");
+            double mean = (nearest[0].Light + nearest[1].Light) / 2;
+            double meanError = Math.Sqrt(nearest[0].Error * nearest[0].Error + nearest[1].Error * nearest[1].Error) / 2;
+            ((cone[0].Light + cone[1].Light) / 2)
+                .Should()
+                .BeApproximately(
+                    mean,
+                    3 * Math.Sqrt(meanError * meanError + coneError * coneError / 4),
+                    "the coarsest level holds the map's mean, and the plates are mirror images"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// The scene of <see cref="AWideConeReadsTheFloorsColorMapAtItsCoarsestLevel"/>: the floor of <see cref="Halves"/>
+    /// 1 m below the eye, under the Sun 30° above the horizon, and a small white plate 0.3 m over it at each of
+    /// <see cref="PlateXs"/>.
+    /// </summary>
+    private static RenderSnapshot PlatesOverHalves(VulkanRenderer renderer)
+    {
+        var toSun = Vector3.Normalize(new(0, 0.5f, -MathF.Sqrt(3) / 2));
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        MaterialId halves = renderer.CreateMaterial(
+            new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0, BaseColorMap: renderer.CreateTexture(Halves()))
+        );
+        MaterialId white = renderer.CreateMaterial(new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0));
+        RenderSnapshot scene = Gpu.Snapshot(toSun, starIrradiance: 1);
+        scene.Ambient.Intensity = 0;
+        scene.Instances.Add(
+            Gpu.Instance(
+                mesh: box,
+                material: halves,
+                position: new(0, -1.05f, 0),
+                scale: new(8, 0.1f, 8),
+                chainDepth: TestChains.CamerasFrame
+            )
+        );
+        foreach (float x in PlateXs)
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: box,
+                    material: white,
+                    position: new(x, -0.695f, 0),
+                    scale: new(0.1f, 0.01f, 0.1f),
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+        return scene;
+    }
+
+    /// <summary>
+    /// The tracer's light of the floor at each plate's underside in the dumped frame in <paramref name="folder"/> (mode
+    /// <c>irr</c>, field 2, from a point 5 cm over the floor straight up), and its standard error (field 4), with the
+    /// tracer's switches in <paramref name="environment"/>.
+    /// </summary>
+    private static (double Light, double Error)[] TraceThePlates(string folder, Dictionary<string, string>? environment)
+    {
+        double[] rays = [.. PlateXs.SelectMany(x => new double[] { x, -0.95, 0, 0, 1, 0 })];
+        double[] trace = PathTracer.RunDoubles(
+            dump: folder,
+            mode: "irr",
+            input: rays,
+            samples: 65536,
+            environment: environment
+        );
+        return [.. PlateXs.Select((_, p) => (trace[p * 16 + 2], trace[p * 16 + 4]))];
+    }
+
+    /// <summary>Where the two plates of <see cref="AWideConeReadsTheFloorsColorMapAtItsCoarsestLevel"/> hang, in world x.</summary>
+    private static readonly float[] PlateXs = [-0.5f, 0.5f];
+
+    /// <summary>
+    /// A color map of 64 × 64 sRGB texels: black in rows 0 to 31 and white in rows 32 to 63. On a box's top face the
+    /// rows run along world x from +x to -x, so the white half lies at x below the face's center.
+    /// </summary>
+    private static TextureData Halves()
+    {
+        const int size = 64;
+        byte[] rgba = new byte[size * size * 4];
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            byte level = y < size / 2 ? (byte)0 : (byte)255;
+            rgba[4 * (y * size + x)] = level;
+            rgba[4 * (y * size + x) + 1] = level;
+            rgba[4 * (y * size + x) + 2] = level;
+            rgba[4 * (y * size + x) + 3] = 255;
+        }
+        return new(Width: size, Height: size, Texels: rgba);
+    }
+
     /// <summary>The roughness of the sunlit metal floor, whose highlight spreads over the lower half of the image.</summary>
     private const float SunlitFloorRoughness = 0.5f;
 
