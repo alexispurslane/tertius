@@ -21,7 +21,7 @@ public sealed unsafe class SwapchainRetryTests
 
     /// <summary>
     /// Regression test of #392: ten frames throw after their acquire, each draws again, and the validation layer reports
-    /// nothing. Afterwards the swapchain gives out every one of its images, as it does after a flight with no throw.
+    /// nothing. Afterwards the swapchain gives out as many images as after the same flight with no throw.
     /// </summary>
     [Fact]
     public void FramesThatThrowAfterTheirAcquireDrawAgainAndLoseNoSwapchainImage()
@@ -35,11 +35,8 @@ public sealed unsafe class SwapchainRetryTests
             flight.Draw();
         }
 
-        // Then every swapchain image is free to acquire again
-        flight
-            .FreeImages()
-            .Should()
-            .Be(flight.Images, "each retried frame presented the image that its first try acquired");
+        // Then the swapchain gives out as many images as after the same frames with no throw
+        flight.ShouldLoseNoImage("each retried frame presented the image that its first try acquired");
     }
 
     /// <summary>
@@ -62,7 +59,8 @@ public sealed unsafe class SwapchainRetryTests
 
     /// <summary>
     /// A frame throws after its acquire, the window then changes size, and the frame draws again. The retry and the frames
-    /// after it draw with no validation message, and afterwards the swapchain gives out every one of its images.
+    /// after it draw with no validation message, and afterwards the swapchain gives out as many images as after the same
+    /// flight with no throw.
     /// </summary>
     [Fact]
     public void AFrameThatThrowsAfterItsAcquireDrawsAgainAfterTheWindowChangedSize()
@@ -72,21 +70,20 @@ public sealed unsafe class SwapchainRetryTests
         flight.Throw();
 
         // When the window changes size before the retry, and the renderer draws three frames
-        flight.Renderer.Resize(Width * 2, Height * 2);
+        flight.Resize(scale: 2);
         for (int frame = 0; frame < 3; frame++)
             flight.Draw();
 
-        // Then the frames draw at the new size, and every swapchain image is free to acquire again
+        // Then the frames draw at the new size, and the swapchain gives out as many images as with no throw
         flight.Target.Extent.Should().Be(new Extent2D(Width * 2, Height * 2));
-        flight.FreeImages().Should().Be(flight.Images, "the held image was presented or retired with its swapchain");
+        flight.ShouldLoseNoImage("the retry presented the held image before the swapchain was recreated");
     }
 
     /// <summary>
-    /// The model check of the acquire's lifecycle: seeded sequences of drawn frames, frames that throw after their acquire
-    /// and changes of the window's size, each ending with a drawn frame. The naive model of the present engine: a drawn
-    /// frame presents the image that its frame acquired, so after it the renderer holds no image, and a thrown frame's image
-    /// waits for the frame's retry. The validation layer reports nothing after any step, and at the end every swapchain
-    /// image is free to acquire.
+    /// Seeded sequences of drawn frames, frames that throw after their acquire and changes of the window's size, each
+    /// ending with a drawn frame. The validation layer reports nothing after any step. The oracle is the same sequence with
+    /// its throws removed: a thrown frame's retry draws what the frame would have drawn, so at the end the swapchain gives
+    /// out as many images as after that sequence.
     /// </summary>
     [Theory]
     [InlineData(1)]
@@ -113,32 +110,37 @@ public sealed unsafe class SwapchainRetryTests
                 default:
                     int scale = 1 + random.Next(2);
                     steps.Add($"resize ×{scale}");
-                    flight.Renderer.Resize(Width * scale, Height * scale);
+                    flight.Resize(scale);
                     break;
             }
         }
 
         flight.Draw();
-        flight
-            .FreeImages()
-            .Should()
-            .Be(flight.Images, "after the steps {0} the renderer holds no image", string.Join(", ", steps));
+        flight.ShouldLoseNoImage($"after the steps {string.Join(", ", steps)} the renderer holds no image");
     }
 
     /// <summary>
     /// A renderer that draws a lit box into a swapchain on a headless surface of its own device, with a test pass at the
-    /// end of the frame that throws when armed. Each step checks that the validation layer stayed silent.
+    /// end of the frame that throws when armed. Each step checks that the validation layer stayed silent. The flight keeps
+    /// its draws and changes of size, so that it can fly them again with no throw. A driver without
+    /// VK_EXT_headless_surface skips the test.
     /// </summary>
     private sealed class Flight : IDisposable
     {
         private readonly VulkanDevice device;
         private readonly ThrowsOnce thrower = new();
         private readonly RenderSnapshot snapshot;
+
+        /// <summary>The flight's draws, as 0, and changes of size, as the scale of the size, after its first draw.</summary>
+        private readonly List<int> steps = [];
+
         private bool disposed;
         private int tick;
 
         public Flight()
         {
+            if (!Vk.GetApi().IsInstanceExtensionPresent(ExtHeadlessSurface.ExtensionName))
+                Assert.Skip("The driver offers no VK_EXT_headless_surface, so no swapchain can be made without a window.");
             device = VulkanDevice.Create(
                 validation: true,
                 surfaceExtensions: [KhrSurface.ExtensionName, ExtHeadlessSurface.ExtensionName],
@@ -167,33 +169,46 @@ public sealed unsafe class SwapchainRetryTests
             Target = made ?? throw new InvalidOperationException("The renderer made no output.");
             Renderer.Graph.Add(FrameGraph.Stage.Readback, thrower);
             snapshot = Box(Renderer);
-            Draw();
+            Render();
         }
 
         public VulkanRenderer Renderer { get; }
 
         public SwapchainTarget Target { get; }
 
-        /// <summary>How many images the swapchain has.</summary>
-        public int Images
-        {
-            get
-            {
-                uint count = 0;
-                device
-                    .SwapchainApi!.GetSwapchainImages(
-                        device: device.Device,
-                        swapchain: Target.Handle,
-                        pSwapchainImageCount: &count,
-                        pSwapchainImages: null
-                    )
-                    .Check("vkGetSwapchainImagesKHR");
-                return (int)count;
-            }
-        }
-
         /// <summary>Draws the next tick, and checks that the layer stayed silent.</summary>
         public void Draw()
+        {
+            steps.Add(0);
+            Render();
+        }
+
+        /// <summary>Asks for an output of <paramref name="scale"/> times the first size, as a window's change of size does.</summary>
+        public void Resize(int scale)
+        {
+            steps.Add(scale);
+            Renderer.Resize(Width * scale, Height * scale);
+        }
+
+        /// <summary>
+        /// Checks that the swapchain gives out as many images as it does after the flight's draws and changes of size with no
+        /// throw, which a new flight draws now. This ends the drawing of both flights.
+        /// </summary>
+        public void ShouldLoseNoImage(string because)
+        {
+            int retried = FreeImages();
+            using var unthrown = new Flight();
+            foreach (int step in steps)
+                if (step == 0)
+                    unthrown.Draw();
+                else
+                    unthrown.Resize(step);
+            int expected = unthrown.FreeImages();
+            expected.Should().BePositive("a flight with no throw leaves images to acquire");
+            retried.Should().Be(expected, because);
+        }
+
+        private void Render()
         {
             snapshot.Time = tick++ / 60.0;
             Renderer.Render(snapshot, 1f);
@@ -215,7 +230,7 @@ public sealed unsafe class SwapchainRetryTests
         /// acquire waits for no image and signals a fence of its own. The images stay acquired, so this ends the flight's
         /// drawing.
         /// </summary>
-        public int FreeImages()
+        private int FreeImages()
         {
             device.WaitIdle();
             var fences = new List<Fence>();
