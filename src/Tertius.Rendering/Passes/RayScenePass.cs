@@ -396,34 +396,10 @@ internal sealed unsafe class RayScenePass : RenderPass
 
         // The static levels are built once, so their scratch lives for this frame only
         // (ARCHITECTURE.md, "Screen probes").
-        Span<ulong> offsets = stackalloc ulong[builds];
-        ulong staticTotal = 0;
-        ulong deformedTotal = 0;
-        for (int i = 0; i < builds; i++)
-        {
-            ref ulong total = ref i < pendingStatics.Count ? ref staticTotal : ref deformedTotal;
-            offsets[i] = total;
-            total += Align(scratchSizes[i]);
-        }
-
-        ulong staticScratch =
-            staticTotal == 0
-                ? 0
-                : slot.OneFrameScratch(
-                    device: device,
-                    allocator: allocator,
-                    size: staticTotal,
-                    alignment: ScratchAlignment
-                );
-        ulong deformedScratch =
-            deformedTotal == 0
-                ? 0
-                : slot.EnsureScratch(
-                    device: device,
-                    allocator: allocator,
-                    size: deformedTotal,
-                    alignment: ScratchAlignment
-                );
+        int statics = pendingStatics.Count;
+        Span<ulong> scratches = stackalloc ulong[builds];
+        PlaceScratch(slot: slot, oneFrame: true, sizes: scratchSizes.AsSpan(0, statics), addresses: scratches[..statics]);
+        PlaceScratch(slot: slot, oneFrame: false, sizes: scratchSizes.AsSpan(statics), addresses: scratches[statics..]);
         fixed (AccelerationStructureGeometryKHR* geometryPointer = geometries)
         fixed (AccelerationStructureBuildGeometryInfoKHR* infoPointer = infos)
         fixed (AccelerationStructureBuildRangeInfoKHR* rangePointer = ranges)
@@ -432,10 +408,9 @@ internal sealed unsafe class RayScenePass : RenderPass
                 stackalloc AccelerationStructureBuildRangeInfoKHR*[builds];
             for (int i = 0; i < builds; i++)
             {
-                ulong scratch = i < pendingStatics.Count ? staticScratch : deformedScratch;
                 infoPointer[i].PGeometries = geometryPointer + i;
                 infoPointer[i].DstAccelerationStructure = targets[i].Handle;
-                infoPointer[i].ScratchData = new DeviceOrHostAddressKHR { DeviceAddress = scratch + offsets[i] };
+                infoPointer[i].ScratchData = new DeviceOrHostAddressKHR { DeviceAddress = scratches[i] };
                 rangePointers[i] = rangePointer + i;
             }
 
@@ -448,6 +423,32 @@ internal sealed unsafe class RayScenePass : RenderPass
         }
 
         ResolveReferences(slot);
+    }
+
+    /// <summary>
+    /// Lays builds of scratch <paramref name="sizes"/> one after another in one scratch buffer of the slot and writes each
+    /// build's scratch address into <paramref name="addresses"/>. The buffer lives for this frame only when
+    /// <paramref name="oneFrame"/> is set, and the slot keeps it otherwise. Builds that need no scratch take no buffer.
+    /// </summary>
+    private void PlaceScratch(Slot slot, bool oneFrame, ReadOnlySpan<ulong> sizes, Span<ulong> addresses)
+    {
+        ulong total = 0;
+        foreach (ulong size in sizes)
+            total += Align(size);
+        if (total == 0)
+        {
+            addresses.Clear();
+            return;
+        }
+
+        ulong address = oneFrame
+            ? slot.OneFrameScratch(device: device, allocator: allocator, size: total, alignment: ScratchAlignment)
+            : slot.EnsureScratch(device: device, allocator: allocator, size: total, alignment: ScratchAlignment);
+        for (int i = 0; i < sizes.Length; i++)
+        {
+            addresses[i] = address;
+            address += Align(sizes[i]);
+        }
     }
 
     /// <summary>
