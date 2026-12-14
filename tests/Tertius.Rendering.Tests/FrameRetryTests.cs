@@ -163,7 +163,7 @@ public sealed class FrameRetryTests
             RenderSnapshot snapshot = scene.Snapshot();
             AddMorphingBox(renderer, snapshot);
             var impostors = new ImpostorCount[Ticks];
-            var uploadSubmissions = new int[Ticks];
+            int[] uploadSubmissions = new int[Ticks];
             Capture? last = null;
             for (int tick = 0; tick < Ticks; tick++)
             {
