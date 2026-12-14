@@ -122,10 +122,12 @@ internal sealed unsafe class ForwardLightPass : RenderPass
         puffs = (uint)scene.PuffCount;
         slot.Ensure(objectCount: scene.ForwardProbeCount, puffCount: scene.PuffCount);
         EnsureRays(objectCount: scene.ForwardProbeCount, frame: context.Number);
+
         MatchLastSlots(scene);
         scene
             .ForwardProbes.AsSpan(0, scene.ForwardProbeCount)
             .CopyTo(new Span<GpuForwardProbe>(slot.Probes.Mapped, scene.ForwardProbeCount));
+
         ulong light = slot.Light.Address;
         ulong puffLight = slot.PuffLight.Address;
         scene.Constants.ForwardLight = new UInt4(
