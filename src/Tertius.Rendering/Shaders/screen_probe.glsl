@@ -74,7 +74,7 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 counts;      // the same for this frame's history
     uint reach;        // how many tiles out the harmonics gather the neighbors' rays (screen_probe_harmonics.comp)
     uint filterPass;   // the spatial filter's pass, from 0 (screen_probe_filter.comp)
-    uvec2 moved;       // 5 uints per probe: its moved cells, its fast cells and its band change (MOVED CELLS)
+    uvec2 moved;       // 6 uints per probe: marked cells, fast cells, band change, and packed diffuse impact/speed (MOVED CELLS)
     uvec2 lastHolds;   // per pixel, the last frame's holds of its two lights (THE HOLD in screen_probe_temporal.comp): a uint
     uvec2 holds;       // the same for this frame
     uvec2 coverage;    // a float per cell: its rays' coverage of this frame (THE CELL'S COVERAGE)
@@ -153,14 +153,17 @@ vec2 cellJitter(uint frameIndex, uint index)
     return vec2(float(h & 0xffffu), float(h >> 16)) / 65536.0;
 }
 
-// MOVED CELLS (#258, #277). A ray marks the cell where it ends where its light changes fast enough that a history that
-// reads the cell must follow it (screen_probe_temporal.comp, THE MOTION): it met a new instance or one whose mesh deforms
-// (RayMoved), or its hit moved apart from the probe's own surface fast enough (THE MOVED HITS in
-// screen_probe_trace.comp). Each probe keeps 5 words. Bit c of words 0 and 1 is cell c, marked. Bit c of words 2 and 3
-// is cell c, fast: its change over the long history reaches FollowFull, where a history follows in full. Word 4 holds,
-// as a float's bits, the band change: the fastest change per frame, as a share of the light, of the marked cells that
-// are not fast. So a light that reads only cells of slow change takes their change, whatever moves fast elsewhere in the
-// probe's view. A change at or past FollowFull needs no value of its own, since it follows in full.
+// MOVED CELLS (#258, #277, #403). A ray marks the cell where it ends where its light changes fast enough that a history
+// that reads the cell must follow it (screen_probe_temporal.comp, THE MOTION): it met a new instance (RayMoved), or its
+// hit moved apart from the probe's own surface fast enough (THE MOVED HITS in screen_probe_trace.comp, with a small
+// limb-swing margin on deformed meshes). Each probe keeps MovedWords = 6 words:
+//  - words 0 and 1: bit c is cell c, marked (change over LongCap reaches FollowFrom).
+//  - words 2 and 3: bit c is cell c, fast (change over LongCap reaches FollowFull).
+//  - word 4: as a float's bits, the band change: the fastest change per frame of marked cells that are not fast.
+//  - word 5: packUnorm2x16 of (diffuseImpact, diffuseSpeed): how much of the probe's diffuse irradiance or cosine-weighted
+//    upper hemisphere moved, and the impact-weighted mean smoothstep speed of those moved diffuse cells.
+const uint MovedWords = 6u;
+
 bool cellMoved(uvec2 mask, uint cell)
 {
     return (mask[cell >> 5u] & (1u << (cell & 31u))) != 0u;
@@ -169,18 +172,24 @@ bool cellMoved(uvec2 mask, uint cell)
 uvec2 movedMaskOf(uint index)
 {
     ProbeUints words = ProbeUints(probe.moved);
-    return uvec2(words.u[5u * index], words.u[5u * index + 1u]);
+    return uvec2(words.u[MovedWords * index], words.u[MovedWords * index + 1u]);
 }
 
 uvec2 fastMaskOf(uint index)
 {
     ProbeUints words = ProbeUints(probe.moved);
-    return uvec2(words.u[5u * index + 2u], words.u[5u * index + 3u]);
+    return uvec2(words.u[MovedWords * index + 2u], words.u[MovedWords * index + 3u]);
 }
 
 float bandChangeOf(uint index)
 {
-    return uintBitsToFloat(ProbeUints(probe.moved).u[5u * index + 4u]);
+    return uintBitsToFloat(ProbeUints(probe.moved).u[MovedWords * index + 4u]);
+}
+
+// The probe's diffuse moved impact (x) and smoothstep speed (y), each from 0 to 1 (MOVED CELLS).
+vec2 diffuseMovedOf(uint index)
+{
+    return unpackUnorm2x16(ProbeUints(probe.moved).u[MovedWords * index + 5u]);
 }
 
 // A pixel's follow weights (THE FOLLOW WEIGHT in screen_probe_integrate.comp) ride in the lowest FollowWeightBits bits of

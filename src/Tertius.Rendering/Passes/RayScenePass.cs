@@ -27,10 +27,16 @@ internal struct GpuRayInstance
     public const uint HemisphereAwayFlag = 16;
 
     /// <summary>
-    /// The instance is new, or its mesh deforms (#258): the light that any ray finds on it is new, so a history that holds
-    /// it must follow it quickly (screen_probe_temporal.comp, THE MOTION).
+    /// The instance is new or has no invertible step back (#258, #403): the light that any ray finds on it is new, so a
+    /// history that holds it must follow it quickly (screen_probe_temporal.comp, THE MOTION).
     /// </summary>
     public const uint MovedFlag = 32;
+
+    /// <summary>
+    /// The instance's mesh deforms this frame (#403): its vertices move by a small limb-swing margin beyond its rigid
+    /// root's <see cref="BackRow0"/> step back (THE MOVED HITS in screen_probe_trace.comp).
+    /// </summary>
+    public const uint DeformedFlag = 64;
 
     /// <summary>The rows of the camera-relative world-from-mesh matrix, as <see cref="GpuInstance"/> holds them.</summary>
     public Vector4 Row0;
@@ -187,12 +193,14 @@ internal sealed unsafe class RayScenePass : RenderPass
     /// <summary>
     /// The ray scene's record of the placed instance <paramref name="p"/>, whose mesh's level 0 lies at
     /// <paramref name="geometry"/>: its rows, its geometry, its material, its flags and its hemisphere.
-    /// <paramref name="cutout"/> says whether <paramref name="p"/> is in a cutout run. A null <paramref name="back"/> marks it moved.
+    /// <paramref name="cutout"/> says whether <paramref name="p"/> is in a cutout run, <paramref name="deformed"/>
+    /// whether its mesh deforms this frame, and a null <paramref name="back"/> marks it moved.
     /// </summary>
     private static GpuRayInstance RayInstanceOf(
         in PreparedInstance p,
         (ulong Indices, ulong Vertices) geometry,
         bool cutout,
+        bool deformed,
         StepBack? back
     )
     {
@@ -201,7 +209,8 @@ internal sealed unsafe class RayScenePass : RenderPass
             (p.HoldsLight ? GpuRayInstance.HoldsLightFlag : 0)
             | (cutout ? GpuRayInstance.CutoutFlag : 0)
             | (p.TwoSided ? GpuRayInstance.TwoSidedFlag : 0)
-            | (back is null ? GpuRayInstance.MovedFlag : 0);
+            | (back is null ? GpuRayInstance.MovedFlag : 0)
+            | (deformed ? GpuRayInstance.DeformedFlag : 0);
         Vector4 hemisphere = GpuInstance.HemisphereOf(p.Position, p.Hemisphere);
         flags |= hemisphere.W switch
         {
@@ -231,15 +240,13 @@ internal sealed unsafe class RayScenePass : RenderPass
     }
 
     /// <summary>
-    /// The step back of <paramref name="p"/> since the last frame, or null for a new instance or a deformed mesh, whose light
-    /// any ray finds new (#258, <see cref="StepBack"/>).
+    /// The step back of <paramref name="p"/>'s rigid root since the last frame, or null for a new instance or one whose
+    /// transform does not invert (#258, #403, <see cref="StepBack"/>).
     /// </summary>
     private static StepBack? StepBackOf(in PreparedInstance p, PreparedScene scene) =>
-        scene.IsDeformed(p.Mesh)
-            ? null
-            : scene
-                .Motions[p.PlacedIndex]
-                .StepBackSinceLastFrame(GpuInstance.RowsOf(p.Translation, p.Rotation, p.Scale), scene.PreviousView.Eye);
+        scene
+            .Motions[p.PlacedIndex]
+            .StepBackSinceLastFrame(GpuInstance.RowsOf(p.Translation, p.Rotation, p.Scale), scene.PreviousView.Eye);
 
     public override void Prepare(FrameContext context)
     {
@@ -264,17 +271,19 @@ internal sealed unsafe class RayScenePass : RenderPass
             if (mesh.IndexCount == 0)
                 continue;
             bool cutout = OpaqueRuns.InCutoutRun(p.Alpha);
+            bool isDeformed = scene.IsDeformed(p.Mesh);
             GpuRayInstance ray = RayInstanceOf(
                 p: p,
                 geometry: context.Geometry.AddressesOf(mesh: mesh),
                 cutout: cutout,
+                deformed: isDeformed,
                 back: StepBackOf(p, scene)
             );
             slot.Rays.Add(ray);
             // Culling stays off: the shaders read each hit's side themselves, and a back-face hit returns black.
             uint instanceFlags = 1u | (cutout ? 8u : 4u);
             int deformed = -1;
-            if (scene.IsDeformed(p.Mesh))
+            if (isDeformed)
             {
                 deformed = slot.Deformed.Count;
                 slot.Deformed.Add(p.Mesh);

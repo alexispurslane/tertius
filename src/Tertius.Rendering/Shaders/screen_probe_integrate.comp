@@ -107,18 +107,20 @@ const float LeastShareAbove = 0.5;
 // turned 30° away keeps 0.76 of its weight with 4.
 const float KnownSharePower = 4.0;
 
-// THE MOVED MARK (#258, #270, #277). A probe marks the pixel's reflection where one of the cells that the pixel reads holds a
-// moved mark in the probe, and its diffuse light where a marked cell lies in the hemisphere around its normal. The
-// pixel's moved share of each light is the share of the probes around it that mark it, each by a tent of MovedReach
-// around its pixel times its place, as the light weighs it. The spatial filter's 2 passes bring each probe the cells of
-// the probes 2 tiles away, and the harmonics gather their rays, so the tent reaches 2 tiles, as far as the 5 × 5 tiles
-// around the pixel hold every probe in it. A boot that leaves a floor so gives back the floor's light within the moved
-// cap's frames (screen_probe_temporal.comp, THE MOTION). When a probe of those 5 × 5 tiles marked the whole light of the
-// pixel, every pixel of a tile read the same probes and took the same mark, and a light whose probes the turning Earth
-// marked showed the tiles' squares on the deck's floor: the marked tiles showed the noise of the fresh light, and the
-// tiles beside them their long history. The pixel first finds which of the cells that any of those probes marked mark
-// each of its lights, once, and then tests each probe's mask against them. When each probe's mask went through the
-// tests of its cells' directions, the integration took 0.22 ms more on the deck, whose probes the Earth marked then.
+// THE MOVED MARK (#258, #270, #277, #403). A probe marks the pixel's reflection where one of the cells that the pixel
+// reads holds a moved mark in the probe, and contributes to the pixel's diffuse light by its irradiance-weighted
+// diffuse impact (THE DIFFUSE IMPACT in screen_probe_trace.comp) times max(dot(q.normal, s.normal), 0). The pixel's
+// moved share of each light is the weighted sum over the probes around it, each by a tent of MovedReach around its
+// pixel times its place, divided by the total weight of those probes. The spatial filter's 2 passes bring each probe
+// the cells of the probes 2 tiles away, and the harmonics gather their rays, so the tent reaches 2 tiles, as far as the
+// 5 × 5 tiles around the pixel hold every probe in it. A boot that leaves a floor so gives back the floor's light
+// within the moved cap's frames (screen_probe_temporal.comp, THE MOTION). When a probe of those 5 × 5 tiles marked the
+// whole light of the pixel, every pixel of a tile read the same probes and took the same mark, and a light whose probes
+// the turning Earth marked showed the tiles' squares on the deck's floor: the marked tiles showed the noise of the
+// fresh light, and the tiles beside them their long history. The pixel first finds which of the cells that any of those
+// probes marked mark its reflection, once, and then tests each probe's mask against them. When each probe's mask went
+// through the tests of its cells' directions, the integration took 0.22 ms more on the deck, whose probes the Earth
+// marked then.
 const float MovedReach = 2.0 * float(ProbeTile);
 
 // THE FOLLOW WEIGHT (#270, #277). How fast a light of the pixel follows its fresh light depends on two things: how many of
@@ -179,14 +181,12 @@ bool holdsAny(uvec2 mask, uvec2 cells)
     return any(notEqual(mask & cells, uvec2(0u)));
 }
 
-// The change per frame that probe `n` gives the diffuse light and the reflection, which `diffuseMarks` and
-// `reflectionMarks` mark (THE FOLLOW WEIGHT): FollowFull's where the light reads one of the probe's fast cells, and its
-// band change elsewhere (MOVED CELLS in screen_probe.glsl).
-vec2 changesOf(uint n, uvec2 diffuseMarks, uvec2 reflectionMarks)
+// The change per frame that probe `n` gives the reflection, which `reflectionMarks` mark (THE FOLLOW WEIGHT):
+// FollowFull's where the reflection reads one of the probe's fast cells, and its band change elsewhere (MOVED CELLS in
+// screen_probe.glsl).
+float reflectionChangeOf(uint n, uvec2 reflectionMarks)
 {
-    uvec2 fast = fastMaskOf(n);
-    bvec2 quick = bvec2(holdsAny(fast, diffuseMarks), holdsAny(fast, reflectionMarks));
-    return mix(vec2(bandChangeOf(n)), vec2(FollowFull / LongCap), quick);
+    return holdsAny(fastMaskOf(n), reflectionMarks) ? FollowFull / LongCap : bandChangeOf(n);
 }
 
 // The 3 × 3 cells around a direction's cell on the probes' octahedral map, and their weights by the angle between the
@@ -349,11 +349,11 @@ void main()
                 anyMoved |= movedMaskOf(probeIndex(other));
         }
     bool marks = any(notEqual(anyMoved, uvec2(0u)));
-    // The cells that mark the diffuse light and the reflection.
-    uvec2 diffuseMarks = marks ? cellsFacing(anyMoved, s.normal) : uvec2(0u);
+    // The cells that mark the reflection. Diffuse light reads each probe's irradiance-weighted impact and speed
+    // directly from word 5 of probe.moved (THE DIFFUSE IMPACT in screen_probe_trace.comp, #403).
     uvec2 reflectionMarks = marks ? reflectionCells(anyMoved, cells, cellWeights, dominant, wide) : uvec2(0u);
-    // The weights of the probes that mark the diffuse light and the reflection, their changes times those weights, and
-    // the weight of all the probes.
+    // The weights of the probes that mark the diffuse light (x) and the reflection (y), their weighted speeds/changes
+    // (x: diffuse smoothstep speed, y: reflection change per frame), and the weight of all the probes.
     vec2 marked = vec2(0.0);
     vec2 changes = vec2(0.0);
     float markTotal = 0.0;
@@ -380,9 +380,12 @@ void main()
             if (marks)
             {
                 uvec2 mask = movedMaskOf(n);
-                vec2 found = markWeight * vec2(holdsAny(mask, diffuseMarks), holdsAny(mask, reflectionMarks));
-                marked += found;
-                changes += found * changesOf(n, diffuseMarks, reflectionMarks);
+                vec2 diffuse = diffuseMovedOf(n);
+                float diffuseWeight = markWeight * max(dot(q.normal, s.normal), 0.0) * diffuse.x;
+                float reflectionWeight = markWeight * float(holdsAny(mask, reflectionMarks));
+                marked += vec2(diffuseWeight, reflectionWeight);
+                changes += vec2(diffuseWeight * diffuse.y,
+                    reflectionWeight > 0.0 ? reflectionWeight * reflectionChangeOf(n, reflectionMarks) : 0.0);
                 markTotal += markWeight;
             }
             if (abs(dx) > 1 || abs(dy) > 1)
@@ -400,10 +403,15 @@ void main()
             out_.v[at] = vec4(0.0);
             return;
         }
-        addProbe(g, best, readProbe(probe.probeRecords, best), 1.0, s, dominant, cells, cellWeights, above, diffuseOwn);
+        ProbeRecord bestProbe = readProbe(probe.probeRecords, best);
+        addProbe(g, best, bestProbe, 1.0, s, dominant, cells, cellWeights, above, diffuseOwn);
         uvec2 mask = movedMaskOf(best);
-        marked = vec2(holdsAny(mask, diffuseMarks), holdsAny(mask, reflectionMarks));
-        changes = marked * changesOf(best, diffuseMarks, reflectionMarks);
+        vec2 diffuse = diffuseMovedOf(best);
+        float diffuseWeight = max(dot(bestProbe.normal, s.normal), 0.0) * diffuse.x;
+        float reflectionWeight = float(holdsAny(mask, reflectionMarks));
+        marked = vec2(diffuseWeight, reflectionWeight);
+        changes = vec2(diffuseWeight * diffuse.y,
+            reflectionWeight > 0.0 ? reflectionWeight * reflectionChangeOf(best, reflectionMarks) : 0.0);
         markTotal = 1.0;
     }
     // THE KNOWN SHARE, THE OWN BODY and THE HORIZON. The diffuse light's known share counts over the share of the lobe
@@ -423,7 +431,8 @@ void main()
     }
     // THE FOLLOW WEIGHT.
     vec2 shares = markTotal > 0.0 ? marked / markTotal : vec2(0.0);
-    vec2 longChanges = LongCap * changes / max(marked, vec2(1e-6));
+    float diffuseMotion = marked.x > 0.0 ? changes.x / marked.x : 0.0;
+    float reflectionMotion = smoothstep(FollowFrom, FollowFull, LongCap * changes.y / max(marked.y, 1e-6));
     out_.v[at] = withFollowWeights(vec4(storedLight(irradiance), uintBitsToFloat(packSharedExponent(storedLight(reflection)))),
-        min(shares / MovedFull, 1.0) * smoothstep(FollowFrom, FollowFull, longChanges));
+        min(shares / MovedFull, 1.0) * vec2(diffuseMotion, reflectionMotion));
 }
