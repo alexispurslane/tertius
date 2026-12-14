@@ -8,11 +8,11 @@ namespace Tertius.Rendering;
 public readonly record struct NoScreenTrace;
 
 /// <summary>
-/// Stochastic screen-space reflections from glossy surfaces.
+/// Stochastic glossy reflections: reflection rays through the ray scene, which take the light of a hit that the screen
+/// shows from the screen.
 /// </summary>
 /// <param name="MaxRoughness">The perceptual roughness at which the reflection rays stop: above it the probes' read alone gives the reflection.</param>
-/// <param name="ReflectionSteps">The most steps of a reflection ray's walk, 1 to <see cref="MaxStepsLimit"/>. A walk that takes them all misses.</param>
-public readonly record struct ScreenTrace(float MaxRoughness, int ReflectionSteps)
+public readonly record struct ScreenTrace(float MaxRoughness)
 {
     /// <summary>
     /// The width of the roughness band below <see cref="MaxRoughness"/> in which the rays' core correction of the
@@ -20,11 +20,8 @@ public readonly record struct ScreenTrace(float MaxRoughness, int ReflectionStep
     /// </summary>
     public const float HandOverWidth = 0.1f;
 
-    /// <summary>The most steps of a walk, far past the caps of the design: it bounds the worst frame.</summary>
-    public const int MaxStepsLimit = 4096;
-
     /// <summary>
-    /// The design's setting: a MaxRoughness of 0.5, and a limit of 96 steps per reflection ray. Below it the rays carry
+    /// The design's setting: a MaxRoughness of 0.5. Below it the rays carry
     /// the lobe's core and correct the probes' read of the whole lobe by c = tan²θc / (α² + tan²θc) of the core's light
     /// (#281, reflection_core.glsl), at every roughness: 0.99 at 0.1 and 0.80 at 0.25. Where the probes' cells alone gave
     /// the reflection above 0.25, they blurred a reflected edge to about 90 px, against the path trace's 27 px at 0.25
@@ -32,7 +29,7 @@ public readonly record struct ScreenTrace(float MaxRoughness, int ReflectionStep
     /// against 8.47 ms), 0.16 ms of it in the resolve and 0.09 ms in the rays. In #281's earlier ceiling study, rays to 0.6
     /// took the deck about 0.11 ms over rays to 0.5 (#281).
     /// </summary>
-    public static ScreenTrace Default => new(MaxRoughness: 0.5f, ReflectionSteps: 96);
+    public static ScreenTrace Default => new(MaxRoughness: 0.5f);
 
     /// <summary>The roughness below which the rays' core takes its full weight c: the start of the hand-over band.</summary>
     internal float HandOverStart => MaxRoughness - HandOverWidth;
@@ -59,8 +56,6 @@ public readonly partial struct ScreenTraceSetting
         // The band must lie inside the roughness range. The negated comparison also refuses NaN.
         if (trace.MaxRoughness is not (>= ScreenTrace.HandOverWidth and <= 1))
             return $"ScreenTrace.MaxRoughness must lie from {ScreenTrace.HandOverWidth} to 1, not {trace.MaxRoughness}.";
-        if (trace.ReflectionSteps is < 1 or > ScreenTrace.MaxStepsLimit)
-            return $"ScreenTrace.ReflectionSteps must be 1 to {ScreenTrace.MaxStepsLimit}, not {trace.ReflectionSteps}.";
         return null;
     }
 }

@@ -1,5 +1,5 @@
 // The block rays of one kind of the screen tracer (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, section 6): each 2 × 2 block's ray from
-// its chosen pixel, with the ray's setup, its walk and its light in one invocation (decision 40), into the block's record.
+// its chosen pixel, with the ray's setup, its trace and its light in one invocation (decision 40), into the block's record.
 // screen_trace_own_rays.comp traces the listed pixels' own rays. The two stay separate shaders, so that neither pipeline
 // binds the other's records and the own dispatch needs no barrier after the block dispatch.
 #ifndef TERTIUS_SCREEN_TRACE_BLOCK_RAYS_GLSL

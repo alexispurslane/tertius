@@ -98,6 +98,23 @@ internal struct GpuTopInstance
 /// </remarks>
 internal sealed unsafe class RayScenePass : RenderPass
 {
+    /// <summary>
+    /// The half side, in m, of the box around the eye in which the batch keeps the lights off the screen
+    /// (<see cref="KeepsLight"/>). The rays that trace the ray scene, the reflection rays and the probes' rays, hit surfaces
+    /// off the screen near the camera, so the lights that reach those surfaces must stay in the frame. 9.5 m, the half side
+    /// of the box that the light volume kept its lights for before its removal (issue #226).
+    /// </summary>
+    public const float KeptLightHalfSide = 9.5f;
+
+    /// <summary>
+    /// Whether the batcher keeps a light for the hits of the rays that trace the ray scene: whether its reach sphere, at
+    /// camera-relative <paramref name="center"/> with <paramref name="radius"/> in m, comes within
+    /// <see cref="KeptLightHalfSide"/> of the eye along every axis.
+    /// </summary>
+    public static bool KeepsLight(Vector3 center, float radius) =>
+        MathF.Max(MathF.Abs(center.X), MathF.Max(MathF.Abs(center.Y), MathF.Abs(center.Z)))
+        <= KeptLightHalfSide + radius;
+
     /// <summary>The alignment of every scratch region, at least the spec's largest minAccelerationStructureScratchOffsetAlignment.</summary>
     private const ulong ScratchAlignment = 256;
 
@@ -228,7 +245,7 @@ internal sealed unsafe class RayScenePass : RenderPass
             bool cutout = OpaqueRuns.InCutoutRun(p.Alpha);
             GpuRayInstance ray = RayInstanceOf(
                 p: p,
-                geometry: context.Geometry.AddressesOf(mesh: mesh, level: 0),
+                geometry: context.Geometry.AddressesOf(mesh: mesh),
                 cutout: cutout,
                 back: StepBackOf(p, scene)
             );
@@ -326,7 +343,7 @@ internal sealed unsafe class RayScenePass : RenderPass
             bool isStatic = i < pendingStatics.Count;
             int mesh = isStatic ? pendingStatics[i] : slot.Deformed[i - pendingStatics.Count];
             MeshInfo info = meshes[mesh];
-            (ulong indices, ulong vertices) = context.Geometry.AddressesOf(mesh: info, level: 0);
+            (ulong indices, ulong vertices) = context.Geometry.AddressesOf(mesh: info);
             geometries[i] = TrianglesOf(info, indices, vertices);
             infos[i] = new AccelerationStructureBuildGeometryInfoKHR
             {

@@ -580,6 +580,7 @@ public sealed class ReflectionSharingTests
         private VulkanDevice? device;
         private ShaderLibrary? shaders;
         private Pipeline pipeline;
+        private DescriptorLayouts? pools;
         private DescriptorSet fixtureSet;
         public GpuImage Target => target;
         public float[] Uploaded { get; } = new float[Width * Height * 4];
@@ -599,7 +600,8 @@ public sealed class ReflectionSharingTests
                 CullMode = CullModeFlags.None,
                 Constants = renderer.ShadingConstants,
             }.Get(device, shaders);
-            fixtureSet = context.Layouts.AllocateLightSet();
+            pools = Gpu.OwnPools(context);
+            fixtureSet = pools.AllocateLightSet();
             context.Layouts.WriteStorageImage(set: fixtureSet, binding: 2, image: target);
             context.Layouts.WriteStorageImage(
                 set: fixtureSet,
@@ -616,6 +618,12 @@ public sealed class ReflectionSharingTests
                 Uploaded[4 * pixel + 3] = 1;
             for (int channel = 0; channel < 3; channel++)
                 Uploaded[center + channel] = 90;
+        }
+
+        public override void Dispose()
+        {
+            pools?.Dispose();
+            base.Dispose();
         }
 
         public override void Record(FrameContext context)
