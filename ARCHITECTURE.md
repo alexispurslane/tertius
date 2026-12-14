@@ -3158,6 +3158,8 @@ The first draw of a still resets every history (`FrameHistory.Begin`), and it dr
 
 Under the defaults, a still is 33 draws: 32 warm-up draws and the shown draw. Under `NoScreenTrace`, no `ScreenProbes` and `FixedExposure`, it is one draw, so the exact tests see one frame. Under `NoScreenTrace`, no `ScreenProbes` and `AutoExposure`, it is two draws: the one warm-up draw is the metering draw of the renderer before the still rule.
 
+A headless film's first frame is normally a still: its step is endless when it is the run's first draw, and a run step before it normally lasts more than `MeteringStepSeconds`. When the film's frames are less than `MeteringStepSeconds` apart, as at one tick per frame, no later frame is a still. So under the defaults, film frame k is the renderer's draw k + 32: a renderer frame number or draw index in a log runs 32 ahead of the film's frame number. In #102, the hand-off that a log put at draw 92 was film frame 60.
+
 0.09 s is 5.4 ticks at 60 Hz. It is longer than the longest step of the demo's real-time films (4 ticks), and shorter than the shortest step of its time-lapse films (6 ticks) and than the shortest run before a capture (30 ticks). It lies between two whole ticks, so no step of whole ticks lies on it. A time-lapse film draws each of its frames as a still, so each frame adapts toward its own view: 33 draws per frame under the defaults, and 2 under `NoScreenTrace` and no `ScreenProbes`, the one warm-up draw under `AutoExposure` and the shown draw. The meter reads scene luminance across the FP32 normal range, so an incoming exposure cannot compress a dim destination into the black bin.
 
 #### The reach from the exposure
