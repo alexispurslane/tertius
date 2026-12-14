@@ -68,8 +68,9 @@ public sealed class ChaseCamera(double behind, double above, double ahead, Vecto
     public const double SwingTime = 0.25;
 
     /// <summary>
-    /// The speed of the subject across the camera's up, in m/s, below which the heading holds: a sixth of a walk at
-    /// <see cref="PersonControl.WalkSpeed"/>, so the heading holds in the last 0.17 m of a <see cref="Walker"/>'s stop.
+    /// The speed of the subject across the camera's up, in m/s, below which the subject's way holds: a sixth of a walk at
+    /// <see cref="PersonControl.WalkSpeed"/>, so the way holds in the last 0.17 m of a <see cref="Walker"/>'s stop. The
+    /// heading swings on toward the held way and comes to rest on it.
     /// </summary>
     public const double TurnSpeed = 0.5;
 
