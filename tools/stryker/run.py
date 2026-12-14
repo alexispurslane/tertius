@@ -27,15 +27,18 @@ The run works in this order:
 5. It builds the test projects again in Checked. A Stryker run that ends early, for example on a signal, leaves its
    mutated assembly in their output, and a later `dotnet test --no-build` would run it.
 6. It removes the lock, also on a failure, an exception, Ctrl-C, SIGTERM or SIGHUP. It never removes a lock that
-   another run holds. If the process that holds the lock is gone, or the lock folder has had no complete record for
-   STALE_SECONDS, it stops and prints the command that removes the lock.
+   another run holds. If the process that holds the lock is gone, it stops and prints the command that removes the
+   lock. It does the same for a lock folder without a complete record whose taker is gone, or, without a claim of its
+   taker, that has had no complete record for STALE_SECONDS.
 
 The lock folder holds the holder's record in the format of the GPU lock, and both locks judge it with one liveness rule
 (tools/README.md, "The record of a machine lock"). tools/gpu-lock.sh holds the same rule in bash, and
-tools/test_gpu_lock.py tests that each lock judges the other's record as the other does.
+tools/test_gpu_lock.py tests that each lock judges the other's record as the other does. Each lock also writes the same
+claim before its mkdir (Lock.acquire), so that a lock without a record names the run that made it (issue #127).
 """
 
 import argparse
+import glob
 import json
 import os
 import secrets
@@ -54,8 +57,8 @@ import config  # noqa: E402
 from processes import Stopped, run_logged, stop_on_signals  # noqa: E402
 
 LOCK_PATH = Path('/tmp/tertius-stryker.lock')
-# A run writes its record right after its mkdir. A lock folder without a complete record for longer is the rest of a run
-# that died at its start, or of a mkdir by hand.
+# A run writes its record right after its mkdir. A lock folder without a complete record and without a claim for longer
+# is the rest of a run.py from before issue #127 that died at its start, or of a mkdir by hand.
 STALE_SECONDS = 60
 # The helper class that Stryker compiles into every mutated assembly (Stryker.Core.InjectedHelpers.MutantControl.cs).
 STRYKER_MARK = b'MutantControl'
@@ -76,15 +79,26 @@ def start_of(pid):
     return ' '.join(out.split())
 
 
-def read_record(folder):
-    """The record in the file holder of folder as a dict of its lines key=value, or None unless it has its pid in ASCII
-    digits, its start and its token. It reads the record as the read of bash does (tools/README.md, "The record of a
-    machine lock"): without NUL bytes, only the lines that end with a newline, and each line split at its first =."""
+def read_fields(path):
+    """The lines key=value of the file path as a dict, complete or not, and an empty dict for no file. It reads them as
+    the read of bash does (tools/README.md, "The record of a machine lock"): without NUL bytes, only the lines that end
+    with a newline, and each line split at its first =."""
     try:
-        text = (Path(folder) / 'holder').read_bytes().replace(b'\0', b'').decode('utf-8', 'surrogateescape')
-    except (FileNotFoundError, NotADirectoryError):
-        return None
-    record = dict(line.split('=', 1) for line in text.split('\n')[:-1] if '=' in line)
+        text = Path(path).read_bytes().replace(b'\0', b'').decode('utf-8', 'surrogateescape')
+    except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+        return {}
+    return dict(line.split('=', 1) for line in text.split('\n')[:-1] if '=' in line)
+
+
+def read_record(folder):
+    """The record in the file holder of folder, as read_record_file reads it."""
+    return read_record_file(Path(folder) / 'holder')
+
+
+def read_record_file(path):
+    """The record in the file path as a dict of its lines key=value, or None unless it has its pid in ASCII digits, its
+    start and its token."""
+    record = read_fields(path)
     pid = record.get('pid', '')
     complete = pid.isascii() and pid.isdigit() and record.get('start') and record.get('token')
     return record if complete else None
@@ -107,6 +121,18 @@ def gone(pid, start):
     return bool(now) and now != start
 
 
+def writer_gone(path):
+    """True when the writer of the claim at path is gone. The claim's name ends with its writer's ticket, <time>-<pid>.
+    A complete record judges by its pid and start. A claim without one judges by the pid in its name and the start in
+    the file, if it has one, else by kill -0 alone. A name without a pid in ASCII digits counts as alive.
+    tools/gpu-lock.sh has the same rule (writer_gone)."""
+    record = read_record_file(path)
+    if record:
+        return gone(int(record['pid']), record['start'])
+    pid = Path(path).name.rsplit('-', 1)[-1]
+    return pid.isascii() and pid.isdigit() and gone(int(pid), read_fields(path).get('start', ''))
+
+
 class Lock:
     """The machine-wide lock of Stryker runs: the folder at path, which os.mkdir makes for one process only. The folder
     holds the holder's record, the file holder (tools/README.md, "The record of a machine lock"). Its label is the
@@ -115,6 +141,27 @@ class Lock:
     def __init__(self, path=LOCK_PATH, poll=30, say=_say):
         self.path, self.poll, self.say = Path(path), poll, say
         self.token = f'{os.getpid()}-{secrets.token_hex(8)}'
+        # The claim names the run that may make the lock: the file <lock>.take.<ticket> with the run's record. It is
+        # there from before the mkdir until the record is in the lock, so a run that dies in between leaves it
+        # (tools/README.md, "The record of a machine lock").
+        self.claim = self.path.with_name(f'{self.path.name}.take.{time.time_ns() // 1000}-{os.getpid()}')
+
+    def _other_claims(self):
+        return [path for path in self.path.parent.glob(f'{glob.escape(self.path.name)}.take.*') if path != self.claim]
+
+    def _takers_gone(self):
+        """True when another run's claim is next to the lock and every other run's claim names a run that is gone, and
+        the lock is still there without a record and with the same claims after the judgment. A live run can end its
+        take, or the lock can go, while the claims are judged."""
+        claims = sorted(self._other_claims())
+        if not claims or not all(writer_gone(claim) for claim in claims):
+            return False
+        return self.path.is_dir() and self._holder() is None and sorted(self._other_claims()) == claims
+
+    def _forget_dead_claims(self):
+        for claim in self._other_claims():
+            if writer_gone(claim):
+                claim.unlink(missing_ok=True)
 
     def _age(self):
         try:
@@ -148,7 +195,9 @@ class Lock:
             if not gone(pid, start):
                 return None
             why = f'belongs to {who}, which is gone'
-        elif self._age() > STALE_SECONDS:
+        elif self._takers_gone():
+            why = 'has no complete record, and the run that took it is gone: it died between its mkdir and its record'
+        elif self._age() > STALE_SECONDS and not self._other_claims():
             why = (f'has had no complete record for {self._age():.0f} s, so no run holds it: a run died at its start, '
                    'or someone made the folder by hand')
         else:
@@ -161,37 +210,54 @@ class Lock:
         record = read_record(self.path)
         return record is not None and record['token'] == self.token
 
+    def _record(self):
+        """This run's record, which its claim and the lock get."""
+        start = start_of(os.getpid())
+        if not start:
+            raise SystemExit(f'ps gives no start time of this process, so no record goes into the Stryker lock '
+                             f'{self.path}')
+        # A newline in the label would split the record.
+        label = os.getcwd().replace('\n', ' ')
+        return f'pid={os.getpid()}\nstart={start}\ntoken={self.token}\nlabel={label}\n'
+
     def acquire(self):
+        """Takes the lock. The claim is there only while the mkdir can succeed, as in tools/gpu-lock.sh: the run writes
+        it when it finds no lock, and removes it when the mkdir fails."""
         said = None
+        record = None
         while True:
-            try:
-                os.mkdir(self.path)
-                break
-            except FileExistsError:
-                pass
+            if not os.path.lexists(self.path):
+                record = record or self._record()
+                self.claim.write_text(record)
+                try:
+                    os.mkdir(self.path)
+                    break
+                except FileExistsError:
+                    self.claim.unlink()
+                except BaseException:
+                    self.claim.unlink()
+                    raise
             holder = self._holder()
             stale = self._stale(holder)
             if stale:
                 raise SystemExit(stale)
+            if holder:
+                self._forget_dead_claims()
             if said is None or time.monotonic() - said > 300:
                 self.say(f'waiting for the Stryker lock {self.path}, held by '
                          f'{holder[2] if holder else "a run that is starting"}')
                 said = time.monotonic()
             time.sleep(self.poll)
         try:
-            start = start_of(os.getpid())
-            if not start:
-                raise SystemExit(f'ps gives no start time of this process, so no record goes into the Stryker lock '
-                                 f'{self.path}')
-            # A newline in the label would split the record.
-            label = os.getcwd().replace('\n', ' ')
-            (self.path / 'holder.new').write_text(f'pid={os.getpid()}\nstart={start}\ntoken={self.token}\n'
-                                                  f'label={label}\n')
+            (self.path / 'holder.new').write_text(record)
             os.rename(self.path / 'holder.new', self.path / 'holder')
         except BaseException:
             (self.path / 'holder.new').unlink(missing_ok=True)
             os.rmdir(self.path)
             raise
+        finally:
+            self.claim.unlink()
+        self._forget_dead_claims()
 
     def release(self):
         """Removes the lock if this run holds it, and leaves it otherwise. The removal renames the lock to a name of
