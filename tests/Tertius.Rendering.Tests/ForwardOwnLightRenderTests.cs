@@ -446,6 +446,136 @@ public sealed class ForwardOwnLightRenderTests
     }
 
     /// <summary>
+    /// A white fringe card stands in the glowing room, and a pane stands in the dark behind the room. The frame's objects
+    /// go from the farthest to the nearest, so the pane comes before the card. The pane then leaves the scene, so the card
+    /// takes the pane's slot. The card's first frame without the pane shows the same light as the frame before: it keeps
+    /// its own rays, not the pane's dark ones.
+    /// </summary>
+    [Fact]
+    public void AFringeKeepsItsOwnRaysWhenAnObjectBeforeItLeaves()
+    {
+        VulkanRenderer renderer = Renderer(warmUpFrames: 0);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1));
+            RenderSnapshot scene = Dark();
+            AddRoom(
+                scene: scene,
+                box: box,
+                inner: BrdfTesting.Glow(renderer, new(RoomGlow)),
+                outer: Matte(renderer, 0.8f)
+            );
+            RenderInstance pane = Gpu.Instance(
+                mesh: plane,
+                material: ClearGlass(renderer),
+                position: new(0, 0, -6),
+                scale: new(0.2f),
+                rotation: FacingTheCamera,
+                radius: 0.3f,
+                chainDepth: TestChains.CamerasFrame,
+                entity: 70
+            );
+            scene.Instances.Add(pane);
+            RenderInstance card = Card(plane: plane, material: FringeCard(renderer, 1), rotation: FacingTheCamera);
+            card.EntityIndex = 71;
+            scene.Instances.Add(card);
+            float before = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 8));
+            scene.Instances.Remove(pane);
+
+            float after = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 1));
+
+            after.Should().BeInRange(before * 0.96f, before * 1.04f, "the card reads the rays that it kept, by its entity");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A white fringe card stands in the glowing room, whose glow then halves. Only the glow lights the scene, so the card's
+    /// pixel halves too once every kept ray of the card holds the new glow. It does so by the fourth frame after the change.
+    /// </summary>
+    [Fact]
+    public void AFringeShowsAChangeOfTheRoomsGlowInFullByTheFourthFrame()
+    {
+        VulkanRenderer renderer = Renderer(warmUpFrames: 0);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1));
+            RenderSnapshot scene = Dark();
+            MaterialId bright = BrdfTesting.Glow(renderer, new(RoomGlow));
+            MaterialId dim = BrdfTesting.Glow(renderer, new(RoomGlow / 2));
+            AddRoom(scene: scene, box: box, inner: bright, outer: Matte(renderer, 0.8f));
+            scene.Instances.Add(Card(plane: plane, material: FringeCard(renderer, 1), rotation: FacingTheCamera));
+            float before = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 8));
+            for (int i = 0; i < scene.Instances.Count; i++)
+                if (scene.Instances[i].Material == bright)
+                    scene.Instances[i] = scene.Instances[i] with { Material = dim };
+
+            float fourth = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 4));
+
+            fourth.Should().BeInRange(before * 0.48f, before * 0.52f, "each frame traces one of a cell's four rays");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A clear pane of glass in a gray room whose two side walls glow, turned 45° about y so that it reflects the glowing
+    /// wall at +x. The camera then hands off into a frame whose axes turn a quarter about y (#241). The world keeps its
+    /// look, but each of the pane's cells now points along another direction of the world: the cell toward the glowing
+    /// wall pointed at the gray back wall before. The pane's first frame after the hand-off shows the same light as the
+    /// frame before it.
+    /// </summary>
+    [Fact]
+    public void ClearGlassKeepsItsReflectionAcrossAHandOffIntoTurnedAxes()
+    {
+        VulkanRenderer renderer = Renderer(warmUpFrames: 0);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1));
+            RenderSnapshot scene = Dark();
+            AddRoom(scene: scene, box: box, inner: Matte(renderer, 0.5f), outer: Matte(renderer, 0.8f));
+            MaterialId glow = BrdfTesting.Glow(renderer, new(RoomGlow));
+            const float Skin = 0.02f;
+            scene.Instances.Add(
+                Slab(box: box, material: glow, min: RoomLow, max: RoomHigh with { X = RoomLow.X + Skin }, entity: 60)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: glow, min: RoomLow with { X = RoomHigh.X - Skin }, max: RoomHigh, entity: 61)
+            );
+            scene.Instances.Add(
+                Card(
+                    plane: plane,
+                    material: ClearGlass(renderer),
+                    rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 4) * FacingTheCamera
+                )
+            );
+            TestChains.Of(scene, (1, Quaternion.Identity));
+            float before = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 8));
+            var quarter = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
+            TestChains.Of(scene, (2, Quaternion.Identity), (1, quarter));
+            TestChains.TurnTheView(scene, quarter);
+
+            float after = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 1));
+
+            after
+                .Should()
+                .BeInRange(before * 0.96f, before * 1.04f, "a turn of the axes leaves no kept ray in its cell's direction");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
     /// A clear pane of glass deep in the dark room, tilted 30° toward the floor, reflects the room's dark floor and lets
     /// through the gray back wall. Its pixel shows little more than the wall alone. With the environment map at the eye, it
     /// reflects the bright yard.

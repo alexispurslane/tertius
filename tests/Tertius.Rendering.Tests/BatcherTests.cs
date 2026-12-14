@@ -2238,6 +2238,10 @@ public sealed class BatcherTests
         ((int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.PlacedIndex))).Should().Be(88);
         ((int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.ForwardLight))).Should().Be(92);
         Unsafe.SizeOf<GpuForwardProbe>().Should().Be(80);
+        ((int)Marshal.OffsetOf<GpuForwardProbe>(nameof(GpuForwardProbe.Previous))).Should().Be(12, "the uint after the vec3 center");
+        Unsafe.SizeOf<ForwardLightPush>().Should().Be(96);
+        ((int)Marshal.OffsetOf<ForwardLightPush>(nameof(ForwardLightPush.Partials))).Should().Be(72);
+        ((int)Marshal.OffsetOf<ForwardLightPush>(nameof(ForwardLightPush.LastRays))).Should().Be(88);
         Unsafe.SizeOf<GpuMaterial>().Should().Be(64, "std430 rounds a struct with a vec4 up to 16 bytes");
         ((int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.Metallic))).Should().Be(28);
         ((int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.MetallicRoughnessMap))).Should().Be(48);

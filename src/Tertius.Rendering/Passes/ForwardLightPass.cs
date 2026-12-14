@@ -4,7 +4,7 @@ using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>The push constants of the forward objects' own light, as forward_light.comp reads them: 104 bytes.</summary>
+/// <summary>The push constants of the forward objects' own light, as forward_light.comp reads them: 96 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ForwardLightPush
 {
@@ -123,6 +123,9 @@ internal sealed unsafe class ForwardLightPass : RenderPass
         slot.Ensure(objectCount: scene.ForwardProbeCount, puffCount: scene.PuffCount);
         EnsureRays(objectCount: scene.ForwardProbeCount, frame: context.Number);
 
+        // A cut moves the eye, and a turn of the axes turns every cell's direction: no kept ray then holds its cell's light.
+        if (context.History.Reset || !context.History.KeepsTheLastAxes)
+            lastSlots.Clear();
         MatchLastSlots(scene);
         scene
             .ForwardProbes.AsSpan(0, scene.ForwardProbeCount)
