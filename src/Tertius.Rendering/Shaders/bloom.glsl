@@ -17,6 +17,9 @@ layout(push_constant, std430) uniform BloomPush
     float scaleY;
     float jitterX;
     float jitterY;
+    float historyWeight; // the share of this draw in the source history, 1 over the jitter cycle's phase count
+    uint keepHistory;    // 0 in a draw that resets every history, which then reads none
+    float darkLimit;     // the most draws in a row that may see none of the history's light before it is dropped
 } bloom;
 
 layout(location = 0) out vec4 outColor;

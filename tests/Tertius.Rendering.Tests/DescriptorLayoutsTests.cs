@@ -161,6 +161,10 @@ public sealed class DescriptorLayoutsTests
         using var layouts = new DescriptorLayouts(device: device, framesInFlight: 2, glowLevels: 0);
 
         layouts.DescriptorsOf(layouts.FaceLightLayout).SampledImages.Fragment.Should().Be(16);
+        layouts
+            .DescriptorsOf(layouts.SceneLayout)
+            .StorageImages.Fragment.Should()
+            .Be(1, "the G-buffer set binds the motion target as a fragment-only storage image (#401)");
     }
 
     /// <summary>

@@ -101,6 +101,11 @@ internal struct GpuTopInstance
 /// Per-frame resources (the top level, its instances, the table, the deformed bottom levels and the scratch) belong to
 /// the frame slot, whose fence the renderer waits for before it records the slot again, so the pass reuses them then.
 /// </para>
+/// <para>
+/// A static level counts as built once the frame that recorded its build is submitted (<see cref="Drew"/>). A level of a
+/// frame that threw before its submission was never built, so the next frame destroys it and builds the mesh again
+/// (#368, ARCHITECTURE.md, "A frame that throws").
+/// </para>
 /// </remarks>
 internal sealed unsafe class RayScenePass : RenderPass
 {
@@ -141,10 +146,10 @@ internal sealed unsafe class RayScenePass : RenderPass
     private readonly KhrAccelerationStructure api;
 
     /// <summary>
-    /// The bottom level of each static mesh that the pass has built, with the anchor of the mesh's vertices then
-    /// (<see cref="MeshInfo.Anchor"/>).
+    /// The bottom level of each static mesh that the pass has recorded a build of, with the anchor of the mesh's vertices
+    /// then (<see cref="MeshInfo.Anchor"/>), and whether the frame of the build was submitted.
     /// </summary>
-    private readonly Dictionary<int, (Level Level, Double3? Anchor)> statics = [];
+    private readonly Dictionary<int, StaticLevel> statics = [];
 
     /// <summary>
     /// The bottom levels of rebased meshes that a frame replaced, under that frame's number. The frames before it may
@@ -184,7 +189,7 @@ internal sealed unsafe class RayScenePass : RenderPass
     /// <summary>How many instances this frame's top level holds.</summary>
     public int InstanceCount { get; private set; }
 
-    /// <summary>The bottom levels of the static meshes that the pass has built.</summary>
+    /// <summary>The bottom levels of the static meshes that the pass has recorded a build of.</summary>
     public int StaticLevels => statics.Count;
 
     /// <summary>The bytes of build scratch that the pass holds over its frame slots. A test hook.</summary>
@@ -372,17 +377,32 @@ internal sealed unsafe class RayScenePass : RenderPass
     /// <summary>
     /// Whether the pass holds a bottom level of static mesh <paramref name="mesh"/> built from its vertices relative to
     /// <paramref name="anchor"/>. A level built from another anchor, before a rebase of the mesh (#97), goes to
-    /// the retired levels under frame <paramref name="frame"/>, which the pass destroys when that frame has finished.
+    /// the retired levels under frame <paramref name="frame"/>, which the pass destroys when that frame has finished. A
+    /// level whose frame threw before its submission was never built, and no submitted frame names it, so the pass
+    /// destroys it at once.
     /// </summary>
     private bool Built(int mesh, Double3? anchor, long frame)
     {
-        if (!statics.TryGetValue(mesh, out (Level Level, Double3? Anchor) built))
+        if (!statics.TryGetValue(mesh, out StaticLevel built))
             return false;
-        if (built.Anchor == anchor)
+        if (!built.Submitted)
+            Destroy(built.Level);
+        else if (built.Anchor == anchor)
             return true;
-        retired.Retire(new Retirement(this, built.Level), frame);
+        else
+            retired.Retire(new Retirement(this, built.Level), frame);
         statics.Remove(mesh);
         return false;
+    }
+
+    /// <summary>
+    /// The frame that recorded the builds of <see cref="pendingStatics"/> is submitted, so their levels are built from now
+    /// on.
+    /// </summary>
+    public override void Drew()
+    {
+        foreach (int mesh in pendingStatics)
+            statics[mesh] = statics[mesh] with { Submitted = true };
     }
 
     /// <summary>Whether the probe rays see an instance: it draws, and it is no glass, which lets light through.</summary>
@@ -502,7 +522,7 @@ internal sealed unsafe class RayScenePass : RenderPass
         if (build >= pendingStatics.Count)
             return slot.DeformedLevel(this, build - pendingStatics.Count, size);
         Level level = CreateLevel(size, AccelerationStructureTypeKHR.BottomLevelKhr, $"static level {mesh}");
-        statics[mesh] = (level, info.Anchor);
+        statics[mesh] = new(Level: level, Anchor: info.Anchor, Submitted: false);
         return level;
     }
 
@@ -708,8 +728,8 @@ internal sealed unsafe class RayScenePass : RenderPass
 
     public override void Dispose()
     {
-        foreach ((Level level, _) in statics.Values)
-            Destroy(level);
+        foreach (StaticLevel level in statics.Values)
+            Destroy(level.Level);
         statics.Clear();
         retired.Dispose();
         foreach (Slot slot in slots)
@@ -718,6 +738,12 @@ internal sealed unsafe class RayScenePass : RenderPass
 
     /// <summary>One acceleration structure, the buffer that holds it, its size in bytes and its device address.</summary>
     private sealed record Level(AccelerationStructureKHR Handle, GpuBuffer Buffer, ulong Size, ulong Address);
+
+    /// <summary>
+    /// The bottom level of a static mesh, the anchor of the mesh's vertices that its build read, and whether the frame
+    /// that recorded the build was submitted.
+    /// </summary>
+    private readonly record struct StaticLevel(Level Level, Double3? Anchor, bool Submitted);
 
     /// <summary>A retired bottom level, which the pass destroys when <see cref="DeferredReleases"/> releases it.</summary>
     private sealed class Retirement(RayScenePass pass, Level level) : IDisposable

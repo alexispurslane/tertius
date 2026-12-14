@@ -204,7 +204,8 @@ internal sealed unsafe class CompositePass : RenderPass
         RenderTargets targets = context.Targets;
         BarrierBatch barriers = context.Barriers;
         foreach (GpuImage image in targets.GBuffer)
-            barriers.Image(image, ImageUse.SampledFragment);
+            if (image != targets.Motion)
+                barriers.Image(image, ImageUse.SampledFragment);
         // After the direct pass's write, and the accumulations' writes of the slow histories.
         barriers.Image(targets.DirectDiffuse, ImageUse.StorageFragment);
         barriers.Image(targets.DirectSpecular, ImageUse.StorageFragment);

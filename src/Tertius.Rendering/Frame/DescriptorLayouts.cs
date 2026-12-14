@@ -20,9 +20,10 @@ namespace Tertius.Rendering;
 /// <description>the G-buffer targets for the direct pass, the composite, the screen tracer and the transparent pass
 /// (rewritten on resize), the shadow cascades of every cascade set (binding 5) and their comparison sampler (binding 6,
 /// immutable), which the vertex stage also reads for the lit puffs, the local shadow atlas (binding 8, partially bound),
-/// which the comparison sampler also reads and which stays empty without the atlas, the shading target (binding 10) and
-/// the atlas's bounds (binding 11, partially bound), empty without the atlas, and the tile records of key and fill
-/// (binding 7, partially bound), empty without <see cref="KeyAndFill"/>. Binding 9 is free. One.</description></item>
+/// which the comparison sampler also reads and which stays empty without the atlas, the ray shadows' shares (binding 9,
+/// partially bound), the shading target (binding 10), the atlas's bounds (binding 11, partially bound), empty without
+/// the atlas, the motion target as a fragment-only storage image (binding 12, #401), and the tile records of key and
+/// fill (binding 7, partially bound), empty without <see cref="KeyAndFill"/>. One.</description></item>
 /// <item><term>set 3, impostor atlas</term><description>the impostor atlas's color and depth-offset arrays and their
 /// sampler (immutable), for the billboards in the G-buffer pass. One, written once.</description></item>
 /// <item><term>post</term><description>the HDR image for tone mapping, the summed bloom levels (binding 1) with the
@@ -92,6 +93,11 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>The contact occlusion sets: one per parity of the drawn frames (<see cref="ContactOcclusionPass"/>).</summary>
     private const uint ContactOcclusionSets = 2;
+
+    /// <summary>
+    /// The bloom source history sets: one per parity of the drawn frames (<see cref="RenderTargets.GlowHistory"/>).
+    /// </summary>
+    private const uint GlowHistorySets = 2;
 
     /// <summary>
     /// The storage images of the sun shadow set (#325, <see cref="SunShadowPass"/>): each pixel's hard result, its
@@ -299,6 +305,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         GBufferSet = CreateGBufferSetLayout(ShadowSampler);
         PostSet = CreatePostSetLayout(LinearClampSampler);
         GlowSourceSet = CreateImagesLayout(images: 1, sampler: LinearClampSampler, name: "glow source set");
+        GlowHistorySet = CreateImagesLayout(images: 5, sampler: LinearClampSampler, name: "glow history set");
         AtlasSampler = CreateTrilinearClampSampler("impostor atlas sampler");
         AtlasSet = CreateImagesLayout(images: 2, sampler: AtlasSampler, name: "impostor atlas set");
         FaceSurfaceSet = CreateFaceSurfaceSetLayout();
@@ -321,6 +328,11 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
         (SceneLayout, ImpostorLayout, CompositeLayout, OverlayLayout, PostLayout, BloomLayout) =
             CreateGraphicsLayouts();
+        BloomHistoryLayout = CreatePipelineLayout(
+            sets: [FrameSet, GlowSourceSet, GlowHistorySet],
+            push: new(ShaderStageFlags.FragmentBit, 0, (uint)Unsafe.SizeOf<BloomPushConstants>()),
+            name: "bloom history layout"
+        );
         FaceLightLayout = CreateFaceLightLayout();
         (ExposureLayout, EnvironmentPrefilterLayout, PixelSlabLayout, DeformLayout, ScatterLayout, ShadowBoundsLayout) =
             CreateComputeLayouts();
@@ -382,6 +394,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>The one image that a draw of the bloom pass reads, with the linear clamp sampler.</summary>
     public DescriptorSetLayout GlowSourceSet { get; }
+
+    /// <summary>
+    /// The bloom source history of the last draw, the motion target, the history's source places and the G-buffer
+    /// distance, which the prefilter under temporal upscaling reads, with the linear clamp sampler.
+    /// </summary>
+    public DescriptorSetLayout GlowHistorySet { get; }
 
     /// <summary>Set 0 of <see cref="ExposureLayout"/>: the HDR image and the G-buffer distance, for the compute stage.</summary>
     public DescriptorSetLayout MeterSet { get; }
@@ -466,6 +484,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>The glow source set plus <see cref="BloomPushConstants"/>.</summary>
     public PipelineLayout BloomLayout { get; }
+
+    /// <summary>
+    /// The glow source set and the glow history set plus <see cref="BloomPushConstants"/>, for the prefilter under
+    /// temporal upscaling.
+    /// </summary>
+    public PipelineLayout BloomHistoryLayout { get; }
 
     /// <summary>The meter set and the exposure set plus <see cref="ExposureAdaptPushConstants"/>, for both compute pipelines.</summary>
     public PipelineLayout ExposureLayout { get; }
@@ -602,6 +626,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public DescriptorSet AllocatePostSet() => AllocateShared(PostSet);
 
     public DescriptorSet AllocateGlowSourceSet() => AllocateShared(GlowSourceSet);
+
+    public DescriptorSet AllocateGlowHistorySet() => AllocateShared(GlowHistorySet);
 
     public DescriptorSet AllocateAtlasSet() => AllocateShared(AtlasSet);
 
@@ -883,7 +909,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// The layout of the G-buffer set: five G-buffer images, the shadow cascades, <paramref name="shadowSampler"/> as an
     /// immutable sampler, the local shadow atlas, partially bound, the shading target, the sixth
     /// G-buffer image, at binding 10, the atlas's bounds, partially bound, the tile records of key and fill, a storage
-    /// buffer, partially bound, and at binding 9 the shares of the ray shadows (#325), partially bound. The sampler
+    /// buffer, partially bound, at binding 9 the shares of the ray shadows (#325), partially bound, and at binding 12 the
+    /// motion target as a fragment-only storage image for transparent motion-mismatch reactivity (#401). The sampler
     /// is immutable because portability implementations may not allow updating comparison sampler descriptors
     /// (VkPhysicalDevicePortabilitySubsetFeaturesKHR::mutableComparisonSamplers).
     /// </summary>
@@ -915,6 +942,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             StorageBuffer(binding: KeyFillImages.TilesBinding, stages: ShaderStageFlags.FragmentBit),
             // The direct pass and the corner pass read each pixel's share of the cascaded lights under ray shadows (#325).
             Image(binding: SunShadowPass.SharesBinding, stages: shading),
+            // Forward transparent shaders read background motion as a fragment-only storage image (#401).
+            StorageImage(binding: RenderTargets.MotionBinding, stages: ShaderStageFlags.FragmentBit),
         ];
         // The flags follow the bindings' order in the list.
         Span<DescriptorBindingFlags> flags = stackalloc DescriptorBindingFlags[gbuffer.Length];
@@ -1056,6 +1085,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         Plan(KeyFillTilesSet, 1);
         Plan(LightSet, 1);
         Plan(GlowSourceSet, glowSourceSets);
+        Plan(GlowHistorySet, GlowHistorySets);
         Plan(EnvironmentPrefilterSet, EnvironmentPrefilterSets);
         Plan(EnvironmentLevelsSet, EnvironmentLevelsSets);
         Plan(PixelSlabSet, 1);

@@ -3,7 +3,7 @@ using Silk.NET.Vulkan;
 namespace Tertius.Rendering;
 
 /// <summary>
-/// Feeds the frame's jittered color, motion, depth, exposure, opaque color and the screen tracer's light-change mask to
+/// Feeds the frame's jittered color, reactive mask, motion, depth, exposure and the screen tracer's light-change mask to
 /// the pinned FSR host.
 /// </summary>
 internal sealed unsafe class UpscalePass : RenderPass
@@ -86,7 +86,6 @@ internal sealed unsafe class UpscalePass : RenderPass
             new Fsr3Inputs
             {
                 Color = images.Color,
-                OpaqueOnly = images.OpaqueOnly,
                 Reactive = images.Reactive,
                 // The tracer remakes its images on a resize, so the pass reads the mask in each frame.
                 TransparencyAndComposition = screenTrace?.LightChangeMask,
@@ -111,12 +110,12 @@ internal sealed unsafe class UpscalePass : RenderPass
         );
     }
 
-    /// <summary>Applies display exposure to FSR's derived inputs while preserving the original scene radiance.</summary>
+    /// <summary>Applies display exposure and copies the causal reactive mask from HDR alpha for FSR.</summary>
     private void ExposeInput(FrameContext context, UpscaleTargets images)
     {
         context.Barriers.Image(targets.Hdr, ImageUse.SampledCompute);
         context.Barriers.Image(images.Color, ImageUse.StorageCompute, discard: true);
-        context.Barriers.Image(images.OpaqueOnly, ImageUse.StorageCompute);
+        context.Barriers.Image(images.Reactive, ImageUse.StorageCompute, discard: true);
         context.Barriers.Buffer(context.Exposure.Buffer, BufferUse.ComputeRead);
         context.Barriers.Flush(context.Vk, context.CommandBuffer);
 
@@ -149,6 +148,8 @@ internal sealed unsafe class UpscalePass : RenderPass
             groupCountZ: 1
         );
     }
+
+    public override void Drew() => upscaler.Drew();
 
     public override void Dispose() => upscaler.Dispose();
 }

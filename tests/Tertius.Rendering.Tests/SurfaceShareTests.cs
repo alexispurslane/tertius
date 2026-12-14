@@ -285,8 +285,10 @@ public sealed class SurfaceShareTests
 
     /// <summary>
     /// The surface test runs on every pixel that is not sky, an impostor's too, so an impostor sends its glow, which holds
-    /// all of its light, by the same share. A small sunlit sphere 6 m ahead is an impostor at 640 × 360. It first shows in
-    /// draw 3 of the reset, whose spread is 4, and the last draw showed it in draw 4.
+    /// all of its light, by the same share. A small sunlit sphere 6 m ahead is an impostor at 640 × 360. Draw 0 captures
+    /// it and draws it as geometry, draw 1 draws its impostor, and draw 2 leaves it out. Its capture stays current, so it
+    /// shows again as an impostor in draw 3 of the reset, whose spread is 4, on pixels whose last draw had no surface
+    /// there. The last draw showed it in draw 4.
     /// </summary>
     [Fact]
     public void AnImpostorInTheDrawThatFirstShowsItSendsOnePartInTheSpreadOfItsGlow() =>
@@ -306,20 +308,24 @@ public sealed class SurfaceShareTests
                 try
                 {
                     RenderSnapshot scene = Gpu.Snapshot(Vector3.Normalize(new(0, 0.3f, 1)));
-                    Draw(renderer, scene, draws: 3);
-                    scene.Instances.Add(
-                        Gpu.Instance(
-                            mesh: renderer.CreateMesh(Primitives.Sphere(1f, 48, 24)),
-                            material: renderer.CreateMaterial(
-                                MaterialDesc.Color(new(x: 0.8f, y: 0.2f, z: 0.2f, w: 1f), roughness: 0.5f)
-                            ),
-                            position: new(0, 0, -6),
-                            scale: new(0.3f),
-                            entity: 9,
-                            chainDepth: TestChains.CamerasFrame
-                        )
+                    RenderInstance sphere = Gpu.Instance(
+                        mesh: renderer.CreateMesh(Primitives.Sphere(1f, 48, 24)),
+                        material: renderer.CreateMaterial(
+                            MaterialDesc.Color(new(x: 0.8f, y: 0.2f, z: 0.2f, w: 1f), roughness: 0.5f)
+                        ),
+                        position: new(0, 0, -6),
+                        scale: new(0.3f),
+                        entity: 9,
+                        chainDepth: TestChains.CamerasFrame
                     );
+                    scene.Instances.Add(sphere);
+                    Draw(renderer, scene, draws: 2);
+                    renderer.LastFrameStats.Impostors.Should().BePositive("draw 1 draws the capture of draw 0");
+                    scene.Instances.RemoveAt(scene.Instances.Count - 1);
                     Draw(renderer, scene, draws: 1);
+                    scene.Instances.Add(sphere);
+                    Draw(renderer, scene, draws: 1);
+                    renderer.LastFrameStats.Impostors.Should().BePositive("the sphere's capture is still current");
                     float[] first = renderer.ReadImage(renderer.ScreenTraceImages.HitLight);
                     Draw(renderer, scene, draws: 1);
                     float[] second = renderer.ReadImage(renderer.ScreenTraceImages.HitLight);

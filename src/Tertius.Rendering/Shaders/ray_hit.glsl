@@ -209,6 +209,14 @@ HitPlace hitPlaceOf(RayHit h, RayInstance instance, RayVertexWords mesh, vec3 di
     return place;
 }
 
+// Whether hit h of a ray in `direction` meets the back of a one-sided face, which sends no light (hitRadiance): the ray
+// started inside a closed mesh or passed through a gap.
+bool hitsHiddenFace(RayHit h, vec3 direction)
+{
+    RayInstance instance = rayInstance(h.instance);
+    return hitPlaceOf(h, instance, RayVertexWords(instance.vertices), direction).hidden;
+}
+
 vec3 hitRadiance(RayHit h, vec3 origin, vec3 direction, float spread, uint claimRay)
 {
     RayInstance instance = rayInstance(h.instance);

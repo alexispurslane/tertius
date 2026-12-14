@@ -657,6 +657,99 @@ public sealed class SphereLightRenderTests
         return (low + high) / 2;
     }
 
+    [Fact]
+    public void GrazingAndNearlyOppositeSphereLightEdgesStayFinite()
+    {
+        // A steep normal-mapped grazing square whose shading normal tilts past the view vector (dot(V, N) < 0) while
+        // sphere lights sit near the horizon and nearly opposite V: exercises stripSlope3's tangent projection,
+        // stripOverLine's overflow-free division, stripsOverDisk's scaled 2x2 eigensolve and the |V + L| guard.
+        const float tilt = 1.46f;
+        RenderSnapshot snapshot = Gpu.Snapshot(Vector3.UnitZ, starIrradiance: 0);
+        snapshot.Camera.VerticalFov = Gpu.Fov;
+        snapshot.Ambient.Intensity = 0;
+        var center = new Vector3(0, 0, -MirrorDistance);
+        // Lamp 1: nearly opposite V (-Z) and just above the grazing horizon so |V + L| is tiny and dot(h, N) ~ 1e-5.
+        Vector3 nearOpposite = center + new Vector3(0, 0.08f, -2.0f);
+        // Lamp 2: near the grazing horizon where |r1| grows very large while dot(h, N) > 1e-6.
+        Vector3 grazingHorizon = center + new Vector3(0.05f, -1.98f, 0.25f);
+        snapshot.Lights.Add(
+            new PointRenderLight(
+                EntityIndex: Gpu.LampEntity,
+                EntityGeneration: 0,
+                Position: nearOpposite,
+                PreviousPosition: nearOpposite,
+                Color: Vector3.One,
+                Power: 40,
+                Radius: 0.15f,
+                CastsShadow: false,
+                ChainDepth: TestChains.CamerasFrame
+            )
+        );
+        snapshot.Lights.Add(
+            new PointRenderLight(
+                EntityIndex: Gpu.LampEntity + 1,
+                EntityGeneration: 0,
+                Position: grazingHorizon,
+                PreviousPosition: grazingHorizon,
+                Color: Vector3.One,
+                Power: 40,
+                Radius: 0.15f,
+                CastsShadow: false,
+                ChainDepth: TestChains.CamerasFrame
+            )
+        );
+
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height);
+        try
+        {
+            // A 16x16 normal map whose Y tilt sweeps from +0.35 to -0.35 across the square so pixels cross dot(V, N) = 0
+            // and dot(h, N) = 1e-6 smoothly.
+            const int mapSize = 16;
+            byte[] pixels = new byte[mapSize * mapSize * 4];
+            for (int y = 0; y < mapSize; y++)
+            {
+                float ny = -0.35f + 0.70f * y / (mapSize - 1);
+                for (int x = 0; x < mapSize; x++)
+                {
+                    float nx = -0.15f + 0.30f * x / (mapSize - 1);
+                    float nz = MathF.Sqrt(MathF.Max(1 - nx * nx - ny * ny, 0.01f));
+                    int offset = (y * mapSize + x) * 4;
+                    pixels[offset] = (byte)Math.Clamp((int)MathF.Round((nx * 0.5f + 0.5f) * 255), 0, 255);
+                    pixels[offset + 1] = (byte)Math.Clamp((int)MathF.Round((ny * 0.5f + 0.5f) * 255), 0, 255);
+                    pixels[offset + 2] = (byte)Math.Clamp((int)MathF.Round((nz * 0.5f + 0.5f) * 255), 0, 255);
+                    pixels[offset + 3] = 255;
+                }
+            }
+            TextureId normalMap = renderer.CreateTexture(
+                new TextureData(Width: mapSize, Height: mapSize, Texels: pixels, Format: TextureFormat.Rgba8Unorm)
+            );
+            var metal = new MaterialDesc(
+                BaseColor: new(x: 1, y: 1, z: 1, w: 1),
+                Roughness: 0.15f,
+                Reflectance: 0.5f,
+                Model: new StandardShading(Metallic: 1),
+                NormalMap: normalMap
+            );
+            RenderSquare(
+                renderer: renderer,
+                snapshot: snapshot,
+                desc: metal,
+                tilt: tilt,
+                name: "sphere-light-grazing-edges"
+            );
+            float[] hdr = renderer.ReadHdr();
+            hdr.Should()
+                .OnlyContain(
+                    v => float.IsFinite(v),
+                    "grazing normal-mapped sphere lights near |V + L| = 0 and dot(h, N) = 1e-6 must stay finite"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
     /// <summary>Where between two neighboring pixels, from 0 to 1, a value falls from <paramref name="inside"/> to
     /// <paramref name="threshold"/>.</summary>
     private static double Crossing(float inside, float outside, float threshold) =>
