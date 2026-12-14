@@ -250,7 +250,9 @@ internal sealed unsafe class RayScenePass : RenderPass
                 deformed = slot.Deformed.Count;
                 slot.Deformed.Add(p.Mesh);
             }
-            else if (!pendingStatics.Contains(p.Mesh) && !Built(mesh: p.Mesh, anchor: mesh.Anchor, frame: context.Number))
+            else if (
+                !pendingStatics.Contains(p.Mesh) && !Built(mesh: p.Mesh, anchor: mesh.Anchor, frame: context.Number)
+            )
                 pendingStatics.Add(p.Mesh);
             slot.Tops.Add(
                 (

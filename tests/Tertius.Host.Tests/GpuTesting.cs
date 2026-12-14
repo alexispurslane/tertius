@@ -101,22 +101,22 @@ public static class GpuTesting
 
     /// <summary>The options of <see cref="Headless"/>.</summary>
     private static RendererOptions HeadlessOptions(int width, int height, ExposureSetting exposure) =>
-            new()
-            {
-                Validation = true,
-                Width = width,
-                Height = height,
-                Impostors = false,
-                ScreenTrace = new NoScreenTrace(),
-                Exposure = exposure,
-                Bloom = new NoBloom(),
-                Upscaling = new NoUpscaling(),
-                LocalShadows = new NoLocalShadows(),
-                EnvironmentMap = new NoEnvironmentMap(),
-                ScreenProbes = false,
-                Subsurface = new NoSubsurface(),
-                LightPairs = new EveryLightPair(),
-            };
+        new()
+        {
+            Validation = true,
+            Width = width,
+            Height = height,
+            Impostors = false,
+            ScreenTrace = new NoScreenTrace(),
+            Exposure = exposure,
+            Bloom = new NoBloom(),
+            Upscaling = new NoUpscaling(),
+            LocalShadows = new NoLocalShadows(),
+            EnvironmentMap = new NoEnvironmentMap(),
+            ScreenProbes = false,
+            Subsurface = new NoSubsurface(),
+            LightPairs = new EveryLightPair(),
+        };
 
     /// <summary>
     /// A validating headless renderer that shows a demo scene in SI units as a scripted run does: with the renderer's

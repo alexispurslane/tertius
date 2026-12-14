@@ -469,10 +469,12 @@ public sealed class PlanetGroundPlaceTests
         ahead = (ahead - up * Double3.Dot(ahead, up)).Normalized();
         Double3 start = EyeAt(site, Double3.Zero) - shift;
         Double3 EyeOf(long tick) => start + ahead * (-1200 + FlightStep * tick);
-        Vector3 star = (SiteTurn(site).Rotate(StarInSite).Normalized() * 1.5e11).ToVector3();
+        var star = (SiteTurn(site).Rotate(StarInSite).Normalized() * 1.5e11).ToVector3();
 
         using World world = NewWorld();
-        VulkanRenderer renderer = rays ? GpuTesting.HeadlessWithScreenProbes(Size, Size) : GpuTesting.Headless(Size, Size);
+        VulkanRenderer renderer = rays
+            ? GpuTesting.HeadlessWithScreenProbes(Size, Size)
+            : GpuTesting.Headless(Size, Size);
         try
         {
             if (rays)
@@ -543,7 +545,10 @@ public sealed class PlanetGroundPlaceTests
     private static float[] DirectLight(VulkanRenderer renderer)
     {
         float[] light = renderer.ReadDirectDiffuse();
-        return [.. Enumerable.Range(0, Size * Size).Select(p => (light[4 * p] + light[4 * p + 1] + light[4 * p + 2]) / 3)];
+        return
+        [
+            .. Enumerable.Range(0, Size * Size).Select(p => (light[4 * p] + light[4 * p + 1] + light[4 * p + 2]) / 3),
+        ];
     }
 
     /// <summary>
@@ -595,7 +600,13 @@ public sealed class PlanetGroundPlaceTests
                 Tangent = new(turn.Rotate(Vector3.UnitZ), 1),
             };
         return new(
-            [.. strip.Vertices, Corner(y: 0, z: 1350), Corner(y: 0, z: -1800), Corner(y: 30, z: -1800), Corner(y: 8, z: 1350)],
+            [
+                .. strip.Vertices,
+                Corner(y: 0, z: 1350),
+                Corner(y: 0, z: -1800),
+                Corner(y: 30, z: -1800),
+                Corner(y: 8, z: 1350),
+            ],
             // Both sides, so that the star, on the far side, sees it in the shadow cascades whatever faces they cull.
             [.. strip.Indices, 3, 5, 4, 3, 6, 5, 3, 4, 5, 3, 5, 6]
         );
@@ -675,7 +686,7 @@ public sealed class PlanetGroundPlaceTests
             .BeEmpty($"the direct light differs from a control's in at most 1% of the pixels ({rebases})");
 
         (int Frame, NearHits Planet, NearHits[] Controls)[] hits = FrameHits(planet, controls);
-        string Line((int Frame, NearHits Planet, NearHits[] Controls) f) =>
+        static string Line((int Frame, NearHits Planet, NearHits[] Controls) f) =>
             $"frame {f.Frame}: {f.Planet}, controls {string.Join(" and ", f.Controls)}";
         hits.Should()
             .OnlyContain(
