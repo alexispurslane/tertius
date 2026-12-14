@@ -3,15 +3,10 @@ using Silk.NET.Vulkan;
 namespace Tertius.Rendering;
 
 /// <summary>
-/// The scratch images of the signals' accumulations, one per part, RGBA16F diffuse scratch and RGBA32F glossy scratch in every history mode: the temporal dispatch
-/// writes its slow history into one, and the spatial dispatch reads its neighbors from it (https://github.com/alexispurslane/tertius/wiki/temporal-renderer,
-/// section 8, "Images"). The signals accumulate one after another, so they share these images.
+/// The scratch images that the signals share, because they accumulate one after another: per part, an RGBA16F and an
+/// RGBA32F image that hold the slow history between the temporal and the spatial dispatch. It holds the parts of the
+/// signal with the most parts (ARCHITECTURE.md, "The accumulator").
 /// </summary>
-/// <remarks>
-/// The scratch holds as many parts as the signal with the most parts that uses it (<see cref="Reserve"/>). The
-/// renderer's one signal, the reflections, has one part, so a renderer keeps one image of each format, and a renderer
-/// without the screen tracer keeps none (#8). Only a test's signal of two parts makes the second.
-/// </remarks>
 /// <param name="targets">The render targets, whose size the images take.</param>
 /// <param name="layouts">The renderer's layouts, which own its specular history and its instrumentation.</param>
 internal sealed class SignalScratch(
