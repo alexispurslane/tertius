@@ -94,8 +94,6 @@ internal struct GpuTopInstance
 /// <para>
 /// Per-frame resources (the top level, its instances, the table, the deformed bottom levels and the scratch) belong to
 /// the frame slot, whose fence the renderer waits for before it records the slot again, so the pass reuses them then.
-/// The static levels' builds take a scratch for their frame only, and a grown scratch replaces the old one. The slot
-/// frees both kinds when it records again (ARCHITECTURE.md, "Screen probes").
 /// </para>
 /// </remarks>
 internal sealed unsafe class RayScenePass : RenderPass
@@ -357,10 +355,9 @@ internal sealed unsafe class RayScenePass : RenderPass
                 targets[i] = slot.DeformedLevel(this, i - pendingStatics.Count, sizes.AccelerationStructureSize);
         }
 
-        // The static levels are built once, so their scratch lives for this frame only. The deformed levels are built
-        // again in every frame, in the scratch that the slot keeps. Each build's region starts at its offset in the
-        // scratch of its kind.
-        ulong[] offsets = new ulong[builds];
+        // The static levels are built once, so their scratch lives for this frame only
+        // (ARCHITECTURE.md, "Screen probes").
+        Span<ulong> offsets = stackalloc ulong[builds];
         ulong staticTotal = 0;
         ulong deformedTotal = 0;
         for (int i = 0; i < builds; i++)
@@ -664,8 +661,7 @@ internal sealed unsafe class RayScenePass : RenderPass
 
         /// <summary>
         /// The address of a scratch region of at least <paramref name="size"/> bytes, aligned to <paramref name="alignment"/>,
-        /// that the slot keeps for the builds of later frames. A larger one replaces it, and the builds that this frame
-        /// recorded before keep the old one until the slot's fence.
+        /// that the slot keeps for later frames. A larger one retires the old one.
         /// </summary>
         public ulong EnsureScratch(VulkanDevice device, DeviceAllocator allocator, ulong size, ulong alignment)
         {
@@ -687,8 +683,8 @@ internal sealed unsafe class RayScenePass : RenderPass
         }
 
         /// <summary>
-        /// The address of a scratch region of <paramref name="size"/> bytes, aligned to <paramref name="alignment"/>, for
-        /// this frame's builds only: the slot frees it after its fence.
+        /// The address of a retired scratch region of <paramref name="size"/> bytes, aligned to
+        /// <paramref name="alignment"/>, for this frame's builds only.
         /// </summary>
         public ulong OneFrameScratch(VulkanDevice device, DeviceAllocator allocator, ulong size, ulong alignment)
         {

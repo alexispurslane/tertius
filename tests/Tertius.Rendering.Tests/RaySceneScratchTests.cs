@@ -44,28 +44,48 @@ public sealed class RaySceneScratchTests
             warmUpFrames: 0
         );
 
+    /// <summary>A sphere of 131,072 triangles, whose static level's build needs more than 1 MiB of scratch.</summary>
+    private static MeshData DenseSphere() => Primitives.Sphere(1, segments: 512, rings: 128);
+
     /// <summary>
-    /// Two scenes of two instances each, one with a sphere of 131,072 triangles and one with a box of 12. Once the slot of
-    /// the frame that built the static levels has recorded again, both keep only the scratch of the builds of every frame,
-    /// the top level's, which depends on the count of instances and not on their meshes.
+    /// The frame that builds the dense sphere's static level can still run on the GPU until its slot records again, after
+    /// <see cref="FramesInFlight"/> frames, so its scratch stays through the frames between.
+    /// </summary>
+    [Fact]
+    public void AStaticBuildsScratchStaysUntilItsSlotRecordsAgain()
+    {
+        ulong[] scratch = ScratchOfTwoInstances(DenseSphere());
+        int build = Array.FindIndex(scratch, bytes => bytes > 1ul << 20);
+
+        build.Should().BeInRange(0, BuildFrames - 1, "the dense sphere's build needs more than 1 MiB of scratch");
+        for (int frame = build + 1; frame < build + FramesInFlight; frame++)
+            scratch[frame]
+                .Should()
+                .BeGreaterThanOrEqualTo(scratch[build], "the build's frame can still run until its slot records again");
+    }
+
+    /// <summary>
+    /// Two scenes of two instances each, one with the dense sphere and one with a box of 12 triangles. Once the slot of the
+    /// frame that built the static levels has recorded again, both keep only the scratch of the builds of every frame, the
+    /// top level's, which depends on the count of instances and not on their meshes.
     /// </summary>
     [Fact]
     public void AfterItsSlotRecordsAgainTheStaticBuildsScratchIsGone()
     {
-        (ulong denseInBuild, ulong denseAfter) = ScratchOfTwoInstances(Primitives.Sphere(1, segments: 512, rings: 128));
-        (_, ulong boxAfter) = ScratchOfTwoInstances(Primitives.Box(new(0.5f)));
+        ulong denseAfter = ScratchOfTwoInstances(DenseSphere())[^1];
+        ulong boxAfter = ScratchOfTwoInstances(Primitives.Box(new(0.5f)))[^1];
 
-        denseInBuild.Should().BeGreaterThan(1ul << 20, "the dense sphere's build needs room for its 131,072 triangles");
         denseAfter
             .Should()
             .Be(boxAfter, "after the static build only the top level's scratch stays, which the meshes do not change");
     }
 
     /// <summary>
-    /// The most scratch that the ray scene holds in the first <see cref="BuildFrames"/> frames of a floor and one instance
-    /// of <paramref name="mesh"/>, and the scratch that it holds after <see cref="FramesInFlight"/> frames more.
+    /// The scratch that the ray scene holds after each of <see cref="BuildFrames"/> + <see cref="FramesInFlight"/> frames
+    /// of a floor and one instance of <paramref name="mesh"/>. The static levels are built in one of the first
+    /// <see cref="BuildFrames"/>, once their meshes have been uploaded.
     /// </summary>
-    private static (ulong InBuild, ulong After) ScratchOfTwoInstances(MeshData mesh)
+    private static ulong[] ScratchOfTwoInstances(MeshData mesh)
     {
         VulkanRenderer renderer = Renderer();
         try
@@ -86,17 +106,14 @@ public sealed class RaySceneScratchTests
                     entity: 2
                 )
             );
-            // The static levels are built in one of the first frames, once their meshes have been uploaded.
-            ulong inBuild = 0;
-            for (int frame = 0; frame < BuildFrames; frame++)
+            ulong[] scratch = new ulong[BuildFrames + FramesInFlight];
+            for (int frame = 0; frame < scratch.Length; frame++)
             {
                 renderer.Render(scene, 1f);
-                inBuild = Math.Max(inBuild, renderer.RaySceneScratchBytes);
+                scratch[frame] = renderer.RaySceneScratchBytes;
             }
 
-            for (int frame = 0; frame < FramesInFlight; frame++)
-                renderer.Render(scene, 1f);
-            return (inBuild, renderer.RaySceneScratchBytes);
+            return scratch;
         }
         finally
         {
