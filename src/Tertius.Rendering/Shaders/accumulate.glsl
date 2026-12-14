@@ -65,7 +65,7 @@ layout(push_constant, std430) uniform AccumulatePush
     float reflectedPlaceBelow;   // the roughness below which the reflected place competes, with its distance test, 0 for none
     uint reset;          // 1 in a frame that resets every history
     float retainedSigmas;  // the clamp box's least half width in retained deviations, 0 for the narrow box
-    uint drawIndex;      // the draw's index since the last reset modulo 2^32: the blue-noise frame of the fix's turned squares
+    uint noiseIndex;     // the draw's noise index (FrameHistory.PendingFrame.NoiseIndex): the blue-noise frame of the fix's turned squares
     float spreadSigmas;  // the spread box's half width in standard deviations of the filtered sample, 0 for the other rules
 } parameters;
 

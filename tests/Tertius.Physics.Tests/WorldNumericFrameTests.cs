@@ -946,11 +946,11 @@ public sealed class WorldNumericFrameTests
 
     /// <summary>
     /// The camera is one of two crates that share a falling frame. When the other crate goes, the members' center of mass
-    /// moves 1.5 m from the frame's origin, and the origin moves to it. The render snapshot names the same home, counts
-    /// one more shift of its origin and gives the shift's move, and the render origin's place in the home lost that move.
+    /// moves 1.5 m from the frame's origin, and the origin moves to it. The render snapshot names the same home and counts
+    /// one more shift of its origin, and the render origin's place in the home lost that move.
     /// </summary>
     [Fact]
-    public void TheRenderSnapshotCountsARecenterOfTheCamerasHomeAndGivesItsMove()
+    public void TheRenderSnapshotCountsARecenterOfTheCamerasHome()
     {
         using World world = NewWorld(
             backend: out _,
@@ -987,12 +987,12 @@ public sealed class WorldNumericFrameTests
         RenderHome after = LatestHome(world);
         after.Id.Should().Be(home.Id);
         after.Shifts.Should().Be(before.Shifts + 1);
-        after
-            .LastShift.X.Should()
-            .BeApproximately(-1.5, 1e-6, "the origin moves from between the crates to the camera");
-        (after.Origin - (before.Origin - after.LastShift))
+        (after.Origin - before.Origin - new Double3(1.5, 0, 0))
             .Length.Should()
-            .BeLessThan(1e-6, "the camera held still, and its place in the home lost the shift");
+            .BeLessThan(
+                1e-6,
+                "the origin moves 1.5 m from between the crates to the camera, which held still, so its place in the home lost that move"
+            );
     }
 
     /// <summary>The camera's home in the render snapshot that the last tick published.</summary>

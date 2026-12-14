@@ -549,8 +549,8 @@ internal sealed unsafe class VulkanDevice : IDisposable
             // (https://github.com/alexispurslane/tertius/wiki/skin-and-hair, decision 14).
             FragmentStoresAndAtomics = true,
             SamplerAnisotropy = true,
-            // The depth pyramid stores RG32F images, the surface test an R16UI image and the screen tracer's plan an R8UI
-            // image.
+            // The pixel slabs are an RG32F storage image, the surface test an R16UI one and the screen tracer's plan an
+            // R8UI one.
             ShaderStorageImageExtendedFormats = true,
             // AMD's FSR 3.1 accumulate pass writes its output image, declared with no format
             // (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, "FSR 3.1").

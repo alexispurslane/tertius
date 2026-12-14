@@ -816,8 +816,8 @@ internal struct ToneMapPushConstants
     /// <summary>The factor of the summed bloom levels, <see cref="Bloom.Strength"/>. Unread without bloom.</summary>
     public float GlowStrength;
 
-    /// <summary>The frame's draw index, which picks the output dither's frame of the blue-noise mask.</summary>
-    public uint DrawIndex;
+    /// <summary>The draw's noise index (<see cref="FrameHistory.PendingFrame.NoiseIndex"/>), which picks the output dither's frame of the blue-noise mask.</summary>
+    public uint NoiseIndex;
 
     /// <summary>One code of the output's encoding as a share of 1 (<see cref="ToneMapPass.DitherCodeOf"/>), or 0 for no dither.</summary>
     public float Code;
@@ -939,11 +939,10 @@ internal struct AccumulatePushConstants
     public float RetainedSigmas;
 
     /// <summary>
-    /// The draw's index since the last reset (<see cref="FrameHistory.PendingFrame.DrawIndex"/>) modulo 2^32: the frame of
-    /// the blue-noise mask from which the specular short-history fix chooses each pixel's turned square
-    /// (accumulate_spatial.comp, step 3).
+    /// The draw's noise index (<see cref="FrameHistory.PendingFrame.NoiseIndex"/>): the frame of the blue-noise mask from
+    /// which the specular short-history fix chooses each pixel's turned square (accumulate_spatial.comp, step 3).
     /// </summary>
-    public uint DrawIndex;
+    public uint NoiseIndex;
 
     /// <summary>
     /// The spread box's half width in standard deviations of the filtered sample (<see cref="SpreadBox.SpreadSigmas"/>), 0
@@ -951,7 +950,7 @@ internal struct AccumulatePushConstants
     /// </summary>
     public float SpreadSigmas;
 
-    public static AccumulatePushConstants Of(SignalParameters parameters, bool reset, long drawIndex) =>
+    public static AccumulatePushConstants Of(SignalParameters parameters, bool reset, uint noiseIndex) =>
         new()
         {
             Cap = parameters.Cap,
@@ -963,7 +962,7 @@ internal struct AccumulatePushConstants
             Light = (uint)parameters.Light,
             ReflectedPlaceBelow = parameters.ReflectedPlaceBelow,
             Reset = reset ? 1u : 0u,
-            DrawIndex = unchecked((uint)drawIndex),
+            NoiseIndex = noiseIndex,
             RetainedSigmas = parameters.Confidence switch
             {
                 WidenedBox { RetainedSigmas: var sigmas } => sigmas,
@@ -980,12 +979,13 @@ internal struct AccumulatePushConstants
 [StructLayout(LayoutKind.Sequential)]
 internal struct ScreenTracePushConstants
 {
-    /// <summary>The draw's index since the last reset (<see cref="FrameHistory.PendingFrame.DrawIndex"/>), the second value of every draw.</summary>
-    public uint DrawIndex;
+    /// <summary>The draw's noise index (<see cref="FrameHistory.PendingFrame.NoiseIndex"/>), the second value of every draw.</summary>
+    public uint NoiseIndex;
 
-    public uint ReflectionSteps;
+    /// <summary>The probes' frame index (<see cref="RaySceneReads.FrameIndex"/>), which picks the cache's parity.</summary>
+    public uint FrameIndex;
 
-    /// <summary>The ray scene's top level (<see cref="RaySceneReads.TopLevel"/>), which only the hardware reflections read, else 0.</summary>
+    /// <summary>The ray scene's top level (<see cref="RaySceneReads.TopLevel"/>), which only the reflection rays read, else 0.</summary>
     public ulong TopLevel;
 
     /// <summary>The ray scene's instance table (<see cref="RaySceneReads.Instances"/>), or 0.</summary>
@@ -997,35 +997,18 @@ internal struct ScreenTracePushConstants
     /// <summary>Always 0: a reflection ray's read of the cache proposes no anchor, so it needs no claims.</summary>
     public ulong Claims;
 
-    /// <summary>The probes' frame index (<see cref="RaySceneReads.FrameIndex"/>), which picks the cache's parity.</summary>
-    public uint FrameIndex;
-
-    /// <summary>Pads the block to 8 bytes.</summary>
-    public uint Unused;
-
     /// <summary>
-    /// The push constants of <paramref name="frame"/> under <paramref name="trace"/>, with the ray scene of
-    /// <paramref name="rays"/>. The draw index wraps at 2^32 draws, more than two years at 60 frames per second, which
-    /// changes only the random numbers.
+    /// The push constants of <paramref name="frame"/>, with the ray scene of <paramref name="rays"/>.
     /// </summary>
-    public static ScreenTracePushConstants Of(ScreenTrace trace, FrameHistory.PendingFrame frame, RaySceneReads rays) =>
+    public static ScreenTracePushConstants Of(FrameHistory.PendingFrame frame, RaySceneReads rays) =>
         new()
         {
             TopLevel = rays.TopLevel,
             Instances = rays.Instances,
             Cache = rays.Cache,
             FrameIndex = rays.FrameIndex,
-            DrawIndex = unchecked((uint)frame.DrawIndex),
-            ReflectionSteps = (uint)trace.ReflectionSteps,
+            NoiseIndex = frame.NoiseIndex,
         };
-}
-
-/// <summary>The push constants of the depth pyramid's tail, depth_pyramid_tail.comp (<see cref="PyramidTail"/>).</summary>
-[StructLayout(LayoutKind.Sequential)]
-internal struct PyramidTailPushConstants
-{
-    /// <summary>The mips of the tail, from its first to 1 × 1: 1 to <see cref="PyramidTail.Mips"/>.</summary>
-    public uint MipCount;
 }
 
 /// <summary>

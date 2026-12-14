@@ -229,6 +229,52 @@ public sealed class ChaseCameraTests : IDisposable
     }
 
     /// <summary>
+    /// The person walks 6 m along +X, turns to -Z, and walks into a wall 1.5 m after the turn, while the camera's heading
+    /// still swings behind it. The wall stops the person at once, below <see cref="ChaseCamera.TurnSpeed"/>, as a stair's
+    /// riser stopped the person of the long demo at tick 663 (issue #139). The camera's way bends with the person's in the
+    /// tick of the stop, and it must not zigzag after it, by the rule of
+    /// <see cref="TheCameraDoesNotZigzagAfterATurnOfTheWalkingPerson"/>. A swing whose pull ends in the tick in which the
+    /// person stops turns the camera's sideways acceleration round in one tick.
+    /// </summary>
+    [Fact]
+    public void TheCameraDoesNotZigzagWhenThePersonStopsAtAWallDuringTheSwingAfterATurn()
+    {
+        FrameHandle ground = OnTheGround();
+        world.Spawn(
+            new()
+            {
+                Frame = ground,
+                Pose = At(6, 2, -1.75),
+                Body = new(Shape: new BoxShapeDesc(new(2, 2, 0.25f)), Motion: BodyMotion.Static),
+            }
+        );
+        Waypoint[] path = [new(ground, new(6, 0.9, 0)), new(ground, new(6, 0.9, -6))];
+        Entity person = Person(ground, new(0, 0.95, 0), new Walker(path));
+        Entity camera = Camera(person, Vector3.UnitZ);
+        Tick(world, 2);
+        var positions = new List<Double3>();
+
+        for (int tick = 0; tick < 360; tick++)
+        {
+            world.Tick();
+            positions.Add(world.PoseIn(camera, ground).Position);
+        }
+
+        world.PoseIn(person, ground).Position.Z.Should().BeGreaterThan(-1.3, "the wall stops the person");
+        for (int i = 3; i < positions.Count; i++)
+        {
+            Double3 before = positions[i - 1] - 2 * positions[i - 2] + positions[i - 3],
+                now = positions[i] - 2 * positions[i - 1] + positions[i - 2];
+            bool zigzag = before.Length > 0.01 && Double3.Dot(before, now) < -0.5 * Double3.Dot(before, before);
+            zigzag
+                .Should()
+                .BeFalse(
+                    $"after {i + 3} ticks the camera's way bent by {before.Length:F3} m and then by {now.Length:F3} m back"
+                );
+        }
+    }
+
+    /// <summary>
     /// The person stands with its back 1 m from a wall, and the camera's framing lies 3.5 m behind it, beyond the wall: from
     /// the third tick on, the camera stays at least 0.15 m in front of the wall, more than 0.5 m behind the eye, and with
     /// the eye within 20 degrees of the middle of its view. So close, the person's box is too tall for the picture, and the

@@ -15,7 +15,7 @@ public sealed class DemoExitScriptTests
 
     /// <summary>
     /// The demo's command line writes the script with <c>--generate &lt;file&gt; demo-exit</c>, exits with 0 and prints the
-    /// file's path first. Two runs on this machine write the same file, and on arm64, which recorded it, the file equals the
+    /// file's path first. Two runs on this machine write the same file, and on x86-64, where aleph recorded it, the file equals the
     /// checked-in script (<see cref="RecordedReference"/>).
     /// </summary>
     [Fact]

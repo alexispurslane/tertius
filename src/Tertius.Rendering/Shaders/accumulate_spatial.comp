@@ -36,14 +36,14 @@ const uint AxisAligned = 0u;
 const uint StencilBlueNoisePhase = BlueNoiseFrames / 2u;
 
 // The turn of the fix's square at `pixel` and `spacing`. A specular pixel at spacing 4 or 2 takes one of the turned
-// squares, by the mask's radial byte at the pixel. Neighbors take unrelated turns, so a pixel and its neighbor one spacing
+// squares, by the mask's x byte at the pixel. Neighbors take unrelated turns, so a pixel and its neighbor one spacing
 // away share few taps, and one bright sample spreads into no regular lattice. Every other pixel keeps the axis-aligned
 // square.
 uint fixTurnAt(ivec2 pixel, int spacing)
 {
     if (parameters.light != SpecularLight || spacing != 4 && spacing != 2)
         return AxisAligned;
-    uint byte = blueNoiseBytesOf(pixel, parameters.drawIndex + StencilBlueNoisePhase).r;
+    uint byte = blueNoiseBytesOf(pixel, parameters.noiseIndex + StencilBlueNoisePhase).r;
     if (spacing == 2)
         return TurnedSquares2[byte >> 6u];
     uint turn = byte >> 5u;
