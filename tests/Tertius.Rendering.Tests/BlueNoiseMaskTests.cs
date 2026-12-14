@@ -60,8 +60,8 @@ public sealed class BlueNoiseMaskTests
         (double[] cos, double[] sin) = TurnsOf(side);
         double power = 0;
         long count = 0;
-        var rowRe = new double[side, width];
-        var rowIm = new double[side, width];
+        double[,] rowRe = new double[side, width];
+        double[,] rowIm = new double[side, width];
         for (int frame = 0; frame < BlueNoiseMask.Frames; frame++)
         {
             for (int y = 0; y < side; y++)
@@ -73,7 +73,7 @@ public sealed class BlueNoiseMaskTests
                 for (int x = 0; x < side; x++)
                 {
                     double u = CenteredNumberAt(which: which, x: x, y: y, frame: frame);
-                    int turn = ((kx * x) % side + side) % side;
+                    int turn = (kx * x % side + side) % side;
                     re += u * cos[turn];
                     im -= u * sin[turn];
                 }
@@ -90,7 +90,7 @@ public sealed class BlueNoiseMaskTests
                     im = 0;
                 for (int y = 0; y < side; y++)
                 {
-                    int turn = ((ky * y) % side + side) % side;
+                    int turn = (ky * y % side + side) % side;
                     re += rowRe[y, kxIndex] * cos[turn] + rowIm[y, kxIndex] * sin[turn];
                     im += rowIm[y, kxIndex] * cos[turn] - rowRe[y, kxIndex] * sin[turn];
                 }
@@ -191,53 +191,46 @@ public sealed class BlueNoiseMaskTests
             var bins = new HashSet<int>();
             for (int frame = 0; frame < BlueNoiseMask.Frames; frame++)
                 bins.Add(ByteAt(which: which, x: x, y: y, frame: frame) >> 2);
-            bins.Should().HaveCount(BlueNoiseMask.Frames, $"the {which} byte of cell ({x}, {y}) is uniform over a period");
+            bins.Should()
+                .HaveCount(BlueNoiseMask.Frames, $"the {which} byte of cell ({x}, {y}) is uniform over a period");
         }
     }
 
     [Theory]
     [InlineData(MaskByte.X)]
     [InlineData(MaskByte.Y)]
-    public void EachBytesFramesHoldUnderATenthOfWhiteNoisesPowerAtWavesLongerThanEightCells(MaskByte which)
-    {
+    public void EachBytesFramesHoldUnderATenthOfWhiteNoisesPowerAtWavesLongerThanEightCells(MaskByte which) =>
         // Main's x byte holds 0.032 and its y byte 1.2 before #311; the y byte then varied over large patches.
         SpatialLowPower(which)
             .Should()
             .BeLessThan(0.1, "a blue-noise frame has little power at low frequencies, and white noise has 1");
-    }
 
     [Theory]
     [InlineData(MaskByte.X)]
     [InlineData(MaskByte.Y)]
-    public void EachBytesCellsHoldUnderAThirdOfWhiteNoisesPowerAtWavesLongerThanEightFrames(MaskByte which)
-    {
+    public void EachBytesCellsHoldUnderAThirdOfWhiteNoisesPowerAtWavesLongerThanEightFrames(MaskByte which) =>
         // Main's x byte holds 0.16 and its y byte 0.70 before #311.
         TemporalLowPower(which)
             .Should()
             .BeLessThan(1 / 3.0, "a cell's numbers over nearby frames spread over [0, 1), and white noise has 1");
-    }
 
     [Theory]
     [InlineData(MaskByte.X)]
     [InlineData(MaskByte.Y)]
-    public void EachByteIsNegativelyCorrelatedWithTheCellToItsRight(MaskByte which)
-    {
+    public void EachByteIsNegativelyCorrelatedWithTheCellToItsRight(MaskByte which) =>
         // Over a million pairs, white noise's correlation spreads by about 0.001, so -0.01 is ten of its spreads below 0.
         Correlation(which, dx: 1, frames: 0)
             .Should()
             .BeLessThan(-0.01, "a blue-noise frame puts unlike numbers side by side");
-    }
 
     [Theory]
     [InlineData(MaskByte.X)]
     [InlineData(MaskByte.Y)]
-    public void EachByteIsNegativelyCorrelatedWithTheSameCellInTheNextFrame(MaskByte which)
-    {
+    public void EachByteIsNegativelyCorrelatedWithTheSameCellInTheNextFrame(MaskByte which) =>
         // Over a million pairs, white noise's correlation spreads by about 0.001, so -0.01 is ten of its spreads below 0.
         Correlation(which, dx: 0, frames: 1)
             .Should()
             .BeLessThan(-0.01, "a cell's next frame takes a number unlike its last");
-    }
 
     [Theory]
     [InlineData(MaskByte.X)]
@@ -258,7 +251,6 @@ public sealed class BlueNoiseMaskTests
         }
         double mean = (double)hits / (BlueNoiseMask.Frames * side * side);
         // Nine white numbers miss a given quarter with chance (3/4)^9, so they hit 4 (1 - (3/4)^9) = 3.70 of the four.
-        mean.Should()
-            .BeGreaterThan(4 * (1 - Math.Pow(0.75, 9)), "a blue-noise block spreads its numbers over [0, 1)");
+        mean.Should().BeGreaterThan(4 * (1 - Math.Pow(0.75, 9)), "a blue-noise block spreads its numbers over [0, 1)");
     }
 }
