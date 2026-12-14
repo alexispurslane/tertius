@@ -189,10 +189,12 @@ struct RayHit
     vec2 barycentrics;
 };
 
-RayHit traceRay(vec3 origin, vec3 direction, float reach)
+// The closest hit of a ray that ignores what lies nearer than `start` m along it: a forward object's own rays
+// (forward_light.comp) start where they leave the object's box.
+RayHit traceRayFrom(vec3 origin, vec3 direction, float start, float reach)
 {
     rayQueryEXT q;
-    rayQueryInitializeEXT(q, accelerationStructureEXT(RAY_SCENE_PUSH.topLevel), gl_RayFlagsNoneEXT, RaySeenMask, origin, 0.0,
+    rayQueryInitializeEXT(q, accelerationStructureEXT(RAY_SCENE_PUSH.topLevel), gl_RayFlagsNoneEXT, RaySeenMask, origin, start,
         direction, reach);
     proceed(q);
     RayHit h;
@@ -202,6 +204,11 @@ RayHit traceRay(vec3 origin, vec3 direction, float reach)
     h.primitive = h.hit ? rayQueryGetIntersectionPrimitiveIndexEXT(q, true) : 0u;
     h.barycentrics = h.hit ? rayQueryGetIntersectionBarycentricsEXT(q, true) : vec2(0.0);
     return h;
+}
+
+RayHit traceRay(vec3 origin, vec3 direction, float reach)
+{
+    return traceRayFrom(origin, direction, 0.0, reach);
 }
 
 // The unit normal of a hit's triangle, in world axes, on the side that faces the ray's origin.
@@ -234,9 +241,9 @@ vec4 hitTexture(uint index, vec2 uv, float spread, float t, float uvArea, float 
 // The light that reaches a ray from beyond the ray scene, in scene radiance (issue #229). A ray that leaves the ray scene
 // has passed every surface that it could meet, so only the distant environment lies ahead of it, as the closed form of
 // the ambient light (closedFormScene) gives it. With the map, that is the sky and the stars' mean M around the ray: the
-// map holds the ray scene's surfaces and, where none lies, the sky, and a probe's cell is far wider than a star, so the
-// rough reflections that the cells give show the stars' mean, as the map's do (#253). Without the map, the hemisphere ambient light stands for the whole distant
-// environment, the sky's light included, so the ray reads its sky or its ground by the ray's side of the up, and not
+// map under the probes holds only the sky (#261), and a probe's cell is far wider than a star, so the rough
+// reflections that the cells give show the stars' mean, as the map's do (#253). Without the map, the hemisphere
+// ambient light stands for the whole distant environment, the sky's light included, so the ray reads its sky or its ground by the ray's side of the up, and not
 // the painted sky too. `hemisphere` and `position` are those of the surface that the ray leaves, as for skyFraction,
 // which is the cosine-weighted mean of this light.
 vec3 missRadiance(vec3 direction, vec4 hemisphere, vec3 position)
@@ -324,6 +331,7 @@ vec3 hitRadiance(RayHit h, vec3 origin, vec3 direction, float spread, uint claim
     s.lobeSkyFraction = 0.0;
     s.reflectionFootprint = frame.params.z;
     s.map = 0u;
+    s.ownLight = NoForwardLight;
     s.model = ShadingStandard;
     s.strand = vec3(0.0);
     vec3 V = -direction;

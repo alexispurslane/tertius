@@ -1,0 +1,13 @@
+GPU frame span without the capture pass, ms, per run:
+  branch: median 8.723, runs 8.713, 8.723, 8.729, 8.718, 8.731, spread 0.018
+  main: median 8.712, runs 8.698, 8.712, 8.712, 8.712, 8.720, spread 0.022
+
+branch against main: +0.011 ms (+0.1%), the runs overlap: within the noise.
+  forward light: 0.000 -> 0.038 ms (+0.038)
+  environment faces: 0.033 -> 0.007 ms (-0.026)
+  transparent: 0.073 -> 0.078 ms (+0.005)
+  reflection rays: 0.173 -> 0.169 ms (-0.004)
+  screen probes: rays: 0.873 -> 0.871 ms (-0.002)
+  G-buffer: 0.136 -> 0.138 ms (+0.002)
+  environment prefilter: 0.055 -> 0.054 ms (-0.001)
+  FSR 3.1: 0.535 -> 0.534 ms (-0.001)
