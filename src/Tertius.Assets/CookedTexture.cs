@@ -22,7 +22,7 @@ public enum MapRole
 /// <summary>
 /// Reads a material map (ARCHITECTURE.md, "Material textures"): the DDS image that the texture cook wrote, with every mip
 /// level in the block format of the map's role, or a source PNG or JPEG image, as RGBA8 of one level. A file that does not
-/// read is an <see cref="InvalidDataException"/> with the reason.
+/// read is an expected failure (STYLE.md, "Expected failures"): the result holds the reason.
 /// </summary>
 public static class CookedTexture
 {
@@ -37,49 +37,38 @@ public static class CookedTexture
     private const int HeaderBytes = 4 + 124 + 20;
 
     /// <summary>
-    /// The levels of a DDS image of the texture cook for a map of <paramref name="role"/>. Its format must be its role's:
-    /// BC7 sRGB for a base color, BC7 for a metallic-roughness map and BC5 for a normal map.
+    /// The levels of a DDS image of the texture cook for a map of <paramref name="role"/>, or why the file does not read.
+    /// Its format must be its role's: BC7 sRGB for a base color, BC7 for a metallic-roughness map and BC5 for a normal map.
     /// </summary>
-    public static TextureData FromDds(ReadOnlySpan<byte> dds, MapRole role)
+    public static Result<TextureData, string> FromDds(ReadOnlySpan<byte> dds, MapRole role)
     {
-        (int width, int height, int levels, uint format) = Header(dds);
-        uint expected = FormatOf(role);
-        if (format != expected)
-            throw new InvalidDataException(
-                $"a {role} map is DXGI format {expected}, and the DDS file has format {format}"
-            );
+        if (Header(dds) is not (int width, int height, int levels, uint format))
+            return "the image is not a DDS file with the DX10 header";
+        if (width <= 0 || height <= 0 || levels <= 0 || levels > TextureData.FullChain(width, height))
+            return $"the DDS file of {width} × {height} texels names {levels} levels";
+        if (format != DxgiFormatOf(role))
+            return $"a {role} map is DXGI format {DxgiFormatOf(role)}, and the DDS file has format {format}";
 
-        var texture = new TextureData(
-            Width: width,
-            Height: height,
-            Texels: [],
-            Srgb: role == MapRole.BaseColor,
-            Format: role == MapRole.Normal ? TextureFormat.Bc5 : TextureFormat.Bc7,
-            Levels: levels
-        );
+        var texture = new TextureData(Width: width, Height: height, Texels: [], Format: FormatOf(role), Levels: levels);
         long bytes = texture.ExpectedBytes();
         if (dds.Length - HeaderBytes != bytes)
-            throw new InvalidDataException(
-                $"{levels} levels of {width} × {height} texels take {bytes} bytes, and the DDS file holds {dds.Length - HeaderBytes}"
-            );
+            return $"{levels} levels of {width} × {height} texels take {bytes} bytes, and the DDS file holds {dds.Length - HeaderBytes}";
         return texture with { Texels = dds[HeaderBytes..].ToArray() };
     }
 
-    /// <summary>The size, level count and DXGI format of a DDS file with the DX10 header.</summary>
-    private static (int Width, int Height, int Levels, uint Format) Header(ReadOnlySpan<byte> dds)
-    {
-        if (dds.Length < HeaderBytes || !dds[..4].SequenceEqual("DDS "u8) || !dds.Slice(84, 4).SequenceEqual("DX10"u8))
-            throw new InvalidDataException("the image is not a DDS file with the DX10 header");
-        int height = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(dds[12..]));
-        int width = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(dds[16..]));
-        int levels = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(dds[28..]));
-        if (width <= 0 || height <= 0 || levels <= 0 || levels > TextureData.FullChain(width, height))
-            throw new InvalidDataException($"the DDS file of {width} × {height} texels names {levels} levels");
-        return (width, height, levels, BinaryPrimitives.ReadUInt32LittleEndian(dds[128..]));
-    }
+    /// <summary>The size, level count and DXGI format of a DDS file with the DX10 header, or null for another file.</summary>
+    private static (int Width, int Height, int Levels, uint Format)? Header(ReadOnlySpan<byte> dds) =>
+        dds.Length >= HeaderBytes && dds[..4].SequenceEqual("DDS "u8) && dds.Slice(84, 4).SequenceEqual("DX10"u8)
+            ? (
+                (int)Math.Min(BinaryPrimitives.ReadUInt32LittleEndian(dds[16..]), int.MaxValue),
+                (int)Math.Min(BinaryPrimitives.ReadUInt32LittleEndian(dds[12..]), int.MaxValue),
+                (int)Math.Min(BinaryPrimitives.ReadUInt32LittleEndian(dds[28..]), int.MaxValue),
+                BinaryPrimitives.ReadUInt32LittleEndian(dds[128..])
+            )
+            : null;
 
     /// <summary>The DXGI format that the texture cook writes for a map of <paramref name="role"/>.</summary>
-    private static uint FormatOf(MapRole role) =>
+    private static uint DxgiFormatOf(MapRole role) =>
         role switch
         {
             MapRole.BaseColor => Bc7UnormSrgb,
@@ -87,11 +76,20 @@ public static class CookedTexture
             MapRole.Normal => Bc5Unorm,
         };
 
+    /// <summary>The texture format of the cooked map of <paramref name="role"/>.</summary>
+    private static TextureFormat FormatOf(MapRole role) =>
+        role switch
+        {
+            MapRole.BaseColor => TextureFormat.Bc7Srgb,
+            MapRole.MetallicRoughness => TextureFormat.Bc7Unorm,
+            MapRole.Normal => TextureFormat.Bc5Unorm,
+        };
+
     /// <summary>
-    /// The RGBA8 texels of a PNG or JPEG source image for a map of <paramref name="role"/>. A normal map's texels become
-    /// unit normals, because the shader rebuilds z from x and y.
+    /// The RGBA8 texels of a PNG or JPEG source image for a map of <paramref name="role"/>, or why the file does not
+    /// decode. A normal map's texels become unit normals, because the shader rebuilds z from x and y.
     /// </summary>
-    public static TextureData FromImage(byte[] encoded, MapRole role)
+    public static Result<TextureData, string> FromImage(byte[] encoded, MapRole role)
     {
         ImageResult result;
         try
@@ -102,12 +100,17 @@ public static class CookedTexture
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            throw new InvalidDataException(ex.Message, ex);
+            return ex.Message;
         }
 
         if (role == MapRole.Normal)
             ToUnitNormals(result.Data);
-        return new(Width: result.Width, Height: result.Height, Texels: result.Data, Srgb: role == MapRole.BaseColor);
+        return new TextureData(
+            Width: result.Width,
+            Height: result.Height,
+            Texels: result.Data,
+            Format: role == MapRole.BaseColor ? TextureFormat.Rgba8Srgb : TextureFormat.Rgba8Unorm
+        );
     }
 
     /// <summary>

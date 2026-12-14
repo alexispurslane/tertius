@@ -438,14 +438,10 @@ internal static class GlbReader
             GltfImage image = At(gltf.Images, index, "image");
             int view = image.BufferView ?? throw new GlbException($"image {index} is not embedded in the file");
             byte[] bytes = View(view).ToArray();
-            try
-            {
-                return cooked ? CookedTexture.FromDds(bytes, role) : CookedTexture.FromImage(bytes, role);
-            }
-            catch (InvalidDataException ex)
-            {
-                throw new GlbException($"image {index} does not decode: {ex.Message}");
-            }
+            Result<TextureData, string> read = cooked
+                ? CookedTexture.FromDds(bytes, role)
+                : CookedTexture.FromImage(bytes, role);
+            return read.Ok ?? throw new GlbException($"image {index} does not decode: {read.Problem}");
         }
 
         private float[] Floats(int index, int components)

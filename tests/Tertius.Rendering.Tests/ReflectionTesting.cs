@@ -44,7 +44,7 @@ internal static class ReflectionTesting
     /// starts from the normal that the G-buffer holds, <see cref="FlatMapNormal"/>, whatever the renderer's default.
     /// </summary>
     public static TextureId FlatNormalMap(VulkanRenderer renderer) =>
-        renderer.CreateTexture(new(Width: 1, Height: 1, Texels: [128, 128, 255, 255], Srgb: false));
+        renderer.CreateTexture(new(Width: 1, Height: 1, Texels: [128, 128, 255, 255], Format: TextureFormat.Rgba8Unorm));
 
     /// <summary>No sun and no ambient light: only emission lights the scene, so a metal floor shows only what the trace adds.</summary>
     public static RenderSnapshot Dark()

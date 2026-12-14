@@ -88,14 +88,14 @@ internal sealed unsafe class TextureStore : IDisposable
             // In slot order: White, DefaultMetallicRoughness. A normal map has no default (GpuMaterial.NoMap).
             Add(
                 commandBuffer: commandBuffer,
-                data: new(Width: 1, Height: 1, Texels: [255, 255, 255, 255], Srgb: true),
+                data: new(Width: 1, Height: 1, Texels: [255, 255, 255, 255], Format: TextureFormat.Rgba8Srgb),
                 name: "default white",
                 staging: staging,
                 barriers: barriers
             );
             Add(
                 commandBuffer: commandBuffer,
-                data: new(Width: 1, Height: 1, Texels: [255, 255, 255, 255], Srgb: false),
+                data: new(Width: 1, Height: 1, Texels: [255, 255, 255, 255], Format: TextureFormat.Rgba8Unorm),
                 name: "default metallic-roughness",
                 staging: staging,
                 barriers: barriers
@@ -134,7 +134,7 @@ internal sealed unsafe class TextureStore : IDisposable
             | FormatFeatureFlags.BlitDstBit
             | FormatFeatureFlags.SampledImageFilterLinearBit;
         bool blits =
-            data.Format == TextureFormat.Rgba8 && data.Levels == 1 && (features & blitFeatures) == blitFeatures;
+            !TextureData.IsBlockCompressed(data.Format) && data.Levels == 1 && (features & blitFeatures) == blitFeatures;
         uint levels = blits ? (uint)TextureData.FullChain(data.Width, data.Height) : (uint)data.Levels;
         var image = GpuImage.Create(
             device: device,
@@ -164,13 +164,13 @@ internal sealed unsafe class TextureStore : IDisposable
 
     /// <summary>The Vulkan format of <paramref name="data"/>'s format and color space.</summary>
     internal static Format FormatOf(TextureData data) =>
-        (data.Format, data.Srgb) switch
+        data.Format switch
         {
-            (TextureFormat.Bc7, true) => Format.BC7SrgbBlock,
-            (TextureFormat.Bc7, false) => Format.BC7UnormBlock,
-            (TextureFormat.Bc5, _) => Format.BC5UnormBlock,
-            (TextureFormat.Rgba8, true) => Format.R8G8B8A8Srgb,
-            (TextureFormat.Rgba8, false) => Format.R8G8B8A8Unorm,
+            TextureFormat.Rgba8Srgb => Format.R8G8B8A8Srgb,
+            TextureFormat.Rgba8Unorm => Format.R8G8B8A8Unorm,
+            TextureFormat.Bc7Srgb => Format.BC7SrgbBlock,
+            TextureFormat.Bc7Unorm => Format.BC7UnormBlock,
+            TextureFormat.Bc5Unorm => Format.BC5UnormBlock,
         };
 
     /// <summary>

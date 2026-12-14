@@ -378,7 +378,7 @@ public sealed class CookedModelTests
         CookedModel model = Read(glb.Build());
 
         int map = model.Materials.Single().BaseColorMap!.Value;
-        model.Textures[map].Should().BeEquivalentTo(new TextureData(Width: 2, Height: 2, Texels: rgba, Srgb: true));
+        model.Textures[map].Should().BeEquivalentTo(new TextureData(Width: 2, Height: 2, Texels: rgba, Format: TextureFormat.Rgba8Srgb));
     }
 
     [Fact]
@@ -482,12 +482,12 @@ public sealed class CookedModelTests
             model.Textures[read.MetallicRoughnessMap!.Value],
             model.Textures[read.NormalMap!.Value],
         ];
-        maps.Select(t => (t.Format, t.Srgb, t.Width, t.Height, t.Levels))
+        maps.Select(t => (t.Format, t.Width, t.Height, t.Levels))
             .Should()
             .Equal(
-                (TextureFormat.Bc7, true, 6, 5, 3),
-                (TextureFormat.Bc7, false, 6, 5, 3),
-                (TextureFormat.Bc5, false, 6, 5, 3)
+                (TextureFormat.Bc7Srgb, 6, 5, 3),
+                (TextureFormat.Bc7Unorm, 6, 5, 3),
+                (TextureFormat.Bc5Unorm, 6, 5, 3)
             );
         maps[0].Texels.Should().Equal(ThreeLevelsOfBlocks(), "the renderer uploads the cooked blocks as they are");
     }

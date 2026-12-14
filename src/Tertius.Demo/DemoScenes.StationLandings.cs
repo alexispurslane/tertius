@@ -180,6 +180,6 @@ public static partial class DemoScenes
             rgba[i + 2] = (byte)MathF.Round(127.5f * (n.Z + 1));
             rgba[i + 3] = 255;
         }
-        return new(Width: size, Height: size, Texels: rgba, Srgb: false);
+        return new(Width: size, Height: size, Texels: rgba, Format: TextureFormat.Rgba8Unorm);
     }
 }

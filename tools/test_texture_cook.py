@@ -191,16 +191,17 @@ class TheMipChain(unittest.TestCase):
         self.assertEqual(chain[1][0, 0].tolist(), [188, 188, 188, 255])
 
     def test_a_normal_level_holds_the_unit_mean_direction_of_its_texels(self):
-        # Two normals tilted 45° to +x and -x average to +z.
-        tilted = np.zeros((1, 2, 4), np.uint8)
-        tilted[0, 0] = [218, 128, 218, 255]
-        tilted[0, 1] = [37, 128, 218, 255]
+        # A normal tilted 45° to +x and a flat one: their mean, (0.354, 0, 0.854), is 0.924 long, and the level holds
+        # its direction, x = 0.383. Without the normalization, x would stay 0.354, 3.7 codes away.
+        pair = np.zeros((1, 2, 4), np.uint8)
+        pair[0, 0] = [218, 128, 218, 255]
+        pair[0, 1] = [128, 128, 255, 255]
 
-        chain = textures.mip_chain(tilted, "normal")
+        chain = textures.mip_chain(pair, "normal")
 
         x, y = chain[1][0, 0, :2].astype(float) / 255 * 2 - 1
-        self.assertAlmostEqual(x, 0, delta=1 / 255)
-        self.assertAlmostEqual(y, 0, delta=1 / 255)
+        self.assertAlmostEqual(x, 0.383, delta=1.5 / 255)
+        self.assertAlmostEqual(y, 0, delta=1.5 / 255)
 
     def test_a_metallic_roughness_map_keeps_only_its_roughness_and_metallic_channels(self):
         image = noise(4, 4, seed=5)

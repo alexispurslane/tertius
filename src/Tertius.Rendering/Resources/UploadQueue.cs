@@ -185,7 +185,7 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
 
     /// <summary>
     /// Throws unless <paramref name="texture"/> has a size of 1 to <paramref name="maxSize"/> texels per side, 1 to its
-    /// full chain of levels, a color space that its format has, and exactly the texels of its levels.
+    /// full chain of levels, and exactly the texels of its levels.
     /// </summary>
     private static void CheckTexels(TextureData texture, int maxSize)
     {
@@ -201,9 +201,6 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
                 $"A {texture.Width} × {texture.Height} texture has 1 to {chain} levels, not {texture.Levels}.",
                 nameof(texture)
             );
-        // Vulkan has no sRGB form of BC5.
-        if (texture.Format == TextureFormat.Bc5 && texture.Srgb)
-            throw new ArgumentException("A BC5 texture holds data, so it cannot be sRGB.", nameof(texture));
         if (texture.Texels.Length != texture.ExpectedBytes())
             throw new ArgumentException(
                 $"Expected {texture.ExpectedBytes()} bytes of {texture.Format} in {texture.Levels} levels, got {texture.Texels.Length}.",

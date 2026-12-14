@@ -544,17 +544,23 @@ public readonly record struct RenderRigPose(
     int WeightCount
 );
 
-/// <summary>How the texels of a <see cref="TextureData"/> lie in its bytes.</summary>
+/// <summary>How the texels of a <see cref="TextureData"/> lie in its bytes, and their color space.</summary>
 public enum TextureFormat
 {
-    /// <summary>Four bytes per texel: red, green, blue and alpha.</summary>
-    Rgba8,
+    /// <summary>Four bytes per texel, red, green, blue and alpha, with the color in sRGB: a color map.</summary>
+    Rgba8Srgb,
 
-    /// <summary>BC7: 16 bytes per block of 4 × 4 texels, with red, green, blue and alpha.</summary>
-    Bc7,
+    /// <summary>Four bytes per texel, red, green, blue and alpha, linear: a data map, such as a normal map.</summary>
+    Rgba8Unorm,
 
-    /// <summary>BC5: 16 bytes per block of 4 × 4 texels, with red and green only. It has no sRGB form.</summary>
-    Bc5,
+    /// <summary>BC7: 16 bytes per block of 4 × 4 texels, with red, green, blue and alpha, the color in sRGB.</summary>
+    Bc7Srgb,
+
+    /// <summary>BC7: 16 bytes per block of 4 × 4 texels, with red, green, blue and alpha, linear.</summary>
+    Bc7Unorm,
+
+    /// <summary>BC5: 16 bytes per block of 4 × 4 texels, with red and green only, linear. BC5 has no sRGB form.</summary>
+    Bc5Unorm,
 }
 
 /// <summary>
@@ -569,17 +575,32 @@ public sealed record TextureData(
     int Width,
     int Height,
     byte[] Texels,
-    bool Srgb = true,
-    TextureFormat Format = TextureFormat.Rgba8,
+    TextureFormat Format = TextureFormat.Rgba8Srgb,
     int Levels = 1
 )
 {
+    /// <summary>Whether the format holds the color in sRGB, so that a sample turns it linear.</summary>
+    public bool Srgb =>
+        Format switch
+        {
+            TextureFormat.Rgba8Srgb or TextureFormat.Bc7Srgb => true,
+            TextureFormat.Rgba8Unorm or TextureFormat.Bc7Unorm or TextureFormat.Bc5Unorm => false,
+        };
+
+    /// <summary>Whether the format holds blocks of 4 × 4 texels, whose levels nothing on the GPU can make.</summary>
+    public static bool IsBlockCompressed(TextureFormat format) =>
+        format switch
+        {
+            TextureFormat.Rgba8Srgb or TextureFormat.Rgba8Unorm => false,
+            TextureFormat.Bc7Srgb or TextureFormat.Bc7Unorm or TextureFormat.Bc5Unorm => true,
+        };
+
     /// <summary>The levels of a full chain from <paramref name="width"/> × <paramref name="height"/> down to 1 × 1.</summary>
     public static int FullChain(int width, int height) => BitOperations.Log2((uint)Math.Max(width, height)) + 1;
 
     /// <summary>The bytes of a level of <paramref name="width"/> × <paramref name="height"/> texels in <paramref name="format"/>.</summary>
     public static long LevelBytes(TextureFormat format, int width, int height) =>
-        format == TextureFormat.Rgba8 ? 4L * width * height : 16L * ((width + 3) / 4) * ((height + 3) / 4);
+        IsBlockCompressed(format) ? 16L * ((width + 3) / 4) * ((height + 3) / 4) : 4L * width * height;
 
     /// <summary>The bytes that <see cref="Levels"/> levels of this size and format take.</summary>
     public long ExpectedBytes()

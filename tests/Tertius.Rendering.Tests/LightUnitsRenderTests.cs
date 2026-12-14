@@ -513,7 +513,7 @@ public sealed class LightUnitsRenderTests
             // only (ARCHITECTURE.md, "Material textures"). The square itself, its geometric normal, faces the camera, and
             // away from the lamp.
             TextureId tilted = renderer.CreateTexture(
-                new(Width: 1, Height: 1, Texels: [255, 128, 128, 255], Srgb: false)
+                new(Width: 1, Height: 1, Texels: [255, 128, 128, 255], Format: TextureFormat.Rgba8Unorm)
             );
             RenderSnapshot snapshot = Dark();
             snapshot.Instances.Add(

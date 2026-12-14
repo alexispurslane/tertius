@@ -258,12 +258,85 @@ public sealed partial class VulkanRenderer
             int mip = 0;
             while (Math.Max(image.Extent.Width, image.Extent.Height) >> mip > DumpedTextureSide)
                 mip++;
-            (float[] values, int width, int height) = ReadLevel(image: image, layer: 0, mip: mip);
-            index.AddRange([texels.Count, width, height, image.Format == Format.R8G8B8A8Srgb ? 1 : 0]);
+            (float[] values, int width, int height) = DumpedLevel(image: image, mip: mip);
+            bool srgb = image.Format is Format.R8G8B8A8Srgb or Format.BC7SrgbBlock;
+            index.AddRange([texels.Count, width, height, srgb ? 1 : 0]);
             foreach (float value in values)
                 texels.Add((byte)value);
         }
         return ([.. index], [.. texels]);
+    }
+
+    /// <summary>
+    /// The texels of level <paramref name="mip"/> of a texture as RGBA8. No copy reads the texels of a block-compressed
+    /// texture, so a blit decodes that level into an RGBA8 image of its size first, in the texture's color space. A BC5
+    /// map comes back with 0 in B and 1 in A.
+    /// </summary>
+    private (float[] Values, int Width, int Height) DumpedLevel(GpuImage image, int mip)
+    {
+        Format? decoded = image.Format switch
+        {
+            Format.BC7SrgbBlock => Format.R8G8B8A8Srgb,
+            Format.BC7UnormBlock or Format.BC5UnormBlock => Format.R8G8B8A8Unorm,
+            _ => null,
+        };
+        if (decoded is not { } format)
+            return ReadLevel(image: image, layer: 0, mip: mip);
+        var extent = new Extent2D(Math.Max(image.Extent.Width >> mip, 1), Math.Max(image.Extent.Height >> mip, 1));
+        using GpuImage rgba = GpuImage.Create(
+            device: device,
+            allocator: Allocator,
+            extent: extent,
+            format: format,
+            // GpuImage makes a view of every image, and a view needs a usage such as sampling.
+            usage: ImageUsageFlags.TransferSrcBit | ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit,
+            mipLevels: 1,
+            name: $"{image.Name} decoded"
+        );
+        SubmitAndWait(commandBuffer => BlitLevel(commandBuffer: commandBuffer, source: image, mip: mip, target: rgba));
+        return ReadLevel(image: rgba, layer: 0, mip: 0);
+    }
+
+    /// <summary>Blits level <paramref name="mip"/> of <paramref name="source"/> onto all of <paramref name="target"/>, texel for texel, and returns the source to its layout.</summary>
+    private unsafe void BlitLevel(CommandBuffer commandBuffer, GpuImage source, int mip, GpuImage target)
+    {
+        Vk vk = device.Vk;
+        ResourceState state = source.State;
+        var barriers = new BarrierBatch();
+        barriers.Image(source, ImageUse.TransferSource);
+        barriers.Image(target, ImageUse.TransferDestination);
+        barriers.Flush(vk, commandBuffer);
+        var corner = new Offset3D((int)target.Extent.Width, (int)target.Extent.Height, 1);
+        var blit = new ImageBlit
+        {
+            SrcSubresource = new(aspectMask: ImageAspectFlags.ColorBit, mipLevel: (uint)mip, baseArrayLayer: 0, layerCount: 1),
+            DstSubresource = new(aspectMask: ImageAspectFlags.ColorBit, mipLevel: 0, baseArrayLayer: 0, layerCount: 1),
+        };
+        blit.SrcOffsets[1] = corner;
+        blit.DstOffsets[1] = corner;
+        vk.CmdBlitImage(
+            commandBuffer: commandBuffer,
+            srcImage: source.Handle,
+            srcImageLayout: ImageLayout.TransferSrcOptimal,
+            dstImage: target.Handle,
+            dstImageLayout: ImageLayout.TransferDstOptimal,
+            regionCount: 1,
+            pRegions: &blit,
+            filter: Filter.Nearest
+        );
+        barriers.ImageLevels(
+            image: source,
+            baseMip: 0,
+            mipCount: source.MipLevels,
+            oldLayout: ImageLayout.TransferSrcOptimal,
+            newLayout: state.Layout,
+            srcStages: PipelineStageFlags2.AllTransferBit,
+            srcAccess: AccessFlags2.None,
+            dstStages: PipelineStageFlags2.AllCommandsBit,
+            dstAccess: AccessFlags2.None
+        );
+        source.State = state;
+        barriers.Flush(vk, commandBuffer);
     }
 
     /// <summary>dump.json: the format's version, the frame, the renderer's number, the render size and the record counts.</summary>

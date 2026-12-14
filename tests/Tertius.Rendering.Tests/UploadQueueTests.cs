@@ -96,7 +96,7 @@ public sealed class UploadQueueTests
     {
         // 6 × 5, 3 × 2 and 1 × 1: 2 × 2 blocks, then one and one, 16 bytes each.
         var queue = new UploadQueue(maxTextureSize: MaxTextureSize, deformBytesLimit: 1L << 27);
-        TextureData threeLevels = new(Width: 6, Height: 5, Texels: new byte[96], Format: TextureFormat.Bc7, Levels: 3);
+        TextureData threeLevels = new(Width: 6, Height: 5, Texels: new byte[96], Format: TextureFormat.Bc7Unorm, Levels: 3);
 
         queue.AddTexture(threeLevels).Value.Should().Be(0);
         FluentActions
@@ -112,18 +112,6 @@ public sealed class UploadQueueTests
             .Should()
             .ThrowExactly<ArgumentException>();
     }
-
-    [Fact]
-    public void ABc5TextureInSrgbIsRejected() =>
-        // Vulkan has no sRGB form of BC5: its two channels hold data such as a normal's x and y.
-        FluentActions
-            .Invoking(() =>
-                new UploadQueue(maxTextureSize: MaxTextureSize, deformBytesLimit: 1L << 27).AddTexture(
-                    new(Width: 4, Height: 4, Texels: new byte[16], Srgb: true, Format: TextureFormat.Bc5)
-                )
-            )
-            .Should()
-            .ThrowExactly<ArgumentException>();
 
     [Fact]
     public void MissingDataIsRejectedBeforeAnIdIsTaken()

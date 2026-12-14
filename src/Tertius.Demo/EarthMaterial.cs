@@ -37,16 +37,23 @@ internal static class EarthMaterial
             return bytes;
         }
 
-        // The cooked DDS image of the texture cook, or the PNG source of a zip that an older setup wrote.
-        TextureId Map(string name, MapRole role) =>
-            resources.CreateTexture(
-                archive.GetEntry(name + ".dds") is { } cooked
-                    ? CookedTexture.FromDds(Entry(cooked), role)
-                    : CookedTexture.FromImage(
-                        Entry(archive.GetEntry(name + ".png") ?? throw new InvalidDataException(name)),
-                        role
-                    )
-            );
+        // The cooked DDS image of the texture cook, or the PNG source of a zip that an older setup wrote. A map that is
+        // missing or does not read leaves the globe without its material, as a missing zip does.
+        TextureData? Map(string name, MapRole role)
+        {
+            if (archive.GetEntry(name + ".dds") is { } cooked)
+                return CookedTexture.FromDds(Entry(cooked), role).Ok;
+            if (archive.GetEntry(name + ".png") is { } source)
+                return CookedTexture.FromImage(Entry(source), role).Ok;
+            return null;
+        }
+
+        if (
+            Map("color", MapRole.BaseColor) is not { } color
+            || Map("normal", MapRole.Normal) is not { } normal
+            || Map("roughness", MapRole.MetallicRoughness) is not { } roughness
+        )
+            return null;
 
         // The ocean covers most of the globe. Its refractive index of 1.33 gives F0 ≈ 0.020.
         return resources.CreateMaterial(
@@ -54,9 +61,9 @@ internal static class EarthMaterial
                 BaseColor: Vector4.One,
                 Roughness: 1,
                 Reflectance: 0.355f,
-                BaseColorMap: Map("color", MapRole.BaseColor),
-                NormalMap: Map("normal", MapRole.Normal),
-                MetallicRoughnessMap: Map("roughness", MapRole.MetallicRoughness)
+                BaseColorMap: resources.CreateTexture(color),
+                NormalMap: resources.CreateTexture(normal),
+                MetallicRoughnessMap: resources.CreateTexture(roughness)
             )
         );
     }

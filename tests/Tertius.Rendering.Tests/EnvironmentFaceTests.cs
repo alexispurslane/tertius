@@ -717,7 +717,7 @@ public sealed class EnvironmentFaceTests
                     Roughness: 1,
                     Reflectance: 0,
                     NormalMap: renderer.CreateTexture(
-                        new(Width: 1, Height: 1, Texels: [255, 128, 128, 255], Srgb: false)
+                        new(Width: 1, Height: 1, Texels: [255, 128, 128, 255], Format: TextureFormat.Rgba8Unorm)
                     )
                 )
             );

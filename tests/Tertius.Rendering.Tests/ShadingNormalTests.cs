@@ -153,7 +153,7 @@ public sealed class ShadingNormalTests
 
         Vector2 highlight = HighlightOnAMirror(
             toSun: Vector3.UnitZ,
-            normalMap: new(Width: 1, Height: 1, Texels: texel, Srgb: false),
+            normalMap: new(Width: 1, Height: 1, Texels: texel, Format: TextureFormat.Rgba8Unorm),
             name: "normal-mapped"
         );
 
