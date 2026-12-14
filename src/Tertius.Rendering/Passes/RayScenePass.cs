@@ -153,17 +153,29 @@ internal sealed unsafe class RayScenePass : RenderPass
     private readonly Slot[] slots;
     private readonly List<int> pendingStatics = [];
     private readonly bool shadows;
+    private readonly ulong staticScratchBudget;
 
     /// <param name="shadows">
     /// True under <see cref="RendererOptions.RayShadows"/>: the pass writes the addresses of the frame's top level and
     /// table into <see cref="GpuFrameConstants.RayScene"/>, where every shader that shadows a cascaded light with a ray reads
     /// them (#325).
     /// </param>
-    public RayScenePass(VulkanDevice device, DeviceAllocator allocator, int framesInFlight, bool shadows)
+    /// <param name="staticScratchBudget">
+    /// Byte limit on the one-frame scratch buffer shared across static bottom-level build batches (#393).
+    /// </param>
+    public RayScenePass(
+        VulkanDevice device,
+        DeviceAllocator allocator,
+        int framesInFlight,
+        bool shadows,
+        ulong staticScratchBudget
+    )
     {
+        ArgumentOutOfRangeException.ThrowIfZero(staticScratchBudget);
         this.device = device;
         this.allocator = allocator;
         this.shadows = shadows;
+        this.staticScratchBudget = staticScratchBudget;
         api =
             device.AccelerationStructures
             ?? throw new NotSupportedException($"{device.DeviceName} has no hardware ray queries.");
@@ -433,17 +445,18 @@ internal sealed unsafe class RayScenePass : RenderPass
             targets[i] = TargetOf(slot: slot, build: i, mesh: mesh, info: info, size: sizes.AccelerationStructureSize);
         }
 
-        // The static levels are built once, so their scratch lives for this frame only
-        // (ARCHITECTURE.md, "Screen probes").
-        int statics = pendingStatics.Count;
+        // The static levels are built once, in batches sharing one one-frame scratch buffer bounded by
+        // staticScratchBudget (ARCHITECTURE.md, "Screen probes").
+        int staticCount = pendingStatics.Count;
         Span<ulong> scratches = stackalloc ulong[builds];
-        PlaceScratch(
+        Span<(int Start, int Count)> staticBatches = stackalloc (int Start, int Count)[staticCount];
+        int batchCount = PlaceStaticScratch(
             slot: slot,
-            oneFrame: true,
-            sizes: scratchSizes.AsSpan(0, statics),
-            addresses: scratches[..statics]
+            sizes: scratchSizes.AsSpan(0, staticCount),
+            addresses: scratches[..staticCount],
+            batches: staticBatches
         );
-        PlaceScratch(slot: slot, oneFrame: false, sizes: scratchSizes.AsSpan(statics), addresses: scratches[statics..]);
+        PlaceDeformedScratch(slot: slot, sizes: scratchSizes.AsSpan(staticCount), addresses: scratches[staticCount..]);
         fixed (AccelerationStructureGeometryKHR* geometryPointer = geometries)
         fixed (AccelerationStructureBuildGeometryInfoKHR* infoPointer = infos)
         fixed (AccelerationStructureBuildRangeInfoKHR* rangePointer = ranges)
@@ -458,11 +471,13 @@ internal sealed unsafe class RayScenePass : RenderPass
                 rangePointers[i] = rangePointer + i;
             }
 
-            api.CmdBuildAccelerationStructures(
-                commandBuffer: context.CommandBuffer,
-                infoCount: (uint)builds,
-                pInfos: infoPointer,
-                ppBuildRangeInfos: rangePointers
+            RecordBottomLevelBatches(
+                context: context,
+                infoPointer: infoPointer,
+                rangePointers: rangePointers,
+                staticBatches: staticBatches[..batchCount],
+                deformedStart: staticCount,
+                deformedCount: slot.Deformed.Count
             );
         }
 
@@ -470,11 +485,93 @@ internal sealed unsafe class RayScenePass : RenderPass
     }
 
     /// <summary>
-    /// Lays builds of scratch <paramref name="sizes"/> one after another in one scratch buffer of the slot and writes each
-    /// build's scratch address into <paramref name="addresses"/>. The buffer lives for this frame only when
-    /// <paramref name="oneFrame"/> is set, and the slot keeps it otherwise. Builds that need no scratch take no buffer.
+    /// Packs static builds of scratch <paramref name="sizes"/> into contiguous batches that share one scratch buffer within
+    /// <paramref name="budget"/> bytes (including alignment padding), or of the largest single build when one exceeds it.
     /// </summary>
-    private void PlaceScratch(Slot slot, bool oneFrame, ReadOnlySpan<ulong> sizes, Span<ulong> addresses)
+    internal static (ulong ScratchBytes, int BatchCount) PlanStaticScratch(
+        ReadOnlySpan<ulong> sizes,
+        ulong budget,
+        Span<ulong> offsets,
+        Span<(int Start, int Count)> batches
+    )
+    {
+        if (sizes.IsEmpty)
+            return (ScratchBytes: 0, BatchCount: 0);
+
+        ulong maxAligned = 0;
+        foreach (ulong size in sizes)
+            maxAligned = Math.Max(maxAligned, Align(size));
+        if (maxAligned == 0)
+        {
+            offsets.Clear();
+            batches[0] = (Start: 0, Count: sizes.Length);
+            return (ScratchBytes: 0, BatchCount: 1);
+        }
+
+        // OneFrameScratch adds ScratchAlignment bytes so the buffer's base address can align up to ScratchAlignment.
+        ulong usableBudget = budget > ScratchAlignment ? budget - ScratchAlignment : 0;
+        ulong batchLimit = Math.Max(usableBudget, maxAligned);
+        ulong needed = 0;
+        int batchCount = 0;
+        int start = 0;
+        while (start < sizes.Length)
+        {
+            ulong offset = 0;
+            int end = start;
+            while (end < sizes.Length)
+            {
+                ulong aligned = Align(sizes[end]);
+                if (end > start && offset > batchLimit - aligned)
+                    break;
+                offsets[end] = offset;
+                offset += aligned;
+                end++;
+            }
+
+            batches[batchCount++] = (Start: start, Count: end - start);
+            needed = Math.Max(needed, offset);
+            start = end;
+        }
+
+        return (ScratchBytes: needed, BatchCount: batchCount);
+    }
+
+    /// <summary>
+    /// Plans the static builds into batches sharing one one-frame scratch buffer within <see cref="staticScratchBudget"/>
+    /// and writes each build's scratch address into <paramref name="addresses"/>.
+    /// </summary>
+    private int PlaceStaticScratch(
+        Slot slot,
+        ReadOnlySpan<ulong> sizes,
+        Span<ulong> addresses,
+        Span<(int Start, int Count)> batches
+    )
+    {
+        (ulong scratchBytes, int batchCount) = PlanStaticScratch(
+            sizes: sizes,
+            budget: staticScratchBudget,
+            offsets: addresses,
+            batches: batches
+        );
+        if (scratchBytes == 0)
+            return batchCount;
+
+        ulong baseAddress = slot.OneFrameScratch(
+            device: device,
+            allocator: allocator,
+            size: scratchBytes,
+            alignment: ScratchAlignment
+        );
+        for (int i = 0; i < addresses.Length; i++)
+            addresses[i] += baseAddress;
+        return batchCount;
+    }
+
+    /// <summary>
+    /// Lays deformed builds of scratch <paramref name="sizes"/> one after another in the slot's kept scratch buffer and
+    /// writes each build's scratch address into <paramref name="addresses"/>.
+    /// </summary>
+    private void PlaceDeformedScratch(Slot slot, ReadOnlySpan<ulong> sizes, Span<ulong> addresses)
     {
         ulong total = 0;
         foreach (ulong size in sizes)
@@ -485,14 +582,60 @@ internal sealed unsafe class RayScenePass : RenderPass
             return;
         }
 
-        ulong address = oneFrame
-            ? slot.OneFrameScratch(device: device, allocator: allocator, size: total, alignment: ScratchAlignment)
-            : slot.EnsureScratch(device: device, allocator: allocator, size: total, alignment: ScratchAlignment);
+        ulong address = slot.EnsureScratch(
+            device: device,
+            allocator: allocator,
+            size: total,
+            alignment: ScratchAlignment
+        );
         for (int i = 0; i < sizes.Length; i++)
         {
             addresses[i] = address;
             address += Align(sizes[i]);
         }
+    }
+
+    /// <summary>
+    /// Records each static build batch separated by an acceleration-structure build barrier so batches reuse one scratch
+    /// buffer safely, then records the deformed builds which use the slot's kept scratch buffer.
+    /// </summary>
+    private void RecordBottomLevelBatches(
+        FrameContext context,
+        AccelerationStructureBuildGeometryInfoKHR* infoPointer,
+        AccelerationStructureBuildRangeInfoKHR** rangePointers,
+        ReadOnlySpan<(int Start, int Count)> staticBatches,
+        int deformedStart,
+        int deformedCount
+    )
+    {
+        for (int b = 0; b < staticBatches.Length; b++)
+        {
+            if (b > 0)
+                // The next static batch reuses the same one-frame scratch buffer that the previous batch wrote.
+                Barrier(
+                    context: context,
+                    sourceStage: PipelineStageFlags2.AccelerationStructureBuildBitKhr,
+                    sourceAccess: AccessFlags2.AccelerationStructureWriteBitKhr,
+                    targetStage: PipelineStageFlags2.AccelerationStructureBuildBitKhr,
+                    targetAccess: AccessFlags2.AccelerationStructureReadBitKhr
+                        | AccessFlags2.AccelerationStructureWriteBitKhr
+                );
+            (int start, int count) = staticBatches[b];
+            api.CmdBuildAccelerationStructures(
+                commandBuffer: context.CommandBuffer,
+                infoCount: (uint)count,
+                pInfos: infoPointer + start,
+                ppBuildRangeInfos: rangePointers + start
+            );
+        }
+
+        if (deformedCount > 0)
+            api.CmdBuildAccelerationStructures(
+                commandBuffer: context.CommandBuffer,
+                infoCount: (uint)deformedCount,
+                pInfos: infoPointer + deformedStart,
+                ppBuildRangeInfos: rangePointers + deformedStart
+            );
     }
 
     /// <summary>
@@ -825,7 +968,7 @@ internal sealed unsafe class RayScenePass : RenderPass
         /// </summary>
         public ulong OneFrameScratch(VulkanDevice device, DeviceAllocator allocator, ulong size, ulong alignment)
         {
-            var buffer = GpuBuffer.Create(
+            var buffer = GpuBuffer.CreateTransient(
                 device: device,
                 allocator: allocator,
                 size: size + alignment,
