@@ -221,6 +221,68 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
         }
     }
 
+    [Theory]
+    [InlineData(6f, 90f, 31)]
+    [InlineData(1f, 240f, 33)]
+    public void ALampThatLeavesTheScreenUnderAMovingCameraLeavesNoGlowAlongTheEdge(float step, float start, int gone)
+    {
+        // The scene rises step output pixels a draw, as under a camera that tilts down, and the lamp starts start px
+        // above the image's center. Draw gone is the first that holds none of the lamp: 6 px a draw from 90 px gives
+        // draw 31, and 1 px a draw from 240 px gives draw 33 (main shows the lamp's last row in draw 32, 45 levels
+        // over the dark take, and 0.1 levels in draw 33). The same take with the lamp dark gives the edge as it is
+        // without the lamp. Before the bloom history dropped dark light near the edge at once, the slow row kept a
+        // glow of 185 levels that took 10 draws to fall under the bound (issue #6).
+        const int draws = 48,
+            band = 16;
+        List<Capture> lit = Rising(lit: true),
+            dark = Rising(lit: false);
+
+        double[] differences =
+        [
+            .. Enumerable.Range(0, draws).Select(draw => LargestBandDifference(lit[draw], dark[draw], band: band)),
+        ];
+        output.WriteLine(
+            $"Largest difference along the top edge by draw from draw {gone - 8} on; "
+                + $"the lamp is gone from draw {gone}: "
+                + string.Join(" ", differences.Skip(gone - 8).Select(d => d.ToString("F1")))
+        );
+        differences = differences[gone..];
+        differences
+            .Max()
+            .Should()
+            .BeLessThan(VisibleStep, "a lamp that has left the screen leaves no glow along the edge that it crossed");
+
+        List<Capture> Rising(bool lit)
+        {
+            VulkanRenderer renderer = Headless(temporal: true);
+            try
+            {
+                var stage = new Stage(renderer);
+                return
+                [
+                    .. Enumerable
+                        .Range(0, draws)
+                        .Select(draw =>
+                            Gpu.RenderAndCapture(
+                                renderer: renderer,
+                                snapshot: stage.Scene(
+                                    shape: Shape.OpenLamp,
+                                    draw: draw,
+                                    lit: lit,
+                                    risePixels: start + step * draw
+                                ),
+                                name: "rising-lamp"
+                            )
+                        ),
+                ];
+            }
+            finally
+            {
+                Gpu.DisposeAndAssertClean(renderer);
+            }
+        }
+    }
+
     [Fact]
     public void ACameraCutShowsNoHaloOfTheLastView()
     {
@@ -330,6 +392,19 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
         Ring().Max(pixel => 255.0 * Math.Abs(BoxLuma(frame, pixel.X, pixel.Y) - BoxLuma(reference, pixel.X, pixel.Y)));
 
     /// <summary>
+    /// The largest difference between two pictures of the mean of a 5 × 5 box (<see cref="BoxLuma"/>) around a pixel
+    /// of the top <paramref name="band"/> rows within 60 px of the image's center column, in levels of 255.
+    /// </summary>
+    private static double LargestBandDifference(Capture frame, Capture reference, int band)
+    {
+        double largest = 0;
+        for (int y = 2; y < band; y++)
+        for (int x = Width / 2 - 60; x <= Width / 2 + 60; x++)
+            largest = Math.Max(largest, 255.0 * Math.Abs(BoxLuma(frame, x, y) - BoxLuma(reference, x, y)));
+        return largest;
+    }
+
+    /// <summary>
     /// The mean luma of the 5 × 5 box around a pixel. The halo is smooth over the box, and the box averages out the
     /// output's dither, which moves each pixel by up to one level up or down in each draw.
     /// </summary>
@@ -417,9 +492,16 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
         /// <summary>
         /// The scene of <paramref name="shape"/> for draw <paramref name="draw"/>, at 60 draws a second: a dark
         /// backdrop and the source a little off the image's center, moved right by <paramref name="offsetPixels"/>
-        /// output pixels. An unlit source is as black as the cage.
+        /// output pixels. <paramref name="risePixels"/> moves the backdrop and the source up by as many output pixels,
+        /// as a camera that tilts down would. An unlit source is as black as the cage.
         /// </summary>
-        public RenderSnapshot Scene(Shape shape, int draw, float offsetPixels = 0, bool lit = true)
+        public RenderSnapshot Scene(
+            Shape shape,
+            int draw,
+            float offsetPixels = 0,
+            bool lit = true,
+            float risePixels = 0
+        )
         {
             MaterialId source = lit ? bulb : bar;
             float tanY = MathF.Tan(Gpu.Fov / 2);
@@ -428,9 +510,20 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
             RenderSnapshot snapshot = Gpu.Snapshot(Vector3.UnitZ, starIrradiance: 0);
             snapshot.Ambient.Intensity = 0;
             snapshot.Time = draw / 60d;
-            Add(snapshot: snapshot, material: backdrop, place: new(0, 0, -2 * Depth), size: new(40), entity: 1);
+            // The backdrop rises at its own depth by the angle by which the source rises at its depth.
+            Add(
+                snapshot: snapshot,
+                material: backdrop,
+                place: new(0, 2 * risePixels * outputPixel, -2 * Depth),
+                size: new(40),
+                entity: 1
+            );
             // Off the render pixels' corners, so that no draw's samples fall on the source's edges.
-            var center = new Vector3(0.3f * renderPixel + offsetPixels * outputPixel, 0.2f * renderPixel, -Depth);
+            var center = new Vector3(
+                0.3f * renderPixel + offsetPixels * outputPixel,
+                0.2f * renderPixel + risePixels * outputPixel,
+                -Depth
+            );
             switch (shape)
             {
                 case Shape.CagedBulb:

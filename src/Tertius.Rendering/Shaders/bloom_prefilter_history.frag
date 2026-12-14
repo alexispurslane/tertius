@@ -29,6 +29,14 @@ const float DarkShare = 1.0 / 16.0;
 // quarter of the larger speed: the light at a place that a moving source left keeps that source's speed.
 const float SpeedSlack = 1.0;
 
+// How near the edge of the image, in output pixels, a texel's history can hold light of a source that has left the
+// screen. No draw sees such a source again, so a texel this near the edge drops its history at its first dark draw
+// instead of after bloom.darkLimit draws. The taps reach 3.5 px, and each bilinear read of the moved history spreads
+// its light further. A reach of 8 px left a glow of 3.7 levels of 255 after a lamp left the screen at 1 px a draw
+// (SubpixelSourceUnderJitterTests); 12 px leaves 0.2. A source under a render pixel this near the edge pulses as it
+// would without the history.
+const float EdgeReach = 12.0;
+
 // The brightest thresholded texel of the taps, and where it is: the motion of the light that this texel gathers.
 float brightest = 0.0;
 ivec2 brightestTexel = ivec2(-1);
@@ -107,7 +115,8 @@ void main()
         float lastSpeed = lastSpeedCode / SpeedSteps;
         bool sameMotion = abs(speed - lastSpeed) <= SpeedSlack + 0.25 * max(speed, lastSpeed);
         dark = brightnessOf(light) >= DarkShare * brightnessOf(last) ? 0.0 : lastDark + 1.0;
-        if (sameMotion && dark <= bloom.darkLimit)
+        bool nearEdge = any(lessThan(center, vec2(EdgeReach))) || any(greaterThan(center, outputSize - EdgeReach));
+        if (sameMotion && dark <= (nearEdge ? 0.0 : bloom.darkLimit))
             result = mix(last, light, bloom.historyWeight);
         else
             dark = 0.0;

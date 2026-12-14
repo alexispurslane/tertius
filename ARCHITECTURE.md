@@ -1059,7 +1059,8 @@ Under temporal upscaling each draw point-samples the scene at its jittered place
 `RenderTargets.GlowHistory` holds two RGBA16F images of level 0's size, by the parity of the drawn frames. They exist only with bloom under temporal upscaling. The prefilter of a draw of parity p, `bloom_prefilter_history.frag`, reads image 1 - p and the motion target and writes level 0 and image p in one draw with two color attachments:
 
 ```glsl
-        if (sameMotion && dark <= bloom.darkLimit)
+        bool nearEdge = any(lessThan(center, vec2(EdgeReach))) || any(greaterThan(center, outputSize - EdgeReach));
+        if (sameMotion && dark <= (nearEdge ? 0.0 : bloom.darkLimit))
             result = mix(last, light, bloom.historyWeight);
         else
             dark = 0.0;
@@ -1075,6 +1076,7 @@ where
 - `bloom.historyWeight` is 1 over the jitter cycle's phase count, `Fsr3Upscaler.JitterPhaseCount`: 1/18 at render scale 2/3. So each phase weighs as much as the others.
 - `speed` is that motion's length in output pixels per draw, at most 15.75. `sameMotion` holds when it differs from the speed stored with `last` by at most 1 px plus a quarter of the larger speed. Where a moving source left a place, the light that stays there keeps the source's speed, so a still surface's draw drops it.
 - `dark` counts the draws in a row whose light is below 1/16 of `last`'s. `bloom.darkLimit` is half the phase count. A still source under a render pixel is unseen for a few phases in a row at most, and a lamp that switches off is unseen in every draw: its halo goes after `darkLimit` draws, 9 at render scale 2/3 (0.15 s at 60 Hz).
+- `center` is the texel's center in output pixels, and `outputSize` is the output's size in pixels. `nearEdge` holds within `EdgeReach` (12 px) of the image's edge. There a dark draw drops the history at once: a source that has left the screen is out of view, not missed by the jitter, and no later draw sees it. The taps reach 3.5 px, and each bilinear read of the moved history spreads its light further. With a reach of 8 px, a lamp that left the top of the screen at 1 px a draw still left a glow of 3.7 levels of 255 along the edge. With 12 px it leaves 0.2 (`ALampThatLeavesTheScreenUnderAMovingCameraLeavesNoGlowAlongTheEdge`). Before this rule, the history kept a glow of 185 levels there that took 10 draws to fall under the visible step of 1.4 levels.
 - `DarkCodes` (32) and `SpeedSteps` (4) pack the count and the speed in quarter pixels into the alpha channel. Half floats hold every integer to 2,048, and the largest code is 31 + 32 × 63 = 2,047.
 
 A draw that resets every history (`FrameHistory`'s `Reset`, see "The frame history") pushes `KeepHistory` 0, and the prefilter writes this draw's light alone. An output resize recreates the images and resets. A change of render scale keeps the history: it is in output coordinates, and the mapped taps already follow the active rectangle. A restart at each change of the dynamic scale would show the pulse again for a cycle each time.
@@ -1083,7 +1085,7 @@ What it does not do:
 
 - A lamp that switches on reaches its full halo over about one cycle, 18 draws, as the weight sets.
 - The history holds exposed light, so it lags a change of exposure by about one cycle. The auto exposure adapts over seconds, so the lag is small.
-- A lamp that leaves the screen while the camera turns leaves a fading glow along the screen's edge for about 3 frames: the history keeps light that no draw can see any more until the dark rule or the reprojection drops it.
+- A source under a render pixel within 12 px of the image's edge pulses as it does without the history, because a dark draw there drops the history.
 - The worst cases of `SubpixelSourceUnderJitterTests`, sources of radiance 1,000 seen in 4 to 11 of 18 phases, still step by 3 to 5 levels of 255 between frames, against the bound of 1.4 that the user did not see. A weight of 1/72 brings them to 0.7 to 1.0 levels, at a switch-on of about 1.2 s. Those rows are skipped with that reason.
 
 On the rim terminal take (`wheel-terminal-camera`, 1920 × 1080, render scale 2/3, +4.61 stops), the lamp's pixel flicker fell from 5.0 to 1.1 levels and the bulb's from 6.6 to 0.8. A plain wall of the same take flickers 1.1 levels with or without the history. The halo energy's step between frames fell from 4.5 % to 0.2 % and from 7.0 % to 0.4 %.
@@ -1093,7 +1095,7 @@ The tone map samples level 0 through the tent filter, multiplies by Strength, ad
 
 [The optical research](docs/research/bloom-optical-reference/README.md) supplies absolute angular human-eye reference equations and finite-square integration. At the measured resolution, the selected normal response approximates part of their radial falloff but has a different amplitude and finite tail. It has no selected observer age, optical acceptance tolerance or claim of resolution-independent angular scaling. [The candidate measurements](docs/research/bloom-optical-reference/candidate-2026-11-27.md) keep normal energy, extreme compression and scene evidence separate. Historical Mac timings do not establish current renderer performance; performance decisions use matched Linux GPU runs.
 
-`BloomTests` covers soft thresholds, energy, filter levels, transparency, resizing and finite extreme output. `BloomSourceLightTests` covers original source preservation for emission and both reflected components on both direct-light paths, exposure endpoints, distinct extreme halos and stable halo energy during subpixel motion with temporal upscaling. `SubpixelSourceUnderJitterTests` covers the source history: the steps and flicker of a halo at rest, a moving lamp's trail, a camera cut and a lamp that switches off. Tests normally disable bloom unless they exercise it.
+`BloomTests` covers soft thresholds, energy, filter levels, transparency, resizing and finite extreme output. `BloomSourceLightTests` covers original source preservation for emission and both reflected components on both direct-light paths, exposure endpoints, distinct extreme halos and stable halo energy during subpixel motion with temporal upscaling. `SubpixelSourceUnderJitterTests` covers the source history: the steps and flicker of a halo at rest, a moving lamp's trail, a lamp that leaves the screen under a moving camera, a camera cut and a lamp that switches off. Tests normally disable bloom unless they exercise it.
 
 ### Temporal upscaling and render size
 
