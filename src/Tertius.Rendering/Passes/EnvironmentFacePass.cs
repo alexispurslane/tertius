@@ -40,7 +40,8 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
         ShaderLibrary shaders,
         DescriptorLayouts layouts,
         EnvironmentMap map,
-        ShaderConstants constants
+        ShaderConstants constants,
+        bool sunRays
     )
     {
         this.map = map;
@@ -69,14 +70,18 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
                 Constants = constants with { CutoutAlpha = true },
             }
         );
-        light = LightDesc(layouts: layouts, map: map, constants: constants).Get(device, shaders);
+        light = LightDesc(layouts: layouts, map: map, constants: constants, sunRays: sunRays).Get(device, shaders);
     }
 
-    /// <summary>The desc of the light pipeline: one color output per drawn cube, in the order of the light shader's outputs.</summary>
+    /// <summary>
+    /// The desc of the light pipeline: one color output per drawn cube, in the order of the light shader's outputs. Under
+    /// ray shadows (<paramref name="sunRays"/>, #325) its shader traces hard rays toward the cascaded lights.
+    /// </summary>
     private static GraphicsPipelineDesc LightDesc(
         DescriptorLayouts layouts,
         EnvironmentMap map,
-        ShaderConstants constants
+        ShaderConstants constants,
+        bool sunRays
     )
     {
         var colorFormats = new Format[map.DrawnCubes.Length];
@@ -86,7 +91,7 @@ internal sealed unsafe class EnvironmentFacePass : RenderPass
         {
             Name = "environment face light",
             VertexShader = "fullscreen.vert",
-            FragmentShader = "environment_face_light.frag",
+            FragmentShader = SunShadowPass.Variant("environment_face_light.frag", sunRays),
             Layout = layouts.FaceLightLayout,
             ColorFormats = colorFormats,
             Constants = constants,
