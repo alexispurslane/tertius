@@ -63,7 +63,6 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 3, binding = 0, r16ui) uniform readonly uimage2D surfaceTest;
 layout(set = 3, binding = 1, rgba16f) uniform readonly image2D motionTarget;
 
-
 // The box's half width, in the short history's own noise: the spread of a mean of ShortCap frames' running blend, the
 // fresh light's noise times sqrt(1 / (2 ShortCap - 1)). A half width of 3 left the deck's floor at 1.15 times the
 // spin-stopped view's flicker, and 4 at 1.12 times, with the floor's lag under a light that turns at twice the deck's
@@ -184,10 +183,11 @@ vec3 carriedLight(vec3 sum, float carried)
     return min(sum * carried, vec3(SceneDisplayLimit));
 }
 
-// THE AGE and THE MATCH (#327). A long history of LongCap frames trails a light that changes slowly: in the orbit
-// cabin, which the Earth lights more each frame, it holds a few percent less than the light of the frame. A history
-// that starts takes the light of the frame, so the part of the view that a turn reveals stood above the part that the
-// view kept, with a hard line between them for about 1 s (+2.2 display levels at the line on average, up to +4.3).
+// THE AGE and THE MATCH (#327, docs/research/issue-327/README.md). A long history of LongCap frames trails a light that
+// changes slowly: in the orbit cabin, which the Earth lights more each frame, it holds a few percent less than the light
+// of the frame. A history that starts takes the light of the frame, so the part of the view that a turn reveals stood
+// above the part that the view kept, with a hard line between them for about 1 s (+2.2 display levels at the line on
+// average over five noise seeds, up to +4.3).
 //  - A history's age is the frames since it started, at most LongCap. The box and the motion cut a history's frames,
 //    but never its age: a cut history still stands among histories of its own age.
 //  - The lag field (THE LAG in screen_probe_lag.comp) gives at each pixel, for each of the two lights, the share by
@@ -195,8 +195,9 @@ vec3 carriedLight(vec3 sum, float carried)
 //  - A history younger than those takes its light times a gain: 1 less the lag times the share of their frames that it
 //    missed. Under a light that rises by the same step each frame, its mean then equals the old histories' blend at
 //    every age, and at the old histories' age the gain is exactly 1.
-// Only the long history takes the gain. The short one takes the light as it is, because it is the light that the lag
-// field compares the long histories with. A pixel as old as LongCap reads no field and blends as it did before #327.
+// Only the long history's light takes the gain. The short history takes this frame's light as it is, because the lag
+// field compares the long histories with the short ones. A pixel as old as LongCap reads no field and blends as it did
+// before #327.
 float gainOf(float aged, vec2 pool)
 {
     float missed = max(1.0 - aged / min(pool.y + 1.0, LongCap), 0.0);
@@ -218,11 +219,25 @@ vec4 lagAt(ivec2 pixel, ivec2 viewport)
     return mix(top, bottom, f.y);
 }
 
+// A pixel's sample of one light for the lag field: the luminance of its short history and of its long one, each times
+// the weight, and the first of the two times its age after this frame. The weight is the square of the age before this
+// frame, so the oldest histories decide and a history that starts counts nothing. A light that is not finite or not
+// above 0 gives no sample: one such sample would reach every pool of the field.
+vec4 lagSample(Light light, float age, float aged)
+{
+    float short_ = luminance(light.short_);
+    float long_ = luminance(light.long_);
+    if (!(short_ > 0.0 && short_ < SceneDisplayLimit && long_ >= 0.0 && long_ < SceneDisplayLimit))
+        return vec4(0.0);
+    float w = age * age;
+    return vec4(w * short_, w * long_, w * short_ * aged, 0.0);
+}
+
 // The light of `fresh` blended into `last`, whose long history holds at most `cap` frames: the short history follows at
 // most ShortCap frames, and where the long one leaves the short one's box, its frames fall by the share by which it left
-// (THE BOX). A new history, of 0 frames, starts from the fresh
-// light in both, and a cap of ShortCap frames or fewer, the moved cap's, blends both alike. The long history takes its
-// light times `gain` (THE MATCH).
+// (THE BOX). The long history takes this frame's light times `gain` (THE MATCH), and the short one takes it as it is.
+// A new history, of 0 frames, and a cap of ShortCap frames or fewer, the moved cap's, blend both histories from the last
+// long one. So under the moved cap, the short history holds the part of an earlier gain that the long one still holds.
 Light blended(Light last, vec3 fresh, float cap, float gain)
 {
     float frames = min(last.frames + 1.0, cap);
@@ -335,16 +350,14 @@ void main()
     }
     light = followed(light, fresh.rgb, max(follow.x, lightHold.x), gains.x);
     reflection = followed(reflection, freshReflection, max(follow.y, reflectionHold.x), gains.y);
-    // The tile's sample for the next frame's lag field (THE LAG in screen_probe_lag.comp), from one pixel per tile.
+    // The tile's samples for the next frame's lag field (THE LAG in screen_probe_lag.comp), from one pixel per tile.
     ivec2 tile = pixel / int(ProbeTile);
     if (pixel == min(tile * int(ProbeTile) + int(ProbeTile) / 2, viewport - 1))
     {
-        uint sampleAt = LagSamples + 2u * probeIndex(tile);
-        float w = age * age;
+        uint sampleAt = LagSamplesFrom + 2u * probeIndex(tile);
         ProbeVectors samples = ProbeVectors(probe.lag);
-        samples.v[sampleAt] = vec4(w * luminance(light.short_), w * luminance(light.long_), w * aged, w);
-        samples.v[sampleAt + 1u] =
-            vec4(w * luminance(reflection.short_), w * luminance(reflection.long_), w * aged, w);
+        samples.v[sampleAt] = lagSample(light, age, aged);
+        samples.v[sampleAt + 1u] = lagSample(reflection, age, aged);
     }
     ProbeVectors(probe.history).v[at] = vec4(light.long_, uintBitsToFloat(packSharedExponent(reflection.long_)));
     uint holds = holdWord(nextHold(lightHold, follow.x), nextHold(reflectionHold, follow.y));
