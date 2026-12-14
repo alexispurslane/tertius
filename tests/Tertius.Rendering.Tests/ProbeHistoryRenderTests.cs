@@ -320,7 +320,8 @@ public sealed class ProbeHistoryRenderTests
         foreach ((int seed, float boil) in boils)
             TestReport.Write($"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor, seed {seed}");
         foreach ((int seed, float boil) in boils)
-            boil.Should().BeLessThanOrEqualTo(StillBoilBound, $"the history runs long where the light holds (seed {seed})");
+            boil.Should()
+                .BeLessThanOrEqualTo(StillBoilBound, $"the history runs long where the light holds (seed {seed})");
     }
 
     /// <summary>
@@ -333,11 +334,16 @@ public sealed class ProbeHistoryRenderTests
     [InlineData(true)]
     public void AFloorThatTurnsWithTheEyeAndItsLightsBoilsLittle(bool metal)
     {
-        IReadOnlyList<(int Seed, float Value)> boils = NoisePhases.Read(seed => StillBoil(metal: metal, turn: ShipTurn, seed: seed));
+        IReadOnlyList<(int Seed, float Value)> boils = NoisePhases.Read(seed =>
+            StillBoil(metal: metal, turn: ShipTurn, seed: seed)
+        );
         foreach ((int seed, float boil) in boils)
-            TestReport.Write($"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor turning with the eye, seed {seed}");
+            TestReport.Write(
+                $"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor turning with the eye, seed {seed}"
+            );
         foreach ((int seed, float boil) in boils)
-            boil.Should().BeLessThanOrEqualTo(StillBoilBound, $"the turning scene shows the eye a still view (seed {seed})");
+            boil.Should()
+                .BeLessThanOrEqualTo(StillBoilBound, $"the turning scene shows the eye a still view (seed {seed})");
     }
 
     /// <summary>The turn of the ship per frame, in rad: 0.06 rad/s, far faster than an orbit's turn and far above the rounding of a step.</summary>
@@ -355,9 +361,13 @@ public sealed class ProbeHistoryRenderTests
     [InlineData(true)]
     public void AFloorThatTurnsSlowlyPastAStillDoorwayBoilsLittle(bool metal)
     {
-        IReadOnlyList<(int Seed, float Value)> boils = NoisePhases.Read(seed => StillBoil(metal: metal, turn: SlowTurn, stillDoorway: true, seed: seed));
+        IReadOnlyList<(int Seed, float Value)> boils = NoisePhases.Read(seed =>
+            StillBoil(metal: metal, turn: SlowTurn, stillDoorway: true, seed: seed)
+        );
         foreach ((int seed, float boil) in boils)
-            TestReport.Write($"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor turning past the doorway, seed {seed}");
+            TestReport.Write(
+                $"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor turning past the doorway, seed {seed}"
+            );
         foreach ((int seed, float boil) in boils)
             boil.Should().BeLessThanOrEqualTo(StillBoilBound, $"the doorway's light changes slowly (seed {seed})");
     }
@@ -421,7 +431,8 @@ public sealed class ProbeHistoryRenderTests
         foreach ((int seed, float lag) in lags)
             TestReport.Write($"lag {lag:F4} rad, the light turning at 10 times the deck's rate, seed {seed}");
         foreach ((int seed, float lag) in lags)
-            lag.Should().BeLessThanOrEqualTo(TurnLagBound, $"the history follows a fast change of the light (seed {seed})");
+            lag.Should()
+                .BeLessThanOrEqualTo(TurnLagBound, $"the history follows a fast change of the light (seed {seed})");
     }
 
     /// <summary>

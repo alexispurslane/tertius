@@ -137,7 +137,8 @@ public sealed class NoiseSeedRenderTests
 
         TestReport.Write($"active cache cells after {CacheFrames} frames: {unseeded} at seed 0, {seeded} at seed 37");
         unseeded.Should().BeGreaterThan(1000, "the probes' rays fill the cache");
-        ((float)seeded).Should()
+        ((float)seeded)
+            .Should()
             .BeInRange(
                 unseeded / (1 + ActiveCellsShare),
                 unseeded * (1 + ActiveCellsShare),
