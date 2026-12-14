@@ -1672,7 +1672,10 @@ public sealed class ImpostorManagerTests
             snapshot.Instances.Add(
                 Ball(
                     entity: 1,
-                    position: Vector3.Transform(new(0, 0, -distance), Quaternion.CreateFromAxisAngle(Vector3.UnitY, angle))
+                    position: Vector3.Transform(
+                        new(0, 0, -distance),
+                        Quaternion.CreateFromAxisAngle(Vector3.UnitY, angle)
+                    )
                 )
             );
             return snapshot;
@@ -1687,7 +1690,10 @@ public sealed class ImpostorManagerTests
         const float turn = 0.1f;
         harness.Run(Scene(turn));
         harness.Manager.Captures.Length.Should().Be(1);
-        Vector3.Distance(Toward(), before).Should().BeLessThan(1e-5f, "the tile still holds the capture from before the turn");
+        Vector3
+            .Distance(Toward(), before)
+            .Should()
+            .BeLessThan(1e-5f, "the tile still holds the capture from before the turn");
 
         harness.Run(Scene(turn));
         harness.Manager.Captures.Length.Should().Be(0);
@@ -1731,7 +1737,12 @@ public sealed class ImpostorManagerTests
         RenderSnapshot snapshot = Snapshot();
         snapshot.Instances.Add(Ball(entity: 1, position: new(0, 0, -DistanceFor(150f))));
         PreparedScene scene = harness.Run(snapshot);
-        harness.Manager.Captures.ToArray().Should().ContainSingle().Which.ForwardLight.Should().Be(GpuInstance.NoForwardLight);
+        harness
+            .Manager.Captures.ToArray()
+            .Should()
+            .ContainSingle()
+            .Which.ForwardLight.Should()
+            .Be(GpuInstance.NoForwardLight);
         scene.ForwardProbeCount.Should().Be(0);
     }
 
