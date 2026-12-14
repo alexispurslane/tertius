@@ -447,7 +447,21 @@ public sealed class PlanetGroundPlaceTests
     /// For a flight with rays, the direct pass's diffuse light of each pixel, the mean of its RGB, frame by frame. Empty
     /// for a flight without rays.
     /// </param>
-    private sealed record Flight(Vector2[] Motions, int[] RebaseFrames, float[][] Hits, float[][] Direct);
+    /// <param name="LevelBuilds">How many bottom levels of static meshes the ray scene built in the flight.</param>
+    /// <param name="LevelUpdates">How many times the ray scene updated a rebased mesh's bottom level in place.</param>
+    private sealed record Flight(
+        Vector2[] Motions,
+        int[] RebaseFrames,
+        float[][] Hits,
+        float[][] Direct,
+        int LevelBuilds,
+        int LevelUpdates
+    );
+
+    /// <summary>What a flight changes in the renderer, beyond its ground and its path.</summary>
+    /// <param name="RebuildLevels">The ray scene builds a new bottom level of a rebased mesh (<see cref="VulkanRenderer.RebuildRebasedRayLevels"/>).</param>
+    /// <param name="Path">The eye's place in each tick, or null for the flight's path at the site.</param>
+    private sealed record FlightSetup(bool RebuildLevels = false, Func<long, Double3>? Path = null);
 
     /// <summary>
     /// The direction toward the star of a flight with rays, in the site's axes: from the side of the flight's +X, 37 degrees
@@ -459,16 +473,16 @@ public sealed class PlanetGroundPlaceTests
     /// The flight over <paramref name="ground"/>, with the camera's path moved by −<paramref name="shift"/>, 2.4 km along
     /// the ground at <paramref name="site"/>, 10 m up and 15 degrees below the horizon. With <paramref name="rays"/>, the
     /// renderer runs the screen probes, and with them the ray scene, with their raw rays, and a star at
-    /// <see cref="StarInSite"/> lights the ground and casts its shadows.
+    /// <see cref="StarInSite"/> lights the ground and casts its shadows. <paramref name="setup"/> changes the renderer and
+    /// the path.
     /// </summary>
-    private static Flight Fly(string site, MeshData ground, Double3 shift, bool rays)
+    private static Flight Fly(string site, MeshData ground, Double3 shift, bool rays, FlightSetup? setup = null)
     {
+        setup ??= new();
         DQuaternion look = LookDown(site, pitch: 75 * Math.PI / 180);
-        Double3 up = SiteTurn(site).Rotate(Double3.UnitY);
-        Double3 ahead = look.Rotate(-Double3.UnitZ);
-        ahead = (ahead - up * Double3.Dot(ahead, up)).Normalized();
         Double3 start = EyeAt(site, Double3.Zero) - shift;
-        Double3 EyeOf(long tick) => start + ahead * (-1200 + FlightStep * tick);
+        Double3 ahead = FlightAhead(site);
+        Func<long, Double3> EyeOf = setup.Path ?? (tick => start + ahead * (-1200 + FlightStep * tick));
         var star = (SiteTurn(site).Rotate(StarInSite).Normalized() * 1.5e11).ToVector3();
 
         using World world = NewWorld();
@@ -482,6 +496,7 @@ public sealed class PlanetGroundPlaceTests
                 renderer.ScreenProbeFilterPasses = 0;
                 renderer.ScreenProbeSteering = false;
                 renderer.ScreenProbeGuiding = false;
+                renderer.RebuildRebasedRayLevels = setup.RebuildLevels;
             }
             FrameHandle root = world.CreateRootFrame(new(FrameBounds.Sphere(1e8f)));
             SpawnGround(
@@ -525,13 +540,28 @@ public sealed class PlanetGroundPlaceTests
                 direct.Add(DirectLight(renderer));
             }
 
-            return new(Motions: [.. motions], RebaseFrames: [.. rebaseFrames], Hits: [.. hits], Direct: [.. direct]);
+            return new(
+                Motions: [.. motions],
+                RebaseFrames: [.. rebaseFrames],
+                Hits: [.. hits],
+                Direct: [.. direct],
+                LevelBuilds: renderer.RayLevelBuilds,
+                LevelUpdates: renderer.RayLevelUpdates
+            );
         }
         finally
         {
             renderer.Dispose();
             renderer.ValidationMessages.Should().BeEmpty();
         }
+    }
+
+    /// <summary>The direction of the flight at <paramref name="site"/>: the camera's forward, level with the site.</summary>
+    private static Double3 FlightAhead(string site)
+    {
+        Double3 up = SiteTurn(site).Rotate(Double3.UnitY);
+        Double3 ahead = LookDown(site, pitch: 75 * Math.PI / 180).Rotate(-Double3.UnitZ);
+        return (ahead - up * Double3.Dot(ahead, up)).Normalized();
     }
 
     /// <summary>The motion target at <see cref="FlightPixels"/> in the last frame.</summary>
@@ -659,16 +689,107 @@ public sealed class PlanetGroundPlaceTests
     public void TheRaySceneAndTheShadowsSeeTheGroundWhereTheViewDrawsItThroughARebase()
     {
         const string site = "off the axes";
+        Flight planet = Fly(site: site, ground: StripAndWall(site), shift: Double3.Zero, rays: true);
+        SeesTheGroundAsTheControlsDo(planet, WallControls(site));
+    }
+
+    /// <summary>
+    /// A rebase updates the ground's bottom level in place instead of building a new one (#374), so a frame that rebases
+    /// costs about as much as one that does not. Through the flight of
+    /// <see cref="TheRaySceneAndTheShadowsSeeTheGroundWhereTheViewDrawsItThroughARebase"/>, the ray scene builds the
+    /// ground's level once, in the first frame, after the arrival's rebase, and updates it once for each later rebase.
+    /// </summary>
+    [Fact]
+    public void ARebaseUpdatesTheGroundsLevelInsteadOfBuildingANewOne()
+    {
+        const string site = "off the axes";
+        Flight planet = Fly(site: site, ground: StripAndWall(site), shift: Double3.Zero, rays: true);
+        int later = planet.RebaseFrames.Count(frame => frame > 0);
+
+        later.Should().BeGreaterThan(0, "the flight passes the distance at which the ground's mesh is rebased");
+        planet.LevelBuilds.Should().Be(1, "the ray scene builds the ground's level once");
+        planet
+            .LevelUpdates.Should()
+            .Be(later, $"each rebase after the first frame updates the level (rebases in frames {string.Join(", ", planet.RebaseFrames)})");
+    }
+
+    /// <summary>
+    /// An update keeps the trace of the globe's level (#374). The camera flies 2.4 km at 10 m above the plane of the globe's
+    /// triangle off the axes, so the globe rebases within the flight (<see cref="GlobeFlightPath"/>). One flight updates the
+    /// level at each rebase. The control builds a new level at each rebase, as the ray scene did before. The screen probes'
+    /// rays that hit the globe within 100 m must match the control's as
+    /// <see cref="TheRaySceneAndTheShadowsSeeTheGroundWhereTheViewDrawsItThroughARebase"/>'s match its controls': in every
+    /// frame the update keeps at least 80% of the control's hits, and in at least 90% of the frames its hits match.
+    /// </summary>
+    [Fact]
+    public void AnUpdatedGlobeLevelTracesAsANewLevelDoes()
+    {
+        const string site = "off the axes";
+        MeshData globe = Primitives.Sphere((float)GroundTop, 256, 128);
+        Func<long, Double3> path = GlobeFlightPath(site, globe);
+        Flight updated = Fly(site: site, ground: globe, shift: Double3.Zero, rays: true, setup: new(Path: path));
+        Flight rebuilt = Fly(
+            site: site,
+            ground: globe,
+            shift: Double3.Zero,
+            rays: true,
+            setup: new(RebuildLevels: true, Path: path)
+        );
+
+        updated
+            .RebaseFrames.Count(frame => frame > 0)
+            .Should()
+            .BeGreaterThan(0, "the flight passes the distance at which the globe is rebased");
+        updated.LevelUpdates.Should().BeGreaterThan(0, "the ray scene updates the globe's level at a rebase");
+        rebuilt.LevelUpdates.Should().Be(0, "the control builds a new level at each rebase");
+        HitsMatchTheControls(updated, [rebuilt], "the globe");
+    }
+
+    /// <summary>
+    /// The eye's place in each tick of a flight of 2.4 km at 10 m above the plane of the triangle of
+    /// <paramref name="globe"/> under the eye at <paramref name="site"/>, along the flight's direction in that plane.
+    /// </summary>
+    private static Func<long, Double3> GlobeFlightPath(string site, MeshData globe)
+    {
+        Double3 up = SiteTurn(site).Rotate(Double3.UnitY);
+        Double3 GroundUnder(Double3 move)
+        {
+            Double3 eye = EyeAt(site, move);
+            return eye - up * (MeetsGround(globe, eye, -up) ?? throw new InvalidOperationException("No ground under the eye."));
+        }
+        Double3 middle = GroundUnder(Double3.Zero);
+        var normal = Double3.Cross(GroundUnder(Double3.UnitZ * 100) - middle, GroundUnder(Double3.UnitX * 100) - middle).Normalized();
+        if (Double3.Dot(normal, up) < 0)
+            normal = -normal;
+        Double3 ahead = FlightAhead(site);
+        ahead = (ahead - normal * Double3.Dot(ahead, normal)).Normalized();
+        return tick => middle + normal * Height + ahead * (-1200 + FlightStep * tick);
+    }
+
+    /// <summary>
+    /// The two controls of the flight over <see cref="StripAndWall"/> at <paramref name="site"/>: the same flight above the
+    /// same mesh moved near the origin by the site's middle and by a point 600 m ahead of it, where the mesh has no anchor.
+    /// </summary>
+    private static Flight[] WallControls(string site)
+    {
         Double3 middle = SiteTurn(site).Rotate(Double3.UnitY) * GroundTop;
         Double3 ahead = SiteTurn(site).Rotate(-Double3.UnitZ);
         MeshData ground = StripAndWall(site);
-        Flight planet = Fly(site: site, ground: ground, shift: Double3.Zero, rays: true);
-        Flight[] controls =
+        return
         [
             .. new[] { middle, middle + ahead * 600 }.Select(origin =>
                 Fly(site: site, ground: Moved(ground, -origin), shift: origin, rays: true)
             ),
         ];
+    }
+
+    /// <summary>
+    /// The checks of <see cref="TheRaySceneAndTheShadowsSeeTheGroundWhereTheViewDrawsItThroughARebase"/>: the flight
+    /// rebases, the wall shades the ground, and the direct light and the probes' hits of <paramref name="planet"/> match
+    /// those of <paramref name="controls"/>.
+    /// </summary>
+    private static void SeesTheGroundAsTheControlsDo(Flight planet, Flight[] controls)
+    {
         string rebases = $"rebases in frames {string.Join(", ", planet.RebaseFrames)}";
 
         planet
@@ -684,14 +805,23 @@ public sealed class PlanetGroundPlaceTests
         string.Join("; ", ShadowFaults(planet, controls))
             .Should()
             .BeEmpty($"the direct light differs from a control's in at most 1% of the pixels ({rebases})");
+        HitsMatchTheControls(planet, controls, "the wall and the floor");
+    }
 
+    /// <summary>
+    /// The probes' hits of <paramref name="planet"/> match <paramref name="controls"/>': in every frame they keep at least
+    /// 80% of a control's hits, and in at least 90% of the frames they match a control's (<see cref="NearHits.Matches"/>).
+    /// </summary>
+    private static void HitsMatchTheControls(Flight planet, Flight[] controls, string ground)
+    {
+        string rebases = $"rebases in frames {string.Join(", ", planet.RebaseFrames)}";
         (int Frame, NearHits Planet, NearHits[] Controls)[] hits = FrameHits(planet, controls);
         static string Line((int Frame, NearHits Planet, NearHits[] Controls) f) =>
             $"frame {f.Frame}: {f.Planet}, controls {string.Join(" and ", f.Controls)}";
         hits.Should()
             .OnlyContain(
                 f => f.Controls.Any(c => f.Planet.Count >= 0.8 * c.Count),
-                $"the ray scene keeps the wall and the floor in every frame ({rebases}): {string.Join("; ", hits.Select(Line))}"
+                $"the ray scene keeps {ground} in every frame ({rebases}): {string.Join("; ", hits.Select(Line))}"
             );
         string[] unmatched = [.. hits.Where(f => !f.Controls.Any(f.Planet.Matches)).Select(Line)];
         unmatched

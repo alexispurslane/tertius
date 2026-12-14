@@ -332,6 +332,29 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     /// <summary>How many times the renderer has moved the anchor of a mesh (#97). A test hook.</summary>
     internal int MeshRebases => geometry.Rebases;
 
+    /// <summary>
+    /// How many bottom levels of static meshes the ray scene has built in the frames that the renderer submitted. 0 without
+    /// the ray scene. A test hook.
+    /// </summary>
+    internal int RayLevelBuilds => rayScene?.StaticBuilds ?? 0;
+
+    /// <summary>
+    /// How many times the ray scene has updated the bottom level of a rebased mesh in place, in the frames that the
+    /// renderer submitted (#374). 0 without the ray scene. A test hook.
+    /// </summary>
+    internal int RayLevelUpdates => rayScene?.StaticUpdates ?? 0;
+
+    /// <summary>
+    /// Whether the ray scene builds a new bottom level of a rebased mesh, instead of updating the old one in place
+    /// (<see cref="RayScenePass.RebuildsRebasedLevels"/>). A test hook, for a control of the update's trace quality.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The ray scene is off.</exception>
+    internal bool RebuildRebasedRayLevels
+    {
+        get => (rayScene ?? throw new InvalidOperationException("The ray scene is off.")).RebuildsRebasedLevels;
+        set => (rayScene ?? throw new InvalidOperationException("The ray scene is off.")).RebuildsRebasedLevels = value;
+    }
+
     internal int PendingReleases => releases.Count;
 
     /// <summary>Creates a renderer that draws into an offscreen image of <see cref="RendererOptions.Width"/> by

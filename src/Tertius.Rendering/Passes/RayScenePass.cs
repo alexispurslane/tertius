@@ -134,11 +134,8 @@ internal sealed unsafe class RayScenePass : RenderPass
     private readonly DeviceAllocator allocator;
     private readonly KhrAccelerationStructure api;
 
-    /// <summary>
-    /// The bottom level of each static mesh that the pass has built, with the anchor of the mesh's vertices then
-    /// (<see cref="MeshInfo.Anchor"/>).
-    /// </summary>
-    private readonly Dictionary<int, (Level Level, Double3? Anchor)> statics = [];
+    /// <summary>The bottom level of each static mesh that the pass has built or updated.</summary>
+    private readonly Dictionary<int, StaticLevel> statics = [];
 
     /// <summary>
     /// The bottom levels of rebased meshes that a frame replaced, under that frame's number. The frames before it may
@@ -146,7 +143,12 @@ internal sealed unsafe class RayScenePass : RenderPass
     /// </summary>
     private readonly DeferredReleases retired = new();
     private readonly Slot[] slots;
+
+    /// <summary>The static meshes whose new bottom level this frame builds.</summary>
     private readonly List<int> pendingStatics = [];
+
+    /// <summary>The rebased static meshes whose bottom level this frame updates in place from their new vertices.</summary>
+    private readonly List<int> pendingUpdates = [];
 
     public RayScenePass(VulkanDevice device, DeviceAllocator allocator, int framesInFlight)
     {
@@ -173,6 +175,19 @@ internal sealed unsafe class RayScenePass : RenderPass
 
     /// <summary>The bottom levels of the static meshes that the pass has built.</summary>
     public int StaticLevels => statics.Count;
+
+    /// <summary>How many bottom levels of static meshes the pass has recorded builds of.</summary>
+    public int StaticBuilds { get; private set; }
+
+    /// <summary>How many times the pass has recorded an update of the bottom level of a rebased mesh in place.</summary>
+    public int StaticUpdates { get; private set; }
+
+    /// <summary>
+    /// Whether a rebase builds a new bottom level of the mesh, without <see cref="BuildAccelerationStructureFlagsKHR.AllowUpdateBitKhr"/>,
+    /// instead of updating the old one in place. A control of the update's trace quality. It applies to the levels that
+    /// the pass builds after it is set.
+    /// </summary>
+    public bool RebuildsRebasedLevels { get; set; }
 
     /// <summary>
     /// The ray scene's record of the placed instance <paramref name="p"/>, whose mesh's level 0 lies at
@@ -244,6 +259,7 @@ internal sealed unsafe class RayScenePass : RenderPass
         slot.Tops.Clear();
         slot.Deformed.Clear();
         pendingStatics.Clear();
+        pendingUpdates.Clear();
         foreach (ref readonly PreparedInstance p in placed)
         {
             if (!Traces(p))
@@ -267,10 +283,8 @@ internal sealed unsafe class RayScenePass : RenderPass
                 deformed = slot.Deformed.Count;
                 slot.Deformed.Add(p.Mesh);
             }
-            else if (
-                !pendingStatics.Contains(p.Mesh) && !Built(mesh: p.Mesh, anchor: mesh.Anchor, frame: context.Number)
-            )
-                pendingStatics.Add(p.Mesh);
+            else if (!pendingStatics.Contains(p.Mesh) && !pendingUpdates.Contains(p.Mesh))
+                PlanStatic(mesh: p.Mesh, anchor: mesh.Anchor, frame: context.Number);
             slot.Tops.Add(
                 (
                     new GpuTopInstance
@@ -329,19 +343,30 @@ internal sealed unsafe class RayScenePass : RenderPass
     }
 
     /// <summary>
-    /// Whether the pass holds a bottom level of static mesh <paramref name="mesh"/> built from its vertices relative to
-    /// <paramref name="anchor"/>. A level built from another anchor, before a rebase of the mesh (#97), goes to
-    /// the retired levels under frame <paramref name="frame"/>, which the pass destroys when that frame has finished.
+    /// Plans this frame's work on the bottom level of static mesh <paramref name="mesh"/>, whose vertices lie relative to
+    /// <paramref name="anchor"/>. A level that holds them needs none. A mesh with no level gets a new one. A level built
+    /// from another anchor, before a rebase of the mesh (#97), is updated in place from the new vertices (#374). A rebase
+    /// only moves every vertex by one vector, so the update keeps the tree's shape and its trace. Only a level built
+    /// without <see cref="BuildAccelerationStructureFlagsKHR.AllowUpdateBitKhr"/> goes to the retired levels under frame
+    /// <paramref name="frame"/>, which the pass destroys when that frame has finished, and the mesh gets a new level.
     /// </summary>
-    private bool Built(int mesh, Double3? anchor, long frame)
+    private void PlanStatic(int mesh, Double3? anchor, long frame)
     {
-        if (!statics.TryGetValue(mesh, out (Level Level, Double3? Anchor) built))
-            return false;
+        if (!statics.TryGetValue(mesh, out StaticLevel built))
+        {
+            pendingStatics.Add(mesh);
+            return;
+        }
         if (built.Anchor == anchor)
-            return true;
+            return;
+        if (built.Updatable)
+        {
+            pendingUpdates.Add(mesh);
+            return;
+        }
         retired.Retire(new Retirement(this, built.Level), frame);
         statics.Remove(mesh);
-        return false;
+        pendingStatics.Add(mesh);
     }
 
     /// <summary>Whether the probe rays see an instance: it draws, and it is no glass, which lets light through.</summary>
@@ -353,7 +378,9 @@ internal sealed unsafe class RayScenePass : RenderPass
     private void BuildBottomLevels(FrameContext context, Slot slot, PreparedScene scene)
     {
         ReadOnlySpan<MeshInfo> meshes = scene.Meshes;
-        int builds = pendingStatics.Count + slot.Deformed.Count;
+        int newStatics = pendingStatics.Count;
+        int updates = pendingUpdates.Count;
+        int builds = newStatics + updates + slot.Deformed.Count;
         if (builds == 0)
         {
             ResolveReferences(slot);
@@ -365,10 +392,15 @@ internal sealed unsafe class RayScenePass : RenderPass
         var ranges = new AccelerationStructureBuildRangeInfoKHR[builds];
         ulong[] scratchSizes = new ulong[builds];
         var targets = new Level[builds];
+        (BuildKind Kind, int Mesh)[] work =
+        [
+            .. pendingStatics.Select(mesh => (BuildKind.NewStatic, mesh)),
+            .. pendingUpdates.Select(mesh => (BuildKind.Update, mesh)),
+            .. slot.Deformed.Select(mesh => (BuildKind.Deformed, mesh)),
+        ];
         for (int i = 0; i < builds; i++)
         {
-            bool isStatic = i < pendingStatics.Count;
-            int mesh = isStatic ? pendingStatics[i] : slot.Deformed[i - pendingStatics.Count];
+            (BuildKind kind, int mesh) = work[i];
             MeshInfo info = meshes[mesh];
             (ulong indices, ulong vertices) = context.Geometry.AddressesOf(mesh: info);
             geometries[i] = TrianglesOf(info, indices, vertices);
@@ -376,17 +408,22 @@ internal sealed unsafe class RayScenePass : RenderPass
             {
                 SType = StructureType.AccelerationStructureBuildGeometryInfoKhr,
                 Type = AccelerationStructureTypeKHR.BottomLevelKhr,
-                Flags = isStatic
-                    ? BuildAccelerationStructureFlagsKHR.PreferFastTraceBitKhr
-                    : BuildAccelerationStructureFlagsKHR.PreferFastBuildBitKhr,
-                Mode = BuildAccelerationStructureModeKHR.BuildKhr,
+                Flags = FlagsOf(kind, info),
+                Mode = kind == BuildKind.Update
+                    ? BuildAccelerationStructureModeKHR.UpdateKhr
+                    : BuildAccelerationStructureModeKHR.BuildKhr,
                 GeometryCount = 1,
             };
             uint primitives = info.IndexCount / 3;
             ranges[i] = new AccelerationStructureBuildRangeInfoKHR { PrimitiveCount = primitives };
             AccelerationStructureBuildSizesInfoKHR sizes = SizesOf(ref infos[i], ref geometries[i], primitives);
-            scratchSizes[i] = sizes.BuildScratchSize;
-            targets[i] = TargetOf(slot: slot, build: i, mesh: mesh, info: info, size: sizes.AccelerationStructureSize);
+            scratchSizes[i] = kind == BuildKind.Update ? sizes.UpdateScratchSize : sizes.BuildScratchSize;
+            targets[i] = kind switch
+            {
+                BuildKind.NewStatic => NewStaticLevel(mesh: mesh, info: info, size: sizes.AccelerationStructureSize),
+                BuildKind.Update => UpdatedLevel(mesh: mesh, info: info),
+                BuildKind.Deformed => slot.DeformedLevel(this, i - newStatics - updates, sizes.AccelerationStructureSize),
+            };
         }
 
         ulong scratch = slot.EnsureScratch(
@@ -406,6 +443,10 @@ internal sealed unsafe class RayScenePass : RenderPass
             {
                 infoPointer[i].PGeometries = geometryPointer + i;
                 infoPointer[i].DstAccelerationStructure = targets[i].Handle;
+                // An update writes the level in place. The barrier before the builds waits for every earlier command,
+                // so the frames before it have finished tracing the old level.
+                if (infoPointer[i].Mode == BuildAccelerationStructureModeKHR.UpdateKhr)
+                    infoPointer[i].SrcAccelerationStructure = targets[i].Handle;
                 infoPointer[i].ScratchData = new DeviceOrHostAddressKHR { DeviceAddress = scratch + offset };
                 offset += Align(scratchSizes[i]);
                 rangePointers[i] = rangePointer + i;
@@ -422,18 +463,55 @@ internal sealed unsafe class RayScenePass : RenderPass
         ResolveReferences(slot);
     }
 
-    /// <summary>
-    /// The level that build <paramref name="build"/> of the frame writes, of <paramref name="size"/> bytes: a new static
-    /// level of <paramref name="mesh"/>, which the pass keeps with the anchor of the mesh's vertices, or the slot's
-    /// deformed level.
-    /// </summary>
-    private Level TargetOf(Slot slot, int build, int mesh, MeshInfo info, ulong size)
+    /// <summary>The kinds of the bottom-level work of a frame, in the order of the frame's builds.</summary>
+    private enum BuildKind
     {
-        if (build >= pendingStatics.Count)
-            return slot.DeformedLevel(this, build - pendingStatics.Count, size);
+        NewStatic,
+        Update,
+        Deformed,
+    }
+
+    /// <summary>
+    /// Whether a new level of <paramref name="info"/>'s mesh is built so that a rebase can update it in place: the mesh is
+    /// anchored, and <see cref="RebuildsRebasedLevels"/> is off.
+    /// </summary>
+    private bool UpdatesAtRebase(in MeshInfo info) => info.Anchor is not null && !RebuildsRebasedLevels;
+
+    /// <summary>
+    /// The build flags of bottom-level work of <paramref name="kind"/> on <paramref name="info"/>'s mesh. A static level
+    /// prefers a fast trace, and one that a rebase updates allows the update, whose flags must be those of the level's
+    /// build. A deformed copy, built anew in every frame, prefers a fast build.
+    /// </summary>
+    private BuildAccelerationStructureFlagsKHR FlagsOf(BuildKind kind, in MeshInfo info) =>
+        kind switch
+        {
+            BuildKind.NewStatic when UpdatesAtRebase(info) => BuildAccelerationStructureFlagsKHR.PreferFastTraceBitKhr
+                | BuildAccelerationStructureFlagsKHR.AllowUpdateBitKhr,
+            BuildKind.NewStatic => BuildAccelerationStructureFlagsKHR.PreferFastTraceBitKhr,
+            BuildKind.Update => BuildAccelerationStructureFlagsKHR.PreferFastTraceBitKhr
+                | BuildAccelerationStructureFlagsKHR.AllowUpdateBitKhr,
+            BuildKind.Deformed => BuildAccelerationStructureFlagsKHR.PreferFastBuildBitKhr,
+        };
+
+    /// <summary>
+    /// A new static level of <paramref name="mesh"/>, of <paramref name="size"/> bytes, which the pass keeps with the
+    /// anchor of the mesh's vertices.
+    /// </summary>
+    private Level NewStaticLevel(int mesh, in MeshInfo info, ulong size)
+    {
         Level level = CreateLevel(size, AccelerationStructureTypeKHR.BottomLevelKhr, $"static level {mesh}");
-        statics[mesh] = (level, info.Anchor);
+        statics[mesh] = new(level, info.Anchor, Updatable: UpdatesAtRebase(info));
+        StaticBuilds++;
         return level;
+    }
+
+    /// <summary>The static level of <paramref name="mesh"/>, which an update moves to the anchor of the mesh's new vertices.</summary>
+    private Level UpdatedLevel(int mesh, in MeshInfo info)
+    {
+        StaticLevel built = statics[mesh];
+        statics[mesh] = built with { Anchor = info.Anchor };
+        StaticUpdates++;
+        return built.Level;
     }
 
     /// <summary>Fills each top-level instance's reference with the address of its bottom level.</summary>
@@ -615,8 +693,8 @@ internal sealed unsafe class RayScenePass : RenderPass
 
     public override void Dispose()
     {
-        foreach ((Level level, _) in statics.Values)
-            Destroy(level);
+        foreach (StaticLevel built in statics.Values)
+            Destroy(built.Level);
         statics.Clear();
         retired.Dispose();
         foreach (Slot slot in slots)
@@ -625,6 +703,13 @@ internal sealed unsafe class RayScenePass : RenderPass
 
     /// <summary>One acceleration structure, the buffer that holds it, its size in bytes and its device address.</summary>
     private sealed record Level(AccelerationStructureKHR Handle, GpuBuffer Buffer, ulong Size, ulong Address);
+
+    /// <summary>
+    /// The bottom level of a static mesh, with the anchor of the mesh's vertices that it holds (<see cref="MeshInfo.Anchor"/>),
+    /// and whether it was built with <see cref="BuildAccelerationStructureFlagsKHR.AllowUpdateBitKhr"/>, so that a rebase
+    /// updates it in place.
+    /// </summary>
+    private readonly record struct StaticLevel(Level Level, Double3? Anchor, bool Updatable);
 
     /// <summary>A retired bottom level, which the pass destroys when <see cref="DeferredReleases"/> releases it.</summary>
     private sealed class Retirement(RayScenePass pass, Level level) : IDisposable
