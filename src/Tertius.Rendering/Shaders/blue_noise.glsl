@@ -29,10 +29,10 @@ uvec3 pcg3d(uvec3 v)
 
 // The mask's two bytes, x and y, for a cell at a draw: the draw's frame of the period, at the cell
 // moved by the period's own toroidal shift, so that a still pixel's long mean averages new values in each period.
-uvec2 blueNoiseBytesOf(ivec2 cell, uint drawIndex)
+uvec2 blueNoiseBytesOf(ivec2 cell, uint noiseIndex)
 {
-    uint maskFrame = drawIndex & (BlueNoiseFrames - 1u);
-    uvec2 shift = pcg3d(uvec3(drawIndex / BlueNoiseFrames, 0u, ShiftDraw)).xy;
+    uint maskFrame = noiseIndex & (BlueNoiseFrames - 1u);
+    uvec2 shift = pcg3d(uvec3(noiseIndex / BlueNoiseFrames, 0u, ShiftDraw)).xy;
     uvec2 inFrame = (uvec2(cell) + shift) & (BlueNoiseSide - 1u);
     uvec2 tile = uvec2(maskFrame % BlueNoiseTilesAcross, maskFrame / BlueNoiseTilesAcross);
     return texelFetch(blueNoiseMask, ivec2(tile * BlueNoiseSide + inFrame), 0).rg;

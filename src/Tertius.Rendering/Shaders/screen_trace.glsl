@@ -228,7 +228,7 @@ HISTORY_READER(slowSpecularAt, slowSpecular)
 // ScreenTracePushConstants.
 layout(push_constant, std430) uniform ScreenTracePush
 {
-    uint drawIndex;          // the draw's index since the last reset (section 6, "Randomness")
+    uint noiseIndex;         // the draw's index since the last reset plus the noise seed (section 6, "Randomness")
     uint reflectionSteps;    // the caps of decision 41
     // The ray scene's addresses (ray_hit.glsl), which only the hardware reflections read, else 0 (RaySceneReads).
     uvec2 topLevel;
@@ -260,10 +260,10 @@ const uint FootprintDraw = 0x4650u;   // "FP", the turn of a pixel's footprint b
 layout(set = 0, binding = 20) uniform utexture2D blueNoiseMask;
 #include "blue_noise.glsl"
 
-// The draw of a pixel or a block: pcg3d of its packed position, the draw index and a constant per use.
-uvec3 drawOf(ivec2 position, uint drawIndex, uint constant)
+// The draw of a pixel or a block: pcg3d of its packed position, the noise index and a constant per use.
+uvec3 drawOf(ivec2 position, uint noiseIndex, uint constant)
 {
-    return pcg3d(uvec3(packedPixel(position), drawIndex, constant));
+    return pcg3d(uvec3(packedPixel(position), noiseIndex, constant));
 }
 
 // A word as a float in [0, 1), from its 24 high bits, which a float holds exactly.
@@ -276,10 +276,11 @@ float unitOf(uint word)
 // angle from its y byte and the radius from its x byte. Each byte alone is blue over the cells and over the frames, so
 // neighbouring blocks send their rays to different sides of a reflected edge. A cell's 64 draws of one period fill each
 // of the unit square's 64 strata once (ARCHITECTURE.md, "The core draw's numbers"). Each byte picks a step of 1/256,
-// and 16 bits of the draw place the number inside it. The sum is an integer below 2^24, which a float holds exactly, so a number stays below 1.
-vec2 reflectionNumbersOf(ivec2 cell, uint drawIndex, uvec3 draw)
+// and 16 bits of the draw place the number inside it. The sum is an integer below 2^24, which a float holds exactly,
+// so a number stays below 1.
+vec2 reflectionNumbersOf(ivec2 cell, uint noiseIndex, uvec3 draw)
 {
-    uvec2 bytes = blueNoiseBytesOf(cell, drawIndex).yx;
+    uvec2 bytes = blueNoiseBytesOf(cell, noiseIndex).yx;
     uvec2 numbers = (bytes << 16) | (draw.xy >> 16);
     return vec2(numbers) * (1.0 / 16777216.0);
 }
@@ -335,7 +336,7 @@ bool startsReflection(TracingPixel p)
 // choose the same pixel.
 bool chosenPixelOf(ivec2 block, out ivec2 chosen, out TracingPixel p)
 {
-    uint turn = trace.drawIndex + drawOf(block, 0u, TurnDraw).x;
+    uint turn = trace.noiseIndex + drawOf(block, 0u, TurnDraw).x;
     for (uint k = 0u; k < 4u; k++)
     {
         uint corner = (turn + k) & 3u;
@@ -595,8 +596,8 @@ TracedRay traceThroughTheRayScene(ivec2 pixel, TracingPixel p, TracedRay result)
 TracedRay traceFrom(ivec2 pixel, ivec2 cell, TracingPixel p)
 {
     TracedRay result;
-    uvec3 draw = drawOf(pixel, trace.drawIndex, DirectionDraw);
-    vec2 u = reflectionNumbersOf(cell, trace.drawIndex, draw);
+    uvec3 draw = drawOf(pixel, trace.noiseIndex, DirectionDraw);
+    vec2 u = reflectionNumbersOf(cell, trace.noiseIndex, draw);
     // The record holds the direction's code, and the resolve weighs the ray by the code's direction. So the ray walks
     // that direction, and its density is that direction's: at the roughness floor, the rounding of the code alone moves
     // D(h) by several percent.
