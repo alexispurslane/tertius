@@ -1,0 +1,63 @@
+=== Deck walk (scripts/temporal-upscale-timing.json, 1920x1080, 2/3 render scale, ReadyToRun publish) ===
+--- Batch F1 (degree-2 prototypes, 3 interleaved rounds, low CPU load 9.0 -> 14.8) ---
+f0  : median=8.829 ms  runs=[8.799, 8.832, 8.829]  p95=[8.947, 8.967, 8.970]
+f1  : median=8.845 ms  runs=[8.787, 8.999, 8.845]  p95=[8.965, 12.247, 8.980]
+f2  : median=8.825 ms  runs=[8.789, 8.878, 8.825]  p95=[8.935, 9.430, 8.965]
+
+=== f1 vs f0: +0.016 ms (+0.18%) ===
+  screen probes: harmonics young    : 0.0000 -> 0.0174 (+0.0174 ms)
+  composite                         : 0.1744 -> 0.1839 (+0.0095 ms)
+  screen probes: rays               : 2.3783 -> 2.3746 (-0.0037 ms)
+  direct light                      : 0.4381 -> 0.4354 (-0.0026 ms)
+  screen probes: cache update       : 0.4008 -> 0.4018 (+0.0010 ms)
+  reflection rays                   : 0.2811 -> 0.2801 (-0.0010 ms)
+  ray scene: bottom levels          : 0.2118 -> 0.2126 (+0.0008 ms)
+  screen probes: integration        : 0.6299 -> 0.6294 (-0.0005 ms)
+  screen probes                     : 0.2785 -> 0.2780 (-0.0005 ms)
+
+=== f2 vs f0: -0.003 ms (-0.04%) ===
+  screen probes                     : 0.2785 -> 0.2899 (+0.0114 ms)
+  composite                         : 0.1744 -> 0.1647 (-0.0097 ms)
+  leaving light                     : 0.2458 -> 0.2416 (-0.0043 ms)
+  reflection rays                   : 0.2811 -> 0.2791 (-0.0020 ms)
+  direct light                      : 0.4381 -> 0.4362 (-0.0018 ms)
+  contact occlusion                 : 0.3078 -> 0.3094 (+0.0017 ms)
+  screen probes: rays               : 2.3783 -> 2.3769 (-0.0014 ms)
+  ray scene: bottom levels          : 0.2118 -> 0.2128 (+0.0010 ms)
+  FSR 3.1                           : 0.5445 -> 0.5451 (+0.0006 ms)
+  shadow maps                       : 0.5788 -> 0.5783 (-0.0006 ms)
+  back faces                        : 0.1897 -> 0.1903 (+0.0006 ms)
+  screen probes: integration        : 0.6299 -> 0.6294 (-0.0005 ms)
+
+--- f0 ---
+  run-1: span=8.799 ms | {'screen probes: placement': 0.0218, 'screen probes: rays': 2.3626, 'screen probes: cache sweep': 0.0358, 'screen probes: cache update': 0.3986, 'screen probes: harmonics': 0.0845, 'screen probes: filter': 0.1092, 'screen probes: integration': 0.6261, 'screen probes: lag': 0.0068, 'screen probes': 0.2804}
+  run-2: span=8.832 ms | {'screen probes: placement': 0.0219, 'screen probes: rays': 2.3786, 'screen probes: cache sweep': 0.0359, 'screen probes: cache update': 0.4015, 'screen probes: harmonics': 0.0851, 'screen probes: filter': 0.11, 'screen probes: integration': 0.6302, 'screen probes: lag': 0.0069, 'screen probes': 0.2784}
+  run-3: span=8.829 ms | {'screen probes: placement': 0.0218, 'screen probes: rays': 2.3783, 'screen probes: cache sweep': 0.036, 'screen probes: cache update': 0.4008, 'screen probes: harmonics': 0.0849, 'screen probes: filter': 0.1099, 'screen probes: integration': 0.6299, 'screen probes: lag': 0.0069, 'screen probes': 0.2785}
+--- f1 ---
+  run-1: span=8.787 ms | {'screen probes: placement': 0.0219, 'screen probes: rays': 2.3554, 'screen probes: cache sweep': 0.0358, 'screen probes: cache update': 0.3988, 'screen probes: harmonics': 0.0841, 'screen probes: harmonics young': 0.0174, 'screen probes: filter': 0.1091, 'screen probes: integration': 0.6253, 'screen probes: lag': 0.0068, 'screen probes': 0.278}
+  run-2: span=8.999 ms | {'screen probes: placement': 0.0227, 'screen probes: rays': 2.4372, 'screen probes: cache sweep': 0.036, 'screen probes: cache update': 0.4141, 'screen probes: harmonics': 0.0868, 'screen probes: harmonics young': 0.0181, 'screen probes: filter': 0.1124, 'screen probes: integration': 0.6441, 'screen probes: lag': 0.007, 'screen probes': 0.2769}
+  run-3: span=8.845 ms | {'screen probes: placement': 0.0218, 'screen probes: rays': 2.3746, 'screen probes: cache sweep': 0.0359, 'screen probes: cache update': 0.4018, 'screen probes: harmonics': 0.0849, 'screen probes: harmonics young': 0.0174, 'screen probes: filter': 0.1099, 'screen probes: integration': 0.6294, 'screen probes: lag': 0.0068, 'screen probes': 0.2782}
+--- f2 ---
+  run-1: span=8.789 ms | {'screen probes: placement': 0.0219, 'screen probes: rays': 2.3592, 'screen probes: cache sweep': 0.0359, 'screen probes: cache update': 0.3982, 'screen probes: harmonics': 0.0843, 'screen probes: filter': 0.1092, 'screen probes: integration': 0.6261, 'screen probes: lag': 0.0068, 'screen probes': 0.2909}
+  run-2: span=8.878 ms | {'screen probes: placement': 0.0219, 'screen probes: rays': 2.3953, 'screen probes: cache sweep': 0.0359, 'screen probes: cache update': 0.4034, 'screen probes: harmonics': 0.0855, 'screen probes: filter': 0.1107, 'screen probes: integration': 0.6354, 'screen probes: lag': 0.0069, 'screen probes': 0.2899}
+  run-3: span=8.825 ms | {'screen probes: placement': 0.0218, 'screen probes: rays': 2.3769, 'screen probes: cache sweep': 0.0359, 'screen probes: cache update': 0.4007, 'screen probes: harmonics': 0.0848, 'screen probes: filter': 0.1098, 'screen probes: integration': 0.6294, 'screen probes: lag': 0.0068, 'screen probes': 0.2897}
+
+--- Batch H1 (bilateral degree-1 prototypes, 5 interleaved rounds, elevated CPU load 24.2 -> 42.6) ---
+=== h0 ===
+  run-1: span=10.888  rays=3.301  place=0.0234  hy=0.0000  temporal=0.2773
+  run-2: span=9.159  rays=2.541  place=0.0224  hy=0.0000  temporal=0.2792
+  run-3: span=8.886  rays=2.390  place=0.0219  hy=0.0000  temporal=0.2793
+  run-4: span=8.984  rays=2.438  place=0.0223  hy=0.0000  temporal=0.2775
+  run-5: span=10.860  rays=3.244  place=0.0237  hy=0.0000  temporal=0.2769
+=== h1 ===
+  run-1: span=9.928  rays=2.898  place=0.0232  hy=0.0210  temporal=0.2759
+  run-2: span=9.504  rays=2.668  place=0.0230  hy=0.0191  temporal=0.2776
+  run-3: span=9.056  rays=2.455  place=0.0225  hy=0.0187  temporal=0.2794
+  run-4: span=9.062  rays=2.476  place=0.0225  hy=0.0185  temporal=0.2771
+  run-5: span=9.880  rays=2.848  place=0.0231  hy=0.0202  temporal=0.2761
+=== h2 ===
+  run-1: span=8.865  rays=2.386  place=0.0220  hy=0.0000  temporal=0.2886
+  run-2: span=9.076  rays=2.467  place=0.0226  hy=0.0000  temporal=0.2884
+  run-3: span=9.692  rays=2.794  place=0.0231  hy=0.0000  temporal=0.2893
+  run-4: span=10.082  rays=2.979  place=0.0232  hy=0.0000  temporal=0.2889
+  run-5: span=9.192  rays=2.535  place=0.0228  hy=0.0000  temporal=0.2873

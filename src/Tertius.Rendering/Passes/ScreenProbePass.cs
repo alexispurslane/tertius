@@ -69,8 +69,8 @@ internal readonly record struct RaySceneReads(ulong TopLevel, ulong Instances, u
 /// (ray_hit.glsl);</item>
 /// <item>the spherical harmonics (screen_probe_harmonics.comp), from each probe's rays and those of the probes of the
 /// tiles up to <see cref="FilterPasses"/> tiles around it, each ray at its own direction;</item>
-/// <item>the spatial filter (screen_probe_filter.comp), <see cref="FilterPasses"/> passes over the probes' cells, which
-/// only the next frame's share of the rays reads;</item>
+/// <item>the spatial filter (screen_probe_filter.comp), <see cref="FilterPasses"/> passes over the probes' cells,
+/// overlapped with two separable passes of young-probe SH smoothing (screen_probe_harmonics_young.comp, #377);</item>
 /// <item>the integration per pixel (screen_probe_integrate.comp);</item>
 /// <item>the lag field of the old histories (screen_probe_lag.comp, #327), one workgroup, which the temporal filter's
 /// young histories read;</item>
@@ -226,6 +226,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private readonly Pipeline trace;
     private readonly Pipeline filter;
     private readonly Pipeline harmonics;
+    private readonly Pipeline harmonicsYoung;
     private readonly Pipeline integrate;
     private readonly Pipeline temporal;
     private readonly Pipeline lag;
@@ -247,6 +248,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private readonly GpuBuffer[] counts = new GpuBuffer[2];
     private readonly GpuBuffer[] holds = new GpuBuffer[2];
     private GpuBuffer harmonicsBuffer;
+    private GpuBuffer harmonicsScratch;
 
     // Each cell's point of this frame (THE CELL'S POINT in screen_probe.glsl): a uint per cell, which the trace writes and
     // the filter and the harmonics read.
@@ -314,9 +316,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         trace = Kernel("probe rays", "screen_probe_trace.comp");
         filter = Kernel("probe filter", "screen_probe_filter.comp");
         harmonics = Kernel("probe harmonics", "screen_probe_harmonics.comp");
+        harmonicsYoung = Kernel("probe harmonics young", "screen_probe_harmonics_young.comp");
+
         integrate = Kernel("probe integration", "screen_probe_integrate.comp");
         temporal = Kernel("probe temporal", "screen_probe_temporal.comp");
         lag = Kernel("probe history lag", "screen_probe_lag.comp");
+
         cacheSweep = Kernel("probe cache sweep", "screen_probe_cache_sweep.comp");
         cachePlan = Kernel("probe cache plan", "screen_probe_cache_plan.comp");
         cacheUpdate = Kernel("probe cache update", "screen_probe_cache.comp");
@@ -455,18 +460,36 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         Dispatch(context: context, pipeline: harmonics, push: ref push, x: probesX, y: probesY);
         context.TimeStep("harmonics");
 
+        RecordFilter(context: context, push: ref push, probesX: probesX, probesY: probesY);
+        RecordPixels(context: context, push: ref push, extent: extent);
+    }
+
+    /// <summary>
+    /// Smooths the probe cells and overlaps the two separable young-probe SH passes (#377) with the first two cell
+    /// filter passes so both share barriers. Skipping when <see cref="FilterPasses"/> is 0 keeps raw rays ungathered.
+    /// </summary>
+    private void RecordFilter(FrameContext context, ref ScreenProbePush push, uint probesX, uint probesY)
+    {
         int current = 0;
+        uint youngX = (probesX + 7) / 8;
+        uint youngY = (probesY + 7) / 8;
         for (int pass = 0; pass < FilterPasses; pass++)
         {
+            if (pass < 2)
+                DispatchYoungHarmonics(context: context, push: push, pass: (uint)pass, x: youngX, y: youngY);
             push.Radiance = radiance[current].Address;
             push.Filtered = radiance[1 - current].Address;
             push.FilterPass = (uint)pass;
-            Dispatch(context: context, pipeline: filter, push: ref push, x: probesX, y: probesY);
+            DispatchWithoutBarrier(context: context, pipeline: filter, push: ref push, x: probesX, y: probesY);
+            MemoryBarrier(context, PipelineStageFlags2.ComputeShaderBit);
             current = 1 - current;
         }
+        if (FilterPasses == 1)
+        {
+            DispatchYoungHarmonics(context: context, push: push, pass: 1, x: youngX, y: youngY);
+            MemoryBarrier(context, PipelineStageFlags2.ComputeShaderBit);
+        }
         context.TimeStep("filter");
-
-        RecordPixels(context: context, push: ref push, extent: extent);
     }
 
     // The push constants of this frame's dispatches, before the steps that set their own fields.
@@ -915,8 +938,23 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         MemoryBarrier(context, PipelineStageFlags2.ComputeShaderBit);
     }
 
-    /// <summary>Records one dispatch of <paramref name="pipeline"/>, then a barrier before the next reads its writes.</summary>
-    private void Dispatch(FrameContext context, Pipeline pipeline, ref ScreenProbePush push, uint x, uint y)
+    /// <summary>Records one pass of young-probe SH smoothing without a barrier, for overlap with the cell filter (#377).</summary>
+    private void DispatchYoungHarmonics(FrameContext context, ScreenProbePush push, uint pass, uint x, uint y)
+    {
+        push.Radiance = pass == 0 ? harmonicsBuffer.Address : harmonicsScratch.Address;
+        push.Filtered = pass == 0 ? harmonicsScratch.Address : harmonicsBuffer.Address;
+        push.FilterPass = pass;
+        DispatchWithoutBarrier(context: context, pipeline: harmonicsYoung, push: ref push, x: x, y: y);
+    }
+
+    /// <summary>Records one dispatch of <paramref name="pipeline"/> without emitting a barrier after it.</summary>
+    private void DispatchWithoutBarrier(
+        FrameContext context,
+        Pipeline pipeline,
+        ref ScreenProbePush push,
+        uint x,
+        uint y
+    )
     {
         context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Compute, pipeline);
         fixed (ScreenProbePush* p = &push)
@@ -929,6 +967,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                 pValues: p
             );
         context.Vk.CmdDispatch(commandBuffer: context.CommandBuffer, groupCountX: x, groupCountY: y, groupCountZ: 1);
+    }
+
+    /// <summary>Records one dispatch of <paramref name="pipeline"/>, then a barrier before the next reads its writes.</summary>
+    private void Dispatch(FrameContext context, Pipeline pipeline, ref ScreenProbePush push, uint x, uint y)
+    {
+        DispatchWithoutBarrier(context: context, pipeline: pipeline, push: ref push, x: x, y: y);
         MemoryBarrier(context, PipelineStageFlags2.ComputeShaderBit);
     }
 
@@ -957,6 +1001,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     [System.Diagnostics.CodeAnalysis.MemberNotNull(
         nameof(harmonicsBuffer),
+        nameof(harmonicsScratch),
         nameof(points),
         nameof(coverage),
         nameof(movedCells),
@@ -983,6 +1028,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         }
 
         harmonicsBuffer = Buffer(probes * 7 * 16, "probe harmonics");
+        harmonicsScratch = Buffer(probes * 7 * 16, "probe harmonics scratch");
         points = Buffer(probes * Cells * 4, "probe cell points");
         coverage = Buffer(probes * Cells * 4, "probe cell coverage");
         movedCells = Buffer(probes * 24, "probe moved cells");
@@ -1059,6 +1105,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         foreach (GpuBuffer buffer in records.Concat(radiance).Concat(histories).Concat(counts).Concat(holds))
             buffer.Dispose();
         harmonicsBuffer.Dispose();
+        harmonicsScratch.Dispose();
         points.Dispose();
         coverage.Dispose();
         movedCells.Dispose();
