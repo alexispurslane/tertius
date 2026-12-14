@@ -164,10 +164,26 @@ public sealed class AirlockSliceTests(AirlockRun run) : IClassFixture<AirlockRun
             .Should()
             .BeTrue($"{what} is the warm paint of a door in Earth's blue light, not {color}");
 
+    // From the cabin, the hatch's door also reflects the cabin behind the eye. Its gloss (roughness 0.38, F0 0.04) has
+    // a lobe about as wide as the inner doorway, so the lobe sees the bright, Earth-lit cabin through it. Since rough
+    // reflections take their light from the probes at their own place (#253), that reflection adds (+0.8, +1.5, +5.3)
+    // levels at the doorway's middle, in the ratio of Earth's light, and the door shows (7, 7, 8) where it showed about
+    // (7, 6, 3). A GGX estimate gives a reflection whose blue exceeds the paint's red there, so the door no longer
+    // shows more red than blue. The trace of #208 above gives the diffuse light alone. The paint still shows: red of at
+    // least 3 levels tells the door from black space, red of at least half the blue tells it from a pure reflection of
+    // Earth's light (red a fifth of blue), and a sum under 60 tells it from sunlit Earth through an open hatch (issue
+    // #139).
     [Fact]
-    public void FromTheCabinThePersonSeesTheShutHatchThroughTheOpenInnerDoor() =>
+    public void FromTheCabinThePersonSeesTheShutHatchThroughTheOpenInnerDoor()
+    {
         // The image's center row passes through the inner doorway and ends on the hatch's door.
-        ExpectOrange(run.Capture("inner-door").Average(640, 385), "the middle of the inner doorway");
+        (int R, int G, int B) color = run.Capture("inner-door").Average(640, 385);
+        (color.R >= 3 && 2 * color.R >= color.B && color.R + color.G + color.B < 60)
+            .Should()
+            .BeTrue(
+                $"the middle of the inner doorway is the dim paint of the hatch's door, not black space or Earth: {color}"
+            );
+    }
 
     [Fact]
     public void TheShutHatchIsADoorAndTheOpenHatchShowsSpaceAboveEarth()

@@ -161,6 +161,7 @@ public sealed class AmbientSkipsTests
     private sealed class EveryTermCompositePass(bool scatter, DeviceAllocator allocator) : RenderPass
     {
         private ShaderLibrary? shaders;
+        private DescriptorLayouts? pools;
         private CompositePass? pass;
 
         public override string Name => "composite, every term";
@@ -170,11 +171,12 @@ public sealed class AmbientSkipsTests
             if (pass is not null)
                 return;
             shaders = context.Device.Objects.Shaders(typeof(EveryTermCompositePass).Assembly);
+            pools = Gpu.OwnPools(context);
             pass = new CompositePass(
                 device: context.Device,
                 allocator: allocator,
                 shaders: shaders,
-                layouts: context.Layouts,
+                layouts: pools,
                 constants: new ShaderConstants(EnvironmentMap: true),
                 scatter: scatter,
                 tracer: null,
@@ -187,6 +189,7 @@ public sealed class AmbientSkipsTests
         public override void Dispose()
         {
             pass?.Dispose();
+            pools?.Dispose();
             base.Dispose();
         }
     }

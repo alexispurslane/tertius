@@ -93,21 +93,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// <summary>The contact occlusion sets: one per parity of the drawn frames (<see cref="ContactOcclusionPass"/>).</summary>
     private const uint ContactOcclusionSets = 2;
 
-    /// <summary>
-    /// The storage images of a contact occlusion set: the surface test image, the motion target, the last and this frame's
-    /// histories, the composite's open share, the fresh shares and the blockers' albedo. Binding 0, the pixel slabs, is
-    /// sampled.
-    /// </summary>
-    private const uint ContactOcclusionStorageImages = 7;
-
     /// <summary>The screen probe sets (issue #223): one, whose images do not alternate (<see cref="ScreenProbePass"/>).</summary>
     private const uint ScreenProbeSets = 1;
-
-    /// <summary>
-    /// The storage images of the screen probe set: the surface test image, the motion target, the open share
-    /// (<see cref="ScreenProbeSetOpenShareBinding"/>), the blockers' albedo and the probes' kept shares.
-    /// </summary>
-    private const uint ScreenProbeStorageImages = 5;
 
     /// <summary>
     /// The binding of the open share in the screen probe set (<see cref="ContactOcclusionPass.OpenShare"/>), after the
@@ -256,8 +243,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     private readonly VulkanDevice device;
 
     // No handle until the constructor makes the pools, so a Dispose after a refused device destroys none.
-    private readonly SetPool pool = new(default, 0, []);
-    private readonly SetPool texturePool = new(default, 0, []);
+    private readonly SetPool pool = new(default, new PoolPlan());
+    private readonly SetPool texturePool = new(default, new PoolPlan());
 
     /// <summary>The descriptors that device limits bound in each set layout that this object made, by handle.</summary>
     private readonly Dictionary<ulong, LimitedDescriptors> setDescriptors = [];
@@ -583,39 +570,42 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// <summary>The descriptors of <paramref name="type"/> that the shared pool holds.</summary>
     internal uint SharedPoolSizeOf(DescriptorType type) => pool.SizeOf(type);
 
-    public DescriptorSet AllocateFrameSet() => Allocate(pool, FrameSet, null);
+    /// <summary>A set of <paramref name="layout"/> from the shared pool.</summary>
+    internal DescriptorSet AllocateShared(DescriptorSetLayout layout) => Allocate(pool, layout, null);
 
-    public DescriptorSet AllocateGBufferSet() => Allocate(pool, GBufferSet, null);
+    public DescriptorSet AllocateFrameSet() => AllocateShared(FrameSet);
 
-    public DescriptorSet AllocatePostSet() => Allocate(pool, PostSet, null);
+    public DescriptorSet AllocateGBufferSet() => AllocateShared(GBufferSet);
 
-    public DescriptorSet AllocateGlowSourceSet() => Allocate(pool, GlowSourceSet, null);
+    public DescriptorSet AllocatePostSet() => AllocateShared(PostSet);
 
-    public DescriptorSet AllocateAtlasSet() => Allocate(pool, AtlasSet, null);
+    public DescriptorSet AllocateGlowSourceSet() => AllocateShared(GlowSourceSet);
 
-    public DescriptorSet AllocateFaceSurfaceSet() => Allocate(pool, FaceSurfaceSet, null);
+    public DescriptorSet AllocateAtlasSet() => AllocateShared(AtlasSet);
 
-    public DescriptorSet AllocateMeterSet() => Allocate(pool, MeterSet, null);
+    public DescriptorSet AllocateFaceSurfaceSet() => AllocateShared(FaceSurfaceSet);
 
-    public DescriptorSet AllocateExposureSet() => Allocate(pool, ExposureSet, null);
+    public DescriptorSet AllocateMeterSet() => AllocateShared(MeterSet);
 
-    public DescriptorSet AllocateEnvironmentPrefilterSet() => Allocate(pool, EnvironmentPrefilterSet, null);
+    public DescriptorSet AllocateExposureSet() => AllocateShared(ExposureSet);
 
-    public DescriptorSet AllocateEnvironmentLevelsSet() => Allocate(pool, EnvironmentLevelsSet, null);
+    public DescriptorSet AllocateEnvironmentPrefilterSet() => AllocateShared(EnvironmentPrefilterSet);
 
-    public DescriptorSet AllocatePixelSlabSet() => Allocate(pool, PixelSlabSet, null);
+    public DescriptorSet AllocateEnvironmentLevelsSet() => AllocateShared(EnvironmentLevelsSet);
 
-    public DescriptorSet AllocateDeformSet() => Allocate(pool, DeformSet, null);
+    public DescriptorSet AllocatePixelSlabSet() => AllocateShared(PixelSlabSet);
 
-    public DescriptorSet AllocateScatterSet() => Allocate(pool, ScatterSet, null);
+    public DescriptorSet AllocateDeformSet() => AllocateShared(DeformSet);
 
-    public DescriptorSet AllocateShadowBoundsSet() => Allocate(pool, ShadowBoundsSet, null);
+    public DescriptorSet AllocateScatterSet() => AllocateShared(ScatterSet);
 
-    public DescriptorSet AllocateKeyFillTilesSet() => Allocate(pool, KeyFillTilesSet, null);
+    public DescriptorSet AllocateShadowBoundsSet() => AllocateShared(ShadowBoundsSet);
 
-    public DescriptorSet AllocateSurfaceTestSet() => Allocate(pool, SurfaceTestSet, null);
+    public DescriptorSet AllocateKeyFillTilesSet() => AllocateShared(KeyFillTilesSet);
 
-    public DescriptorSet AllocateContactOcclusionSet() => Allocate(pool, ContactOcclusionSet, null);
+    public DescriptorSet AllocateSurfaceTestSet() => AllocateShared(SurfaceTestSet);
+
+    public DescriptorSet AllocateContactOcclusionSet() => AllocateShared(ContactOcclusionSet);
 
     /// <summary>
     /// Set 3 of <see cref="ScreenProbeLayout"/> (issue #223): the surface test image (binding 0) and the motion target
@@ -626,13 +616,13 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// <summary>Sets 0 to 2 of <see cref="SceneLayout"/>, <see cref="ScreenProbeSet"/> and a <see cref="ScreenProbePush"/>.</summary>
     public PipelineLayout ScreenProbeLayout { get; }
 
-    public DescriptorSet AllocateScreenProbeSet() => Allocate(pool, ScreenProbeSet, null);
+    public DescriptorSet AllocateScreenProbeSet() => AllocateShared(ScreenProbeSet);
 
-    public DescriptorSet AllocateSignalSet() => Allocate(pool, SignalSet, null);
+    public DescriptorSet AllocateSignalSet() => AllocateShared(SignalSet);
 
-    public DescriptorSet AllocateLightSet() => Allocate(pool, LightSet, null);
+    public DescriptorSet AllocateLightSet() => AllocateShared(LightSet);
 
-    public DescriptorSet AllocateScreenTraceSet() => Allocate(pool, ScreenTraceSet, null);
+    public DescriptorSet AllocateScreenTraceSet() => AllocateShared(ScreenTraceSet);
 
     public DescriptorSet AllocateTextureSet()
     {
@@ -1014,100 +1004,48 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             name: name
         );
 
-    /// <summary>The sizes of the shared pool, which holds <paramref name="glowSourceSets"/> glow source sets.</summary>
-    private DescriptorPoolSize[] SharedPoolSizes(uint frames, uint glowSourceSets) =>
-        [
-            // One per frame set, and the scatter set's kernel.
-            new(DescriptorType.UniformBuffer, frames + 1),
-            // Those of each frame set and each deform set, the two of the exposure set, the two lists of each screen
-            // tracer set, the tile records of key and fill, and the irradiance contributions and the specular
-            // maps' targets of each environment prefilter set.
-            new(
-                DescriptorType.StorageBuffer,
-                (FrameSetStorageBuffers + DeformSetStorageBuffers) * frames
-                    + 2
-                    + ScreenTraceStorageBuffers * ScreenTraceSets
-                    + 2
-                    + 2 * EnvironmentPrefilterSets
-            ),
-            // Three per frame set (the material sampler and the immutable linear clamp and environment samplers), the
-            // immutable samplers of the G-buffer, atlas, post and prefilter sets, and one per glow source set.
-            new(DescriptorType.Sampler, 3 * frames + 3 + EnvironmentPrefilterSets + glowSourceSets),
-            // 21 for the G-buffer, post and atlas sets, six per frame set for the three tables, the blue-noise mask, the
-            // specular map and the irradiance cube, one per glow source set, two for the meter set, one for the pixel
-            // slab set, two for each prefilter set (the radiance map and the eye-independent
-            // light cube), one for the shadow bounds set, two for each surface test set, two for each signal set, one for
-            // the face surface set and four for the key fill tiles set.
-            new(
-                DescriptorType.SampledImage,
-                21
-                    + 1
-                    + 4
-                    + 6 * frames
-                    + glowSourceSets
-                    + 2
-                    + 1
-                    + 2 * EnvironmentPrefilterSets
-                    + 1
-                    + 2 * SurfaceTestSets
-                    + ContactOcclusionSets
-                    + SignalSetSampledImages * SignalSets
-            ),
-            // Two for the meter set, one for the pixel slab set, four per environment levels
-            // set, three for the scatter set, one for the shadow bounds set, four per surface test set,
-            // ContactOcclusionStorageImages per contact occlusion set, SignalSetImages per signal set, LightSetImages
-            // plus the open share and the blockers' albedo for the light set, and the screen tracer's storage images
-            // (including age, hit light and spread) per tracer set.
-            new(DescriptorType.StorageImage, SharedStorageImageCount()),
-        ];
-
-    private uint SharedStorageImageCount() =>
-        2
-        + 1
-        + 4 * EnvironmentLevelsSets
-        + 3
-        + 1
-        + 4 * SurfaceTestSets
-        + ContactOcclusionStorageImages * ContactOcclusionSets
-        + ScreenProbeStorageImages * ScreenProbeSets
-        + SignalSetImages * SignalSets
-        + LightSetImages
-        + 2
-        + (ScreenTraceStorageImages + ScreenTraceAgeImages + ScreenTraceHitLightImages + ScreenTraceSpreadImages)
-            * ScreenTraceSets;
-
-    /// <summary>The shared pool, which holds <paramref name="glowSourceSets"/> glow source sets, and the pool of the texture sets.</summary>
+    /// <summary>
+    /// The shared pool, which holds <paramref name="glowSourceSets"/> glow source sets, and the pool of the texture sets.
+    /// Each pool's plan lists the layouts of the sets that it gives and how many sets of each, and the pool takes its
+    /// sizes and its count of sets from the plan (issue #117). The screen tracer's sets exist even with the tracer off:
+    /// they cost nothing per frame.
+    /// </summary>
     private (SetPool Shared, SetPool Textures) CreatePools(uint framesInFlight, uint glowSourceSets)
     {
         uint frames = framesInFlight;
-        // The frame sets, the deform sets, the G-buffer, post, atlas, face surface, meter, exposure, prefilter, scatter,
-        // shadow bounds, key fill tiles and light sets, the glow source sets, the pixel slab set, the
-        // environment levels sets, the surface test sets, the signal sets, the screen tracer sets and the filter
-        // sets. The tracer's sets exist even with the tracer off: they cost nothing per frame.
-        SetPool shared = CreatePool(
-            sizes: SharedPoolSizes(frames, glowSourceSets),
-            maxSets: 2 * frames
-                + 11
-                + EnvironmentPrefilterSets
-                + glowSourceSets
-                + 1
-                + EnvironmentLevelsSets
-                + SurfaceTestSets
-                + ContactOcclusionSets
-                + ScreenProbeSets
-                + SignalSets
-                + ScreenTraceSets,
-            flags: 0,
-            name: "descriptor pool"
+        var shared = new PoolPlan();
+        void Plan(DescriptorSetLayout layout, uint sets) => shared.Add(layout, setSizes[layout.Handle], sets);
+        Plan(FrameSet, frames);
+        Plan(DeformSet, frames);
+        Plan(GBufferSet, 1);
+        Plan(PostSet, 1);
+        Plan(AtlasSet, 1);
+        Plan(FaceSurfaceSet, 1);
+        Plan(MeterSet, 1);
+        Plan(ExposureSet, 1);
+        Plan(ScatterSet, 1);
+        Plan(ShadowBoundsSet, 1);
+        Plan(KeyFillTilesSet, 1);
+        Plan(LightSet, 1);
+        Plan(GlowSourceSet, glowSourceSets);
+        Plan(EnvironmentPrefilterSet, EnvironmentPrefilterSets);
+        Plan(EnvironmentLevelsSet, EnvironmentLevelsSets);
+        Plan(PixelSlabSet, 1);
+        Plan(SurfaceTestSet, SurfaceTestSets);
+        Plan(ContactOcclusionSet, ContactOcclusionSets);
+        Plan(ScreenProbeSet, ScreenProbeSets);
+        Plan(SignalSet, SignalSets);
+        Plan(ScreenTraceSet, ScreenTraceSets);
+        var textures = new PoolPlan();
+        textures.Add(TextureSet, setSizes[TextureSet.Handle], frames);
+        return (
+            CreatePool(plan: shared, flags: 0, name: "descriptor pool"),
+            CreatePool(
+                plan: textures,
+                flags: DescriptorPoolCreateFlags.UpdateAfterBindBit,
+                name: "texture descriptor pool"
+            )
         );
-        Span<DescriptorPoolSize> textureSizes = [new(DescriptorType.SampledImage, frames * TextureStore.Capacity)];
-        SetPool textures = CreatePool(
-            sizes: textureSizes,
-            maxSets: frames,
-            flags: DescriptorPoolCreateFlags.UpdateAfterBindBit,
-            name: "texture descriptor pool"
-        );
-        return (shared, textures);
     }
 
     /// <summary>The layouts of the meter set and the exposure set, each with two bindings that the compute stage reads.</summary>
@@ -1521,10 +1459,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         foreach (DescriptorSetLayoutBinding binding in bindings)
             counts = counts.With(binding: binding, updatedAfterBind: updatedAfterBind);
         setDescriptors[layout.Handle] = counts;
-        Dictionary<DescriptorType, uint> sizes = [];
-        foreach (DescriptorSetLayoutBinding binding in bindings)
-            sizes[binding.DescriptorType] = sizes.GetValueOrDefault(binding.DescriptorType) + binding.DescriptorCount;
-        setSizes[layout.Handle] = sizes;
+        setSizes[layout.Handle] = PoolPlan.DescriptorsOf(bindings);
         return layout;
     }
 
@@ -1554,20 +1489,16 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         return layout;
     }
 
-    private SetPool CreatePool(
-        Span<DescriptorPoolSize> sizes,
-        uint maxSets,
-        DescriptorPoolCreateFlags flags,
-        string name
-    )
+    private SetPool CreatePool(PoolPlan plan, DescriptorPoolCreateFlags flags, string name)
     {
+        DescriptorPoolSize[] sizes = plan.Sizes();
         fixed (DescriptorPoolSize* p = sizes)
         {
             var info = new DescriptorPoolCreateInfo
             {
                 SType = StructureType.DescriptorPoolCreateInfo,
                 Flags = flags,
-                MaxSets = maxSets,
+                MaxSets = plan.MaxSets,
                 PoolSizeCount = (uint)sizes.Length,
                 PPoolSizes = p,
             };
@@ -1580,18 +1511,22 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 )
                 .Check("vkCreateDescriptorPool");
             device.SetName(ObjectType.DescriptorPool, created.Handle, name);
-            return new SetPool(created, maxSets, sizes.ToArray());
+            return new SetPool(created, plan);
         }
     }
 
     /// <summary>
-    /// A set of <paramref name="layout"/> from <paramref name="from"/>. The pool refuses a set past its <c>maxSets</c>
-    /// itself, because the spec lets a driver give one past it or refuse it (ARCHITECTURE.md, "Descriptor pools").
+    /// A set of <paramref name="layout"/> from <paramref name="from"/>. The pool refuses a set past its plan's sets of the
+    /// layout itself, because the spec lets a driver give a set past a pool's <c>maxSets</c> or past its size of a type,
+    /// or refuse it (ARCHITECTURE.md, "Descriptor pools"). So no set takes descriptors that the plan counted for another.
     /// </summary>
-    /// <exception cref="VulkanException">The pool holds no more sets, or the driver refused one.</exception>
+    /// <exception cref="VulkanException">The pool holds no more sets of the layout, or the driver refused one.</exception>
     private DescriptorSet Allocate(SetPool from, DescriptorSetLayout layout, void* next)
     {
-        if (from.Given == from.MaxSets)
+        // A layout that the plan forgot is a fault of this class: its sets would have no descriptors of their own.
+        Contract.Requires(from.Plan.Holds(layout));
+        uint given = from.GivenOf(layout);
+        if (given == from.Plan.SetsOf(layout))
             throw new VulkanException("vkAllocateDescriptorSets", Result.ErrorOutOfPoolMemory);
         var info = new DescriptorSetAllocateInfo
         {
@@ -1602,31 +1537,37 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             PSetLayouts = &layout,
         };
         device.Vk.AllocateDescriptorSets(device.Device, &info, out DescriptorSet set).Check("vkAllocateDescriptorSets");
-        from.Given++;
+        from.Give(layout, given + 1);
         return set;
     }
 
     /// <summary>
-    /// A descriptor pool, the most sets that it holds, its size of each descriptor type, and the sets that it gave. No set
-    /// returns to it.
+    /// A descriptor pool, its plan, and the sets of each layout that it gave. No set returns to it, because no pool frees
+    /// single sets.
     /// </summary>
-    private sealed class SetPool(DescriptorPool handle, uint maxSets, DescriptorPoolSize[] sizes)
+    private sealed class SetPool(DescriptorPool handle, PoolPlan plan)
     {
+        private readonly Dictionary<ulong, uint> given = [];
+
         public DescriptorPool Handle { get; } = handle;
 
-        public uint MaxSets { get; } = maxSets;
+        public PoolPlan Plan { get; } = plan;
 
         /// <summary>The descriptors of <paramref name="type"/> that the pool holds.</summary>
         public uint SizeOf(DescriptorType type)
         {
             uint size = 0;
-            foreach (DescriptorPoolSize poolSize in sizes)
+            foreach (DescriptorPoolSize poolSize in Plan.Sizes())
                 if (poolSize.Type == type)
                     size += poolSize.DescriptorCount;
             return size;
         }
 
-        public uint Given { get; set; }
+        /// <summary>The sets of <paramref name="layout"/> that the pool gave.</summary>
+        public uint GivenOf(DescriptorSetLayout layout) => given.GetValueOrDefault(layout.Handle);
+
+        /// <summary>Records that the pool gave <paramref name="sets"/> sets of <paramref name="layout"/> in all.</summary>
+        public void Give(DescriptorSetLayout layout, uint sets) => given[layout.Handle] = sets;
     }
 
     public void Dispose()
