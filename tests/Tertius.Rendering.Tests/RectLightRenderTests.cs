@@ -595,16 +595,16 @@ public sealed class RectLightRenderTests
         var mirror = Vector3.Reflect(-Vector3.UnitZ, normal);
         var toPanel = Vector3.Normalize(mirror + new Vector3(0.28f, 0.24f, 0.12f));
         Vector3 back = -toPanel;
-        Quaternion facing = Quaternion.CreateFromAxisAngle(
+        var facing = Quaternion.CreateFromAxisAngle(
             Vector3.Normalize(Vector3.Cross(Vector3.UnitZ, back)),
             MathF.Acos(back.Z)
         );
         // Tilt the panel obliquely about both local axes so its four corners lie at unequal depths (non-zero twist).
-        Quaternion oblique = Quaternion.Concatenate(
+        var oblique = Quaternion.Concatenate(
             Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.55f),
             Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.45f)
         );
-        Quaternion rotation = Quaternion.Concatenate(oblique, facing);
+        var rotation = Quaternion.Concatenate(oblique, facing);
         var toCenter = (Double3)(2.2f * toPanel);
         RectRenderLight panel = Panel(
             position: new Vector3(0, 0, -SquareDistance) + toCenter.ToVector3(),
