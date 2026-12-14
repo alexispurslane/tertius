@@ -50,7 +50,15 @@ internal ref struct MotionJoin(FrameHistory.PendingFrame frame, Vector3 previous
         if (key is not { } identity)
             return Still(rows, firstVertex);
         frame.Place(
-            new(Key: identity, Row0: rows.Row0, Row1: rows.Row1, Row2: rows.Row2, Mesh: mesh, Copy: copy, Anchor: anchor)
+            new(
+                Key: identity,
+                Row0: rows.Row0,
+                Row1: rows.Row1,
+                Row2: rows.Row2,
+                Mesh: mesh,
+                Copy: copy,
+                Anchor: anchor
+            )
         );
         if (Find(identity) is not { } last || last.Mesh != mesh)
             return Motion(
@@ -81,9 +89,18 @@ internal ref struct MotionJoin(FrameHistory.PendingFrame frame, Vector3 previous
             return (last.Row0, last.Row1, last.Row2);
         Double3 step = SceneBatcher.Turned(row0: last.Row0, row1: last.Row1, row2: last.Row2, v: to - from);
         return (
-            last.Row0 with { W = (float)(last.Row0.W + step.X) },
-            last.Row1 with { W = (float)(last.Row1.W + step.Y) },
-            last.Row2 with { W = (float)(last.Row2.W + step.Z) }
+            last.Row0 with
+            {
+                W = (float)(last.Row0.W + step.X),
+            },
+            last.Row1 with
+            {
+                W = (float)(last.Row1.W + step.Y),
+            },
+            last.Row2 with
+            {
+                W = (float)(last.Row2.W + step.Z),
+            }
         );
     }
 

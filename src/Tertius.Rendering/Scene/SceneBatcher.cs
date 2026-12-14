@@ -147,7 +147,8 @@ internal sealed class SceneBatcher(
     /// </summary>
     public EyeFollower? FollowEye { get; set; }
 
-    private static bool Double3IsFinite(Double3 v) => double.IsFinite(v.X) && double.IsFinite(v.Y) && double.IsFinite(v.Z);
+    private static bool Double3IsFinite(Double3 v) =>
+        double.IsFinite(v.X) && double.IsFinite(v.Y) && double.IsFinite(v.Z);
 
     /// <param name="snapshot">The tick to draw.</param>
     /// <param name="alpha">Interpolation factor from the previous transforms (0) to the current ones (1).</param>
@@ -787,7 +788,10 @@ internal sealed class SceneBatcher(
             rotation: rotation,
             scale: scale
         );
-        Double3 place = PositionInHomeOf(instance: instance, alpha: alpha) - eyeInHome + Turned(row0: row0, row1: row1, row2: row2, v: anchor);
+        Double3 place =
+            PositionInHomeOf(instance: instance, alpha: alpha)
+            - eyeInHome
+            + Turned(row0: row0, row1: row1, row2: row2, v: anchor);
         return place.ToVector3();
     }
 

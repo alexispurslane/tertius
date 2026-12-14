@@ -37,7 +37,7 @@ public sealed class TriangleTreeTests
             tree.AssertInvariants();
             for (int query = 0; query < 20; query++)
             {
-                Double3 point = (Double3)(middle + Point(random, spread * Math.Pow(10, random.Next(-1, 3))));
+                var point = (Double3)(middle + Point(random, spread * Math.Pow(10, random.Next(-1, 3))));
                 (Double3 found, double distance) = tree.Nearest(point);
                 double searched = Searched(positions, point);
                 double tolerance = 1e-9 * Math.Max(1, (double)middle.Length() + spread);
@@ -70,7 +70,7 @@ public sealed class TriangleTreeTests
     private static double ToTriangle(Double3 p, Double3 a, Double3 b, Double3 c)
     {
         double edges = Math.Min(ToSegment(p, a, b), Math.Min(ToSegment(p, b, c), ToSegment(p, c, a)));
-        Double3 normal = Double3.Cross(b - a, c - a);
+        var normal = Double3.Cross(b - a, c - a);
         if (normal.LengthSquared == 0)
             return edges;
         normal = normal.Normalized();

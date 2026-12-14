@@ -47,7 +47,13 @@ public sealed class PlanetGroundPlaceTests
 
     /// <summary>The ground meshes.</summary>
     public static TheoryData<string, string> SitesAndGrounds =>
-        new() { { "pole", "square" }, { "off the axes", "square" }, { "pole", "globe" }, { "off the axes", "globe" } };
+        new()
+        {
+            { "pole", "square" },
+            { "off the axes", "square" },
+            { "pole", "globe" },
+            { "off the axes", "globe" },
+        };
 
     /// <summary>
     /// The turn that takes the body's +Y to the site's up: the identity at the pole, and a turn to the unit vector
@@ -62,7 +68,7 @@ public sealed class PlanetGroundPlaceTests
 
     private static DQuaternion FromTo(Double3 from, Double3 to)
     {
-        Double3 axis = Double3.Cross(from, to);
+        var axis = Double3.Cross(from, to);
         return DQuaternion.FromAxisAngle(axis.Normalized(), Math.Acos(Double3.Dot(from, to)));
     }
 
@@ -113,15 +119,15 @@ public sealed class PlanetGroundPlaceTests
             // Möller and Trumbore, both sides.
             Double3 ab = b - a,
                 ac = c - a;
-            Double3 p = Double3.Cross(ray, ac);
+            var p = Double3.Cross(ray, ac);
             double det = Double3.Dot(ab, p);
             if (Math.Abs(det) < 1e-30)
                 continue;
             Double3 s = eye - a;
             double u = Double3.Dot(s, p) / det;
-            if (u < 0 || u > 1)
+            if (u is < 0 or > 1)
                 continue;
-            Double3 q = Double3.Cross(s, ab);
+            var q = Double3.Cross(s, ab);
             double v = Double3.Dot(ray, q) / det;
             if (v < 0 || u + v > 1)
                 continue;
@@ -169,7 +175,7 @@ public sealed class PlanetGroundPlaceTests
             ];
             world.Camera = cameras[0];
             world.Tick();
-            var gaps = new double[eyes.Count];
+            double[] gaps = new double[eyes.Count];
             for (int i = 0; i < eyes.Count; i++)
             {
                 world.Camera = cameras[i];
@@ -180,7 +186,8 @@ public sealed class PlanetGroundPlaceTests
                     y = Size / 2;
                 Double3 ray = RayThrough(renderer, x, y);
                 double meets =
-                    MeetsGround(ground, eyes[i], ray) ?? throw new InvalidOperationException("The ray misses the ground.");
+                    MeetsGround(ground, eyes[i], ray)
+                    ?? throw new InvalidOperationException("The ray misses the ground.");
                 gaps[i] = distance[y * Size + x] - meets;
             }
 
@@ -216,10 +223,16 @@ public sealed class PlanetGroundPlaceTests
         (string Name, Double3 Move)[] moves =
         [
             ("none", Double3.Zero),
-            .. new[] { (Name: "east", Axis: Double3.UnitX), (Name: "up", Axis: Double3.UnitY), (Name: "south", Axis: Double3.UnitZ) }
-                .SelectMany(axis =>
-                    new[] { 0.001, 0.01, 0.5 }.Select(step => (Name: $"{axis.Name} {step * 1000} mm", Move: axis.Axis * step))
-                ),
+            .. new[]
+            {
+                (Name: "east", Axis: Double3.UnitX),
+                (Name: "up", Axis: Double3.UnitY),
+                (Name: "south", Axis: Double3.UnitZ),
+            }.SelectMany(axis =>
+                new[] { 0.001, 0.01, 0.5 }.Select(step =>
+                    (Name: $"{axis.Name} {step * 1000} mm", Move: axis.Axis * step)
+                )
+            ),
         ];
         double[] gaps = GroundGaps(site, Ground(site, ground), [.. moves.Select(m => EyeAt(site, m.Move))]);
 
@@ -230,7 +243,9 @@ public sealed class PlanetGroundPlaceTests
                 .Where(s => !(Math.Abs(s.Shift) <= MostShiftOf(site, ground)))
                 .Select(s => string.Create(CultureInfo.InvariantCulture, $"{s.Name}: {s.Shift * 1000:F3} mm")),
         ];
-        shifted.Should().BeEmpty($"the {ground} at the {site} keeps its place to {MostShiftOf(site, ground) * 1000} mm");
+        shifted
+            .Should()
+            .BeEmpty($"the {ground} at the {site} keeps its place to {MostShiftOf(site, ground) * 1000} mm");
     }
 
     [Theory]
@@ -238,7 +253,11 @@ public sealed class PlanetGroundPlaceTests
     public void ASlowRiseOfTheCameraKeepsTheGroundWhereItIs(string site)
     {
         double[] rises = [.. Enumerable.Range(0, 21).Select(i => i * 0.05)];
-        double[] gaps = GroundGaps(site, Square(site, 100), [.. rises.Select(rise => EyeAt(site, Double3.UnitY * rise))]);
+        double[] gaps = GroundGaps(
+            site,
+            Square(site, 100),
+            [.. rises.Select(rise => EyeAt(site, Double3.UnitY * rise))]
+        );
 
         var line = new StringBuilder();
         for (int i = 0; i < rises.Length; i++)
@@ -260,7 +279,15 @@ public sealed class PlanetGroundPlaceTests
         Double3 far = EyeAt(site, Double3.UnitX * 2100);
         double rebased = GroundGaps(site, mesh, [far, far, far, far, eye])[^1];
         double pop = rebased - kept;
-        Math.Abs(pop).Should().BeLessThanOrEqualTo(MostShiftOf(site, ground), string.Create(CultureInfo.InvariantCulture, $"pop {pop * 1000:F3} mm (kept gap {kept * 1000:F3} mm, rebased gap {rebased * 1000:F3} mm)"));
+        Math.Abs(pop)
+            .Should()
+            .BeLessThanOrEqualTo(
+                MostShiftOf(site, ground),
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"pop {pop * 1000:F3} mm (kept gap {kept * 1000:F3} mm, rebased gap {rebased * 1000:F3} mm)"
+                )
+            );
     }
 
     /// <summary>Runs <paramref name="act"/> on its entity in every tick.</summary>
@@ -287,7 +314,12 @@ public sealed class PlanetGroundPlaceTests
     private const double MotionTolerance = 0.1 / Size;
 
     /// <summary>The pixels whose motion the flight reads: three rows of the middle column, from the horizon toward the eye.</summary>
-    private static readonly (int X, int Y)[] FlightPixels = [(Size / 2, Size / 2), (Size / 2, 3 * Size / 4), (Size / 2, Size - 4)];
+    private static readonly (int X, int Y)[] FlightPixels =
+    [
+        (Size / 2, Size / 2),
+        (Size / 2, 3 * Size / 4),
+        (Size / 2, Size - 4),
+    ];
 
     /// <summary>
     /// The ground's motion through a rebase of its mesh. The camera flies 2.4 km along the ground at the site off the axes,
@@ -317,8 +349,12 @@ public sealed class PlanetGroundPlaceTests
             ),
         ];
 
-        controls.Should().OnlyContain(c => c.Rebases.Length == 0, "a control's triangle lies near its origin and has no anchor");
-        planetRebases.Length.Should().BeGreaterThan(1, "the flight passes the distance at which the ground's mesh is rebased");
+        controls
+            .Should()
+            .OnlyContain(c => c.Rebases.Length == 0, "a control's triangle lies near its origin and has no anchor");
+        planetRebases
+            .Length.Should()
+            .BeGreaterThan(1, "the flight passes the distance at which the ground's mesh is rebased");
         string[] wrong =
         [
             .. planet
@@ -333,7 +369,9 @@ public sealed class PlanetGroundPlaceTests
         ];
         string.Join("; ", wrong)
             .Should()
-            .BeEmpty($"the ground's motion matches a control's to a tenth of a pixel in every frame (rebases in frames {string.Join(", ", planetRebases)})");
+            .BeEmpty(
+                $"the ground's motion matches a control's to a tenth of a pixel in every frame (rebases in frames {string.Join(", ", planetRebases)})"
+            );
     }
 
     /// <summary>

@@ -74,7 +74,7 @@ internal sealed class TriangleTree
         {
             var min = new Double3(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
             Double3 max = -min;
-            var middleMin = min;
+            Double3 middleMin = min;
             Double3 middleMax = max;
             for (int i = start; i < end; i++)
             {
@@ -160,7 +160,7 @@ internal sealed class TriangleTree
     /// <summary>Checks the invariants of the class remarks. A failure is a bug of the tree.</summary>
     public void AssertInvariants()
     {
-        var covered = new int[TriangleCount];
+        int[] covered = new int[TriangleCount];
         Check(0);
         Contract.Invariant(Array.TrueForAll(covered, count => count == 1));
 
@@ -180,7 +180,9 @@ internal sealed class TriangleTree
             }
             for (int child = node.First; child < node.First + 2; child++)
             {
-                Contract.Invariant(InBox(nodes[child].Min, node.Min, node.Max) && InBox(nodes[child].Max, node.Min, node.Max));
+                Contract.Invariant(
+                    InBox(nodes[child].Min, node.Min, node.Max) && InBox(nodes[child].Max, node.Min, node.Max)
+                );
                 Check(child);
             }
         }

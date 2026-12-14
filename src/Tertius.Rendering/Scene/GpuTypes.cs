@@ -214,7 +214,11 @@ internal struct GpuInstance
         Vector3? translation = null
     )
     {
-        (Vector4 row0, Vector4 row1, Vector4 row2) = RowsOf(position: translation ?? position, rotation: rotation, scale: scale);
+        (Vector4 row0, Vector4 row1, Vector4 row2) = RowsOf(
+            position: translation ?? position,
+            rotation: rotation,
+            scale: scale
+        );
         return new()
         {
             ModelRow0 = row0,

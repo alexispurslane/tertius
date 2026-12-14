@@ -97,7 +97,13 @@ internal sealed unsafe partial class GeometryStore
     /// keeps its anchor, because a frame in flight may read the range that a rebase would write. The rebase changes the
     /// mesh's info at once; <see cref="RecordRebases"/> then writes its vertices.
     /// </summary>
-    public void FollowEye(ReadOnlySpan<RenderInstance> instances, float alpha, Double3 eye, long frame, int framesInFlight)
+    public void FollowEye(
+        ReadOnlySpan<RenderInstance> instances,
+        float alpha,
+        Double3 eye,
+        long frame,
+        int framesInFlight
+    )
     {
         if (anchored.Count == 0)
             return;
@@ -153,11 +159,7 @@ internal sealed unsafe partial class GeometryStore
     {
         state.Current = 1 - state.Current;
         state.LastRebase = frame;
-        meshes[mesh] = meshes[mesh] with
-        {
-            VertexOffset = state.Ranges[state.Current],
-            Anchor = anchor,
-        };
+        meshes[mesh] = meshes[mesh] with { VertexOffset = state.Ranges[state.Current], Anchor = anchor };
         pendingRebases.Add(mesh);
         Rebases++;
     }
@@ -185,11 +187,7 @@ internal sealed unsafe partial class GeometryStore
                 vertex.Position = ((Double3)vertex.Position - anchor).ToVector3();
                 vertices[i] = vertex;
             }
-            var copy = new BufferCopy(
-                stage.Offset,
-                (ulong)meshes[mesh].VertexOffset * (ulong)vertexSize,
-                stage.Size
-            );
+            var copy = new BufferCopy(stage.Offset, (ulong)meshes[mesh].VertexOffset * (ulong)vertexSize, stage.Size);
             device.Vk.CmdCopyBuffer(
                 commandBuffer: commandBuffer,
                 srcBuffer: stage.Buffer.Handle,
