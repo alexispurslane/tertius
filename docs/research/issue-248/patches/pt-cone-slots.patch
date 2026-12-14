@@ -1,0 +1,27 @@
+--- tools/pathtrace/pt.cpp	2026-12-14 07:04:48.762547208 -0500
++++ pts/pt.cpp	2026-12-14 10:05:45.913926123 -0500
+@@ -411,6 +411,8 @@
+ // as TextureStore's blits make its mips. The level counts from the slot's texels, so a cone's read matches the renderer's
+ // only for a texture at its full size (TEXTURE_FILE).
+ static double coneSpread = 0, coneLater = 0;
++static int coneLow = 0, coneHigh = 1 << 30; // scratch: CONE_SLOTS=lo:hi limits the cone to base color slots lo..hi-1
++
+ struct Level
+ {
+     int w, h;
+@@ -505,6 +507,7 @@
+     double u, v;
+     uvAt(t, h, u, v);
+     double b[3] = {1, 1, 1}, mr[3] = {1, 1, 1};
++    if (coneWidth > 0 && !((int)mu[10] >= coneLow && (int)mu[10] < coneHigh)) coneWidth = 0;
+     if (coneWidth > 0)
+     {
+         double du1 = t.uv[2] - t.uv[0], dv1 = t.uv[3] - t.uv[1], du2 = t.uv[4] - t.uv[0], dv2 = t.uv[5] - t.uv[1];
+@@ -783,6 +786,7 @@
+         textureIndex[slot * 4 + 2] = h;
+         texels.insert(texels.end(), raw.begin(), raw.end());
+     }
++    if (const char* slots = getenv("CONE_SLOTS")) sscanf(slots, "%d:%d", &coneLow, &coneHigh);
+     if (const char* cone = getenv("CONE"))
+     {
+         coneSpread = atof(cone);

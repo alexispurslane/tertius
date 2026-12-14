@@ -1,0 +1,13 @@
+diff --git a/src/Tertius.Rendering/Shaders/ray_hit.glsl b/src/Tertius.Rendering/Shaders/ray_hit.glsl
+index 465d926ac..b491c0990 100644
+--- a/src/Tertius.Rendering/Shaders/ray_hit.glsl
++++ b/src/Tertius.Rendering/Shaders/ray_hit.glsl
+@@ -317,7 +317,7 @@ vec3 hitRadiance(RayHit h, vec3 origin, vec3 direction, float spread, uint claim
+     float uvArea = 0.5 * abs(e1.x * e2.y - e1.y * e2.x);
+     GpuMaterial m = materials[instance.material];
+     vec4 baseColor = m.baseColor * hitTexture(m.baseColorMap, uv, spread, h.t, uvArea, worldArea);
+-    vec4 metallicRoughness = hitTexture(m.metallicRoughnessMap, uv, spread, h.t, uvArea, worldArea);
++    vec4 metallicRoughness = hitTexture(m.metallicRoughnessMap, uv, 0.0, h.t, uvArea, worldArea);
+ 
+     ShadingInput s;
+     s.position = place.position;
