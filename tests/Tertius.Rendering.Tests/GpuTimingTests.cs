@@ -336,7 +336,7 @@ public sealed class GpuTimingTests
                         "G-buffer",
                         "back faces",
                         "surface test",
-                        "depth pyramid",
+                        "pixel slabs",
                         "sun shadows",
                         "direct light",
                         "leaving light",
@@ -345,9 +345,10 @@ public sealed class GpuTimingTests
                         "accumulate indirect specular",
                         "composite",
                     ],
-                    "the back-face pass reads the G-buffer's distance, the direct pass reads the sun shadows' shares, "
-                        + "the rays read the depth pyramid and the direct light, the accumulations read the resolve's samples, the filter reads the diffuse histories, "
-                        + "and the composite reads the filtered light and the slow specular history"
+                    "the back-face pass reads the G-buffer's distance, the pixel slabs read the back share, the direct "
+                        + "pass reads the sun shadows' shares, the rays read the direct light and the ray scene, which builds "
+                        + "before the G-buffer, the accumulations read the resolve's samples, the filter reads the diffuse "
+                        + "histories, and the composite reads the filtered light and the slow specular history"
                 );
         }
         finally
@@ -376,7 +377,8 @@ public sealed class GpuTimingTests
                     "the direct pass reads the sun shadows' shares (#325), and the composite takes the closed forms, so "
                         + "no pass sits between the direct pass and it"
                 );
-            passes.Should().NotContain(["back faces", "depth pyramid", "leaving light", "screen trace resolve"]);
+            // The ray scene stays: the ray shadows trace it (#325).
+            passes.Should().NotContain(["back faces", "pixel slabs", "leaving light", "screen trace resolve"]);
         }
         finally
         {

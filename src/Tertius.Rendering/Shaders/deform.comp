@@ -9,7 +9,7 @@
 // MeshDeform.InvocationsPerGroup.
 layout(local_size_x = 64) in;
 
-// A vertex as uploaded, with its morph list, its skin and its card number: GpuDeformVertex, 96 bytes.
+// A vertex as uploaded, with its morph list and its skin: GpuDeformVertex, 80 bytes.
 struct DeformVertex
 {
     vec3 position;
@@ -20,7 +20,6 @@ struct DeformVertex
     vec2 texCoord;
     uvec2 joints;      // the four joints, two 16-bit halves per word, joint 0 in the low half of x
     vec4 weights;      // each at least 0, with a sum of 1
-    uint card;         // GpuVertex.Card, which the copy keeps
 };
 
 // One morph's deltas for one vertex: GpuMorphDelta, 48 bytes.
@@ -35,7 +34,7 @@ struct MorphDelta
 };
 
 // The region's range of the global vertex buffer, as 32-bit words: std430 pads a vec3 to 16 bytes, and a GpuVertex is
-// 52. Words, not floats, so the card number's bits store exactly: a float store may flush a denormal's bits to 0.
+// 48. Words, not floats, so that each float's bits store exactly: a float store may flush a denormal's bits to 0.
 layout(set = 0, binding = 0, std430) writeonly buffer RegionBlock { uint region[]; };
 layout(set = 0, binding = 1, std430) readonly buffer SourceBlock { DeformVertex sources[]; };
 layout(set = 0, binding = 2, std430) readonly buffer DeltaBlock { MorphDelta deltas[]; };
@@ -91,10 +90,10 @@ uint jointOf(uvec2 joints, uint s)
     return (s & 1u) == 0u ? word & 0xFFFFu : word >> 16u;
 }
 
-// Writes the 13 words of GpuVertex k of the region.
-void writeVertex(uint k, vec3 position, vec3 normal, vec4 tangent, vec2 texCoord, uint card)
+// Writes the 12 words of GpuVertex k of the region.
+void writeVertex(uint k, vec3 position, vec3 normal, vec4 tangent, vec2 texCoord)
 {
-    uint f = 13u * k;
+    uint f = 12u * k;
     region[f] = floatBitsToUint(position.x);
     region[f + 1u] = floatBitsToUint(position.y);
     region[f + 2u] = floatBitsToUint(position.z);
@@ -107,7 +106,6 @@ void writeVertex(uint k, vec3 position, vec3 normal, vec4 tangent, vec2 texCoord
     region[f + 9u] = floatBitsToUint(tangent.w);
     region[f + 10u] = floatBitsToUint(texCoord.x);
     region[f + 11u] = floatBitsToUint(texCoord.y);
-    region[f + 12u] = card;
 }
 
 void main()
@@ -152,7 +150,6 @@ void main()
         sp,
         normalizedOr(sn, vec3(0)),
         vec4(normalizedOr(st, vec3(0)), v.tangent.w),
-        v.texCoord,
-        v.card
+        v.texCoord
     );
 }

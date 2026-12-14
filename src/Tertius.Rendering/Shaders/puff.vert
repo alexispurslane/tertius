@@ -9,7 +9,6 @@
 // Puffs in the transparent pass (TransparentPass.cs). Each instance is one GpuPuff, drawn as a square centered on the
 // puff that faces the eye, with the puff's radius as half its side. Six vertices make the square's two triangles.
 
-layout(location = 0) out vec3 outPosition;        // camera-relative world position
 layout(location = 1) out vec2 outCorner;          // square space, [-1, 1]²: the offset from the center over the radius
 layout(location = 2) flat out vec3 outRadiance;   // the light that the puff sends to the eye at its center
 layout(location = 3) flat out float outRadius;    // meters
@@ -36,7 +35,6 @@ void main()
 
     vec2 corner = corners[gl_VertexIndex];
     vec3 world = center + (corner.x * right + corner.y * up) * radius;
-    outPosition = world;
     outCorner = corner;
     // The case: 0 glow, 1 lit. A glow puff emits its color and takes no light. A lit puff is lit once, at its center
     // (lighting.glsl, scatteredLight), so each of its six vertices computes the same value.

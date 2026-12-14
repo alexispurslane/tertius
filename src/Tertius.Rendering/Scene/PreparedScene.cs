@@ -259,6 +259,19 @@ internal struct PreparedInstance
     public Vector3 Position;
 
     /// <summary>
+    /// For an anchored mesh, the place of its anchor relative to the eye, which the batcher computes in doubles, so that it
+    /// stays exact near the eye (#97, <see cref="MeshInfo.Anchor"/>), and null for any other mesh.
+    /// </summary>
+    public Vector3? AnchorPlace;
+
+    /// <summary>
+    /// The translation of the instance's rows, with which every pass draws it: <see cref="AnchorPlace"/>, or
+    /// <see cref="Position"/> for a mesh without an anchor. The bounds, the culling and the far shadows read
+    /// <see cref="Position"/>.
+    /// </summary>
+    public readonly Vector3 Translation => AnchorPlace ?? Position;
+
+    /// <summary>
     /// The same place in the coordinates of the camera's physics home, in doubles, at the frame's interpolation
     /// (<see cref="RenderInstance.PositionInHome"/>). An instance at rest has exactly its snapshot's place, whatever the eye.
     /// </summary>
@@ -306,8 +319,8 @@ internal struct PreparedInstance
     public bool HoldsLight;
 
     /// <summary>
-    /// The instance's place among the frame's placed instances: the number that tells its hair cards from another
-    /// instance's, the same in every view and depth range that draws it (<see cref="CardCode.Of"/>).
+    /// The instance's place among the frame's placed instances, the same in every view and depth range that draws it,
+    /// which picks its motion row.
     /// </summary>
     public int PlacedIndex;
 
@@ -722,14 +735,14 @@ internal sealed class PreparedScene
 
     /// <summary>
     /// Makes <paramref name="staticMeshes"/> the static part of <see cref="Meshes"/>, after <see cref="Reset"/> and before
-    /// any job. Copies only the meshes uploaded since the call before, because a static mesh never changes once uploaded.
-    /// So the static part is a cache of one table that only appends, GeometryStore.Meshes, and a scene serves one renderer.
+    /// any job. Copies every mesh, because a rebase of an anchored mesh changes its range and its anchor (#97). A scene
+    /// serves one renderer, whose table of static meshes, GeometryStore.Meshes, only appends.
     /// </summary>
     public void SetStaticMeshes(ReadOnlySpan<MeshInfo> staticMeshes)
     {
         Contract.Requires(staticMeshes.Length >= StaticMeshCount);
         EnsureRoom(ref meshes, staticMeshes.Length);
-        staticMeshes[StaticMeshCount..].CopyTo(meshes.AsSpan(StaticMeshCount));
+        staticMeshes.CopyTo(meshes);
         StaticMeshCount = staticMeshes.Length;
         meshCount = StaticMeshCount;
     }

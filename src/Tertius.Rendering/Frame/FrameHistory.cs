@@ -46,13 +46,17 @@ internal readonly record struct KeptCopy(int FirstVertex);
 /// <param name="Row0">The first row of the 3 × 4 model matrix that the frame drew, relative to that frame's eye.</param>
 /// <param name="Mesh">The static mesh of the instance's frame mesh.</param>
 /// <param name="Copy">Where the frame kept the instance's deformed copy, or null when it drew the static mesh.</param>
+/// <param name="Anchor">
+/// The anchor of the mesh that the rows drew, or null for a mesh without one (<see cref="MeshInfo.Anchor"/>).
+/// </param>
 internal readonly record struct KeptPlacement(
     PlacementKey Key,
     Vector4 Row0,
     Vector4 Row1,
     Vector4 Row2,
     int Mesh,
-    KeptCopy? Copy
+    KeptCopy? Copy,
+    Double3? Anchor = null
 );
 
 /// <summary>
@@ -174,6 +178,7 @@ internal sealed class FrameHistory
     public const float MeteringStepSeconds = 0.09f;
 
     private readonly StillRule rule;
+    private readonly uint noiseSeed;
     private readonly PendingFrame pending;
     private List<KeptPlacement> drawnPlacements = [];
     private List<DrawnChainFrame> drawnParents = [];
@@ -193,10 +198,15 @@ internal sealed class FrameHistory
     private bool placementsTurned;
     private bool armed;
 
-    public FrameHistory(StillRule rule)
+    /// <summary>
+    /// A history under <paramref name="rule"/>, whose draws take the noise of their draw index plus
+    /// <paramref name="noiseSeed"/> (<see cref="PendingFrame.NoiseIndex"/>).
+    /// </summary>
+    public FrameHistory(StillRule rule, uint noiseSeed = 0)
     {
         Contract.Requires(rule.WarmUpDraws >= 0);
         this.rule = rule;
+        this.noiseSeed = noiseSeed;
         pending = new(this);
     }
 
@@ -533,6 +543,16 @@ internal sealed class FrameHistory
         public DrawCost Cost => CostAt(DrawIndex);
 
         /// <summary>
+        /// The index of the draw's random draws: <see cref="DrawIndex"/> plus the noise seed (RendererOptions.NoiseSeed),
+        /// wrapping at 2^32. The ray samples, the blue noise, the dither and the jitter read it. The resets, the catch-up
+        /// draws and the histories read <see cref="DrawIndex"/>, which the seed does not move.
+        /// </summary>
+        public uint NoiseIndex => unchecked((uint)DrawIndex + history.noiseSeed);
+
+        /// <summary>The renderer's noise seed, which <see cref="NoiseIndex"/> adds and the probes add to their own frame index.</summary>
+        public uint NoiseSeed => history.noiseSeed;
+
+        /// <summary>
         /// The step in s by which the draw's adapt step moves the exposure: the clock step, or for a draw of a still its share
         /// of the still rule (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, "The still rule").
         /// </summary>
@@ -568,10 +588,10 @@ internal sealed class FrameHistory
         public float FsrFrameMilliseconds => history.derived.FsrFrameMilliseconds;
 
         /// <summary>
-        /// The jitter's offset of this draw, in render pixels, when the draw jitters: phase <see cref="DrawIndex"/> of
+        /// The jitter's offset of this draw, in render pixels, when the draw jitters: phase <see cref="NoiseIndex"/> of
         /// <see cref="JitterPhases"/>.
         /// </summary>
-        public Vector2 Jitter => Fsr3Upscaler.JitterOffset((int)(DrawIndex % JitterPhases), JitterPhases);
+        public Vector2 Jitter => Fsr3Upscaler.JitterOffset((int)(NoiseIndex % (uint)JitterPhases), JitterPhases);
 
         /// <summary>
         /// The surface share's spread (ARCHITECTURE.md, "Surface share"): min(P, <see cref="DrawIndex"/> + 1), where P is

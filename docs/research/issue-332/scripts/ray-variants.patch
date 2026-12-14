@@ -1,0 +1,786 @@
+diff --git a/src/Tertius.Rendering/Frame/DescriptorLayouts.cs b/src/Tertius.Rendering/Frame/DescriptorLayouts.cs
+index c846a55e8..45e55e6ed 100644
+--- a/src/Tertius.Rendering/Frame/DescriptorLayouts.cs
++++ b/src/Tertius.Rendering/Frame/DescriptorLayouts.cs
+@@ -108,9 +108,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
+ 
+     /// <summary>
+     /// The storage images of the screen probe set: the surface test image, the motion target, the open share
+-    /// (<see cref="ScreenProbeSetOpenShareBinding"/>), the blockers' albedo and the probes' kept shares.
++    /// (<see cref="ScreenProbeSetOpenShareBinding"/>), the blockers' albedo, the probes' kept shares and the depth
++    /// pyramid's finest level.
+     /// </summary>
+-    private const uint ScreenProbeStorageImages = 5;
++    private const uint ScreenProbeStorageImages = 6;
+ 
+     /// <summary>
+     /// The binding of the open share in the screen probe set (<see cref="ContactOcclusionPass.OpenShare"/>), after the
+@@ -126,6 +127,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
+     /// <summary>The binding of the probes' kept shares in the screen probe set: a texel per probe's tile.</summary>
+     public const uint ScreenProbeSetKeptSharesBinding = ScreenProbeSetBlockerAlbedoBinding + 1;
+ 
++    /// <summary>
++    /// The binding of the depth pyramid's finest level in the screen probe set, which the probes' own horizon search
++    /// reads (THE PROBE'S OWN SEARCH in screen_probe_place.comp).
++    /// </summary>
++    public const uint ScreenProbeSetPyramidBinding = ScreenProbeSetKeptSharesBinding + 1;
++
+     /// <summary>The binding of the open share in the light set (<see cref="ContactOcclusionPass.OpenShare"/>), after its images.</summary>
+     public const uint LightSetOpenShareBinding = LightSetImages;
+ 
+@@ -1322,6 +1329,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
+             StorageImage(binding: ScreenProbeSetOpenShareBinding),
+             StorageImage(binding: ScreenProbeSetBlockerAlbedoBinding),
+             StorageImage(binding: ScreenProbeSetKeptSharesBinding),
++            StorageImage(binding: ScreenProbeSetPyramidBinding),
+         ];
+         return CreateLayout(bindings: probes, name: "screen probe set");
+     }
+diff --git a/src/Tertius.Rendering/Passes/ScreenProbePass.cs b/src/Tertius.Rendering/Passes/ScreenProbePass.cs
+index f8687ebe9..07087c058 100644
+--- a/src/Tertius.Rendering/Passes/ScreenProbePass.cs
++++ b/src/Tertius.Rendering/Passes/ScreenProbePass.cs
+@@ -77,8 +77,10 @@ internal readonly record struct RaySceneReads(ulong TopLevel, ulong Instances, u
+ /// <para>
+ /// The integration reads the contact occlusion pass's open share and blockers' albedo, which the pass writes earlier
+ /// in the frame, so the composite takes away only the blockers that the probes could not see (THE BLOCKERS THAT THE
+-/// PROBES SEE in screen_probe_integrate.comp). Invariant, checked by <see cref="AssertInvariants"/>: the probe set
+-/// binds that pass's current open share and blockers' albedo (or the empty images without that pass).
++/// PROBES SEE in screen_probe_integrate.comp). The placement reads the depth pyramid's finest level for each probe's own
++/// horizon search (THE PROBE'S OWN SEARCH in screen_probe_place.comp). Invariant, checked by
++/// <see cref="AssertInvariants"/>: the probe set binds that pass's current open share and blockers' albedo and the
++/// targets' current finest level (or the empty images without that pass).
+ /// </para>
+ /// </remarks>
+ internal sealed unsafe class ScreenProbePass : RenderPass
+@@ -197,12 +199,16 @@ internal sealed unsafe class ScreenProbePass : RenderPass
+     private readonly ContactOcclusionPass? contact;
+     private readonly GpuImage emptyShare;
+     private readonly GpuImage emptyAlbedo;
++    private readonly GpuImage emptyPyramid;
+ 
+     /// <summary>The open share that the probe set binds, as <see cref="Create"/> wrote it.</summary>
+     private GpuImage boundShare;
+ 
+     /// <summary>The blockers' albedo that the probe set binds, as <see cref="Create"/> wrote it.</summary>
+     private GpuImage boundAlbedo;
++
++    /// <summary>The depth pyramid's finest level that the probe set binds, as <see cref="Create"/> wrote it.</summary>
++    private GpuImage boundPyramid;
+     private readonly DescriptorSet set;
+     private readonly Pipeline place;
+     private readonly Pipeline trace;
+@@ -282,6 +288,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
+             format: ContactOcclusionPass.AlbedoFormat,
+             name: "probes' unused blockers' albedo"
+         );
++        emptyPyramid = CompositePass.CreateEmpty(
++            device: device,
++            allocator: allocator,
++            format: PyramidImages.DepthFormat,
++            name: "probes' unused depth pyramid"
++        );
+         Pipeline Kernel(string name, string shader, bool cacheWarmUp = false) =>
+             new ComputePipelineDesc
+             {
+@@ -362,11 +374,13 @@ internal sealed unsafe class ScreenProbePass : RenderPass
+         {
+             CompositePass.PrepareEmpty(context: context, image: emptyShare, use: ImageUse.StorageCompute);
+             CompositePass.PrepareEmpty(context: context, image: emptyAlbedo, use: ImageUse.StorageCompute);
++            CompositePass.PrepareEmpty(context: context, image: emptyPyramid, use: ImageUse.StorageCompute);
+         }
+         else
+         {
+             barriers.Image(contact.OpenShare, ImageUse.StorageCompute);
+             barriers.Image(contact.BlockerAlbedo, ImageUse.StorageCompute);
++            barriers.Image(boundPyramid, ImageUse.StorageCompute);
+         }
+         barriers.Image(keptShares, ImageUse.StorageCompute);
+         barriers.Buffer(context.Exposure.Buffer, BufferUse.ShaderRead);
+@@ -869,6 +883,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
+         nameof(keptShares),
+         nameof(claims),
+         nameof(boundShare),
++        nameof(boundPyramid),
+         nameof(boundAlbedo)
+     )]
+     private void Create()
+@@ -909,7 +924,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
+ 
+     // Writes the probes' set's images: the surface test, the motion and contact occlusion's two images, or the empty
+     // ones when the renderer makes no contact occlusion.
+-    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(boundShare), nameof(boundAlbedo))]
++    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(boundShare), nameof(boundAlbedo), nameof(boundPyramid))]
+     private void BindImages()
+     {
+         layouts.WriteStorageImage(set: set, binding: 0, image: surfaces.Test);
+@@ -932,13 +947,26 @@ internal sealed unsafe class ScreenProbePass : RenderPass
+             binding: DescriptorLayouts.ScreenProbeSetKeptSharesBinding,
+             image: keptShares
+         );
++        boundPyramid = PyramidOf(contact, targets) ?? emptyPyramid;
++        layouts.WriteStorageImage(
++            set: set,
++            binding: DescriptorLayouts.ScreenProbeSetPyramidBinding,
++            image: boundPyramid
++        );
+     }
+ 
+     /// <summary>Checks the invariant in the class remarks.</summary>
+     internal void AssertInvariants() => Contract.Invariant(BindsOpenShare());
+ 
+     private bool BindsOpenShare() =>
+-        boundShare == (contact?.OpenShare ?? emptyShare) && boundAlbedo == (contact?.BlockerAlbedo ?? emptyAlbedo);
++        boundShare == (contact?.OpenShare ?? emptyShare)
++        && boundAlbedo == (contact?.BlockerAlbedo ?? emptyAlbedo)
++        && boundPyramid == (PyramidOf(contact, targets) ?? emptyPyramid);
++
++    // The finest level that the probes' own horizon search reads: the targets' under contact occlusion, which runs only
++    // under the screen tracer and so with the pyramid, and none without it.
++    private static GpuImage? PyramidOf(ContactOcclusionPass? contact, RenderTargets targets) =>
++        contact is null ? null : targets.Pyramid?.Finest;
+ 
+     private GpuBuffer Buffer(ulong size, string name) =>
+         GpuBuffer.Create(
+@@ -972,5 +1000,6 @@ internal sealed unsafe class ScreenProbePass : RenderPass
+         CacheTable.Dispose();
+         emptyShare.Dispose();
+         emptyAlbedo.Dispose();
++        emptyPyramid.Dispose();
+     }
+ }
+diff --git a/src/Tertius.Rendering/Shaders/contact_horizon.glsl b/src/Tertius.Rendering/Shaders/contact_horizon.glsl
+new file mode 100644
+index 000000000..fddb8d922
+--- /dev/null
++++ b/src/Tertius.Rendering/Shaders/contact_horizon.glsl
+@@ -0,0 +1,188 @@
++// The horizon search of contact occlusion (ARCHITECTURE.md, "Contact occlusion"): the open share of a surface point,
++// the share of its cosine-weighted hemisphere that no geometry within a radius blocks, and the albedo of the blocker
++// that blocks the most. The contact occlusion pass runs it at each pixel with a radius of 0.25 m, and the screen
++// probes' placement at each probe's pixel with a longer one (THE PROBE'S OWN SEARCH in screen_probe_place.comp).
++// The includer declares the G-buffer's inputs and defines slabAt(ivec2 texel): the pixel's slab, its front and back w
++// in 1/m, as the depth pyramid's finest level holds them.
++#ifndef TERTIUS_CONTACT_HORIZON_GLSL
++#define TERTIUS_CONTACT_HORIZON_GLSL
++
++const float Pi = 3.14159265358979;
++const float HalfPi = 1.57079632679490;
++
++// The share of the radius over which a blocker's weight falls to 0 at its edge, so that a blocker that moves across
++// the edge fades instead of popping.
++const float FalloffShare = 0.2;
++// The height above a point's tangent plane up to which a blocker counts as that plane, as a share of the point's view
++// depth. It is meant for the rounding of 16-bit normals, which can put a neighbor's cut a little above the plane, but
++// no test needs it yet: the tangent cut alone keeps the test floors open (issue #81).
++const float PlaneTolerance = 0.002;
++
++// The share of the cosine-weighted directions of one slice between its horizons h0 and h1, in rad from the view vector,
++// for the slice's projected normal at the angle n with length `projectedLength` (the paper's equation 10, times the
++// projected normal's length).
++float sliceShare(float h0, float h1, float n, float projectedLength)
++{
++    float cosN = cos(n), sinN = sin(n);
++    return projectedLength * 0.25 * (2.0 * cosN + 2.0 * (h0 + h1) * sinN - cos(2.0 * h0 - n) - cos(2.0 * h1 - n));
++}
++
++// The share of one side of a slice, from the view vector to the horizon h, as in sliceShare: sliceShare(h0, h1) is
++// sideShare(h0) + sideShare(h1). The share that a side blocks is sideShare at the side's tangent less sideShare at its
++// horizon.
++float sideShare(float h, float n, float projectedLength)
++{
++    return projectedLength * 0.25 * (cos(n) + 2.0 * h * sin(n) - cos(2.0 * h - n));
++}
++
++// A screen position's texel, x and y in 16 bits each.
++uint packTexel(vec2 position)
++{
++    uvec2 texel = uvec2(max(floor(position), vec2(0.0)));
++    return texel.x | (texel.y << 16);
++}
++
++// The diffuse albedo of the surface at a texel (THE BLOCKERS' OWN LIGHT).
++vec3 diffuseAlbedoAt(ivec2 texel)
++{
++    return texelFetch(gbufferBaseColor, texel, 0).rgb * (1.0 - specularAt(texel).r);
++}
++
++// The cosine, to the view vector, of the steepest direction from the surface point to a slab that the slice's line
++// meets at `position` on the screen, in pixels, within radius of the point, or `low` where it meets none. The slab is
++// that of the pixel under `position`: its surface's plane, through its center point along its geometric normal, cut by
++// the view ray through `position`, and the part of that ray behind it as deep as the pixel's own slab. So the slab lies
++// on the slice's plane, and a flat surface's slab lies on its own tangent. A line from the point passes through the
++// slab within radius there. Of that part, the end near the eye is the steepest from the point, against the view vector.
++// `normal` is the point's geometric normal, and `tolerance` its plane's tolerance, in m.
++float horizonCosine(vec2 position, vec3 point, vec3 normal, float tolerance, vec3 toEye, float low, float radius)
++{
++    ivec2 texel = ivec2(floor(position));
++    if (any(lessThan(texel, ivec2(0))) || any(greaterThanEqual(texel, ivec2(frame.viewport.xy))))
++        return low;
++    vec2 slab = slabAt(texel);
++    if (slab.x <= 0.0)
++        return low;
++    float centerZ = 1.0 / slab.x;
++    vec3 surfaceNormal = octDecode(texelFetch(gbufferNormal, texel, 0).ba);
++    vec3 centerRay = viewRayThrough(vec2(texel) + 0.5);
++    vec3 ray = viewRayThrough(position);
++    // The plane's view depth on this ray. A depth on the ray off the plane would float above or sink below the surface,
++    // so where the plane lies nearly along the ray, or behind the eye, the slab keeps the pixel's center ray and depth:
++    // on the surface, a little off the slice's plane.
++    float along = dot(surfaceNormal, ray);
++    float frontZ = dot(surfaceNormal, centerRay) * centerZ / along;
++    if (abs(along) <= 1e-6 * length(ray) || !(frontZ > 0.0))
++    {
++        ray = centerRay;
++        frontZ = centerZ;
++    }
++    float backZ = slab.y > 0.0 ? frontZ + (1.0 / slab.y - centerZ) : 1e30;
++    // The view depths z along the ray, whose forward part is 1, where the ray lies within radius of the point:
++    // a z² − 2 b z + c ≤ 0.
++    float a = dot(ray, ray), b = dot(ray, point), c = dot(point, point) - radius * radius;
++    float disc = b * b - a * c;
++    if (disc <= 0.0)
++        return low;
++    float root = sqrt(disc);
++    float nearZ = max(frontZ, (b - root) / a);
++    float farZ = min(backZ, (b + root) / a);
++    if (nearZ > farZ)
++        return low;
++    // A blocker within `tolerance` of the point's tangent plane is that plane, seen through the depths' rounding. The
++    // rest sink by the tolerance, so that a blocker's weight grows from 0 as it rises.
++    vec3 toBlocker = ray * nearZ - point;
++    float height = dot(toBlocker, normal);
++    if (height <= tolerance)
++        return low;
++    toBlocker -= tolerance * normal;
++    float blockerDistance = length(toBlocker);
++    if (blockerDistance <= 1e-6)
++        return low;
++    float weight = clamp((radius - blockerDistance) / (FalloffShare * radius), 0.0, 1.0);
++    return mix(low, dot(toBlocker, toEye) / blockerDistance, weight);
++}
++
++// The open share at the pixel of `center`, which shows a surface at `point`, camera-relative in world axes, with the
++// geometric normal `normal`, against geometry within `radius` m: from `slices` slices over half a turn that start at
++// the angle `turn`, and `steps` steps on each side that start at `offset`, both from 0 to 1. In `albedo`, the diffuse
++// albedo of the blocker that sets the horizon of the side that blocks the most (THE BLOCKERS' OWN LIGHT in
++// contact_occlusion.comp).
++vec3 contactBent = vec3(0.0); // RESEARCH: the bent normal of the last openShareAt
++
++float openShareAt(
++    vec2 center,
++    vec3 point,
++    vec3 normal,
++    float turn,
++    float offset,
++    float radius,
++    int slices,
++    int steps,
++    out vec3 albedo
++)
++{
++    vec3 toEye = normalize(-point);
++    vec3 right = normalize(frame.cameraRight.xyz), up = normalize(frame.cameraUp.xyz);
++    float viewDepth = dot(point, frame.cameraForward.xyz);
++    // The radius on the screen, in render pixels: the pixels per unit of tangent are half the height over tan(half
++    // fov).
++    float radiusPixels = radius / viewDepth * 0.5 * frame.viewport.y / length(frame.cameraUp.xyz);
++    float tolerance = PlaneTolerance * viewDepth;
++    float open = 0.0, unblocked = 0.0;
++    contactBent = vec3(0.0);
++    // The texel that set the horizon of the side that blocks the most, x and y in 16 bits each, and that side's blocked
++    // share. One packed value, and each side's reach below in place of its position, hold fewer registers across the
++    // march.
++    uint mostTexel = packTexel(center);
++    float most = 0.0;
++    for (int slice = 0; slice < slices; slice++)
++    {
++        float phi = (float(slice) + turn) / float(slices) * Pi;
++        // The slice's direction on the screen, in pixels with y down, and in the world.
++        vec2 screenStep = vec2(cos(phi), sin(phi));
++        vec3 direction = screenStep.x * right - screenStep.y * up;
++        vec3 ortho = normalize(direction - dot(direction, toEye) * toEye);
++        vec3 axis = cross(ortho, toEye);
++        vec3 projected = normal - axis * dot(normal, axis);
++        float projectedLength = length(projected);
++        if (projectedLength <= 1e-4)
++            continue;
++        float cosN = clamp(dot(projected, toEye) / projectedLength, -1.0, 1.0);
++        float n = (dot(ortho, projected) < 0.0 ? -1.0 : 1.0) * acos(cosN);
++        // The horizons start at the surface's tangent: side 1 along +screenStep, side 0 along −screenStep.
++        float low1 = cos(n + HalfPi), low0 = cos(n - HalfPi);
++        float cos1 = low1, cos0 = low0;
++        // The reaches, in pixels along the slice, of the steps that set each side's horizon: 0 where none did.
++        float reach1 = 0.0, reach0 = 0.0;
++        for (int i = 0; i < steps; i++)
++        {
++            float t = (float(i) + offset) / float(steps);
++            float reach = max(1.0, t * t * radiusPixels);
++            float step1 = horizonCosine(center + screenStep * reach, point, normal, tolerance, toEye, low1, radius);
++            float step0 = horizonCosine(center - screenStep * reach, point, normal, tolerance, toEye, low0, radius);
++            reach1 = step1 > cos1 ? reach : reach1;
++            reach0 = step0 > cos0 ? reach : reach0;
++            cos1 = max(cos1, step1);
++            cos0 = max(cos0, step0);
++        }
++        float h0 = -acos(clamp(cos0, -1.0, 1.0)), h1 = acos(clamp(cos1, -1.0, 1.0));
++        h0 = n + clamp(h0 - n, -HalfPi, HalfPi);
++        h1 = n + clamp(h1 - n, -HalfPi, HalfPi);
++        open += sliceShare(h0, h1, n, projectedLength);
++        float mid = 0.5 * (h0 + h1);
++        contactBent += sliceShare(h0, h1, n, projectedLength)
++            * normalize((cos(mid) * toEye + sin(mid) * ortho) * projectedLength + axis * dot(normal, axis));
++        unblocked += sliceShare(n - HalfPi, n + HalfPi, n, projectedLength);
++        float blocked1 = sideShare(n + HalfPi, n, projectedLength) - sideShare(h1, n, projectedLength);
++        float blocked0 = sideShare(n - HalfPi, n, projectedLength) - sideShare(h0, n, projectedLength);
++        mostTexel = blocked1 > most ? packTexel(center + screenStep * reach1) : mostTexel;
++        most = max(most, blocked1);
++        mostTexel = blocked0 > most ? packTexel(center - screenStep * reach0) : mostTexel;
++        most = max(most, blocked0);
++    }
++    albedo = diffuseAlbedoAt(ivec2(mostTexel & 0xFFFFu, mostTexel >> 16));
++    return unblocked > 0.0 ? clamp(open / unblocked, 0.0, 1.0) : 1.0;
++}
++
++#endif
+diff --git a/src/Tertius.Rendering/Shaders/contact_occlusion.comp b/src/Tertius.Rendering/Shaders/contact_occlusion.comp
+index a13d31641..cda8164a8 100644
+--- a/src/Tertius.Rendering/Shaders/contact_occlusion.comp
++++ b/src/Tertius.Rendering/Shaders/contact_occlusion.comp
+@@ -50,15 +50,10 @@ layout(push_constant, std430) uniform ContactOcclusionPush
+     uint drawIndex;  // the draw's index since the last reset: the blue-noise frame of the slices and steps
+ } pass;
+ 
+-const float Pi = 3.14159265358979;
+-const float HalfPi = 1.57079632679490;
+ 
+ // The world distance around the surface point inside which geometry blocks light, in m. Farther blockers are left to
+ // the source of the diffuse light: the screen probes' rays see them.
+ const float Radius = 0.25;
+-// The share of Radius over which a blocker's weight falls to 0 at its edge, so that a blocker that moves across the
+-// edge fades instead of popping.
+-const float FalloffShare = 0.2;
+ // The slices of each pixel in each draw, spread evenly over half a turn from the blue noise's angle
+ // (RendererOptions.ContactOcclusionSlices).
+ layout(constant_id = 14) const int contactOcclusionSlices = 2;
+@@ -66,161 +61,16 @@ layout(constant_id = 14) const int contactOcclusionSlices = 2;
+ layout(constant_id = 12) const bool contactOcclusionBlend = false;
+ // The steps on each side of a slice, at the squares of evenly spaced fractions of the radius on the screen.
+ const int Steps = 4;
+-// The height above a point's tangent plane up to which a blocker counts as that plane, as a share of the point's view
+-// depth. It is meant for the rounding of 16-bit normals, which can put a neighbor's cut a little above the plane, but no
+-// test needs it yet: the tangent cut alone keeps the test floors open (issue #81).
+-const float PlaneTolerance = 0.002;
+ // The history's longest length, in draws.
+ const float Cap = 8.0;
+ 
+-// The share of the cosine-weighted directions of one slice between its horizons h0 and h1, in rad from the view
+-// vector, for the slice's projected normal at the angle n with length `projectedLength` (the paper's equation 10, times the
+-// projected normal's length).
+-float sliceShare(float h0, float h1, float n, float projectedLength)
++// The slab of the pixel at `texel` (contact_horizon.glsl): the depth pyramid's finest level.
++vec2 slabAt(ivec2 texel)
+ {
+-    float cosN = cos(n), sinN = sin(n);
+-    return projectedLength * 0.25 * (2.0 * cosN + 2.0 * (h0 + h1) * sinN - cos(2.0 * h0 - n) - cos(2.0 * h1 - n));
++    return texelFetch(pyramidFinest, texel, 0).rg;
+ }
+ 
+-// The share of one side of a slice, from the view vector to the horizon h, as in sliceShare: sliceShare(h0, h1) is
+-// sideShare(h0) + sideShare(h1). The share that a side blocks is sideShare at the side's tangent less sideShare at its
+-// horizon.
+-float sideShare(float h, float n, float projectedLength)
+-{
+-    return projectedLength * 0.25 * (cos(n) + 2.0 * h * sin(n) - cos(2.0 * h - n));
+-}
+-
+-// A screen position's texel, x and y in 16 bits each.
+-uint packTexel(vec2 position)
+-{
+-    uvec2 texel = uvec2(max(floor(position), vec2(0.0)));
+-    return texel.x | (texel.y << 16);
+-}
+-
+-// The diffuse albedo of the surface at a texel (THE BLOCKERS' OWN LIGHT).
+-vec3 diffuseAlbedoAt(ivec2 texel)
+-{
+-    return texelFetch(gbufferBaseColor, texel, 0).rgb * (1.0 - specularAt(texel).r);
+-}
+-
+-// The cosine, to the view vector, of the steepest direction from the surface point to a slab that the slice's line
+-// meets at `position` on the screen, in pixels, within Radius of the point, or `low` where it meets none. The slab is
+-// that of the pixel under `position`: its surface's plane, through its center point along its geometric normal, cut by
+-// the view ray through `position`, and the part of that ray behind it as deep as the pixel's own slab. So the slab lies
+-// on the slice's plane, and a flat surface's slab lies on its own tangent. A line from the point passes through the slab
+-// within Radius there. Of that part, the end near the eye is the steepest from the point, against the view vector.
+-// `normal` is the point's geometric normal, and `tolerance` its plane's tolerance, in m.
+-float horizonCosine(vec2 position, vec3 point, vec3 normal, float tolerance, vec3 toEye, float low)
+-{
+-    ivec2 texel = ivec2(floor(position));
+-    if (any(lessThan(texel, ivec2(0))) || any(greaterThanEqual(texel, ivec2(frame.viewport.xy))))
+-        return low;
+-    vec2 slab = texelFetch(pyramidFinest, texel, 0).rg;
+-    if (slab.x <= 0.0)
+-        return low;
+-    float centerZ = 1.0 / slab.x;
+-    vec3 surfaceNormal = octDecode(texelFetch(gbufferNormal, texel, 0).ba);
+-    vec3 centerRay = viewRayThrough(vec2(texel) + 0.5);
+-    vec3 ray = viewRayThrough(position);
+-    // The plane's view depth on this ray. A depth on the ray off the plane would float above or sink below the surface,
+-    // so where the plane lies nearly along the ray, or behind the eye, the slab keeps the pixel's center ray and depth:
+-    // on the surface, a little off the slice's plane.
+-    float along = dot(surfaceNormal, ray);
+-    float frontZ = dot(surfaceNormal, centerRay) * centerZ / along;
+-    if (abs(along) <= 1e-6 * length(ray) || !(frontZ > 0.0))
+-    {
+-        ray = centerRay;
+-        frontZ = centerZ;
+-    }
+-    float backZ = slab.y > 0.0 ? frontZ + (1.0 / slab.y - centerZ) : 1e30;
+-    // The view depths z along the ray, whose forward part is 1, where the ray lies within Radius of the point:
+-    // a z² − 2 b z + c ≤ 0.
+-    float a = dot(ray, ray), b = dot(ray, point), c = dot(point, point) - Radius * Radius;
+-    float disc = b * b - a * c;
+-    if (disc <= 0.0)
+-        return low;
+-    float root = sqrt(disc);
+-    float nearZ = max(frontZ, (b - root) / a);
+-    float farZ = min(backZ, (b + root) / a);
+-    if (nearZ > farZ)
+-        return low;
+-    // A blocker within `tolerance` of the point's tangent plane is that plane, seen through the depths' rounding. The rest
+-    // sink by the tolerance, so that a blocker's weight grows from 0 as it rises.
+-    vec3 toBlocker = ray * nearZ - point;
+-    float height = dot(toBlocker, normal);
+-    if (height <= tolerance)
+-        return low;
+-    toBlocker -= tolerance * normal;
+-    float blockerDistance = length(toBlocker);
+-    if (blockerDistance <= 1e-6)
+-        return low;
+-    float weight = clamp((Radius - blockerDistance) / (FalloffShare * Radius), 0.0, 1.0);
+-    return mix(low, dot(toBlocker, toEye) / blockerDistance, weight);
+-}
+-
+-// The open share of a pixel that shows a surface at `point`, camera-relative in world axes, with the geometric normal
+-// `normal`, from contactOcclusionSlices slices that start at the blue noise's angle `turn` and steps that start at `offset`, both from
+-// 0 to 1.
+-// The open share at the pixel of `center`, and in `albedo` its blockers' albedo (THE BLOCKERS' OWN LIGHT).
+-float openShareAt(vec2 center, vec3 point, vec3 normal, float turn, float offset, out vec3 albedo)
+-{
+-    vec3 toEye = normalize(-point);
+-    vec3 right = normalize(frame.cameraRight.xyz), up = normalize(frame.cameraUp.xyz);
+-    float viewDepth = dot(point, frame.cameraForward.xyz);
+-    // The radius on the screen, in render pixels: the pixels per unit of tangent are half the height over tan(half fov).
+-    float radiusPixels = Radius / viewDepth * 0.5 * frame.viewport.y / length(frame.cameraUp.xyz);
+-    float tolerance = PlaneTolerance * viewDepth;
+-    float open = 0.0, unblocked = 0.0;
+-    // The texel that set the horizon of the side that blocks the most, x and y in 16 bits each, and that side's blocked
+-    // share. One packed value, and each side's reach below in place of its position, hold fewer registers across the
+-    // march.
+-    uint mostTexel = packTexel(center);
+-    float most = 0.0;
+-    for (int slice = 0; slice < contactOcclusionSlices; slice++)
+-    {
+-        float phi = (float(slice) + turn) / float(contactOcclusionSlices) * Pi;
+-        // The slice's direction on the screen, in pixels with y down, and in the world.
+-        vec2 screenStep = vec2(cos(phi), sin(phi));
+-        vec3 direction = screenStep.x * right - screenStep.y * up;
+-        vec3 ortho = normalize(direction - dot(direction, toEye) * toEye);
+-        vec3 axis = cross(ortho, toEye);
+-        vec3 projected = normal - axis * dot(normal, axis);
+-        float projectedLength = length(projected);
+-        if (projectedLength <= 1e-4)
+-            continue;
+-        float cosN = clamp(dot(projected, toEye) / projectedLength, -1.0, 1.0);
+-        float n = (dot(ortho, projected) < 0.0 ? -1.0 : 1.0) * acos(cosN);
+-        // The horizons start at the surface's tangent: side 1 along +screenStep, side 0 along −screenStep.
+-        float low1 = cos(n + HalfPi), low0 = cos(n - HalfPi);
+-        float cos1 = low1, cos0 = low0;
+-        // The reaches, in pixels along the slice, of the steps that set each side's horizon: 0 where none did.
+-        float reach1 = 0.0, reach0 = 0.0;
+-        for (int i = 0; i < Steps; i++)
+-        {
+-            float t = (float(i) + offset) / float(Steps);
+-            float reach = max(1.0, t * t * radiusPixels);
+-            float step1 = horizonCosine(center + screenStep * reach, point, normal, tolerance, toEye, low1);
+-            float step0 = horizonCosine(center - screenStep * reach, point, normal, tolerance, toEye, low0);
+-            reach1 = step1 > cos1 ? reach : reach1;
+-            reach0 = step0 > cos0 ? reach : reach0;
+-            cos1 = max(cos1, step1);
+-            cos0 = max(cos0, step0);
+-        }
+-        float h0 = -acos(clamp(cos0, -1.0, 1.0)), h1 = acos(clamp(cos1, -1.0, 1.0));
+-        h0 = n + clamp(h0 - n, -HalfPi, HalfPi);
+-        h1 = n + clamp(h1 - n, -HalfPi, HalfPi);
+-        open += sliceShare(h0, h1, n, projectedLength);
+-        unblocked += sliceShare(n - HalfPi, n + HalfPi, n, projectedLength);
+-        float blocked1 = sideShare(n + HalfPi, n, projectedLength) - sideShare(h1, n, projectedLength);
+-        float blocked0 = sideShare(n - HalfPi, n, projectedLength) - sideShare(h0, n, projectedLength);
+-        mostTexel = blocked1 > most ? packTexel(center + screenStep * reach1) : mostTexel;
+-        most = max(most, blocked1);
+-        mostTexel = blocked0 > most ? packTexel(center - screenStep * reach0) : mostTexel;
+-        most = max(most, blocked0);
+-    }
+-    albedo = diffuseAlbedoAt(ivec2(mostTexel & 0xFFFFu, mostTexel >> 16));
+-    return unblocked > 0.0 ? clamp(open / unblocked, 0.0, 1.0) : 1.0;
+-}
++#include "contact_horizon.glsl"
+ 
+ // The last frame's share and length at a reprojection, or 0 and 0 without history.
+ HISTORY_READER(lastShareAt, lastHistory)
+@@ -241,10 +91,16 @@ void writeFreshShare(ivec2 pixel)
+         vec3 point = ray * (eyeDistance / length(ray));
+         vec3 normal = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
+         vec2 noise = vec2(blueNoiseBytesOf(pixel, pass.drawIndex)) / 256.0;
+-        fresh = openShareAt(center, point, normal, noise.y, noise.x, albedo);
++        fresh = openShareAt(
++            center, point, normal, noise.y, noise.x, Radius, contactOcclusionSlices, Steps, albedo
++        );
+     }
+     imageStore(freshShare, pixel, vec4(fresh, 0.0, 0.0, 0.0));
+-    imageStore(blockerAlbedo, pixel, vec4(albedo, 0.0));
++    vec3 bent = dot(contactBent, contactBent) > 1e-12 ? normalize(contactBent) : vec3(0.0, 1.0, 0.0);
++    if (eyeDistance > 0.0 && dot(contactBent, contactBent) <= 1e-12)
++        bent = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
++    vec2 q = round(clamp(octEncode(bent) * 0.5 + 0.5, 0.0, 1.0) * 15.0);
++    imageStore(blockerAlbedo, pixel, vec4(albedo, (q.x + 16.0 * q.y) / 255.0));
+ }
+ 
+ // The second dispatch: the history, clamped and blended with this draw's share, for the next draw and the composite.
+diff --git a/src/Tertius.Rendering/Shaders/screen_probe.glsl b/src/Tertius.Rendering/Shaders/screen_probe.glsl
+index fa4c81502..79ef2579f 100644
+--- a/src/Tertius.Rendering/Shaders/screen_probe.glsl
++++ b/src/Tertius.Rendering/Shaders/screen_probe.glsl
+@@ -18,6 +18,7 @@
+ 
+ const uint ProbeTile = 16u;
+ const uint ProbeCells = 8u;
++const float ContactRadius = 0.25; // RESEARCH: contact_occlusion.comp Radius
+ const uint CellCount = ProbeCells * ProbeCells;
+ const float CellSolidAngle = 4.0 * 3.14159265358979 / float(CellCount);
+ // The width of a cell, in rad.
+@@ -306,7 +307,7 @@ vec3 harmonicIrradiance(vec3 c[9], vec3 n)
+     return max(e, vec3(0.0));
+ }
+ 
+-void readHarmonics(uint index, out vec3 c[9])
++void readHarmonics(uint index, out vec3 c[9], out float open)
+ {
+     ProbeVectors h = ProbeVectors(probe.harmonics);
+     vec4 v[7];
+@@ -321,9 +322,10 @@ void readHarmonics(uint index, out vec3 c[9])
+     c[6] = vec3(v[4].zw, v[5].x);
+     c[7] = v[5].yzw;
+     c[8] = v[6].xyz;
++    open = v[6].w;
+ }
+ 
+-void writeHarmonics(uint index, vec3 c[9])
++void writeHarmonics(uint index, vec3 c[9], float open)
+ {
+     ProbeVectors h = ProbeVectors(probe.harmonics);
+     h.v[7u * index + 0u] = vec4(c[0], c[1].x);
+@@ -332,7 +334,7 @@ void writeHarmonics(uint index, vec3 c[9])
+     h.v[7u * index + 3u] = vec4(c[4], c[5].x);
+     h.v[7u * index + 4u] = vec4(c[5].yz, c[6].xy);
+     h.v[7u * index + 5u] = vec4(c[6].z, c[7]);
+-    h.v[7u * index + 6u] = vec4(c[8], 0.0);
++    h.v[7u * index + 6u] = vec4(c[8], open);
+ }
+ 
+ #endif
+diff --git a/src/Tertius.Rendering/Shaders/screen_probe_harmonics.comp b/src/Tertius.Rendering/Shaders/screen_probe_harmonics.comp
+index eeab68658..c078e45ad 100644
+--- a/src/Tertius.Rendering/Shaders/screen_probe_harmonics.comp
++++ b/src/Tertius.Rendering/Shaders/screen_probe_harmonics.comp
+@@ -44,6 +44,10 @@ void main()
+     vec3 sums[9];
+     for (int i = 0; i < 9; i++)
+         sums[i] = ownWeight * own.rgb * y[i];
++    vec3 ownDirection = pointDirection(points.u[index * CellCount + cell]);
++    float ownCosine = max(dot(ownDirection, r.normal), 0.0) * ownWeight;
++    vec2 open = ownCosine * vec2(own.a > ContactRadius ? 1.0 : 0.0, 1.0);
++    vec3 bentSum = ownCosine * (own.a > ContactRadius ? 1.0 : 0.0) * ownDirection;
+     float weights = ownWeight * ownShare;
+     if (r.distance > 0.0)
+         for (int dy = -reach; dy <= reach; dy++)
+@@ -65,14 +69,18 @@ void main()
+                 harmonicsAt(direction, y);
+                 for (int i = 0; i < 9; i++)
+                     sums[i] += weight * theirs.rgb * y[i];
++                float cosine = max(dot(direction, r.normal), 0.0) * weight;
++                open += cosine * vec2(theirs.a > ContactRadius ? 1.0 : 0.0, 1.0);
++                bentSum += cosine * (theirs.a > ContactRadius ? 1.0 : 0.0) * direction;
+                 weights += weight * shareAbove(middle, q.normal);
+             }
+     // THE KNOWN SHARE.
+     float scale = weights > 1e-6 ? CellSolidAngle * ownShare / weights : 0.0;
+     vec3 c[9];
+-    for (int i = 0; i < 9; i++)
++    float probeOpen = 1.0;
++    for (int i = 0; i < 11; i++)
+     {
+-        parts[cell] = sums[i] * scale;
++        parts[cell] = i < 9 ? sums[min(i, 8)] * scale : i == 9 ? vec3(open, 0.0) : bentSum;
+         barrier();
+         for (uint stride = 32u; stride > 0u; stride >>= 1)
+         {
+@@ -80,9 +88,18 @@ void main()
+                 parts[cell] += parts[cell + stride];
+             barrier();
+         }
+-        c[i] = parts[0];
++        if (i < 9)
++            c[min(i, 8)] = parts[0];
++        else if (i == 9 && parts[0].y > 1e-6)
++            probeOpen = parts[0].x / parts[0].y;
++        else if (i == 10)
++            bentSum = parts[0];
+         barrier();
+     }
++    const vec3 Luma = vec3(0.2126, 0.7152, 0.0722);
++    vec3 bent = dot(bentSum, bentSum) > 1e-12 ? normalize(bentSum) : r.normal;
++    float toward = dot(harmonicIrradiance(c, bent), Luma) / max(dot(harmonicIrradiance(c, r.normal), Luma), 1e-9);
++    probeOpen = min(probeOpen * toward, 1.0);
+     if (cell == 0u)
+-        writeHarmonics(index, c);
++        writeHarmonics(index, c, probeOpen);
+ }
+diff --git a/src/Tertius.Rendering/Shaders/screen_probe_integrate.comp b/src/Tertius.Rendering/Shaders/screen_probe_integrate.comp
+index ad73ee817..c9e5d1ddd 100644
+--- a/src/Tertius.Rendering/Shaders/screen_probe_integrate.comp
++++ b/src/Tertius.Rendering/Shaders/screen_probe_integrate.comp
+@@ -236,6 +236,7 @@ struct Gathered
+     vec3 reflection;
+     vec3 known;
+     float total;
++    vec2 open;
+ };
+ 
+ // Adds probe n, of record q, to g at `weight`, for the pixel's shading s, its reflection's dominant direction and the
+@@ -277,7 +278,9 @@ void addProbe(inout Gathered g, uint n, ProbeRecord q, float weight, ShadingInpu
+             cell += cellWeights[k] * shareAbove(cellMiddle(cells[k]), q.normal);
+     }
+     vec3 h[9];
+-    readHarmonics(n, h);
++    float open;
++    readHarmonics(n, h, open);
++    g.open += weight * diffuse * vec2(open, 1.0);
+     for (int i = 0; i < 9; i++)
+         g.c[i] += weight * h[i];
+     g.reflection += weight * cellLight(n, cells, cellWeights);
+@@ -322,6 +325,7 @@ void main()
+         g.c[i] = vec3(0.0);
+     g.reflection = vec3(0.0);
+     g.known = vec3(0.0);
++    g.open = vec2(0.0);
+     g.total = 0.0;
+     float bestPlace = 0.0;
+     uint best = 0xFFFFFFFFu;
+@@ -402,8 +406,17 @@ void main()
+         // The pixel again from the output's index: the pixel itself, kept across the probe loops, took the integrate
+         // from 120 to 144 VGPRs and from 12 to 10 waves per SIMD on RADV, as in #281.
+         ivec2 own = ivec2(at % uint(viewport.x), at / uint(viewport.x));
+-        vec3 ownKept = keptShare(imageLoad(openShare, own).r, imageLoad(blockerAlbedo, own).rgb);
+-        irradiance *= ownKept / max(probesKept(own), ownKept);
++        vec4 blockers = imageLoad(blockerAlbedo, own);
++        vec3 albedo = blockers.rgb;
++        float packedBent = round(blockers.a * 255.0);
++        vec2 octBent = vec2(mod(packedBent, 16.0), floor(packedBent / 16.0)) / 15.0 * 2.0 - 1.0;
++        vec3 bent = octDecode(octBent);
++        const vec3 Luma = vec3(0.2126, 0.7152, 0.0722);
++        vec3 quantized = octDecode(round(clamp(octEncode(s.normal) * 0.5 + 0.5, 0.0, 1.0) * 15.0) / 15.0 * 2.0 - 1.0);
++        float toward = dot(harmonicIrradiance(g.c, bent), Luma) / max(dot(harmonicIrradiance(g.c, quantized), Luma), 1e-9);
++        vec3 ownKept = keptShare(min(imageLoad(openShare, own).r * toward, 1.0), albedo);
++        float raysOpen = g.open.y > 1e-6 ? g.open.x / g.open.y : 1.0;
++        irradiance *= ownKept / max(keptShare(raysOpen, albedo), ownKept); // VARIANT
+     }
+     // THE FOLLOW WEIGHT.
+     vec2 shares = markTotal > 0.0 ? marked / markTotal : vec2(0.0);
+diff --git a/src/Tertius.Rendering/Shaders/screen_probe_place.comp b/src/Tertius.Rendering/Shaders/screen_probe_place.comp
+index 00ead21ed..905eb7277 100644
+--- a/src/Tertius.Rendering/Shaders/screen_probe_place.comp
++++ b/src/Tertius.Rendering/Shaders/screen_probe_place.comp
+@@ -2,9 +2,18 @@
+ // The screen probes' placement (issue #223): one probe per tile of ProbeTile × ProbeTile render pixels, on the pixel
+ // that the frame's jitter picks in the tile. Where that pixel shows sky or an impostor, the probe tries a few more of the
+ // tile's pixels in an order that the hash gives, and takes none where all show no lit surface. Under contact occlusion
+-// it also stores the kept share at the probe's pixel in each color (contact_share.glsl), which the integration mixes
+-// bilinearly at each pixel (THE BLOCKERS THAT THE PROBES SEE in screen_probe_integrate.comp), and 1 for a tile without
+-// a probe.
++// it also stores the probe's kept share in each color (contact_share.glsl), which the integration mixes bilinearly at
++// each pixel (THE BLOCKERS THAT THE PROBES SEE in screen_probe_integrate.comp), and 1 for a tile without a probe.
++//
++// THE PROBE'S OWN SEARCH (#332). The integration divides by the probes' kept share to leave in the light the blockers
++// that the probes' rays saw, so the probe's share must count every blocker that a pixel's contact occlusion counts and
++// the probe sees. A pixel counts the blockers within 0.25 m of its own point, and it reads the probes up to
++// ProbeReachTiles tiles away. So the probe runs contact occlusion's horizon search (contact_horizon.glsl) at its own
++// pixel with a radius of 0.25 m plus that distance at the probe's depth. With the pixel's own 0.25 m, a probe 0.1 m
++// from a wall counted only the part of the wall within 0.25 m, and the junction kept a dark line 6.1 levels deep on
++// the orbit cabin's frame 239, against 0.8 without contact occlusion (#308). A probe has no history of its own search:
++// it takes ProbeSlices slices, many more than a pixel's, since there is one probe per ProbeTile² pixels, and the
++// probes' temporal filter blends its light, which holds the share.
+ #extension GL_GOOGLE_include_directive : require
+ #include "frame.glsl"
+ #include "gbuffer_inputs.glsl"
+@@ -16,13 +25,44 @@
+ layout(local_size_x = 8, local_size_y = 8) in;
+ 
+ layout(constant_id = 13) const bool contactOcclusionOn = false;
+-layout(set = 3, binding = 2, rg16f) uniform readonly image2D openShare;     // contact occlusion's: share, length
+-layout(set = 3, binding = 3, rgba8) uniform readonly image2D blockerAlbedo; // contact occlusion's blockers' albedo
+ layout(set = 3, binding = 4, rgba8) uniform writeonly image2D probeKeptShares; // a texel per probe's tile
++layout(set = 3, binding = 5, rg32f) uniform readonly image2D pyramidFinest;    // each pixel's slab: front w, back w
++
++// The slab of the pixel at `texel` (contact_horizon.glsl).
++vec2 slabAt(ivec2 texel)
++{
++    return imageLoad(pyramidFinest, texel).rg;
++}
++
++#include "contact_horizon.glsl"
++
++// Contact occlusion's radius at a pixel, in m (contact_occlusion.comp).
++const float PixelRadius = 0.25;
++// How far, in tiles at the probe's depth, the pixels that read a probe lie from it: the integration mixes the four
++// tiles around a pixel, up to 1.5 tiles along each axis from the probe's pixel, which lies anywhere in its tile.
++const float ProbeReachTiles = 2.0;
++// The slices and the steps on each side of a slice of the probe's own search.
++const int ProbeSlices = 6;
++const int ProbeSteps = 8;
+ 
+ // The pixels that a tile tries before it gives up.
+ const uint Tries = 8u;
+ 
++// THE PROBE'S OWN SEARCH: the kept share at the probe of record r, from slices that the probe's hash `seed` turns.
++vec3 probesOwnKept(ProbeRecord r, uint seed)
++{
++    float viewDepth = dot(r.position, frame.cameraForward.xyz);
++    // The length of a render pixel at the probe's depth, in m: the inverse of contact occlusion's pixels per m.
++    float pixelLength = 2.0 * viewDepth * length(frame.cameraUp.xyz) / frame.viewport.y;
++    float radius = PixelRadius + ProbeReachTiles * float(ProbeTile) * pixelLength;
++    uint h = probeHash(seed ^ 0x9E3779B9u);
++    float turn = float(h & 0xFFFFu) / 65536.0, offset = float(h >> 16) / 65536.0;
++    vec3 albedo;
++    float open =
++        openShareAt(vec2(r.pixel) + 0.5, r.position, r.normal, turn, offset, radius, ProbeSlices, ProbeSteps, albedo);
++    return keptShare(open, albedo);
++}
++
+ void main()
+ {
+     ivec2 tile = ivec2(gl_GlobalInvocationID.xy);
+@@ -44,10 +84,10 @@ void main()
+         r.distance = distanceToEye;
+         r.normal = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
+         r.pixel = pixel;
+-        if (contactOcclusionOn)
+-            kept = keptShare(imageLoad(openShare, pixel).r, imageLoad(blockerAlbedo, pixel).rgb);
+         break;
+     }
++    if (contactOcclusionOn && r.distance > 0.0)
++        kept = probesOwnKept(r, seed);
+     writeProbe(probeIndex(tile), r);
+     imageStore(probeKeptShares, tile, vec4(kept, 1.0));
+ }

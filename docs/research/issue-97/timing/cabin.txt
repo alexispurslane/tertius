@@ -1,0 +1,13 @@
+GPU frame span without the capture pass, ms, per run:
+  branch: median 14.637, runs 9.853, 14.319, 14.804, 14.637, 15.038, spread 5.185
+  main: median 14.761, runs 9.805, 14.715, 14.761, 14.976, 14.819, spread 5.170
+
+branch against main: -0.124 ms (-0.8%), the runs overlap: within the noise.
+  FSR 3.1: 0.834 -> 0.756 ms (-0.078)
+  bloom: 0.374 -> 0.321 ms (-0.053)
+  tone map: 0.097 -> 0.084 ms (-0.013)
+  G-buffer: 0.797 -> 0.787 ms (-0.010)
+  screen trace resolve: 0.342 -> 0.333 ms (-0.009)
+  screen probes: integration: 1.484 -> 1.476 ms (-0.009)
+  reflection rays: 0.328 -> 0.322 ms (-0.006)
+  screen probes: cache update: 0.501 -> 0.495 ms (-0.006)

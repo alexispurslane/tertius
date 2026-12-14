@@ -34,6 +34,44 @@ public sealed class GeometryStoreUploadTests
         store.Meshes.ToArray().Select(mesh => mesh.Closed).Should().Equal(true, false);
     }
 
+    [Fact]
+    public void ALoadInTwoBatchesGrowsTheBuffersOnceForTheMeshesThatStillWait()
+    {
+        // Given the first batch of a staged load (#359), a box, while a sphere larger than the first buffers still waits
+        using var plumbing = new RecordingPlumbing();
+        using var store = new GeometryStore(plumbing.Device, plumbing.Allocator);
+        using var deforms = new DeformStore(plumbing.Device, plumbing.Allocator, maxBytes: 1 << 20);
+        using var staging = new StagingArena(plumbing.Device, plumbing.Allocator, "upload");
+        var sphere = StagedMesh.Of(Primitives.Sphere(1f, segments: 512, rings: 256));
+        store.Upload(
+            commandBuffer: plumbing.Commands,
+            pending: [(new MeshId(0), StagedMesh.Of(Primitives.Box(Vector3.One)))],
+            deforms: [null],
+            deformStore: deforms,
+            staging: staging,
+            barriers: plumbing.Barriers,
+            releases: plumbing.Releases,
+            frame: 0,
+            waiting: (VertexSlots: sphere.Vertices.Length, Indices: sphere.Data.Indices.Length)
+        );
+        int retired = plumbing.Releases.Count;
+
+        // When the second batch brings the sphere
+        store.Upload(
+            commandBuffer: plumbing.Commands,
+            pending: [(new MeshId(1), sphere)],
+            deforms: [null],
+            deformStore: deforms,
+            staging: staging,
+            barriers: plumbing.Barriers,
+            releases: plumbing.Releases,
+            frame: 0
+        );
+
+        // Then the sphere fits in the buffers that the first batch made, so no buffer is replaced
+        plumbing.Releases.Count.Should().Be(retired, "the first batch grew the buffers for the waiting sphere too");
+    }
+
     // The map's box takes the mesh's box (SceneBatcher.EncloseInMap), so a box of fewer triangles would cut the room.
     [Fact]
     public void AnUploadedMeshsBoxHoldsAllOfItsTriangles()
@@ -60,9 +98,9 @@ public sealed class GeometryStoreUploadTests
         Vector3.Distance(box.Max, new(2)).Should().BeLessThan(1e-5f, $"{box.Max} is the sphere's high corner");
     }
 
-    // The sphere comes in a second upload, after a box, so its indices and its levels follow those already in the buffer.
+    // The sphere comes in a second upload, after a box, so its indices follow those already in the buffer.
     [Fact]
-    public void AnUploadedMeshsLevelsFollowItsFullDetailIndicesInOrder()
+    public void AnUploadedMeshsIndicesFollowThoseAlreadyInTheBuffer()
     {
         using var plumbing = new RecordingPlumbing();
         using var store = new GeometryStore(plumbing.Device, plumbing.Allocator);
@@ -87,18 +125,9 @@ public sealed class GeometryStoreUploadTests
 
         MeshInfo uploaded = store.Meshes[1];
         uploaded.FirstIndex.Should().Be((uint)box.Data.Indices.Length);
-        sphere.Lods.Should().NotBeEmpty();
+        uploaded.IndexCount.Should().Be((uint)sphere.Data.Indices.Length);
         uint first = uploaded.FirstIndex + uploaded.IndexCount;
-        var expected = new List<LodRange>();
-        for (int level = 0; level < sphere.Lods.Length; level++)
-        {
-            MeshLod lod = sphere.Lods[level];
-            expected.Add(new(FirstIndex: first, IndexCount: (uint)lod.Indices.Length, Error: lod.Error));
-            first += (uint)lod.Indices.Length;
-        }
-
-        uploaded.Lods.ToArray().Should().Equal(expected);
-        store.Meshes[2].FirstIndex.Should().Be(first, "the next mesh starts after the last level");
+        store.Meshes[2].FirstIndex.Should().Be(first, "the next mesh starts after the sphere's indices");
         store.IndexCount.Should().Be(first + (ulong)box.Data.Indices.Length);
     }
 }

@@ -104,12 +104,12 @@ internal static class ScreenTesting
         return (distances, normals);
     }
 
-    /// <summary>The depth pyramid of a synthetic scene seen by <paramref name="camera"/>, whose rectangles are sheets
+    /// <summary>The pixel slabs of a synthetic scene seen by <paramref name="camera"/>, whose rectangles are sheets
     /// (<see cref="SheetShares"/>).</summary>
-    public static DepthPyramid Pyramid(in CameraView camera, ReadOnlySpan<SceneRectangle> scene)
+    public static PixelSlabs Slabs(in CameraView camera, ReadOnlySpan<SceneRectangle> scene)
     {
         (float[] distances, Vector3[] normals) = Surfaces(camera, scene);
-        return DepthPyramid.Of(
+        return PixelSlabs.Of(
             camera: camera,
             distances: distances,
             geometricNormals: normals,
@@ -136,7 +136,7 @@ internal static class ScreenTesting
     public static bool NearTheCut(PixelPlane plane, PixelPlane other, float share)
     {
         float planeInverseDepth = plane.CenterInverseDepth + Vector2.Dot(plane.Gradient, other.Center - plane.Center);
-        const float tolerance = 1 + CellBounds.ContinuationShare;
+        const float tolerance = 1 + PixelPlane.ContinuationShare;
         float aboveTheCut = (planeInverseDepth * tolerance - other.CenterInverseDepth) / other.CenterInverseDepth;
         float belowTheCut = (other.CenterInverseDepth * tolerance - planeInverseDepth) / planeInverseDepth;
         return MathF.Abs(aboveTheCut) < share || MathF.Abs(belowTheCut) < share;

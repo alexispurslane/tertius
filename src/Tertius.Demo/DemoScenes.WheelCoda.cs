@@ -125,8 +125,25 @@ public static partial class DemoScenes
                 new(station, Floor.OnFacet(facet: Facet, height: Standing, y: StackY + 1.2)),
             ];
 
-        /// <summary>The walk to the stand, straight back along -Y.</summary>
-        public static Waypoint[] ToStand(FrameHandle station) => [new(station, Stand)];
+        /// <summary>
+        /// How far spinward of the stack's middle the walk to the stand passes the stack, in meters: clear of the side box's
+        /// outer face, 0.87 m out, by more than the person's radius.
+        /// </summary>
+        private const double Bypass = 1.5;
+
+        /// <summary>
+        /// The walk to the stand: sideways out of the fallen stack, back along -Y spinward of the stack's floor row, and in
+        /// to the stand along -Y. A walk straight back through the stack pushed a fallen box ahead of it, and that box ended
+        /// behind the stand, where the first throw's recoil pushed the person into it and turned it off the lane before the
+        /// second throw (issue #139).
+        /// </summary>
+        public static Waypoint[] ToStand(FrameHandle station) =>
+            [
+                new(station, Floor.OnFacet(facet: Facet, height: Standing, y: StackY + 0.7, along: Bypass)),
+                new(station, Floor.OnFacet(facet: Facet, height: Standing, y: LaneY + 1.4, along: Bypass)),
+                new(station, Floor.OnFacet(facet: Facet, height: Standing, y: LaneY + 0.6)),
+                new(station, Stand),
+            ];
 
         /// <summary>
         /// The release of throw <paramref name="index"/> that the design expects: from where <see cref="Carry.ThrowStart"/>

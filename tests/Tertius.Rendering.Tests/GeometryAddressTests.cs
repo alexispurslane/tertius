@@ -3,14 +3,14 @@ namespace Tertius.Rendering.Tests;
 /// <summary>
 /// The guard of the reads through the geometry buffers' addresses (GeometryStore.AddressProblem, #122). The screen
 /// probes' ray hits read each mesh's triangles and corners through those addresses with no bounds check, so the
-/// store checks each mesh's full index and vertex span at upload and draw. A vertex is 52 bytes and an index 4. No GPU
+/// store checks each mesh's full index and vertex span at upload and draw. A vertex is 48 bytes and an index 4. No GPU
 /// needed.
 /// </summary>
 public sealed class GeometryAddressTests
 {
     // Room for 100 indices and 50 vertices.
     private const ulong IndexBytes = 100 * 4;
-    private const ulong VertexBytes = 50 * 52;
+    private const ulong VertexBytes = 50 * 48;
 
     // 12 whole triangles from index 60 to 96, and 24 vertices from vertex 20 to 44: inside both buffers.
     private static readonly MeshInfo Inside = new(
@@ -26,66 +26,6 @@ public sealed class GeometryAddressTests
     [Fact]
     public void AMeshInsideBothBuffersCanBeReadThroughTheirAddresses() =>
         GeometryStore.AddressProblem(mesh: Inside, indexBytes: IndexBytes, vertexBytes: VertexBytes).Should().BeNull();
-
-    [Fact]
-    public void AMeshWhoseLevelsLieInsideTheIndexBufferCanBeRead() =>
-        GeometryStore
-            .AddressProblem(
-                mesh: Inside with
-                {
-                    Lods = new LodRange[] { new(FirstIndex: 96, IndexCount: 3, Error: 0.1f) },
-                },
-                indexBytes: IndexBytes,
-                vertexBytes: VertexBytes
-            )
-            .Should()
-            .BeNull("the level's indices 96 to 98 lie inside the buffer");
-
-    [Fact]
-    public void AMeshWhoseLevelPassesTheIndexBufferCannotBeRead() =>
-        GeometryStore
-            .AddressProblem(
-                mesh: Inside with
-                {
-                    Lods = new LodRange[] { new(FirstIndex: 96, IndexCount: 6, Error: 0.1f) },
-                },
-                indexBytes: IndexBytes,
-                vertexBytes: VertexBytes
-            )
-            .Should()
-            .Contain("level 1", "the level's indices end at 102, past the 100 of the buffer");
-
-    [Fact]
-    public void AMeshWhoseLevelSpanExceeds32BitRangeCannotWrapPastTheCheck() =>
-        GeometryStore
-            .AddressProblem(
-                mesh: Inside with
-                {
-                    Lods = new LodRange[] { new(FirstIndex: uint.MaxValue - 2, IndexCount: 9, Error: 0.1f) },
-                },
-                indexBytes: IndexBytes,
-                vertexBytes: VertexBytes
-            )
-            .Should()
-            .Contain("level 1");
-
-    [Fact]
-    public void AMeshWhoseLevelIsNotWholeTrianglesCannotBeRead() =>
-        GeometryStore
-            .AddressProblem(
-                mesh: Inside with
-                {
-                    Lods = new LodRange[]
-                    {
-                        new(FirstIndex: 96, IndexCount: 3, Error: 0.1f),
-                        new(FirstIndex: 99, IndexCount: 1, Error: 0.2f),
-                    },
-                },
-                indexBytes: IndexBytes,
-                vertexBytes: VertexBytes
-            )
-            .Should()
-            .Contain("level 2");
 
     [Fact]
     public void AMeshThatEndsExactlyAtTheEndOfBothBuffersCanBeRead() =>
@@ -211,8 +151,8 @@ public sealed class GeometryAddressTests
                     VertexCount = 31,
                 },
                 indexBytes: IndexBytes,
-                vertexBytes: VertexBytes + 51
+                vertexBytes: VertexBytes + 47
             )
             .Should()
-            .Contain("vertex buffer", "51 trailing bytes cannot hold a 52-byte GpuVertex");
+            .Contain("vertex buffer", "47 trailing bytes cannot hold a 48-byte GpuVertex");
 }

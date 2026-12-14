@@ -1,0 +1,47 @@
+diff --git a/src/Tertius.Rendering/Resources/GeometryStore.Anchors.cs b/src/Tertius.Rendering/Resources/GeometryStore.Anchors.cs
+index 8759e3c6f..1842f4eaa 100644
+--- a/src/Tertius.Rendering/Resources/GeometryStore.Anchors.cs
++++ b/src/Tertius.Rendering/Resources/GeometryStore.Anchors.cs
+@@ -101,6 +101,15 @@ internal sealed unsafe partial class GeometryStore
+     {
+         if (anchored.Count == 0)
+             return;
++        long started = System.Diagnostics.Stopwatch.GetTimestamp();
++        int before = Rebases;
++        FollowEyeTimed(instances: instances, alpha: alpha, eye: eye, frame: frame, framesInFlight: framesInFlight);
++        if (Rebases != before)
++            Console.Error.WriteLine($"rebase97 frame={frame} cpu_us={System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMicroseconds:F1}");
++    }
++
++    private void FollowEyeTimed(ReadOnlySpan<RenderInstance> instances, float alpha, Double3 eye, long frame, int framesInFlight)
++    {
+         foreach ((int mesh, AnchoredMesh state) in anchored)
+         {
+             if (frame - state.LastRebase < framesInFlight)
+@@ -123,7 +132,11 @@ internal sealed unsafe partial class GeometryStore
+                 fromAnchor = ((anchor - eyeInMesh) * (Double3)scale).Length;
+                 newAnchor = point;
+             }
+-            if (!double.IsFinite(nearest) || fromAnchor <= RebaseReach(nearest))
++            // Research patch of #97: rebase whenever a rebase may happen, to an anchor that alternates by 1 mm, so that
++            // the ray scene rebuilds the bottom level every time.
++            if (double.IsFinite(nearest) && fromAnchor >= 0)
++                newAnchor += new Double3(0, 1e-3 * (state.Current), 0);
++            else
+                 continue;
+             Rebase(mesh: mesh, state: state, anchor: newAnchor, frame: frame);
+         }
+@@ -170,6 +183,13 @@ internal sealed unsafe partial class GeometryStore
+     {
+         if (pendingRebases.Count == 0)
+             return;
++        long started = System.Diagnostics.Stopwatch.GetTimestamp();
++        RecordRebasesTimed(commandBuffer: commandBuffer, staging: staging, barriers: barriers);
++        Console.Error.WriteLine($"rebase97 record cpu_us={System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMicroseconds:F1}");
++    }
++
++    private void RecordRebasesTimed(CommandBuffer commandBuffer, StagingArena staging, BarrierBatch barriers)
++    {
+         int vertexSize = Unsafe.SizeOf<GpuVertex>();
+         barriers.Buffer(VertexBuffer, BufferUse.TransferDestination);
+         barriers.Flush(device.Vk, commandBuffer);

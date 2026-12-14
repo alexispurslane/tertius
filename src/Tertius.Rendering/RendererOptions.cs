@@ -19,6 +19,22 @@ public sealed class RendererOptions
     public int FramesInFlight { get; set; } = 2;
 
     /// <summary>
+    /// The most bytes of queued meshes, textures and materials that one submission stages, at least 1. A frame never
+    /// draws a snapshot that names a resource still in the queue: it first uploads the queue up to that resource in
+    /// submissions of at most this size, then draws, and its own commands stage at most one more such batch. So a load's
+    /// staging memory grows with the budget, not with the content (issue #359, ARCHITECTURE.md, "GPU memory"). A
+    /// resource larger than the budget goes alone, in a staging buffer of its own. The default is
+    /// <see cref="DefaultUploadBudget"/>.
+    /// </summary>
+    public long UploadBudget { get; set; } = DefaultUploadBudget;
+
+    /// <summary>
+    /// The upload budget unless the options give another: 32 MiB, the largest staging buffer that a frame's arena keeps
+    /// between its frames. A take counts the padding of each staging slice, so a batch of this budget fits in that buffer.
+    /// </summary>
+    public const long DefaultUploadBudget = 32L << 20;
+
+    /// <summary>
     /// Whether a captured frame stays in flight. False: <see cref="VulkanRenderer.Render"/> waits for the captured frame
     /// and hands its pixels to the sink before it returns, so the GPU idles until the next frame. True: the renderer hands
     /// them over when it draws the frame's slot again or at <see cref="VulkanRenderer.FinishCaptures"/>, so a run of
@@ -92,8 +108,11 @@ public sealed class RendererOptions
     public BloomSetting Bloom { get; set; } = Rendering.Bloom.Default;
 
     /// <summary>
-    /// Glossy screen-space reflections. The screen probes (<see cref="ScreenProbes"/>) supply diffuse light.
-    /// A screen-space miss takes the environment. The default is <see cref="ScreenTrace.Default"/>.
+    /// Glossy reflections (issue #247): every reflection ray is a hardware ray through the ray scene. Where the screen
+    /// shows its hit, the ray takes the light that the screen computed there. Elsewhere the hit is lit as a probe ray's
+    /// hit is, and a ray that leaves the scene reads the sky. So a reflection takes the light at its own surface's place.
+    /// It needs a device with ray queries. The screen probes (<see cref="ScreenProbes"/>) supply diffuse light. The
+    /// default is <see cref="ScreenTrace.Default"/>.
     /// </summary>
     public ScreenTraceSetting ScreenTrace { get; set; } = Rendering.ScreenTrace.Default;
 
@@ -114,17 +133,6 @@ public sealed class RendererOptions
     /// variable TERTIUS_RAY_SHADOWS=0 turns it off.
     /// </summary>
     public bool RayShadows { get; set; } = Environment.GetEnvironmentVariable("TERTIUS_RAY_SHADOWS") != "0";
-
-    /// <summary>
-    /// Under <see cref="ScreenTrace"/> and <see cref="ScreenProbes"/>, every glossy reflection ray is a hardware ray through
-    /// the probes' ray scene (issue #247). Where the screen shows its hit, the ray takes the light that the screen computed
-    /// there. Elsewhere the hit is lit as a probe ray's hit is, and a ray that leaves the scene reads the sky. So a
-    /// reflection takes the light at its own surface's place. Off, a reflection ray walks the screen's depth, and a ray that
-    /// leaves the screen reads the environment, which holds the light at the eye. Without the probes the rays always walk
-    /// the screen. On by default. The environment variable TERTIUS_HARDWARE_REFLECTIONS=0 turns it off.
-    /// </summary>
-    public bool HardwareReflections { get; set; } =
-        Environment.GetEnvironmentVariable("TERTIUS_HARDWARE_REFLECTIONS") != "0";
 
     /// <summary>
     /// Contact occlusion (issue #70): under <see cref="ScreenTrace"/>, darken each pixel's diffuse indirect light by the share
@@ -163,6 +171,13 @@ public sealed class RendererOptions
     public const int MaxWarmUpFrames = 1024;
 
     /// <summary>
+    /// The noise phase: an offset that the renderer adds to the index of every random draw, so that draw <c>i</c> after a
+    /// reset takes the noise of draw <c>i</c> + NoiseSeed. The resets, the catch-up draws and the histories do not see it.
+    /// The default 0 draws the noise of the draw index. The tests' cross-phase gate renders at several seeds.
+    /// </summary>
+    public uint NoiseSeed { get; set; }
+
+    /// <summary>
     /// Whether skin scatters its diffuse light under the surface, or <see cref="NoSubsurface"/>. On by default. The scatter
     /// image and the row image take 16 bytes per pixel, about 33 MB at 1920 × 1080 (https://github.com/alexispurslane/tertius/wiki/skin-and-hair, "Cost").
     /// </summary>
@@ -177,7 +192,7 @@ public sealed class RendererOptions
 
     /// <summary>
     /// Whether posed instances draw their meshes deformed by their rig poses, in every pass. Off, each draws as uploaded.
-    /// On by default. Each deformed instance takes 52 bytes of device memory per vertex (https://github.com/alexispurslane/tertius/wiki/skinning-and-morphs,
+    /// On by default. Each deformed instance takes 48 bytes of device memory per vertex (https://github.com/alexispurslane/tertius/wiki/skinning-and-morphs,
     /// "Memory and cost").
     /// </summary>
     public bool Deformation { get; set; } = true;

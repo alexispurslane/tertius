@@ -140,6 +140,12 @@ internal sealed unsafe class FrameResources : IDisposable
     /// <summary>The frame number this slot last recorded.</summary>
     public long Number { get; set; } = -1;
 
+    /// <summary>
+    /// How many submissions this slot made: its drawn frames and its submissions of uploads alone. The slot's staging arena
+    /// starts over once after each.
+    /// </summary>
+    public long Submissions { get; set; }
+
     /// <summary>Copies the prepared scene into this frame's buffers. Host writes before vkQueueSubmit need no barrier.</summary>
     public void Write(PreparedScene scene)
     {

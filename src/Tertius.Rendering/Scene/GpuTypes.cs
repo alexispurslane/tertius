@@ -8,9 +8,7 @@ namespace Tertius.Rendering;
 // frame block). Change both sides together; RendererLayoutTests checks the sizes.
 
 /// <summary>
-/// A vertex as the global vertex buffer holds it: a staged <see cref="Vertex"/> and the number of its card in its mesh,
-/// <see cref="MeshCards.Number"/>, which a hair pixel's card code takes (https://github.com/alexispurslane/tertius/wiki/skin-and-hair, "The card number").
-/// 52 bytes. deform.comp writes the same layout into the deform region.
+/// A vertex as the global vertex buffer holds it: a staged <see cref="Vertex"/>. 48 bytes. deform.comp writes the same layout into the deform region.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct GpuVertex
@@ -23,18 +21,14 @@ internal struct GpuVertex
 
     public Vector2 TexCoord;
 
-    /// <summary>The number of the vertex's card: the connected strip of triangles that holds it.</summary>
-    public uint Card;
-
-    /// <summary><paramref name="vertex"/>, staged, with the number of its <paramref name="card"/>.</summary>
-    public static GpuVertex Of(in Vertex vertex, uint card) =>
+    /// <summary><paramref name="vertex"/>, staged.</summary>
+    public static GpuVertex Of(in Vertex vertex) =>
         new()
         {
             Position = vertex.Position,
             Normal = vertex.Normal,
             Tangent = vertex.Tangent,
             TexCoord = vertex.TexCoord,
-            Card = card,
         };
 }
 
@@ -188,7 +182,7 @@ internal struct GpuInstance
 
     /// <summary>
     /// The instance's place among the frame's placed instances, <see cref="PreparedInstance.PlacedIndex"/>: the same in
-    /// every view and depth range that draws it. Its hair pixels' card codes mix it in (<see cref="CardCode.Of"/>).
+    /// every view and depth range that draws it, which picks its motion row.
     /// </summary>
     public uint PlacedIndex;
 
@@ -196,7 +190,11 @@ internal struct GpuInstance
     /// <param name="holdsLight">Whether the instance's entity holds a light.</param>
     /// <param name="placedIndex">
     /// The instance's place among the frame's placed instances, <see cref="PreparedInstance.PlacedIndex"/>. A draw that
-    /// writes no card code passes 0. Required, so that no G-buffer draw gives all its instances one place by omission.
+    /// reads no motion row passes 0. Required, so that no G-buffer draw gives all its instances one place by omission.
+    /// </param>
+    /// <param name="translation">
+    /// The translation of the rows, <see cref="PreparedInstance.Translation"/>, or null for <paramref name="position"/>,
+    /// from which the hemisphere's center is.
     /// </param>
     public static GpuInstance From(
         Vector3 position,
@@ -206,10 +204,15 @@ internal struct GpuInstance
         int map,
         bool holdsLight,
         int placedIndex,
-        HemisphereUp hemisphere = default
+        HemisphereUp hemisphere = default,
+        Vector3? translation = null
     )
     {
-        (Vector4 row0, Vector4 row1, Vector4 row2) = RowsOf(position: position, rotation: rotation, scale: scale);
+        (Vector4 row0, Vector4 row1, Vector4 row2) = RowsOf(
+            position: translation ?? position,
+            rotation: rotation,
+            scale: scale
+        );
         return new()
         {
             ModelRow0 = row0,
@@ -814,8 +817,8 @@ internal struct ToneMapPushConstants
     /// <summary>The factor of the summed bloom levels, <see cref="Bloom.Strength"/>. Unread without bloom.</summary>
     public float GlowStrength;
 
-    /// <summary>The frame's draw index, which picks the output dither's frame of the blue-noise mask.</summary>
-    public uint DrawIndex;
+    /// <summary>The draw's noise index (<see cref="FrameHistory.PendingFrame.NoiseIndex"/>), which picks the output dither's frame of the blue-noise mask.</summary>
+    public uint NoiseIndex;
 
     /// <summary>One code of the output's encoding as a share of 1 (<see cref="ToneMapPass.DitherCodeOf"/>), or 0 for no dither.</summary>
     public float Code;
@@ -937,11 +940,10 @@ internal struct AccumulatePushConstants
     public float RetainedSigmas;
 
     /// <summary>
-    /// The draw's index since the last reset (<see cref="FrameHistory.PendingFrame.DrawIndex"/>) modulo 2^32: the frame of
-    /// the blue-noise mask from which the specular short-history fix chooses each pixel's turned square
-    /// (accumulate_spatial.comp, step 3).
+    /// The draw's noise index (<see cref="FrameHistory.PendingFrame.NoiseIndex"/>): the frame of the blue-noise mask from
+    /// which the specular short-history fix chooses each pixel's turned square (accumulate_spatial.comp, step 3).
     /// </summary>
-    public uint DrawIndex;
+    public uint NoiseIndex;
 
     /// <summary>
     /// The spread box's half width in standard deviations of the filtered sample (<see cref="SpreadBox.SpreadSigmas"/>), 0
@@ -949,7 +951,7 @@ internal struct AccumulatePushConstants
     /// </summary>
     public float SpreadSigmas;
 
-    public static AccumulatePushConstants Of(SignalParameters parameters, bool reset, long drawIndex) =>
+    public static AccumulatePushConstants Of(SignalParameters parameters, bool reset, uint noiseIndex) =>
         new()
         {
             Cap = parameters.Cap,
@@ -961,7 +963,7 @@ internal struct AccumulatePushConstants
             Light = (uint)parameters.Light,
             ReflectedPlaceBelow = parameters.ReflectedPlaceBelow,
             Reset = reset ? 1u : 0u,
-            DrawIndex = unchecked((uint)drawIndex),
+            NoiseIndex = noiseIndex,
             RetainedSigmas = parameters.Confidence switch
             {
                 WidenedBox { RetainedSigmas: var sigmas } => sigmas,
@@ -978,12 +980,13 @@ internal struct AccumulatePushConstants
 [StructLayout(LayoutKind.Sequential)]
 internal struct ScreenTracePushConstants
 {
-    /// <summary>The draw's index since the last reset (<see cref="FrameHistory.PendingFrame.DrawIndex"/>), the second value of every draw.</summary>
-    public uint DrawIndex;
+    /// <summary>The draw's noise index (<see cref="FrameHistory.PendingFrame.NoiseIndex"/>), the second value of every draw.</summary>
+    public uint NoiseIndex;
 
-    public uint ReflectionSteps;
+    /// <summary>The probes' frame index (<see cref="RaySceneReads.FrameIndex"/>), which picks the cache's parity.</summary>
+    public uint FrameIndex;
 
-    /// <summary>The ray scene's top level (<see cref="RaySceneReads.TopLevel"/>), which only the hardware reflections read, else 0.</summary>
+    /// <summary>The ray scene's top level (<see cref="RaySceneReads.TopLevel"/>), which only the reflection rays read, else 0.</summary>
     public ulong TopLevel;
 
     /// <summary>The ray scene's instance table (<see cref="RaySceneReads.Instances"/>), or 0.</summary>
@@ -995,35 +998,18 @@ internal struct ScreenTracePushConstants
     /// <summary>Always 0: a reflection ray's read of the cache proposes no anchor, so it needs no claims.</summary>
     public ulong Claims;
 
-    /// <summary>The probes' frame index (<see cref="RaySceneReads.FrameIndex"/>), which picks the cache's parity.</summary>
-    public uint FrameIndex;
-
-    /// <summary>Pads the block to 8 bytes.</summary>
-    public uint Unused;
-
     /// <summary>
-    /// The push constants of <paramref name="frame"/> under <paramref name="trace"/>, with the ray scene of
-    /// <paramref name="rays"/>. The draw index wraps at 2^32 draws, more than two years at 60 frames per second, which
-    /// changes only the random numbers.
+    /// The push constants of <paramref name="frame"/>, with the ray scene of <paramref name="rays"/>.
     /// </summary>
-    public static ScreenTracePushConstants Of(ScreenTrace trace, FrameHistory.PendingFrame frame, RaySceneReads rays) =>
+    public static ScreenTracePushConstants Of(FrameHistory.PendingFrame frame, RaySceneReads rays) =>
         new()
         {
             TopLevel = rays.TopLevel,
             Instances = rays.Instances,
             Cache = rays.Cache,
             FrameIndex = rays.FrameIndex,
-            DrawIndex = unchecked((uint)frame.DrawIndex),
-            ReflectionSteps = (uint)trace.ReflectionSteps,
+            NoiseIndex = frame.NoiseIndex,
         };
-}
-
-/// <summary>The push constants of the depth pyramid's tail, depth_pyramid_tail.comp (<see cref="PyramidTail"/>).</summary>
-[StructLayout(LayoutKind.Sequential)]
-internal struct PyramidTailPushConstants
-{
-    /// <summary>The mips of the tail, from its first to 1 × 1: 1 to <see cref="PyramidTail.Mips"/>.</summary>
-    public uint MipCount;
 }
 
 /// <summary>

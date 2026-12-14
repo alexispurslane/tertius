@@ -6,7 +6,7 @@ namespace Tertius.Rendering;
 /// <summary>
 /// The screen-sized images shared by all frames in flight: the G-buffer, the depth buffer, the direct light's two images,
 /// the HDR target, the output-size bloom levels, under the skin scatter, the diffuse image, under FSR the upscale
-/// targets, and under <see cref="ScreenTrace"/>, the depth pyramid (<see cref="PyramidImages"/>).
+/// targets, and under <see cref="ScreenTrace"/>, the back share and the pixel slabs.
 /// Sharing is safe because every use goes through <see cref="BarrierBatch"/>, and barriers order against earlier
 /// submissions on the queue. Resizing recreates everything; the caller makes sure the device is idle.
 /// </summary>
@@ -66,6 +66,10 @@ internal sealed class RenderTargets : IDisposable
     /// (https://github.com/alexispurslane/tertius/wiki/back-face-depth-layer, decision 9).
     /// </summary>
     public const Format BackShareFormat = Format.R16Sfloat;
+
+    /// <summary>The pixel slabs' format: R the center w, G the back w, in 1/m. pixel_slab.comp declares rg32f.</summary>
+    public const Format SlabFormat = Format.R32G32Sfloat;
+
     public const Format DirectFormat = Format.R32G32B32A32Sfloat;
 
     /// <summary>
@@ -102,7 +106,7 @@ internal sealed class RenderTargets : IDisposable
     private readonly bool diffuse;
 
     /// <param name="glowLevels">The bloom levels, 0 without bloom.</param>
-    /// <param name="depthPyramid">True under <see cref="ScreenTrace"/>, whose rays walk the depth pyramid, built with the back share.</param>
+    /// <param name="pixelSlabs">True under <see cref="ScreenTrace"/>, whose contact occlusion reads the pixel slabs, built with the back share.</param>
     /// <param name="subsurface">
     /// True under <see cref="SeparableSubsurface"/>, whose columns pass writes the HDR target and which reads the diffuse
     /// image.
@@ -115,12 +119,12 @@ internal sealed class RenderTargets : IDisposable
         Extent2D extent,
         int glowLevels,
         UpscalingSetting upscaling,
-        bool depthPyramid,
+        bool pixelSlabs,
         bool subsurface,
         GpuImage blueNoise
     )
     {
-        if (depthPyramid)
+        if (pixelSlabs)
             CheckTracedScreen(device: device, extent: extent);
         this.device = device;
         this.allocator = allocator;
@@ -134,7 +138,7 @@ internal sealed class RenderTargets : IDisposable
                 outputSize: extent
             );
         diffuse = subsurface;
-        CheckFormats(device: device, depthPyramid: depthPyramid, diffuse: diffuse);
+        CheckFormats(device: device, pixelSlabs: pixelSlabs, diffuse: diffuse);
 
         GBufferSet = layouts.AllocateGBufferSet();
         PostSet = layouts.AllocatePostSet();
@@ -146,17 +150,10 @@ internal sealed class RenderTargets : IDisposable
         GlowSources = glowLevels == 0 ? [] : new DescriptorSet[glowLevels + 1];
         for (int i = 0; i < GlowSources.Length; i++)
             GlowSources[i] = layouts.AllocateGlowSourceSet();
+        if (pixelSlabs)
+            SlabSet = layouts.AllocatePixelSlabSet();
         Create(extent);
-        if (depthPyramid)
-            Pyramid = new(
-                device: device,
-                allocator: allocator,
-                layouts: layouts,
-                extent: Extent,
-                format: PyramidImages.DepthFormat,
-                name: "depth pyramid"
-            );
-        CreateBackShare();
+        CreateSlabTargets();
     }
 
     public Extent2D Extent { get; private set; }
@@ -174,6 +171,18 @@ internal sealed class RenderTargets : IDisposable
     /// distance over the distance of the nearest counted fragment, 0 for none (https://github.com/alexispurslane/tertius/wiki/back-face-depth-layer).
     /// </summary>
     public GpuImage? BackShare { get; private set; }
+
+    /// <summary>
+    /// The slab of each pixel after <see cref="PixelSlabPass"/>, or null under <see cref="NoScreenTrace"/>: R its center w
+    /// and G its back w, in 1/m, (0, 0) for sky (https://github.com/alexispurslane/tertius/wiki/back-face-depth-layer, "The model"). Contact occlusion reads it.
+    /// </summary>
+    public GpuImage? Slabs { get; private set; }
+
+    /// <summary>
+    /// Set 3 of <see cref="DescriptorLayouts.PixelSlabLayout"/>, or null under <see cref="NoScreenTrace"/>: the back share
+    /// at binding 0 and <see cref="Slabs"/> at binding 1.
+    /// </summary>
+    public DescriptorSet? SlabSet { get; }
 
     /// <summary>The shading model of each pixel and a hair pixel's strand, the sixth G-buffer target.</summary>
     public GpuImage Shading { get; private set; }
@@ -198,9 +207,6 @@ internal sealed class RenderTargets : IDisposable
     /// </summary>
     public GpuImage? Diffuse { get; private set; }
 
-    /// <summary>The depth pyramid, or null under <see cref="NoScreenTrace"/>.</summary>
-    public PyramidImages? Pyramid { get; }
-
     /// <summary>Set 2: the G-buffer, for the passes that shade surfaces.</summary>
     public DescriptorSet GBufferSet { get; }
 
@@ -224,41 +230,47 @@ internal sealed class RenderTargets : IDisposable
 
     /// <summary>Recreates every target at a new size. The device must be idle.</summary>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// The screen tracer is on, and a side is above <see cref="PyramidImages.MaxSide"/>, or an own-ray list passes
-    /// the device's storage buffer range (<see cref="OwnRayList.RangeProblem"/>).
+    /// The screen tracer is on, and an own-ray list passes the device's storage buffer range
+    /// (<see cref="OwnRayList.RangeProblem"/>).
     /// </exception>
     public void Resize(Extent2D extent)
     {
         if (extent.Width == OutputExtent.Width && extent.Height == OutputExtent.Height)
             return;
         // Before anything is destroyed, so that a refused size leaves every target as it was.
-        if (Pyramid is not null)
+        if (SlabSet is not null)
             CheckTracedScreen(device: device, extent: extent);
         DestroyImages();
         Create(extent);
-        Pyramid?.Create(Extent);
-        CreateBackShare();
+        CreateSlabTargets();
     }
 
     /// <summary>
-    /// Makes the back share at the render size beside the depth pyramid, under the screen tracer only, and binds it at
-    /// binding 0 of the pyramid's finest set and of its set of level 1, whose shaders read it. Runs after
-    /// <see cref="Create"/> and the pyramid's own creation.
+    /// Makes the back share and the pixel slabs at the render size, under the screen tracer only, and writes the slab set
+    /// over them. Runs after <see cref="Create"/>.
     /// </summary>
-    private void CreateBackShare()
+    private void CreateSlabTargets()
     {
-        if (Pyramid is null)
+        if (SlabSet is not { } set)
             return;
         BackShare = ColorTarget(extent: Extent, format: BackShareFormat, name: "back share", readable: true);
-        layouts.WriteImage(set: Pyramid.FinestSet, binding: 0, arrayElement: 0, image: BackShare);
-        layouts.WriteImage(set: Pyramid.LevelSet(1), binding: 0, arrayElement: 0, image: BackShare);
+        // Written by pixel_slab.comp, sampled by contact occlusion, copied out by the read hook.
+        Slabs = GpuImage.Create(
+            device: device,
+            allocator: allocator,
+            extent: Extent,
+            format: SlabFormat,
+            usage: ImageUsageFlags.SampledBit | ImageUsageFlags.StorageBit | ImageUsageFlags.TransferSrcBit,
+            mipLevels: 1,
+            name: "pixel slabs"
+        );
+        layouts.WriteImage(set: set, binding: 0, arrayElement: 0, image: BackShare);
+        layouts.WriteStorageImage(set: set, binding: 1, image: Slabs);
     }
 
-    /// <summary>The screen tracer's limits on the screen: the depth pyramid's levels, and the own-ray lists' range.</summary>
+    /// <summary>The screen tracer's limit on the screen: the own-ray lists' range.</summary>
     private static void CheckTracedScreen(VulkanDevice device, Extent2D extent)
     {
-        if (PyramidImages.ScreenProblem(extent.Width, extent.Height) is { } problem)
-            throw new ArgumentOutOfRangeException(nameof(extent), problem);
         if (OwnRayList.RangeProblem(extent, device.Properties.Limits.MaxStorageBufferRange) is { } range)
             throw new ArgumentOutOfRangeException(nameof(extent), range);
     }
@@ -447,7 +459,7 @@ internal sealed class RenderTargets : IDisposable
             throw new NotSupportedException($"{MotionFormat} cannot be a storage image on {device.DeviceName}.");
     }
 
-    private static void CheckFormats(VulkanDevice device, bool depthPyramid, bool diffuse)
+    private static void CheckFormats(VulkanDevice device, bool pixelSlabs, bool diffuse)
     {
         CheckMotionTarget(device);
         foreach (Format format in (Format[])[.. GBufferFormats, HdrFormat])
@@ -480,8 +492,8 @@ internal sealed class RenderTargets : IDisposable
             == 0
         )
             throw new NotSupportedException($"{DepthFormat} cannot be a depth attachment on {device.DeviceName}.");
-        if (depthPyramid)
-            CheckPyramidFormats(device);
+        if (pixelSlabs)
+            CheckSlabFormat(device);
         // The spec requires all three of RGBA16F on every device (https://github.com/alexispurslane/tertius/wiki/skin-and-hair, "Required device
         // features").
         const FormatFeatureFlags drawnAndStored =
@@ -493,31 +505,21 @@ internal sealed class RenderTargets : IDisposable
                 );
     }
 
-    /// <summary>
-    /// The builds write the depth pyramid as a storage image and the tracer samples it. The depth pyramid's tail binds more
-    /// storage images in one stage than Vulkan guarantees.
-    /// </summary>
-    private static void CheckPyramidFormats(VulkanDevice device)
+    /// <summary>pixel_slab.comp writes the pixel slabs as a storage image, and contact occlusion samples them.</summary>
+    private static void CheckSlabFormat(VulkanDevice device)
     {
-        if (
-            PyramidTail.StorageImageProblem(device.Properties.Limits.MaxPerStageDescriptorStorageImages) is
-            { } storageImages
-        )
-            throw new NotSupportedException($"{storageImages} ({device.DeviceName})");
-        const FormatFeatureFlags pyramid = FormatFeatureFlags.SampledImageBit | FormatFeatureFlags.StorageImageBit;
-        if ((device.FormatProperties(PyramidImages.DepthFormat).OptimalTilingFeatures & pyramid) != pyramid)
-            throw new NotSupportedException(
-                $"{PyramidImages.DepthFormat} cannot be sampled and stored on {device.DeviceName}."
-            );
+        const FormatFeatureFlags slabs = FormatFeatureFlags.SampledImageBit | FormatFeatureFlags.StorageImageBit;
+        if ((device.FormatProperties(SlabFormat).OptimalTilingFeatures & slabs) != slabs)
+            throw new NotSupportedException($"{SlabFormat} cannot be sampled and stored on {device.DeviceName}.");
     }
 
     private void DestroyImages()
     {
-        Pyramid?.Dispose();
         foreach (GpuImage image in GBuffer)
             image.Dispose();
         Depth?.Dispose();
         BackShare?.Dispose();
+        Slabs?.Dispose();
         Hdr?.Dispose();
         DirectDiffuse?.Dispose();
         DirectSpecular?.Dispose();

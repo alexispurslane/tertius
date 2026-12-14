@@ -18,6 +18,7 @@
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 #include "ray_scene.glsl"
+#include "ray_origin.glsl"
 
 #include "shadow_rays.glsl"
 

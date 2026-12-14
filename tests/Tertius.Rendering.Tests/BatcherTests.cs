@@ -114,37 +114,6 @@ public sealed class BatcherTests
         second.VertexOffset.Should().Be(Meshes[1].VertexOffset);
     }
 
-    // No pass reads a mesh's levels of detail now. The camera draws the full mesh.
-    [Fact]
-    public void TheCameraDrawsTheFullMeshOfAMeshWithLevelsOfDetail()
-    {
-        MeshInfo[] meshes =
-        [
-            Meshes[0],
-            Meshes[1] with
-            {
-                Lods = new LodRange[] { new(FirstIndex: 642, IndexCount: 300, Error: 0.01f) },
-            },
-            Meshes[2],
-        ];
-        RenderSnapshot snapshot = Empty();
-        snapshot.Instances.Add(
-            Gpu.Instance(
-                mesh: new(1),
-                material: new(0),
-                position: new(0, 0, -10),
-                scale: Vector3.One,
-                chainDepth: TestChains.CamerasFrame
-            )
-        );
-
-        PreparedScene scene = Prepare(snapshot: snapshot, meshes: meshes);
-
-        scene.CommandCount.Should().Be(1);
-        scene.Commands[0].FirstIndex.Should().Be(Meshes[1].FirstIndex);
-        scene.Commands[0].IndexCount.Should().Be(Meshes[1].IndexCount);
-    }
-
     [Fact]
     public void RangesAreOrderedFarToNearAndStraddlersAppearInBoth()
     {
@@ -2316,15 +2285,12 @@ public sealed class BatcherTests
     }
 
     [Fact]
-    public void GpuVertexIsTheVertexWithItsCardNumberBehindIt()
+    public void GpuVertexHasTheLayoutOfVertex()
     {
-        Unsafe.SizeOf<GpuVertex>().Should().Be(52, "deform.comp writes 13 words per vertex");
+        Unsafe.SizeOf<GpuVertex>().Should().Be(48, "deform.comp writes 12 words per vertex");
         ((int)Marshal.OffsetOf<GpuVertex>(nameof(GpuVertex.TexCoord)))
             .Should()
             .Be((int)Marshal.OffsetOf<Vertex>(nameof(Vertex.TexCoord)), "the fields of Vertex keep their offsets");
-        ((int)Marshal.OffsetOf<GpuVertex>(nameof(GpuVertex.Card)))
-            .Should()
-            .Be(48, "deform.comp writes the card as word 12");
     }
 
     [Theory]

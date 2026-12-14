@@ -1,0 +1,13 @@
+diff --git a/src/Tertius.Demo/DemoScenes.cs b/src/Tertius.Demo/DemoScenes.cs
+index 696301833..ee8b73c66 100644
+--- a/src/Tertius.Demo/DemoScenes.cs
++++ b/src/Tertius.Demo/DemoScenes.cs
+@@ -905,7 +905,7 @@ public static partial class DemoScenes
+                     Mesh = resources.CreateMesh(EarthMaterial.Globe(EarthMeshRadius, mapped: material.HasValue)),
+                     Material = material ?? GridMaterial(resources),
+                     BoundingRadius = (float)EarthRadius,
+-                    Flags = RenderFlags.Visible | RenderFlags.Celestial | RenderFlags.CastsShadow,
++                    Flags = RenderFlags.Visible | RenderFlags.Celestial,
+                 },
+             }
+         );

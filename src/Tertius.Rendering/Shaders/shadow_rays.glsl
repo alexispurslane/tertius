@@ -9,6 +9,7 @@
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 #extension GL_EXT_nonuniform_qualifier : require
+#include "ray_origin.glsl"
 
 // GpuRayInstance in C#.
 struct RayInstance
@@ -48,13 +49,9 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Ra
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RayIndices { uint indices[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RayVertexWords { uint words[]; };
 
-// GpuVertex: 13 words, the position at 0, the normal at 3, the tangent at 6 and the texture coordinate at 10.
-const uint RayVertexStride = 13u;
+// GpuVertex: 12 words, the position at 0, the normal at 3, the tangent at 6 and the texture coordinate at 10.
+const uint RayVertexStride = 12u;
 
-// The share of a ray's distance by which a shadow ray stops short of a light's center, and the offset of every
-// secondary ray's origin from its surface: a fixed part and a part that grows with the distance from the eye, in m.
-const float RayOriginOffset = 0.01;
-const float RayOriginOffsetPerMeter = 0.001;
 // How far a shadow ray toward a far light reaches, in m: the cascades' reach, which the far shadows take over from.
 const float FarShadowReach = 2000.0;
 
@@ -137,11 +134,6 @@ float casterDistanceIn(uvec2 topLevel, uvec2 instances, vec3 origin, vec3 direct
     return rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT
         ? 0.0
         : max(rayQueryGetIntersectionTEXT(q, true), 1e-6);
-}
-
-float originOffsetAt(vec3 position)
-{
-    return RayOriginOffset + RayOriginOffsetPerMeter * length(position);
 }
 
 #endif

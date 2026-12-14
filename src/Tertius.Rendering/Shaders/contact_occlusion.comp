@@ -1,8 +1,8 @@
 #version 460
 // The open share of each pixel (issue #70, ARCHITECTURE.md, "Contact occlusion"): the share of the diffuse indirect light
 // that reaches the pixel's surface point after geometry within Radius blocks its part, each direction above the surface
-// weighted by its cosine to the surface's geometric normal. One invocation per pixel walks a few slices of the depth
-// pyramid's finest level, keeps the steepest horizon on each side of each slice from the slabs that the line from the
+// weighted by its cosine to the surface's geometric normal. One invocation per pixel walks a few slices of the pixel
+// slabs (pixel_slab.glsl), keeps the steepest horizon on each side of each slice from the slabs that the line from the
 // point passes through within Radius, and integrates the cosine over the arc between the horizons in closed form
 // (Jimenez and others 2016, "Practical Realtime Strategies for Accurate Indirect Occlusion"). It divides by the same
 // integral without any blocker, so a pixel with no blocker gets exactly 1, and writes it to the fresh-share image. A
@@ -33,7 +33,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 0, binding = 20) uniform utexture2D blueNoiseMask;
 #include "blue_noise.glsl"
 
-layout(set = 3, binding = 0) uniform texture2D pyramidFinest;                  // RG32F: each pixel's slab, (front w, back w)
+layout(set = 3, binding = 0) uniform texture2D pixelSlabs;                    // RG32F: each pixel's slab, (front w, back w)
 layout(set = 3, binding = 1, r16ui) uniform readonly uimage2D surfaceTest;     // the pass bits (signals.glsl)
 layout(set = 3, binding = 2, rgba16f) uniform readonly image2D motionTarget;   // the G-buffer's motion target
 layout(set = 3, binding = 3, rg16f) uniform readonly image2D lastHistory;      // the last frame's: share, length
@@ -47,7 +47,7 @@ layout(set = 3, binding = 7, rgba8) uniform writeonly image2D blockerAlbedo;   /
 // ContactOcclusionPushConstants.
 layout(push_constant, std430) uniform ContactOcclusionPush
 {
-    uint drawIndex;  // the draw's index since the last reset: the blue-noise frame of the slices and steps
+    uint noiseIndex; // the draw's noise index (FrameHistory.PendingFrame.NoiseIndex): the blue-noise frame of the slices and steps
 } pass;
 
 const float Pi = 3.14159265358979;
@@ -67,8 +67,10 @@ layout(constant_id = 12) const bool contactOcclusionBlend = false;
 // The steps on each side of a slice, at the squares of evenly spaced fractions of the radius on the screen.
 const int Steps = 4;
 // The height above a point's tangent plane up to which a blocker counts as that plane, as a share of the point's view
-// depth. It is meant for the rounding of 16-bit normals, which can put a neighbor's cut a little above the plane, but no
-// test needs it yet: the tangent cut alone keeps the test floors open (issue #81).
+// depth. A curved mesh with smooth normals is flat on each facet, but its normals lean toward the facet's corners, so a
+// facet rises above the tangent plane of a point near a corner. Without the tolerance, a sphere of 12 segments darkened
+// most of its own pixels, in a lattice of its facets (issue #81). The rise scales with the facet, and so with the view
+// depth of a scaled scene.
 const float PlaneTolerance = 0.002;
 // The history's longest length, in draws.
 const float Cap = 8.0;
@@ -107,15 +109,16 @@ vec3 diffuseAlbedoAt(ivec2 texel)
 // meets at `position` on the screen, in pixels, within Radius of the point, or `low` where it meets none. The slab is
 // that of the pixel under `position`: its surface's plane, through its center point along its geometric normal, cut by
 // the view ray through `position`, and the part of that ray behind it as deep as the pixel's own slab. So the slab lies
-// on the slice's plane, and a flat surface's slab lies on its own tangent. A line from the point passes through the slab
-// within Radius there. Of that part, the end near the eye is the steepest from the point, against the view vector.
+// on the slice's plane, and a flat surface's slab lies on its own tangent. A line from the point passes through the
+// slab within Radius there. Of that part, the end near the eye is the steepest from the point, against the view vector,
+// and its first point within the falloff's inner edge is the steepest at full weight. The slab counts at that point.
 // `normal` is the point's geometric normal, and `tolerance` its plane's tolerance, in m.
 float horizonCosine(vec2 position, vec3 point, vec3 normal, float tolerance, vec3 toEye, float low)
 {
     ivec2 texel = ivec2(floor(position));
     if (any(lessThan(texel, ivec2(0))) || any(greaterThanEqual(texel, ivec2(frame.viewport.xy))))
         return low;
-    vec2 slab = texelFetch(pyramidFinest, texel, 0).rg;
+    vec2 slab = texelFetch(pixelSlabs, texel, 0).rg;
     if (slab.x <= 0.0)
         return low;
     float centerZ = 1.0 / slab.x;
@@ -127,7 +130,7 @@ float horizonCosine(vec2 position, vec3 point, vec3 normal, float tolerance, vec
     // on the surface, a little off the slice's plane.
     float along = dot(surfaceNormal, ray);
     float frontZ = dot(surfaceNormal, centerRay) * centerZ / along;
-    if (abs(along) <= 1e-6 * length(ray) || !(frontZ > 0.0))
+    if (along * along <= 1e-12 * dot(ray, ray) || !(frontZ > 0.0))
     {
         ray = centerRay;
         frontZ = centerZ;
@@ -144,9 +147,16 @@ float horizonCosine(vec2 position, vec3 point, vec3 normal, float tolerance, vec
     float farZ = min(backZ, (b + root) / a);
     if (nearZ > farZ)
         return low;
-    // A blocker within `tolerance` of the point's tangent plane is that plane, seen through the depths' rounding. The rest
-    // sink by the tolerance, so that a blocker's weight grows from 0 as it rises.
-    vec3 toBlocker = ray * nearZ - point;
+    // The part's first depth within the sphere of full weight, of radius fullRadius, or its depth nearest the point,
+    // b / a, where the ray misses that sphere. Where the slab's front lies within that sphere, that depth is nearZ.
+    // Where the front lies outside it, nearZ lies in the falloff or on the radius, where the weight is low or 0, but
+    // the slab's body can reach close to the point (issue #84).
+    float fullRadius = (1.0 - FalloffShare) * Radius;
+    float fullDisc = disc - a * (Radius * Radius - fullRadius * fullRadius);
+    float fullZ = clamp((b - sqrt(max(fullDisc, 0.0))) / a, nearZ, farZ);
+    // A blocker within `tolerance` of the point's tangent plane counts as that plane (PlaneTolerance). The rest sink by
+    // the tolerance, so that a blocker's weight grows from 0 as it rises.
+    vec3 toBlocker = ray * fullZ - point;
     float height = dot(toBlocker, normal);
     if (height <= tolerance)
         return low;
@@ -240,7 +250,7 @@ void writeFreshShare(ivec2 pixel)
         vec3 ray = viewRayThrough(center);
         vec3 point = ray * (eyeDistance / length(ray));
         vec3 normal = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
-        vec2 noise = vec2(blueNoiseBytesOf(pixel, pass.drawIndex)) / 256.0;
+        vec2 noise = vec2(blueNoiseBytesOf(pixel, pass.noiseIndex)) / 256.0;
         fresh = openShareAt(center, point, normal, noise.y, noise.x, albedo);
     }
     imageStore(freshShare, pixel, vec4(fresh, 0.0, 0.0, 0.0));

@@ -15,13 +15,13 @@ namespace Tertius.Rendering;
 /// (https://github.com/alexispurslane/tertius/wiki/skinning-and-morphs, "Buffers and the region"). A growth of either part makes a new buffer and copies
 /// only the static vertices.
 /// </remarks>
-internal sealed unsafe class GeometryStore : IDisposable
+internal sealed unsafe partial class GeometryStore : IDisposable
 {
     private const ulong InitialVertices = 64 * 1024;
     private const ulong InitialIndices = 256 * 1024;
 
     /// <summary>
-    /// The region's base and capacity are multiples of this many vertices: 3,328 bytes of 52-byte vertices, a multiple of
+    /// The region's base and capacity are multiples of this many vertices: 3,072 bytes of 48-byte vertices, a multiple of
     /// the 256 bytes of the spec's largest minStorageBufferOffsetAlignment.
     /// </summary>
     private const int RegionAlignment = 64;
@@ -78,7 +78,7 @@ internal sealed unsafe class GeometryStore : IDisposable
 
     /// <summary>
     /// Why a shader cannot read <paramref name="mesh"/> through the geometry buffers' addresses, or null when it can. A
-    /// mesh is readable when the index count of the mesh and of each of its LODs is a multiple of 3, those indices lie
+    /// mesh is readable when its index count is a multiple of 3, those indices lie
     /// inside <paramref name="indexBytes"/>, and its vertices lie inside <paramref name="vertexBytes"/>.
     /// </summary>
     internal static string? AddressProblem(in MeshInfo mesh, ulong indexBytes, ulong vertexBytes)
@@ -86,13 +86,6 @@ internal sealed unsafe class GeometryStore : IDisposable
         ulong indexLimit = indexBytes / sizeof(uint);
         if (IndexProblem(first: mesh.FirstIndex, count: mesh.IndexCount, indexLimit: indexLimit) is { } problem)
             return $"its {problem}";
-        ReadOnlySpan<LodRange> lods = mesh.Lods.Span;
-        for (int level = 0; level < lods.Length; level++)
-            if (
-                IndexProblem(first: lods[level].FirstIndex, count: lods[level].IndexCount, indexLimit: indexLimit) is
-                { } lodProblem
-            )
-                return $"its level {level + 1}'s {lodProblem}";
         if (mesh.IndexCount > 0 && mesh.VertexCount == 0)
             return "it has indices without vertices";
         ulong vertexLimit = vertexBytes / (ulong)Unsafe.SizeOf<GpuVertex>();
@@ -119,17 +112,15 @@ internal sealed unsafe class GeometryStore : IDisposable
     }
 
     /// <summary>
-    /// The device addresses of the first index of level <paramref name="level"/> of <paramref name="mesh"/> in
-    /// <see cref="IndexBuffer"/> (<see cref="MeshInfo.RangeOf"/>, 0 for the mesh itself) and of the mesh's first vertex in
-    /// <see cref="VertexBuffer"/>, after verifying in every build that the mesh and each of its levels lie inside both
-    /// buffers.
+    /// The device addresses of the first index of <paramref name="mesh"/> in <see cref="IndexBuffer"/> and of its first
+    /// vertex in <see cref="VertexBuffer"/>, after verifying in every build that the mesh lies inside both buffers.
     /// </summary>
-    public (ulong Indices, ulong Vertices) AddressesOf(in MeshInfo mesh, int level)
+    public (ulong Indices, ulong Vertices) AddressesOf(in MeshInfo mesh)
     {
         if (AddressProblem(mesh: mesh, indexBytes: IndexBuffer.Size, vertexBytes: VertexBuffer.Size) is { } problem)
             throw new InvalidOperationException($"Mesh lies outside the geometry buffers: {problem}.");
         return (
-            Indices: IndexBuffer.Address + mesh.RangeOf(level).FirstIndex * (ulong)sizeof(uint),
+            Indices: IndexBuffer.Address + mesh.FirstIndex * (ulong)sizeof(uint),
             Vertices: VertexBuffer.Address + (ulong)mesh.VertexOffset * (ulong)Unsafe.SizeOf<GpuVertex>()
         );
     }
@@ -144,6 +135,8 @@ internal sealed unsafe class GeometryStore : IDisposable
     /// <summary>
     /// Records the upload of queued meshes. They are usable by draws recorded after this call. Each deforming mesh of
     /// <paramref name="deforms"/>, at its mesh's index, is placed in <paramref name="deformStore"/>.
+    /// The buffers grow to also hold <paramref name="waiting"/>, the meshes that still wait in the upload queue, so that a
+    /// load spread over several batches grows them once, as a load in one batch does (issue #359).
     /// </summary>
     public void Upload(
         CommandBuffer commandBuffer,
@@ -153,23 +146,25 @@ internal sealed unsafe class GeometryStore : IDisposable
         StagingArena staging,
         BarrierBatch barriers,
         DeferredReleases releases,
-        long frame
+        long frame,
+        (long VertexSlots, long Indices) waiting = default
     )
     {
         if (pending.Count == 0)
             return;
         ulong newVertices = 0,
             newIndices = 0;
-        foreach ((_, StagedMesh mesh) in pending)
+        for (int i = 0; i < pending.Count; i++)
         {
-            newVertices += (ulong)mesh.Vertices.Length;
-            newIndices += IndicesOf(mesh);
+            StagedMesh mesh = pending[i].Mesh;
+            newVertices += (ulong)mesh.Vertices.Length * (ulong)RangesOf(mesh, deforms[i]);
+            newIndices += (ulong)mesh.Data.Indices.Length;
         }
 
         Grow(
             commandBuffer: commandBuffer,
-            vertices: VertexCount + newVertices,
-            indices: IndexCount + newIndices,
+            vertices: VertexCount + newVertices + (ulong)waiting.VertexSlots,
+            indices: IndexCount + newIndices + (ulong)waiting.Indices,
             barriers: barriers,
             releases: releases,
             frame: frame
@@ -228,28 +223,23 @@ internal sealed unsafe class GeometryStore : IDisposable
         {
             (MeshId id, StagedMesh staged) = pending[mesh];
             MeshData data = staged.Data;
-            // The upload queue hands out dense ids under one lock and drains them in order, so each id names the next
+            // The upload queue hands out dense ids under one lock and hands them over in order, so each id names the next
             // slot. If that broke, an instance would draw another mesh.
             Contract.Assert(id.Value == meshes.Count);
-            staged
-                .Vertices.AsSpan()
-                .CopyTo(new Span<GpuVertex>((GpuVertex*)vertexStage.Pointer + vertexCursor, staged.Vertices.Length));
-            // The full mesh's indices, then each level's, coarsest last.
-            Copy(indices: data.Indices, indexStage: indexStage, at: indexCursor);
-            ulong lodCursor = indexCursor + (ulong)data.Indices.Length;
-            var lods = new LodRange[staged.Lods.Length];
-            for (int level = 0; level < lods.Length; level++)
-            {
-                MeshLod lod = staged.Lods[level];
-                lods[level] = new(
-                    FirstIndex: (uint)(IndexCount + lodCursor),
-                    IndexCount: (uint)lod.Indices.Length,
-                    Error: lod.Error
-                );
-                Copy(indices: lod.Indices, indexStage: indexStage, at: lodCursor);
-                lodCursor += (ulong)lod.Indices.Length;
-            }
-
+            int ranges = RangesOf(staged, deforms[mesh]);
+            // An anchored mesh's second range holds the same vertices until its first rebase writes it.
+            for (int range = 0; range < ranges; range++)
+                staged
+                    .Vertices.AsSpan()
+                    .CopyTo(
+                        new Span<GpuVertex>(
+                            (GpuVertex*)vertexStage.Pointer + vertexCursor + (ulong)(range * staged.Vertices.Length),
+                            staged.Vertices.Length
+                        )
+                    );
+            MemoryMarshal
+                .AsBytes(data.Indices.AsSpan())
+                .CopyTo(new(indexStage.Pointer + indexCursor * sizeof(uint), data.Indices.Length * sizeof(uint)));
             var info = new MeshInfo(
                 FirstIndex: (uint)(IndexCount + indexCursor),
                 IndexCount: (uint)data.Indices.Length,
@@ -260,8 +250,8 @@ internal sealed unsafe class GeometryStore : IDisposable
                 Closed: staged.Closed
             )
             {
-                Lods = lods,
                 Box = staged.Box,
+                Anchor = ranges > 1 ? default(Double3) : null,
             };
             // Upload grew both buffers for every pending mesh, and the upload queue let in only whole triangles whose
             // indices name the mesh's own vertices, so a problem here is a fault of the store. The guard runs in every
@@ -276,25 +266,12 @@ internal sealed unsafe class GeometryStore : IDisposable
             )
                 throw new InvalidOperationException($"Mesh {id.Value} lies outside the geometry buffers: {problem}.");
             meshes.Add(info);
-            vertexCursor += (ulong)data.Vertices.Length;
-            indexCursor = lodCursor;
+            if (ranges > 1)
+                Anchor(mesh: id.Value, staged: staged, firstRange: info.VertexOffset);
+            vertexCursor += (ulong)data.Vertices.Length * (ulong)ranges;
+            indexCursor += (ulong)data.Indices.Length;
         }
     }
-
-    /// <summary>How many indices <paramref name="mesh"/> takes in the index buffer: its own and those of each LOD.</summary>
-    private static ulong IndicesOf(StagedMesh mesh)
-    {
-        ulong indices = (ulong)mesh.Data.Indices.Length;
-        foreach (MeshLod lod in mesh.Lods)
-            indices += (ulong)lod.Indices.Length;
-        return indices;
-    }
-
-    /// <summary>Writes <paramref name="indices"/> into <paramref name="indexStage"/> from its index <paramref name="at"/>.</summary>
-    private static void Copy(uint[] indices, StagingSlice indexStage, ulong at) =>
-        MemoryMarshal
-            .AsBytes(indices.AsSpan())
-            .CopyTo(new(indexStage.Pointer + at * sizeof(uint), indices.Length * sizeof(uint)));
 
     private void Grow(
         CommandBuffer commandBuffer,

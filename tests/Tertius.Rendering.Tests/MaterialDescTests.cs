@@ -42,6 +42,6 @@ public sealed class MaterialDescTests
         queue.AddMaterial(new(BaseColor: Vector4.One, Roughness: 0.5f, Alpha: new CutoutAlpha(Cutoff: 1)));
         queue.AddMaterial(new(BaseColor: Vector4.One, Roughness: 0.5f, Alpha: new FringedAlpha(Cutoff: 1)));
 
-        queue.Drain().Materials.Should().HaveCount(2, "at 1, only a texel of full coverage is core");
+        queue.Take(long.MaxValue).Materials.Should().HaveCount(2, "at 1, only a texel of full coverage is core");
     }
 }
