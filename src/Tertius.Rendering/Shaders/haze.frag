@@ -12,7 +12,9 @@
 
 layout(location = 0) in vec3 inRay;
 
-// Dual-source blending (BlendMode.Transmittance): the target becomes outColor + target · outTransmittance.
+// Dual-source blending (BlendMode.Transmittance): color becomes outColor.rgb + target.rgb · outTransmittance.rgb, and
+// alpha becomes max(outColor.a, target.a). Hdr.a carries FSR's causal reactive weight starting at 0 from CompositePass,
+// so outColor.a MUST stay 0.0 on every exit path to keep haze non-reactive (#401).
 layout(location = 0, index = 0) out vec4 outColor;
 layout(location = 0, index = 1) out vec4 outTransmittance;
 

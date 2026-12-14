@@ -64,7 +64,8 @@ void main()
 #ifdef TERTIUS_DIRECT_LIGHT_ONLY
         outColor = vec4(0.0);
 #else
-        outColor = vec4(skyRadiance(direction) + starRadiance(direction), 1.0);
+        // Hdr.a starts at 0 for every opaque and sky pixel so TransparentPass accumulates causal reactivity via Max (#401).
+        outColor = vec4(skyRadiance(direction) + starRadiance(direction), 0.0);
 #endif
         writeDiffuse(vec4(0.0));
         return;
@@ -78,7 +79,7 @@ void main()
 #ifdef TERTIUS_DIRECT_DIFFUSE_ONLY
         outColor = vec4(0.0);
 #else
-        outColor = vec4(emissive, 1.0);
+        outColor = vec4(emissive, 0.0);
 #endif
         writeDiffuse(vec4(0.0));
         return;
@@ -91,10 +92,10 @@ void main()
     vec3 directDiffuse = imageLoad(directDiffuseLight, pixel).rgb;
     vec3 directSpecular = imageLoad(directSpecularLight, pixel).rgb;
 #if defined(TERTIUS_DIRECT_DIFFUSE_ONLY)
-    outColor = vec4(directDiffuse, 1.0);
+    outColor = vec4(directDiffuse, 0.0);
     return;
 #elif defined(TERTIUS_DIRECT_LIGHT_ONLY)
-    outColor = vec4(directDiffuse + directSpecular + emissive, 1.0);
+    outColor = vec4(directDiffuse + directSpecular + emissive, 0.0);
     return;
 #endif
     IndirectLight indirect = sceneIndirectLight(s, pixel, V);
@@ -111,11 +112,11 @@ void main()
         vec3 sceneGlossy = reflectionSharedAt(pixel, glossy);
         indirectSpecular = mix(indirectSpecular, sceneGlossy, share);
     }
-    outColor = vec4(directDiffuse + directSpecular + indirectDiffuse + indirectSpecular + emissive, 1.0);
+    outColor = vec4(directDiffuse + directSpecular + indirectDiffuse + indirectSpecular + emissive, 0.0);
     if (frame.screenProbes.w == 1u)
-        outColor = vec4(indirectDiffuse, 1.0);
+        outColor = vec4(indirectDiffuse, 0.0);
     else if (frame.screenProbes.w == 2u)
-        outColor = vec4(directDiffuse + directSpecular, 1.0);
+        outColor = vec4(directDiffuse + directSpecular, 0.0);
     // Scene-referred diffuse radiance and the mask of skin pixels that the scatter passes spread.
     bool skin = s.model == ShadingSkin;
     writeDiffuse(skin ? vec4(directDiffuse + indirectDiffuse, 1.0) : vec4(0.0));

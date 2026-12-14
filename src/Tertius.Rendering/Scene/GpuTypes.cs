@@ -597,22 +597,17 @@ internal struct GpuPuff
 
 /// <summary>
 /// One forward object whose own light <see cref="ForwardLightPass"/> traces (forward_light.comp): the box of an instance
-/// that the transparent pass draws. 80 bytes. The rays start where they leave the box, so the object does not shade itself.
+/// that the transparent pass draws, with the probes that serve it. The batcher writes the box and the hemisphere, and the
+/// pass writes the probes. Its forward shading reads it by the slot <see cref="GpuInstance.ForwardLight"/>. 96 bytes.
 /// </summary>
-[StructLayout(LayoutKind.Sequential, Size = 80)]
-internal struct GpuForwardProbe
+[StructLayout(LayoutKind.Sequential, Size = 96)]
+internal struct GpuForwardObject
 {
-    /// <summary>The <see cref="Previous"/> of an object new to the view, whose rays are all traced in this frame.</summary>
-    public const uint NoPrevious = uint.MaxValue;
+    /// <summary>The camera-relative middle of the box, in m.</summary>
+    public Vector3 Middle;
 
-    /// <summary>The camera-relative center of the box, in m.</summary>
-    public Vector3 Center;
-
-    /// <summary>
-    /// The slot of the same object (entity and part) among the probes of the last traced frame, whose kept rays this frame
-    /// reuses, or <see cref="NoPrevious"/>. <see cref="ForwardLightPass"/> sets it.
-    /// </summary>
-    public uint Previous;
+    /// <summary>The slot of the probe at the box's middle, whose harmonics are the object's diffuse light.</summary>
+    public uint MiddleProbe;
 
     /// <summary>xyz the box's first unit axis, in world axes; w its half extent along that axis, in m, 0 for a flat box.</summary>
     public Vector4 AxisX;
@@ -625,9 +620,38 @@ internal struct GpuForwardProbe
 
     /// <summary>The instance's hemisphere up, as <see cref="GpuInstance.Hemisphere"/>, which a ray that misses reads without the map.</summary>
     public Vector4 Hemisphere;
+
+    /// <summary>
+    /// X, Y and Z the probes of the reflection's lattice along each axis (<see cref="ForwardLattice"/>); W the slot of its
+    /// first probe, x fastest, then y, then z. A lattice of one probe is the middle probe.
+    /// </summary>
+    public UInt4 Lattice;
 }
 
-/// <summary>The frame uniform block (std140). 3,856 bytes.</summary>
+/// <summary>
+/// One probe of a forward object's own light (forward_light.comp): the place from which its rays start, where they leave
+/// its object's box, so the object does not shade itself. 32 bytes.
+/// </summary>
+[StructLayout(LayoutKind.Sequential, Size = 32)]
+internal struct GpuForwardProbe
+{
+    /// <summary>The <see cref="Previous"/> of a probe new to the view, whose rays are all traced in this frame.</summary>
+    public const uint NoPrevious = uint.MaxValue;
+
+    /// <summary>The camera-relative place of the probe, in m, inside its object's box.</summary>
+    public Vector3 Center;
+
+    /// <summary>
+    /// The slot of the same probe (<see cref="ForwardProbeKey"/>) among the probes of the last traced frame, whose kept rays
+    /// this frame reuses, or <see cref="NoPrevious"/>.
+    /// </summary>
+    public uint Previous;
+
+    /// <summary>The slot of the probe's object in <see cref="PreparedScene.ForwardObjects"/>.</summary>
+    public uint Object;
+}
+
+/// <summary>The frame uniform block (std140). 3,872 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct GpuFrameConstants
 {
@@ -740,6 +764,19 @@ internal struct GpuFrameConstants
     /// address of the instances' light, Z and W those of the lit puffs' light. All 0 when the pass does not run.
     /// </summary>
     public UInt4 ForwardLight;
+
+    /// <summary>
+    /// The ray scene of this frame (#325): X and Y the low and high words of the address of its top level, Z and W those of
+    /// its table of <see cref="GpuRayInstance"/>. All 0 without ray shadows. <see cref="RayScenePass"/> writes it, and every
+    /// shader that traces a shadow ray toward a cascaded light reads it (shadow_rays.glsl).
+    /// </summary>
+    public UInt4 RayScene;
+
+    /// <summary>
+    /// The forward objects (<see cref="GpuForwardObject"/>, issue #383): X and Y the low and high words of their address.
+    /// All 0 when the forward light pass does not run.
+    /// </summary>
+    public UInt4 ForwardObjects;
 }
 
 /// <summary>A projection enclosure. Minimum.w is 1 for a populated box and 0 for no geometry.</summary>
@@ -888,6 +925,19 @@ internal struct BloomPushConstants
     public float ScaleY;
     public float JitterX;
     public float JitterY;
+
+    /// <summary>
+    /// The share of this draw in the source history under temporal upscaling: 1 over the jitter cycle's phase count.
+    /// </summary>
+    public float HistoryWeight;
+
+    /// <summary>0 in a draw that resets every history, so that the prefilter reads none; else 1.</summary>
+    public uint KeepHistory;
+
+    /// <summary>
+    /// The most draws in a row that may see almost none of a history texel's light before the prefilter drops it.
+    /// </summary>
+    public float DarkLimit;
 }
 
 /// <summary>The push constants of exposure_adapt.comp: the setting and the two approach factors of this draw, padded to 32 bytes.</summary>

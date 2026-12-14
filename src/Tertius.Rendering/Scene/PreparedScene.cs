@@ -568,18 +568,25 @@ internal sealed class PreparedScene
     public int PuffCount;
 
     /// <summary>
-    /// Under the screen probes, the boxes of the instances that the transparent pass draws, whose own light
-    /// <see cref="ForwardLightPass"/> traces, in the order of their slots (<see cref="GpuInstance.ForwardLight"/>).
+    /// Under the screen probes, the boxes of the instances that the transparent pass draws and of this frame's impostor
+    /// captures, whose own light <see cref="ForwardLightPass"/> traces, in the order of their slots
+    /// (<see cref="GpuInstance.ForwardLight"/>, <see cref="ImpostorCapture.ForwardLight"/>). The pass writes their probes.
     /// </summary>
-    public GpuForwardProbe[] ForwardProbes = new GpuForwardProbe[16];
+    public GpuForwardObject[] ForwardObjects = new GpuForwardObject[16];
 
     /// <summary>
-    /// The object of each of <see cref="ForwardProbes"/>, in the same slots: its entity and render part, which name it from
-    /// frame to frame, so that <see cref="ForwardLightPass"/> finds its rays of the last frame.
+    /// The name of each of <see cref="ForwardObjects"/>, in the same slots: its entity and render part, which name it from
+    /// frame to frame, so that <see cref="ForwardLightPass"/> finds its probes and their rays of the last frame.
     /// </summary>
-    public ForwardProbeKey[] ForwardProbeKeys = new ForwardProbeKey[16];
+    public ForwardObjectKey[] ForwardObjectKeys = new ForwardObjectKey[16];
 
-    public int ForwardProbeCount;
+    public int ForwardObjectCount;
+
+    /// <summary>
+    /// Whether the forward objects and the impostor captures take their ambient light from probes of their own place
+    /// (<see cref="AddForwardObject"/>): under the screen probes, whose environment maps hold only the sky.
+    /// </summary>
+    public bool OwnLight;
 
     /// <summary>
     /// The lights of the frame, in the order of the snapshot: those that shine and can reach a view. Instance processors
@@ -856,6 +863,44 @@ internal sealed class PreparedScene
         Occluders[OccluderCount++] = sphere;
     }
 
+    /// <summary>
+    /// The slot of the own light of <paramref name="instance"/>, a transparent instance or an impostor capture, under
+    /// <see cref="OwnLight"/>, or <see cref="GpuInstance.NoForwardLight"/> without it. Adds the instance's box to
+    /// <see cref="ForwardObjects"/>, inside which its own light's probes lie and from which their rays start
+    /// (forward_light.comp). The box is the turned, scaled <see cref="MeshInfo.Box"/> (<see cref="MeshBox.Scaled"/>),
+    /// which lies in the mesh's principal axes where they hold a smaller box, so a pane whose mesh holds its slant gets the
+    /// pane's box. A deformed copy, which has no box, gets the cube around its sphere.
+    /// </summary>
+    public uint AddForwardObject(in PreparedInstance instance)
+    {
+        if (!OwnLight)
+            return GpuInstance.NoForwardLight;
+        MeshInfo mesh = Meshes[instance.Mesh];
+        Vector3 middle = Vector3.Zero;
+        var half = new Vector3(SceneBatcher.MeshExtent(instance.Scale, mesh));
+        Quaternion turn = Quaternion.Identity;
+        if (mesh.Box is { } own)
+        {
+            (Vector3 boxMiddle, Quaternion boxTurn, Vector3 boxHalf) = own.Scaled(instance.Scale);
+            middle = Vector3.Transform(boxMiddle, instance.Rotation);
+            half = boxHalf;
+            turn = instance.Rotation * boxTurn;
+        }
+        EnsureRoom(ref ForwardObjects, ForwardObjectCount + 1);
+        EnsureRoom(ref ForwardObjectKeys, ForwardObjectCount + 1);
+        int slot = ForwardObjectCount++;
+        ForwardObjectKeys[slot] = new ForwardObjectKey(instance.Entity, instance.Part);
+        ForwardObjects[slot] = new GpuForwardObject
+        {
+            Middle = instance.Position + middle,
+            AxisX = new(Vector3.Transform(Vector3.UnitX, turn), half.X),
+            AxisY = new(Vector3.Transform(Vector3.UnitY, turn), half.Y),
+            AxisZ = new(Vector3.Transform(Vector3.UnitZ, turn), half.Z),
+            Hemisphere = GpuInstance.HemisphereOf(instance.Position, instance.Hemisphere),
+        };
+        return (uint)slot;
+    }
+
     /// <summary>Adds a GPU instance after batching, for a pass's own draws. Returns its index for firstInstance.</summary>
     public int AppendInstance(in GpuInstance instance)
     {
@@ -897,7 +942,7 @@ internal sealed class PreparedScene
         foreach (List<TransparentRun> runs in Transparent)
             runs.Clear();
         PuffCount = 0;
-        ForwardProbeCount = 0;
+        ForwardObjectCount = 0;
         CascadeSetCount = 0;
         HeldCascades = 0;
         Array.Clear(ShadowCommands);
@@ -929,7 +974,7 @@ internal sealed class PreparedScene
 /// Edits the visible instances after placement, culling, lights and occluders, and before batching, on the render
 /// thread. <see cref="ImpostorManager"/> is one: it takes the objects it draws as impostors out of
 /// <see cref="PreparedScene.Visible"/> and queues atlas captures, which <see cref="ImpostorPass"/> renders in
-/// <see cref="FrameGraph.Stage.ImpostorCaptures"/> before the G-buffer pass. Register processors with
+/// <see cref="FrameGraph.Stage.ImpostorCaptures"/>, for the next frame's G-buffer pass. Register processors with
 /// <see cref="SceneBatcher.Processors"/>.
 /// </summary>
 internal interface IInstanceProcessor
@@ -938,7 +983,14 @@ internal interface IInstanceProcessor
 }
 
 /// <summary>
-/// The name of a forward object from frame to frame: the entity of an instance that the transparent pass draws, with its
-/// slot and generation, and which of its render parts it is (<see cref="PreparedScene.ForwardProbeKeys"/>).
+/// The name of a forward object from frame to frame: the entity of a transparent instance or an impostor capture, with
+/// its slot and generation, and which of its render parts it is (<see cref="PreparedScene.ForwardObjectKeys"/>).
 /// </summary>
-internal readonly record struct ForwardProbeKey(Entity Entity, ushort Part);
+internal readonly record struct ForwardObjectKey(Entity Entity, ushort Part);
+
+/// <summary>
+/// The name of a forward object's probe from frame to frame: its object, the lattice that it belongs to (default for the
+/// middle probe) and its place in that lattice. A probe keeps its rays of the last frame only while all three stay, since
+/// another lattice puts its probes at other places.
+/// </summary>
+internal readonly record struct ForwardProbeKey(ForwardObjectKey Object, LatticeSize Lattice, int Index);

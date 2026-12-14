@@ -73,6 +73,9 @@ public sealed class HemisphereTests
                     entityIndex: 1
                 )
             );
+            // An impostor's capture draws from the frame after it.
+            if (impostors)
+                renderer.Render(snapshot, 1f);
             Capture image = Gpu.RenderAndCapture(renderer: renderer, snapshot: snapshot, name: name);
             if (impostors)
                 renderer.LastFrameStats.Impostors.Should().Be(1, "the sphere is 78 px tall, below 200");

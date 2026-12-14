@@ -18,6 +18,9 @@
 //   hit   input rays. Output 7 doubles per ray: 1 for a hit, the point, the normal. <samples> is ignored.
 //   spec  input rays. Output 6 doubles per ray: the GGX reflection toward the ray's origin, rgb, of the roughness
 //         alpha ALPHA and F0 F0 (both from the environment), with Smith's G, then E/pi of the indirect light, rgb.
+//   ray   input rays. Output 4 floats per ray: the radiance that comes back along the ray, rgb, as cam shades a
+//         pixel, and the standard error of its luminance. Ray i draws its random numbers from seed i, plus the
+//         environment's PT_SEED if set, so a second run with another PT_SEED gives an independent estimate.
 //   cam   input: a window x0,y0,x1,y1 of the frame, or - for all of it. Output: the frame's size of RGBA float32, rows
 //         from the top: rgb radiance, and in alpha the standard error of the luminance. Pixels outside the window are 0.
 //         One ray through each pixel's center. At the first surface: its glow, its diffuse light (albedo times the
@@ -1107,6 +1110,99 @@ static V sunSpecular(V o, V n, V gn, V v, V f0, double alpha, Rng& g)
     return fresnel * sunIrradiance * (distribution * visibility * nl);
 }
 
+// The radiance that comes back along the ray o + t d, as the mode cam shades a pixel: rgb in q[0..2], and in q[3] the
+// standard error of its luminance. A ray that meets nothing reads the painted sky.
+static void radianceAlong(V o, V d, long samples, uint64_t seed, float* q)
+{
+    bool noDiffuse = getenv("NODIFFUSE"), noSpecular = getenv("NOSPEC"), sunAlone = getenv("SUNSPEC");
+    Hit hit;
+    if (!cast(o, d, 1e30, hit, false))
+    {
+        V sky = noSky || sunAlone ? V() : paintedSky;
+        q[0] = sky.x;
+        q[1] = sky.y;
+        q[2] = sky.z;
+        return;
+    }
+    Surface s = surfaceAt(hit);
+    double alpha = s.roughness * s.roughness;
+    V gn = facingNormal(hit, d), n = shadingNormal(hit, gn);
+    int instance = triangles[hit.triangle].instance;
+    V p = o + d * hit.t, v = d * -1;
+    double nv = max(1e-4, dot(n, v));
+    Rng g{seed * 104729 + 23};
+    V sum, t, b;
+    basis(n, t, b);
+    double s1 = 0, s2 = 0;
+    for (long k = 0; k < samples; k++)
+    {
+        V L = sunAlone ? V() : s.glow;
+        if (sunAlone)
+            L = sunSpecular(p + gn * 1e-4, n, gn, v, s.f0, alpha, g);
+        else if (!noSpecular && luma(s.f0) > 0)
+        {
+            double u = g.uniform(), a = 2 * M_PI * g.uniform();
+            double c2 = (1 - u) / (1 + (alpha * alpha - 1) * u), c = sqrt(c2), sn = sqrt(max(0., 1 - c2));
+            V half = norm(t * (sn * cos(a)) + b * (sn * sin(a)) + n * c);
+            double vh = dot(v, half);
+            if (vh > 0)
+            {
+                V l = half * (2 * vh) - v;
+                double nl = dot(n, l);
+                if (nl > 0 && dot(gn, l) > 0)
+                {
+                    double a2 = alpha * alpha;
+                    double visibility =
+                        .5 / (nl * sqrt(nv * nv * (1 - a2) + a2) + nv * sqrt(nl * nl * (1 - a2) + a2));
+                    V fresnel = s.f0 + (V(1, 1, 1) - s.f0) * pow(1 - min(1., vh), 5);
+                    double weight = visibility * 4 * nl * vh / c;
+                    double segments[MostSegments] = {0};
+                    V firstPoint;
+                    bool met;
+                    L = L + fresnel * path(p + gn * 1e-4, l, instance, g, segments, firstPoint, met) * weight;
+                }
+            }
+            L = L + sunSpecular(p + gn * 1e-4, n, gn, v, s.f0, alpha, g);
+        }
+        if (!sunAlone && !noDiffuse && luma(s.albedo) > 0)
+        {
+            double segments[MostSegments] = {0};
+            V firstPoint;
+            bool met;
+            L = L + s.albedo * (path(p + gn * 1e-4, cosineDirection(n, g), instance, g, segments,
+                                     firstPoint, met) +
+                                direct(p, n, g));
+        }
+        sum = sum + L;
+        double l = luma(L);
+        s1 += l;
+        s2 += l * l;
+    }
+    sum = sum * (1. / samples);
+    double mean = s1 / samples, variance = max(0., s2 / samples - mean * mean);
+    q[0] = sum.x;
+    q[1] = sum.y;
+    q[2] = sum.z;
+    q[3] = sqrt(variance / samples);
+}
+
+// The mode ray: the radiance that comes back along each input ray, as cam shades a pixel, in 4 floats per ray.
+static void rayMode(const vector<double>& rays, const char* out, long samples)
+{
+    size_t n = rays.size() / 6;
+    vector<float> output(n * 4, 0.f);
+    const char* seedText = getenv("PT_SEED");
+    uint64_t seed = seedText ? strtoull(seedText, nullptr, 10) : 0;
+    parallel((int)n,
+             [&](int i)
+             {
+                 const double* r = &rays[(size_t)i * 6];
+                 radianceAlong(V(r[0], r[1], r[2]), norm(V(r[3], r[4], r[5])), samples, seed + (uint64_t)i,
+                               &output[(size_t)i * 4]);
+             });
+    writeFile(out, output);
+}
+
 static void cameraMode(const string& folder, const char* window, const char* out, long samples)
 {
     vector<float> C = readFile<float>(folder + "/camera.f32");
@@ -1123,7 +1219,6 @@ static void cameraMode(const string& folder, const char* window, const char* out
     x1 = min(w, x1);
     y1 = min(h, y1);
     fprintf(stderr, "pt: camera %d x %d, window %d,%d to %d,%d\n", w, h, x0, y0, x1, y1);
-    bool noDiffuse = getenv("NODIFFUSE"), noSpecular = getenv("NOSPEC"), sunAlone = getenv("SUNSPEC");
     vector<float> image((size_t)w * h * 4, 0.f);
     int width = x1 - x0;
     parallel(max(0, width * (y1 - y0)),
@@ -1132,76 +1227,7 @@ static void cameraMode(const string& folder, const char* window, const char* out
                  int x = x0 + i % width, y = y0 + i / width;
                  double nx = (x + .5) * C[14] * 2 - 1, ny = (y + .5) * C[15] * 2 - 1;
                  V d = norm(forward + right * nx - up * ny);
-                 float* q = &image[((size_t)y * w + x) * 4];
-                 Hit hit;
-                 if (!cast(V(), d, 1e30, hit, false))
-                 {
-                     V sky = noSky || sunAlone ? V() : paintedSky;
-                     q[0] = sky.x;
-                     q[1] = sky.y;
-                     q[2] = sky.z;
-                     return;
-                 }
-                 Surface s = surfaceAt(hit);
-                 double alpha = s.roughness * s.roughness;
-                 V gn = facingNormal(hit, d), n = shadingNormal(hit, gn);
-                 int instance = triangles[hit.triangle].instance;
-                 V p = d * hit.t, v = d * -1;
-                 double nv = max(1e-4, dot(n, v));
-                 Rng g{(uint64_t)(y * w + x) * 104729 + 23};
-                 V sum, t, b;
-                 basis(n, t, b);
-                 double s1 = 0, s2 = 0;
-                 for (long k = 0; k < samples; k++)
-                 {
-                     V L = sunAlone ? V() : s.glow;
-                     if (sunAlone)
-                         L = sunSpecular(p + gn * 1e-4, n, gn, v, s.f0, alpha, g);
-                     else if (!noSpecular && luma(s.f0) > 0)
-                     {
-                         double u = g.uniform(), a = 2 * M_PI * g.uniform();
-                         double c2 = (1 - u) / (1 + (alpha * alpha - 1) * u), c = sqrt(c2), sn = sqrt(max(0., 1 - c2));
-                         V half = norm(t * (sn * cos(a)) + b * (sn * sin(a)) + n * c);
-                         double vh = dot(v, half);
-                         if (vh > 0)
-                         {
-                             V l = half * (2 * vh) - v;
-                             double nl = dot(n, l);
-                             if (nl > 0 && dot(gn, l) > 0)
-                             {
-                                 double a2 = alpha * alpha;
-                                 double visibility =
-                                     .5 / (nl * sqrt(nv * nv * (1 - a2) + a2) + nv * sqrt(nl * nl * (1 - a2) + a2));
-                                 V fresnel = s.f0 + (V(1, 1, 1) - s.f0) * pow(1 - min(1., vh), 5);
-                                 double weight = visibility * 4 * nl * vh / c;
-                                 double segments[MostSegments] = {0};
-                                 V firstPoint;
-                                 bool met;
-                                 L = L + fresnel * path(p + gn * 1e-4, l, instance, g, segments, firstPoint, met) * weight;
-                             }
-                         }
-                         L = L + sunSpecular(p + gn * 1e-4, n, gn, v, s.f0, alpha, g);
-                     }
-                     if (!sunAlone && !noDiffuse && luma(s.albedo) > 0)
-                     {
-                         double segments[MostSegments] = {0};
-                         V firstPoint;
-                         bool met;
-                         L = L + s.albedo * (path(p + gn * 1e-4, cosineDirection(n, g), instance, g, segments,
-                                                  firstPoint, met) +
-                                             direct(p, n, g));
-                     }
-                     sum = sum + L;
-                     double l = luma(L);
-                     s1 += l;
-                     s2 += l * l;
-                 }
-                 sum = sum * (1. / samples);
-                 double mean = s1 / samples, variance = max(0., s2 / samples - mean * mean);
-                 q[0] = sum.x;
-                 q[1] = sum.y;
-                 q[2] = sum.z;
-                 q[3] = sqrt(variance / samples);
+                 radianceAlong(V(), d, samples, (uint64_t)(y * w + x), &image[((size_t)y * w + x) * 4]);
              });
     writeFile(out, image);
 }
@@ -1210,7 +1236,7 @@ int main(int argc, char** argv)
 {
     if (argc != 6)
     {
-        fprintf(stderr, "usage: pt <dump folder> <irr|img|hit|spec|cam> <input or window> <output> <samples>\n");
+        fprintf(stderr, "usage: pt <dump folder> <irr|img|hit|spec|ray|cam> <input or window> <output> <samples>\n");
         return 2;
     }
     string folder = argv[1], mode = argv[2];
@@ -1230,6 +1256,8 @@ int main(int argc, char** argv)
         hitMode(rays, argv[4]);
     else if (mode == "spec")
         specularMode(rays, argv[4], samples);
+    else if (mode == "ray")
+        rayMode(rays, argv[4], samples);
     else
     {
         fprintf(stderr, "pt: unknown mode %s\n", mode.c_str());

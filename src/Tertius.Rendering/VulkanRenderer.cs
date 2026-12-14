@@ -25,8 +25,6 @@ namespace Tertius.Rendering;
 /// in the local shadow atlas (<see cref="LocalShadowPass"/>).</item>
 /// <item>The environment map, under <see cref="SceneEnvironmentMap"/>: the faces that this frame draws
 /// (<see cref="EnvironmentFacePass"/>), then the specular map and the irradiance (<see cref="EnvironmentPrefilterPass"/>).</item>
-/// <item>Impostor captures (<see cref="ImpostorPass"/>): up to four objects, chosen by <see cref="ImpostorManager"/>
-/// during batching, each rendered alone into its tile of the impostor atlas.</item>
 /// <item>G-buffer: far, middle and near depth ranges, each one vkCmdDrawIndexedIndirect, plus one instanced draw of
 /// the impostor billboards in that range.</item>
 /// <item>The back-face pass (<see cref="BackFacePass"/>), under <see cref="ScreenTrace"/>: the back share of each pixel,
@@ -51,6 +49,8 @@ namespace Tertius.Rendering;
 /// <item>Transparent objects: forward-shaded, blended, back to front, each seen through the haze.</item>
 /// <item>The exposure pass (<see cref="ExposurePass"/>), under <see cref="AutoExposure"/>: the meter and the adapt step,
 /// which writes the exposure of the next frame.</item>
+/// <item>Impostor captures (<see cref="ImpostorPass"/>): up to four objects, chosen by <see cref="ImpostorManager"/>
+/// during batching, each rendered alone into its tile of the impostor atlas, for the next frame's billboards.</item>
 /// <item>Bloom (<see cref="BloomPass"/>), when <see cref="RendererOptions.Bloom"/> is on: the glow of the bright light
 /// in the bloom levels.</item>
 /// <item>Tone mapping into the swapchain image or the offscreen output, with the glow added before the tone curve.</item>
@@ -88,6 +88,9 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
 
     // The models that the uploads handed over, by ModelId.Value. A model needs no GPU memory: the batcher reads its parts.
     private readonly List<ModelDesc> models = [];
+
+    // How many models the last submission's uploads had handed over. A recording that throws drops the others.
+    private int submittedModels;
     private readonly GeometryStore geometry;
     private readonly DeformStore deforms;
 
@@ -114,10 +117,19 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     private ScreenProbePass? screenProbes;
 
     /// <summary>
-    /// The ray scene under <see cref="RendererOptions.ScreenProbes"/> or <see cref="ScreenTrace"/>, whose rays trace it,
-    /// or null.
+    /// Whether ray shadows take the cascades' place (#325): under <see cref="RendererOptions.RayShadows"/> on a device with
+    /// ray queries and with at least one cascaded light. Without ray queries the cascades stay.
+    /// </summary>
+    private readonly bool rayShadows;
+
+    /// <summary>
+    /// The ray scene under <see cref="RendererOptions.ScreenProbes"/>, <see cref="ScreenTrace"/> or
+    /// <see cref="rayShadows"/>, whose rays trace it, or null.
     /// </summary>
     private RayScenePass? rayScene;
+
+    /// <summary>The trace and the filter of the ray shadows, under <see cref="rayShadows"/>, or null.</summary>
+    private SunShadowPass? sunShadows;
     private readonly BarrierBatch barriers = new();
     private readonly GpuTimer timer;
     private readonly ExposureSetting exposureSetting;
@@ -136,11 +148,11 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     private readonly long uploadBudget;
 
     /// <summary>
-    /// The batch that the queue handed over and that no <see cref="Upload"/> has recorded yet. A frame that throws after
-    /// its take and before its upload, as at a failed acquire, keeps it here, and the next frame records it in place of
-    /// a new take. Without it the batch's resources would count as arrived and never reach their stores (issue #359).
+    /// The batch that the queue handed over and that no submission has carried yet. A frame that throws after its take,
+    /// before or after its upload, keeps it here, and the next frame places it in the stores again in place of a new take.
+    /// Without it the batch's resources would count as arrived and never reach their stores (issues #359 and #390).
     /// </summary>
-    private UploadQueue.Pending? unrecordedBatch;
+    private UploadQueue.Pending? unsubmittedBatch;
 
     // The readback buffer of each frame slot, made at its first capture. A slot reuses its buffer only after it handed
     // over the capture of its last frame.
@@ -193,6 +205,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             var historyMode = SpecularHistoryMode.Selected();
             var instrumentation = HistoryInstrumentation.Selected();
             CheckOptionsOnDevice(options, device);
+            rayShadows = options.RayShadows && device.RayQuery && options.CascadedLights > 0;
             Allocator = Own(new DeviceAllocator(device));
             releases = Own(new DeferredReleases());
             ShaderLibrary shaders = device.Objects.Shaders(ShaderLibrary.EngineShaders);
@@ -344,6 +357,12 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     internal int MeshRebases => geometry.Rebases;
 
     internal int PendingReleases => releases.Count;
+
+    /// <summary>
+    /// Runs after a recording records its uploads, in a drawn frame or in an upload-only submission. A test hook: a test
+    /// throws in it to throw before the submission (ARCHITECTURE.md, "A frame that throws").
+    /// </summary>
+    internal Action? UploadsRecorded { get; set; }
 
     /// <summary>Creates a renderer that draws into an offscreen image of <see cref="RendererOptions.Width"/> by
     /// <see cref="RendererOptions.Height"/>.</summary>
@@ -735,7 +754,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         FrameResources frame = frames[FrameNumber % frames.Length];
         Fence fence = frame.Fence;
         FinishSlot(frame);
-        // Before the acquire, so that the submissions of uploads alone come before the frame's image is held.
+        // Before the acquire, so that the submissions of uploads alone come before the frame acquires its image. A retry
+        // already holds its image from its first try (SwapchainTarget), and these submissions wait on no semaphore.
         (UploadQueue.Pending uploadBatch, int uploadSubmissions) = TakeUploadsFor(snapshot: snapshot, frame: frame);
 
         GpuImage? image = output.Acquire(frame);
@@ -756,19 +776,33 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         // After the output gave the frame an image, so a skipped frame leaves the map's frame as it is, and before
         // batching, which prepares the faces' views.
         EnvironmentDraw environment = EnvironmentDrawFor(snapshot: snapshot, pending: pending);
-        RecordFrame(
-            frame: frame,
-            snapshot: snapshot,
-            alpha: alpha,
-            pending: pending,
-            environment: environment,
-            image: image,
-            capture: capture,
-            uploadBatch: uploadBatch
-        );
+        // The states of the images and buffers that the frame records wait for its submission (#379).
+        device.States.Open();
+        try
+        {
+            RecordFrame(
+                frame: frame,
+                snapshot: snapshot,
+                alpha: alpha,
+                pending: pending,
+                environment: environment,
+                image: image,
+                capture: capture,
+                uploadBatch: uploadBatch
+            );
 
-        // Reset only now: if anything above threw, the fence stays signaled and the next frame does not hang.
-        device.Vk.ResetFences(device.Device, 1, &fence).Check("vkResetFences");
+            // Reset only now: if anything above threw, the fence stays signaled and the next frame does not hang.
+            device.Vk.ResetFences(device.Device, 1, &fence).Check("vkResetFences");
+        }
+        catch
+        {
+            RollBackThrownRecording();
+            throw;
+        }
+
+        // The frame's commands go to the queue now. A submission that fails leaves the slot's fence reset, so the slot cannot
+        // draw again, and no later frame reads the states.
+        device.States.Commit();
         output.SubmitAndPresent(frame);
         frame.Submissions++;
         CommitDrawnFrame(frame: frame, snapshot: snapshot, pending: pending);
@@ -796,7 +830,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             impostors: Impostors,
             indirectDrawCalls: context.IndirectDrawCalls,
             gpuTimings: timer.Latest,
-            exposure: Exposure.Latest
+            exposure: Exposure.Latest,
+            rayShadows: rayShadows
         ) with
         {
             UploadsWaiting = uploads.Waiting,
@@ -814,14 +849,14 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     private (UploadQueue.Pending Batch, int Submissions) TakeUploadsFor(RenderSnapshot snapshot, FrameResources frame)
     {
         int submissions = 0;
-        UploadQueue.Pending batch = unrecordedBatch ?? uploads.Take(uploadBudget);
-        unrecordedBatch = batch;
+        UploadQueue.Pending batch = unsubmittedBatch ?? uploads.Take(uploadBudget);
+        unsubmittedBatch = batch;
         while (NamesWaitingResource(snapshot, uploads.Waits()))
         {
             SubmitUploads(frame: frame, batch: batch);
             submissions++;
             batch = uploads.Take(uploadBudget);
-            unrecordedBatch = batch;
+            unsubmittedBatch = batch;
         }
 
         return (batch, submissions);
@@ -858,13 +893,25 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     private void SubmitUploads(FrameResources frame, UploadQueue.Pending batch)
     {
         CommandBuffer commandBuffer = BeginCommands(frame);
-        Upload(frame: frame, commandBuffer: commandBuffer, batch: batch);
-        barriers.Flush(device.Vk, commandBuffer);
-        device.Vk.EndCommandBuffer(commandBuffer).Check("vkEndCommandBuffer");
         Fence fence = frame.Fence;
-        device.Vk.ResetFences(device.Device, 1, &fence).Check("vkResetFences");
+        device.States.Open();
+        try
+        {
+            Upload(frame: frame, commandBuffer: commandBuffer, batch: batch);
+            barriers.Flush(device.Vk, commandBuffer);
+            device.Vk.EndCommandBuffer(commandBuffer).Check("vkEndCommandBuffer");
+            device.Vk.ResetFences(device.Device, 1, &fence).Check("vkResetFences");
+        }
+        catch
+        {
+            RollBackThrownRecording();
+            throw;
+        }
+
+        device.States.Commit();
         QueueSubmission.SubmitAlone(device: device, frame: frame);
         frame.Submissions++;
+        CommitUploads();
         FinishSlot(frame);
         // The fence covers every earlier submission of the queue, and the frame has recorded nothing beside its uploads.
         // So what the uploads retired, such as a geometry buffer that grew, is free now, not after the drawn frame.
@@ -908,14 +955,17 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     /// <summary>
     /// Commits the frame that <paramref name="frame"/>'s slot just submitted to each owner of state that describes the last
     /// drawn frame. Only after the submission, so that a frame that threw before it leaves the maps' drawn chain, the frame
-    /// history, the slot's readback, the tiles' records and the exposure's steps as they were.
+    /// history, the slot's readback, the passes' carried state, the tiles' records and the exposure's steps as they were.
     /// </summary>
     private void CommitDrawnFrame(FrameResources frame, RenderSnapshot snapshot, FrameHistory.PendingFrame pending)
     {
         long number = FrameNumber;
+        CommitUploads();
+        Impostors?.Drew();
         environmentMap?.Drew(served: Served(snapshot), slot: frame.Index, frame: number);
         keptPositions?.Drew(releases: releases, frame: number);
         geometry.Drew();
+        Graph.Drew();
         localShadows?.Tiles.Drew();
         Batcher.Cascades.Drew(LastScene);
         Exposure.Drew(frame: number, step: pending.ExposureStep);
@@ -928,6 +978,52 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         frame.Number = number;
         // Last, because it advances the frame number that the commits above name.
         history.Drew(pending);
+    }
+
+    /// <summary>
+    /// Commits the uploads that the submission just made carried: the batch, the stores' places and growths, the models
+    /// and the first upload of the tables (ARCHITECTURE.md, "A frame that throws"). The buffers that the growths replaced
+    /// retire after the frame number, whose submissions read them.
+    /// </summary>
+    private void CommitUploads()
+    {
+        long number = FrameNumber;
+        unsubmittedBatch = null;
+        submittedModels = models.Count;
+        textures.Submitted();
+        geometry.Submitted(releases: releases, frame: number);
+        deforms.Submitted(releases: releases, frame: number);
+        materials.Submitted(releases: releases, frame: number);
+        BrdfTableImages.Submitted();
+        ScatterImages?.Submitted();
+    }
+
+    /// <summary>
+    /// Puts back every state that a recording changed and that only its submission may commit, after it threw before its
+    /// submission: the images' and buffers' states, the stores' places and growths, the models, the tables' first upload
+    /// and the impostors' captures. Its retry then records the same work again (ARCHITECTURE.md, "A frame that throws").
+    /// </summary>
+    private void RollBackThrownRecording()
+    {
+        long number = FrameNumber;
+        device.States.Rollback();
+        models.RemoveRange(submittedModels, models.Count - submittedModels);
+        textures.Threw();
+        geometry.Threw(releases: releases, frame: number);
+        deforms.Threw(releases: releases, frame: number);
+        materials.Threw(releases: releases, frame: number);
+        BrdfTableImages.Threw();
+        ScatterImages?.Threw();
+        Impostors?.Threw();
+    }
+
+    /// <summary>Checks the invariants of the stores that the uploads fill. A test hook.</summary>
+    internal void AssertUploadInvariants()
+    {
+        textures.AssertInvariants();
+        geometry.AssertInvariants();
+        deforms.AssertInvariants();
+        materials.AssertInvariants();
     }
 
     /// <summary>
@@ -1189,8 +1285,9 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     }
 
     /// <summary>
-    /// Records the uploads of <paramref name="batch"/>, which the queue handed over, and the built-in defaults before the
-    /// first upload.
+    /// Records the uploads of <paramref name="batch"/>, which the queue handed over, and the built-in defaults and the
+    /// tables until a submission carries them. The batch stays until a submission carries it, so the retry of a thrown
+    /// recording places it again where the last submission left the stores (ARCHITECTURE.md, "A frame that throws").
     /// </summary>
     private void Upload(FrameResources frame, CommandBuffer commandBuffer, UploadQueue.Pending batch)
     {
@@ -1239,20 +1336,20 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             device.EndLabel(commandBuffer);
         }
 
-        // The stores hold the batch now, so a retry must not record it again.
-        unrecordedBatch = null;
+        UploadsRecorded?.Invoke();
     }
 
     /// <summary>
     /// What a frame drew, from its prepared scene, its impostors and the indirect draws that its passes recorded, with the
-    /// GPU timings and the exposure of the last frame that finished.
+    /// GPU timings and the exposure of the last frame that finished. Under <paramref name="rayShadows"/> no cascade is drawn.
     /// </summary>
     internal static RenderStats StatsOf(
         PreparedScene scene,
         ImpostorManager? impostors,
         int indirectDrawCalls,
         GpuTimings? gpuTimings,
-        ExposureReading? exposure
+        ExposureReading? exposure,
+        bool rayShadows = false
     ) =>
         new()
         {
@@ -1264,9 +1361,10 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             NearCommands = scene.Opaque[DepthRanges.Near].Count,
             TransparentCommands = scene.TransparentCommandCount,
             ShadowCommands = ShadowCommandsOf(scene),
-            ShadowCascades =
-                scene.CascadeSetCount * ShadowCascades.Count
-                - System.Numerics.BitOperations.PopCount((uint)scene.HeldCascades),
+            ShadowCascades = rayShadows
+                ? 0
+                : scene.CascadeSetCount * ShadowCascades.Count
+                    - System.Numerics.BitOperations.PopCount((uint)scene.HeldCascades),
             CascadeSets = scene.CascadeSetCount,
             ShadowCasters = scene.ShadowCasters,
             ShadowInstances = scene.ShadowInstances,
@@ -1343,6 +1441,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
 
         ScatterImages?.Resize(targets);
         keyFillImages?.Resize(targets);
+        sunShadows?.Resize(targets);
         // Before the composite, whose light set binds the open share.
         contactOcclusion?.Resize(targets, surfaceHistory);
         screenProbes?.Resize(targets, surfaceHistory);
@@ -1460,6 +1559,9 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     /// </summary>
     internal ResourceState ShadingTargetState => targets.Shading.State;
 
+    /// <summary>The device's journal of the resource states that the frame being recorded changed (#379).</summary>
+    internal ResourceStateJournal ResourceStates => device.States;
+
     /// <summary>The emissive target's state after the last frame, as <see cref="ShadingTargetState"/> gives the shading target's. A test hook.</summary>
     internal ResourceState EmissiveTargetState => targets.Emissive.State;
 
@@ -1552,10 +1654,50 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         return light;
     }
 
+    /// <summary>
+    /// The diffuse long-history frame count per render pixel of the last frame (THE COUNTS RECORD in
+    /// screen_probe_temporal.comp): word 0's low 10 bits over FrameSteps (16), in rows of the last frame's render width. A
+    /// test hook: it waits for the device to be idle and submits its own copy.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+    internal float[] ReadScreenProbeDiffuseFrames()
+    {
+        ScreenProbePass pass = screenProbes ?? throw new InvalidOperationException("The screen probes are off.");
+        uint[] words = ReadBufferWords(
+            pass.WrittenCounts,
+            offset: 0,
+            bytes: 16ul * pass.WrittenSize.Width * pass.WrittenSize.Height
+        );
+        float[] frames = new float[pass.WrittenSize.Width * pass.WrittenSize.Height];
+        for (int i = 0; i < frames.Length; i++)
+            frames[i] = (words[4 * i] & 0x3FFu) / 16f;
+        return frames;
+    }
+
     /// <summary>The bytes of build scratch that the ray scene holds over its frame slots (issue #8). A test hook.</summary>
     /// <exception cref="InvalidOperationException">The ray scene is off.</exception>
     internal ulong RaySceneScratchBytes =>
         (rayScene ?? throw new InvalidOperationException("The ray scene is off.")).ScratchBytes;
+
+    /// <summary>
+    /// The screen probes' reflection per render pixel of the last frame, as two shared-exponent words each
+    /// (shared_exponent.glsl): the frame's light before the temporal filter and the long history
+    /// (screen_probe_temporal.comp). Both hold the light times the exposure scale of the frame that wrote it (THE
+    /// STORED UNIT in screen_probe.glsl). Rows run from the top at the last frame's render width. A test hook: it waits for
+    /// the device to be idle and submits its own copies.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+    internal (uint[] Fresh, uint[] Long) ReadScreenProbeReflectionWords()
+    {
+        ScreenProbePass pass = screenProbes ?? throw new InvalidOperationException("The screen probes are off.");
+        ulong bytes = 16ul * pass.WrittenSize.Width * pass.WrittenSize.Height;
+        return (
+            Lane(ReadBufferWords(pass.FreshLight, offset: 0, bytes: bytes), 3),
+            Lane(ReadBufferWords(pass.WrittenHistory, offset: 0, bytes: bytes), 3)
+        );
+
+        static uint[] Lane(uint[] words, int lane) => [.. words.Where((_, i) => i % 4 == lane)];
+    }
 
     /// <summary>
     /// The count of the hash grid cache's active cells that the last frame's sweep listed (issue #227). A test hook: it
@@ -2065,6 +2207,17 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         return ReadLevel(image: targets.Glow[level], layer: 0, mip: 0).Values;
     }
 
+    /// <summary>
+    /// The bloom source history that the last frame wrote, level 0 before the up chain, RGBA per pixel, row by row from
+    /// the top. It exists only with bloom under temporal upscaling. A test hook like <see cref="ReadGlowLevel"/>.
+    /// </summary>
+    internal float[] ReadGlowHistory()
+    {
+        if (targets.GlowHistory.Length == 0)
+            throw new InvalidOperationException("Only bloom under temporal upscaling keeps a source history.");
+        return ReadLevel(image: targets.GlowHistory[(int)((history.DrawnFrames - 1) & 1)], layer: 0, mip: 0).Values;
+    }
+
     /// <summary>How <see cref="ReadLevel"/> finds each channel of an image in memory.</summary>
     private enum StoredChannel
     {
@@ -2276,8 +2429,19 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
                 Flags = CommandBufferUsageFlags.OneTimeSubmitBit,
             };
             vk.BeginCommandBuffer(commandBuffer, &begin).Check("vkBeginCommandBuffer");
-            record(commandBuffer);
-            vk.EndCommandBuffer(commandBuffer).Check("vkEndCommandBuffer");
+            device.States.Open();
+            try
+            {
+                record(commandBuffer);
+                vk.EndCommandBuffer(commandBuffer).Check("vkEndCommandBuffer");
+            }
+            catch
+            {
+                device.States.Rollback();
+                throw;
+            }
+
+            device.States.Commit();
             var submitBuffer = new CommandBufferSubmitInfo
             {
                 SType = StructureType.CommandBufferSubmitInfo,
@@ -2473,7 +2637,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             );
         Graph.Add(
             FrameGraph.Stage.ShadowMaps,
-            new ShadowPass(device: device, shaders: shaders, layouts: layouts, map: ShadowMap)
+            new ShadowPass(device: device, shaders: shaders, layouts: layouts, map: ShadowMap, rays: rayShadows)
         );
         LocalShadowPass? localShadowPass = null;
         if (shadowAtlas is { } atlas)
@@ -2492,7 +2656,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
                     shaders: shaders,
                     layouts: layouts,
                     map: map,
-                    constants: FaceConstants
+                    constants: FaceConstants,
+                    sunRays: rayShadows
                 )
             );
             Graph.Add(
@@ -2585,7 +2750,9 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     /// <summary>
     /// The cascades' shadow map and, under <see cref="LocalShadowAtlas"/>, the local shadow atlas with its bounds, which the
     /// renderer owns, written into the G-buffer set once: no image changes, and resizing rewrites only the other G-buffer
-    /// bindings. Without the atlas its two bindings stay empty: they are partially bound.
+    /// bindings. Without the atlas its two bindings stay empty: they are partially bound. Under ray shadows nothing draws
+    /// or reads the cascades, but their binding is not partially bound, so the map takes the least size: 1 MiB per
+    /// cascaded light in place of 64 MiB at the default size.
     /// </summary>
     private (ShadowMap Map, ShadowAtlas? Atlas) CreateShadowImages(RendererOptions options)
     {
@@ -2593,7 +2760,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             new ShadowMap(
                 device: device,
                 allocator: Allocator,
-                size: options.ShadowMapSize,
+                size: rayShadows ? ShadowMap.MinimumSize : options.ShadowMapSize,
                 sets: options.CascadedLights
             )
         );
@@ -2664,7 +2831,9 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     private SceneBatcher CreateBatcher(RendererOptions options) =>
         new(
             cascadedLights: options.CascadedLights,
-            shadowMapSize: ShadowMap.Size,
+            // The option, not the map's size: under ray shadows the map is a placeholder, and the boxes stay those of
+            // the cascades that the option asks for.
+            shadowMapSize: options.ShadowMapSize,
             depthRangeScale: ShadowMap.DepthRangeScale,
             raysLeaveTheScreen: TracesTheRayScene(options),
             screenProbes: options.ScreenProbes
@@ -2773,7 +2942,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         );
         // Before the probes, whose integration reads its open share. The graph runs it after the pixel slabs.
         ContactOcclusionPass? contact = CreateContactOcclusionPass(shaders);
-        // First in its stage: the probes' rays and the tracer's reflection rays trace it.
+        // After the deform pass, in its stage: the ray shadows', the probes' and the reflections' rays trace it.
         RayScenePass? rays = AddRayScene(options);
         // Before the tracer's passes, in their stage, and the composite: the tracer's leaving light and misses and the
         // composite read the probes' light of this frame.
@@ -2803,15 +2972,22 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     }
 
     /// <summary>
-    /// The ray scene in <see cref="FrameGraph.Stage.ScreenTrace"/>, after the deform pass, whose meshes it builds, under
-    /// the screen probes or the screen tracer, whose rays trace it. Null without both.
+    /// The ray scene in <see cref="FrameGraph.Stage.Deformation"/>, after the deform pass, whose meshes it builds, and
+    /// before every pass that traces a ray: the environment faces and the direct light under <see cref="rayShadows"/>,
+    /// the screen probes and the screen tracer's reflection rays. Null without all three.
     /// </summary>
     private RayScenePass? AddRayScene(RendererOptions options)
     {
-        if (!TracesTheRayScene(options))
+        if (!TracesTheRayScene(options) && !rayShadows)
             return null;
-        rayScene = new RayScenePass(device: device, allocator: Allocator, framesInFlight: options.FramesInFlight);
-        Graph.Add(FrameGraph.Stage.ScreenTrace, rayScene);
+        rayScene = new RayScenePass(
+            device: device,
+            allocator: Allocator,
+            framesInFlight: options.FramesInFlight,
+            shadows: rayShadows,
+            staticScratchBudget: (ulong)options.UploadBudget
+        );
+        Graph.Add(FrameGraph.Stage.Deformation, rayScene);
         return rayScene;
     }
 
@@ -3033,11 +3209,31 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         ContactOcclusionPass? contact
     )
     {
+        // First in the direct pass's stage: the corner pass of key and fill and the direct pass read its shares.
+        if (rayShadows)
+        {
+            sunShadows = new SunShadowPass(
+                device: device,
+                allocator: Allocator,
+                shaders: shaders,
+                layouts: layouts,
+                targets: targets,
+                lights: options.CascadedLights
+            );
+            Graph.Add(FrameGraph.Stage.DirectLight, sunShadows);
+        }
         CompositePass composite = AddLightingPasses(shaders: shaders, tracer: tracer, contact: contact);
         Graph.Add(FrameGraph.Stage.Haze, new HazePass(device: device, shaders: shaders, layouts: layouts));
         Graph.Add(
             FrameGraph.Stage.Transparent,
-            new TransparentPass(device: device, shaders: shaders, layouts: layouts, constants: ShadingConstants)
+            new TransparentPass(
+                device: device,
+                shaders: shaders,
+                layouts: layouts,
+                constants: ShadingConstants,
+                sunRays: rayShadows,
+                kept: keptPositions
+            )
         );
         if (options.Exposure is AutoExposure auto)
         {

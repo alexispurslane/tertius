@@ -5,11 +5,11 @@ namespace Tertius.Rendering;
 
 /// <summary>
 /// Renders the impostor captures that <see cref="ImpostorManager"/> chose this frame (stage
-/// <see cref="FrameGraph.Stage.ImpostorCaptures"/>), and draws the impostor billboards inside the G-buffer pass's
-/// depth ranges (as an <see cref="IRangeDrawer"/> of <see cref="GeometryPass"/>).
+/// <see cref="FrameGraph.Stage.ImpostorCaptures"/>, after the forward light pass), which the next frame draws, and draws the
+/// impostor billboards inside the G-buffer pass's depth ranges (as an <see cref="IRangeDrawer"/> of <see cref="GeometryPass"/>).
 /// </summary>
 /// <remarks>
-/// <para>A capture is one object alone, drawn with <c>mesh_nomotion.vert</c> through the same instance and indirect buffers
+/// <para>A capture is one object alone, drawn with <c>mesh_forward.vert</c>, which passes the slot of its own light, through the same instance and indirect buffers
 /// as the G-buffer pass: <see cref="Prepare"/> appends its GPU instance and its one indirect command. The camera is
 /// the main view's eye, looking at the center of the bounding sphere with the main view's up axis, and its square
 /// frustum is fitted to the sphere's tangent cone plus two texels of margin (<see cref="CaptureProjection"/>).
@@ -18,7 +18,8 @@ namespace Tertius.Rendering;
 /// distance changes the perspective by about a pixel. The fragment shader lights the object with the lighting
 /// pass's BRDF, <c>surfaceRadiance</c> with the shadow maps off (ambient with its specular part, and every light with
 /// its far shadows) and writes premultiplied color, coverage and the relative depth into level 0 of the tile. Blits then rebuild the tile's mip
-/// chain.</para>
+/// chain. Under the screen probes the ambient light is that of the probe of the object's own place, which
+/// <see cref="ForwardLightPass"/> traced earlier in the frame (issue #375); without them it is the object's map.</para>
 /// <para>A billboard is a quad in the plane of the bounding sphere's center, spanned by the capture's axes as the
 /// object's current rotation turns them (so an object rolling about the view axis needs no recapture), with one
 /// GPU instance per depth range it is drawn in. Seen from the capture's eye, the quad shows exactly the captured
@@ -52,7 +53,7 @@ internal sealed unsafe class ImpostorPass : RenderPass, IRangeDrawer
         var capture = new GraphicsPipelineDesc
         {
             Name = "impostor capture",
-            VertexShader = "mesh_nomotion.vert",
+            VertexShader = "mesh_forward.vert",
             FragmentShader = "impostor_capture.frag",
             Layout = layouts.SceneLayout,
             ColorFormats = [ImpostorAtlas.ColorFormat, ImpostorAtlas.DepthOffsetFormat],
@@ -122,9 +123,10 @@ internal sealed unsafe class ImpostorPass : RenderPass, IRangeDrawer
                     map: capture.Map,
                     // An impostor keeps its glow in the bounce light: its G-buffer marks no light of its own.
                     holdsLight: false,
-                    // A capture reads no motion row (mesh_nomotion.vert).
+                    // A capture reads no motion row (mesh_forward.vert).
                     placedIndex: 0,
                     hemisphere: capture.Hemisphere,
+                    forwardLight: capture.ForwardLight,
                     translation: capture.Translation
                 )
             );

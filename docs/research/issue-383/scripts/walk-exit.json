@@ -1,0 +1,28 @@
+{
+ "scene": "demo-exit",
+ "window": {
+  "width": 1920,
+  "height": 1080
+ },
+ "steps": [
+  {
+   "do": "camera",
+   "entity": "person"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "person"
+   },
+   "event": "LeaveShip",
+   "payload": null
+  },
+  {
+   "do": "film",
+   "name": "leave",
+   "frames": 150,
+   "every": 1
+  }
+ ]
+}

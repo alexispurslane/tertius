@@ -334,7 +334,7 @@ public sealed class UpscalingRenderTests
     }
 
     [Fact]
-    public void TheReactiveMaskMarksGlassThatChangedTheOpaqueColorButNotTheSky()
+    public void StaticGlassOverAStaticBackgroundLeavesTheReactiveMaskZero()
     {
         VulkanRenderer renderer = Gpu.Headless(
             width: 160,
@@ -345,26 +345,523 @@ public sealed class UpscalingRenderTests
         try
         {
             RenderSnapshot scene = BoxScene(renderer);
-            renderer.Render(scene, 1);
-            renderer.ReadReactiveMask().Should().OnlyContain(value => value == 0);
             RenderInstance box = scene.Instances[0];
             box.Material = renderer.CreateMaterial(
                 new(BaseColor: Vector4.One, Roughness: 0.2f, Emissive: new Vector3(4), Alpha: new GlassAlpha())
             );
             scene.Instances[0] = box;
+            // Frame 0 has no prior motion history; frame 1 has matching zero motion on glass and sky.
+            renderer.Render(scene, 1);
             scene.Time += 1.0 / 60;
 
             renderer.Render(scene, 1);
 
+            renderer
+                .ReadReactiveMask()
+                .Should()
+                .OnlyContain(value => value == 0, "still glass matches the still sky's motion (#401)");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Theory]
+    [InlineData(2f / 3f)]
+    [InlineData(1f)]
+    public void ABrightBlendedPanelBehindThinDarkOpaqueBarsAtRestDoesNotShimmerInFsrsJitterCycle(float renderScale)
+    {
+        (float opaqueP99, float opaqueMax, _) = MeasureBarStability(renderScale: renderScale, blended: false);
+        (float blendedP99, float blendedMax, byte maxReactive) = MeasureBarStability(
+            renderScale: renderScale,
+            blended: true
+        );
+
+        maxReactive.Should().Be(0, "static blended panes over a static background are not reactive (#401)");
+        blendedP99
+            .Should()
+            .BeLessThanOrEqualTo(
+                opaqueP99 + 1.5f,
+                $"a static blended panel behind thin dark bars must converge like an opaque panel at render scale {renderScale} (opaque p99={opaqueP99:F2}, blended p99={blendedP99:F2})"
+            );
+        blendedMax
+            .Should()
+            .BeLessThanOrEqualTo(
+                opaqueMax + 3f,
+                $"no border pixel may swing above the opaque FSR baseline at render scale {renderScale} (opaque max={opaqueMax:F2}, blended max={blendedMax:F2})"
+            );
+    }
+
+    private static (float P99, float Max, byte MaxReactive) MeasureBarStability(float renderScale, bool blended)
+    {
+        const int width = 192,
+            height = 108;
+        VulkanRenderer renderer = Gpu.CreateHeadless(
+            new()
+            {
+                Width = width,
+                Height = height,
+                Validation = true,
+                Impostors = false,
+                ScreenTrace = new NoScreenTrace(),
+                EnvironmentMap = new NoEnvironmentMap(),
+                LocalShadows = new NoLocalShadows(),
+                Subsurface = new NoSubsurface(),
+                CascadedLights = 0,
+                Exposure = new FixedExposure(0),
+                Bloom = new NoBloom(),
+                Upscaling = new Fsr3Upscaling(new FixedRenderScale(renderScale), 0),
+                WarmUpFrames = 0,
+                OutputDither = false,
+            }
+        );
+        try
+        {
+            RenderSnapshot scene = BrightPanelBehindDarkBarsScene(renderer, blended);
+            // Settle past FSR's initial convergence before sampling two full jitter cycles.
+            for (int frame = 0; frame < 40; frame++)
+            {
+                scene.Time = frame / 60.0;
+                renderer.Render(scene, 1);
+            }
+            int phases = Fsr3Upscaler.JitterPhaseCount(
+                renderWidth: (uint)renderer.LastScene.Camera.Width,
+                outputWidth: width
+            );
+            byte[][] lumaFrames = CaptureSettledLuminance(
+                renderer: renderer,
+                scene: scene,
+                startFrame: 40,
+                count: 2 * phases
+            );
+            (float p99, float max) = DeviationPercentiles(lumaFrames);
+            return (P99: p99, Max: max, MaxReactive: renderer.ReadReactiveMask().Max());
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void MovingGlassOverAStaticBackgroundMarksTheReactiveMaskAndAvoidsGhosting()
+    {
+        VulkanRenderer renderer = ReactiveMotionRenderer();
+        try
+        {
+            RenderSnapshot scene = DarkWallWithPanelScene(
+                renderer: renderer,
+                material: new(
+                    BaseColor: new(x: 1, y: 1, z: 1, w: 0.5f),
+                    Roughness: 0.2f,
+                    Emissive: new Vector3(6),
+                    Alpha: new GlassAlpha()
+                ),
+                panelX: -0.6f
+            );
+            for (int frame = 0; frame < 8; frame++)
+            {
+                scene.Time = frame / 60.0;
+                renderer.Render(scene, 1);
+            }
+            // Slide the glass panel right across the static dark wall.
+            Capture? shown = null;
+            for (int step = 0; step < 3; step++)
+            {
+                RenderInstance panel = scene.Instances[1];
+                panel.PreviousPosition = panel.Position;
+                panel.Position += new Vector3(0.6f, 0, 0);
+                panel.PositionInHome = panel.Position;
+                scene.Instances[1] = panel;
+                scene.Time += 1.0 / 60;
+                shown = Gpu.RenderAndCapture(renderer: renderer, snapshot: scene, name: "moving glass over dark wall");
+            }
             byte[] mask = renderer.ReadReactiveMask();
             CameraView camera = renderer.LastScene.Camera;
-            mask[camera.Height / 2 * camera.Width + camera.Width / 2].Should().BeGreaterThan(200);
+            RenderInstance moved = scene.Instances[1];
+            int panelColumn = ProjectedColumn(camera, moved.Position);
+            int panelPixel = camera.Height / 2 * camera.Width + panelColumn;
+            int cornerPixel = 0;
+
+            mask[panelPixel].Should().BeGreaterThan(180, "moving glass mismatches the static wall's motion");
+            mask[cornerPixel].Should().Be(0, "the static opaque wall outside the glass is not reactive");
+            LuminanceAt(capture: shown!, x: shown!.Width / 2, y: shown.Height / 2)
+                .Should()
+                .BeLessThan(40f, "the vacated center of the dark wall must not hold a bright glass ghost");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void AMovingGlowPuffMarksTheReactiveMaskAndAvoidsGhosting()
+    {
+        VulkanRenderer renderer = ReactiveMotionRenderer();
+        try
+        {
+            RenderSnapshot scene = DarkWallScene(renderer);
+            scene.PuffLooks.Add(
+                new(Life: 2, StartRadius: 0.5f, EndRadius: 0.5f, TemperatureRatio: 1, Shading: PuffShading.Glow(new(8)))
+            );
+            scene.Puffs.Add(
+                new()
+                {
+                    Position = new(-0.8f, 0, -4),
+                    PreviousPosition = new(-0.8f, 0, -4),
+                    Age = 0.5f,
+                    Look = 0,
+                }
+            );
+            for (int frame = 0; frame < 8; frame++)
+            {
+                scene.Time = frame / 60.0;
+                renderer.Render(scene, 1);
+            }
+            Capture? shown = null;
+            for (int step = 0; step < 3; step++)
+            {
+                RenderPuff puff = scene.Puffs[0];
+                puff.PreviousPosition = puff.Position;
+                puff.Position += new Vector3(0.8f, 0, 0);
+                scene.Puffs[0] = puff;
+                scene.Time += 1.0 / 60;
+                shown = Gpu.RenderAndCapture(renderer: renderer, snapshot: scene, name: "moving puff over dark wall");
+            }
+            byte[] mask = renderer.ReadReactiveMask();
+            CameraView camera = renderer.LastScene.Camera;
+            int puffColumn = ProjectedColumn(camera, scene.Puffs[0].Position);
+            int puffPixel = camera.Height / 2 * camera.Width + puffColumn;
+
+            mask[puffPixel].Should().BeGreaterThan(180, "a bright puff marks reactive from its exposed radiance");
+            mask[0].Should().Be(0, "pixels outside the puff circle stay non-reactive");
+            LuminanceAt(capture: shown!, x: shown!.Width / 2, y: shown.Height / 2)
+                .Should()
+                .BeLessThan(40f, "the vacated trail behind the puff must not ghost");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void AFringedMaterialMarksReactiveWhenMovingAndNotWhenStill()
+    {
+        VulkanRenderer renderer = ReactiveMotionRenderer();
+        try
+        {
+            RenderSnapshot scene = DarkWallWithPanelScene(
+                renderer: renderer,
+                material: new(
+                    BaseColor: new(x: 1, y: 1, z: 1, w: 0.4f),
+                    Roughness: 0.4f,
+                    Emissive: new Vector3(4),
+                    Alpha: new FringedAlpha(0.5f)
+                ),
+                panelX: 0f
+            );
+            renderer.Render(scene, 1);
+            scene.Time += 1.0 / 60;
+            renderer.Render(scene, 1);
+            renderer
+                .ReadReactiveMask()
+                .Should()
+                .OnlyContain(value => value == 0, "a still fringe matches the still wall's motion");
+
+            RenderInstance panel = scene.Instances[1];
+            panel.PreviousPosition = panel.Position;
+            panel.Position += new Vector3(0.4f, 0, 0);
+            panel.PositionInHome = panel.Position;
+            scene.Instances[1] = panel;
+            scene.Time += 1.0 / 60;
+            renderer.Render(scene, 1);
+
+            byte[] mask = renderer.ReadReactiveMask();
+            CameraView camera = renderer.LastScene.Camera;
+            int center = camera.Height / 2 * camera.Width + camera.Width / 2;
+            mask[center].Should().BeGreaterThan(180, "a moving fringe mismatches the static wall's motion");
             mask[0].Should().Be(0);
         }
         finally
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    [Fact]
+    public void HazeOverStaticGeometryLeavesTheReactiveMaskZero()
+    {
+        VulkanRenderer renderer = ReactiveMotionRenderer();
+        try
+        {
+            RenderSnapshot scene = DarkWallScene(renderer, Vector3.Normalize(new(0, 1, 0.5f)));
+            var medium = new PlanetMedium(
+                Radius: 3_389_500,
+                SurfaceDensity: 0.02f,
+                ScaleHeight: 11_100,
+                Drag: 2,
+                SkyRadiance: new(0.6f, 0.4f, 0.25f),
+                Haze: new(new(2f, 1.5f, 1f), Distance: 5)
+            );
+            var center = new Vector3(0, -(float)medium.Radius, 0);
+            scene.Atmosphere = new(Center: center, PreviousCenter: center, Medium: medium, Sun: 0);
+
+            renderer.Render(scene, 1);
+            Capture capture = Gpu.RenderAndCapture(renderer: renderer, snapshot: scene, name: "haze reactive");
+            LuminanceAt(capture, capture.Width / 2, capture.Height / 2)
+                .Should()
+                .BeGreaterThan(80, "the atmosphere haze must visibly illuminate the dark wall in this test");
+
+            renderer
+                .ReadReactiveMask()
+                .Should()
+                .OnlyContain(
+                    value => value == 0,
+                    "haze writes 0 alpha so BlendOp.Max never marks opaque geometry reactive"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void StaticFrontGlassOverAMovingBackGlassPreservesTheBackLayersReactiveMark()
+    {
+        VulkanRenderer renderer = ReactiveMotionRenderer();
+        try
+        {
+            var glass = new MaterialDesc(
+                BaseColor: new(x: 0.9f, y: 0.95f, z: 1, w: 0.6f),
+                Roughness: 0.1f,
+                Emissive: new Vector3(3),
+                Alpha: new GlassAlpha()
+            );
+            RenderSnapshot scene = DarkWallWithPanelScene(renderer: renderer, material: glass, panelX: -0.3f);
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: renderer.CreateMesh(Primitives.Box(new(0.5f))),
+                    material: renderer.CreateMaterial(glass),
+                    position: new(0, 0, -2.5f),
+                    scale: new(6, 4, 0.05f),
+                    radius: 4f,
+                    entity: 3,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+
+            renderer.Render(scene, 1);
+
+            RenderInstance movingBack = scene.Instances[1];
+            movingBack.PreviousPosition = movingBack.Position;
+            movingBack.Position = new(0, 0, -4);
+            movingBack.PositionInHome = movingBack.Position;
+            scene.Instances[1] = movingBack;
+            scene.Time = 1.0 / 60.0;
+            renderer.Render(scene, 1);
+
+            byte[] mask = renderer.ReadReactiveMask();
+            CameraView camera = renderer.LastScene.Camera;
+            int center = camera.Height / 2 * camera.Width + camera.Width / 2;
+            mask[center]
+                .Should()
+                .BeGreaterThan(
+                    180,
+                    "BlendOp.Max preserves the moving back glass's reactive mark when static front glass draws over it"
+                );
+            mask[0]
+                .Should()
+                .Be(0, "where only the static front glass covers the static wall, the reactive mask stays zero");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    private static VulkanRenderer ReactiveMotionRenderer() =>
+        Gpu.CreateHeadless(
+            new()
+            {
+                Width = 192,
+                Height = 108,
+                Validation = true,
+                Impostors = false,
+                ScreenTrace = new NoScreenTrace(),
+                EnvironmentMap = new NoEnvironmentMap(),
+                LocalShadows = new NoLocalShadows(),
+                Subsurface = new NoSubsurface(),
+                CascadedLights = 0,
+                Exposure = new FixedExposure(0),
+                Bloom = new NoBloom(),
+                Upscaling = new Fsr3Upscaling(new FixedRenderScale(2f / 3f), 0),
+                WarmUpFrames = 0,
+                OutputDither = false,
+            }
+        );
+
+    private static RenderSnapshot BrightPanelBehindDarkBarsScene(VulkanRenderer renderer, bool blended)
+    {
+        RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitZ);
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        // Opaque backing behind the pane and softly lit dark bars flush in front of it, matching the deck's
+        // curved windows (~65 display levels on the dark frame, ~225 on the glowing pane).
+        MaterialId backing = renderer.CreateMaterial(
+            new(BaseColor: new(x: 0.05f, y: 0.05f, z: 0.05f, w: 1), Roughness: 0.9f, Emissive: new Vector3(0.06f))
+        );
+        MaterialId pane = renderer.CreateMaterial(
+            new(
+                BaseColor: new(x: 1, y: 1, z: 1, w: 0.9f),
+                Roughness: 0.2f,
+                Emissive: new Vector3(4),
+                Alpha: blended ? new GlassAlpha() : new OpaqueAlpha()
+            )
+        );
+        MaterialId bar = renderer.CreateMaterial(
+            new(BaseColor: new(x: 0.05f, y: 0.05f, z: 0.05f, w: 1), Roughness: 0.8f, Emissive: new Vector3(0.06f))
+        );
+        scene.Instances.Add(
+            Gpu.Instance(
+                mesh: box,
+                material: backing,
+                position: new(0, 0, -6.04f),
+                scale: new(12, 8, 0.04f),
+                radius: 8f,
+                entity: 1,
+                chainDepth: TestChains.CamerasFrame
+            )
+        );
+        scene.Instances.Add(
+            Gpu.Instance(
+                mesh: box,
+                material: pane,
+                position: new(0, 0, -6.0f),
+                scale: new(6, 3.5f, 0.02f),
+                radius: 4f,
+                entity: 2,
+                chainDepth: TestChains.CamerasFrame
+            )
+        );
+        for (int i = -3; i <= 3; i++)
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: box,
+                    material: bar,
+                    position: new(i * 0.6f, 0, -5.97f),
+                    scale: new(0.14f, 3.5f, 0.02f),
+                    radius: 2f,
+                    entity: (uint)(10 + i + 3),
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+        return scene;
+    }
+
+    private static RenderSnapshot DarkWallScene(VulkanRenderer renderer, Vector3? starDirection = null)
+    {
+        RenderSnapshot scene = Gpu.Snapshot(starDirection ?? Vector3.UnitZ);
+        scene.Instances.Add(
+            Gpu.Instance(
+                mesh: renderer.CreateMesh(Primitives.Box(new(0.5f))),
+                material: renderer.CreateMaterial(
+                    MaterialDesc.Color(new(x: 0.02f, y: 0.02f, z: 0.02f, w: 1), roughness: 0.9f)
+                ),
+                position: new(0, 0, -6),
+                scale: new(10, 6, 0.1f),
+                radius: 6f,
+                entity: 1,
+                chainDepth: TestChains.CamerasFrame
+            )
+        );
+        return scene;
+    }
+
+    private static RenderSnapshot DarkWallWithPanelScene(VulkanRenderer renderer, MaterialDesc material, float panelX)
+    {
+        RenderSnapshot scene = DarkWallScene(renderer);
+        scene.Instances.Add(
+            Gpu.Instance(
+                mesh: renderer.CreateMesh(Primitives.Box(new(0.5f))),
+                material: renderer.CreateMaterial(material),
+                position: new(panelX, 0, -4),
+                scale: new(0.9f, 1.4f, 0.1f),
+                radius: 1f,
+                entity: 2,
+                chainDepth: TestChains.CamerasFrame
+            )
+        );
+        return scene;
+    }
+
+    private static byte[][] CaptureSettledLuminance(
+        VulkanRenderer renderer,
+        RenderSnapshot scene,
+        int startFrame,
+        int count
+    )
+    {
+        byte[][] frames = new byte[count][];
+        for (int i = 0; i < count; i++)
+        {
+            scene.Time = (startFrame + i) / 60.0;
+            Capture capture = Gpu.RenderAndCapture(
+                renderer: renderer,
+                snapshot: scene,
+                name: $"window bar stability {i}"
+            );
+            byte[] luma = new byte[capture.Width * capture.Height];
+            for (int pixel = 0; pixel < luma.Length; pixel++)
+            {
+                int offset = 4 * pixel;
+                luma[pixel] = (byte)
+                    Math.Round(
+                        0.2126 * capture.Rgba[offset]
+                            + 0.7152 * capture.Rgba[offset + 1]
+                            + 0.0722 * capture.Rgba[offset + 2]
+                    );
+            }
+            frames[i] = luma;
+        }
+        return frames;
+    }
+
+    private static (float P99, float Max) DeviationPercentiles(byte[][] frames)
+    {
+        int pixels = frames[0].Length;
+        float[] mads = new float[pixels];
+        float worst = 0;
+        for (int pixel = 0; pixel < pixels; pixel++)
+        {
+            float mean = 0;
+            for (int f = 0; f < frames.Length; f++)
+                mean += frames[f][pixel];
+            mean /= frames.Length;
+            float mad = 0;
+            for (int f = 0; f < frames.Length; f++)
+                mad += MathF.Abs(frames[f][pixel] - mean);
+            mad /= frames.Length;
+            mads[pixel] = mad;
+            worst = MathF.Max(worst, mad);
+        }
+        Array.Sort(mads);
+        return (P99: mads[(int)(pixels * 0.99f)], Max: worst);
+    }
+
+    private static int ProjectedColumn(CameraView camera, Vector3 world) =>
+        Math.Clamp(
+            (int)MathF.Round((0.5f + 0.5f * world.X / (-world.Z * camera.TanHalfX)) * camera.Width),
+            0,
+            camera.Width - 1
+        );
+
+    private static float LuminanceAt(Capture capture, int x, int y)
+    {
+        int offset = 4 * (y * capture.Width + x);
+        return 0.2126f * capture.Rgba[offset] + 0.7152f * capture.Rgba[offset + 1] + 0.0722f * capture.Rgba[offset + 2];
     }
 
     /// <summary>
@@ -1002,12 +1499,14 @@ public sealed class UpscalingRenderTests
 
     /// <summary>
     /// A camera that looks straight down at a ground 0.6 m below it, under a slab above it whose edge runs along x, lit by
-    /// a sun almost overhead. The slab's shadow covers the far part of the ground, the top of the image.
+    /// a sun almost overhead. The slab's shadow covers the far part of the ground, the top of the image. The sun's disc is
+    /// 0.02 rad in radius, so that the ray shadows (#325) give the edge a penumbra about 6 cm wide on the ground 1.55 m below
+    /// the slab. The cascades' filter gives it its own.
     /// </summary>
     private static RenderSnapshot SlabShadowScene(VulkanRenderer renderer)
     {
         RenderSnapshot scene = Gpu.Snapshot(new(0.2f, 1f, -0.3f));
-        Gpu.Star(snapshot: scene, angularRadius: 0f);
+        Gpu.Star(snapshot: scene, angularRadius: 0.02f);
         Quaternion down = Gpu.PitchDown(MathF.PI / 2);
         scene.Camera.Rotation = down;
         scene.Camera.PreviousRotation = down;

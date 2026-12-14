@@ -220,17 +220,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private readonly Pipeline cacheUpdate;
     private readonly Pipeline cacheWarmUpdate;
     private GpuBuffer claims;
-    private bool cacheCleared;
 
-    // THE CACHE'S FIXED POINT (MoveCacheOrigin): a point in the coordinates of the camera's physics home, the cache's axes
-    // (a turn from the home's axes into the cache's), the home's id and the count of its origin's shifts, whether a frame
-    // placed it yet, and the eye of the last frame in those coordinates.
-    private Double3 cacheOrigin;
-    private DQuaternion cacheAxes = DQuaternion.Identity;
-    private Double3 cacheEye;
-    private long cacheHome;
-    private long cacheShifts;
-    private bool cacheOriginSet;
+    // The state that the pass carries from frame to frame (#379). The frame being recorded works on `frame`, a copy of
+    // `drawn`, and Drew keeps it once the frame is submitted. So a frame that throws before its submission leaves the
+    // state of the last submitted frame, and its retry records what the frame would have recorded with no throw.
+    private Carried frame;
+    private Carried drawn = new() { CacheAxes = DQuaternion.Identity };
     private readonly GpuBuffer[] records = new GpuBuffer[2];
     private readonly GpuBuffer[] radiance = new GpuBuffer[2];
     private readonly GpuBuffer[] histories = new GpuBuffer[2];
@@ -243,8 +238,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private GpuBuffer points;
     private GpuBuffer coverage;
 
-    // Each probe's masks of its marked cells and of its fast cells this frame, and its band change (MOVED CELLS in
-    // screen_probe.glsl): 5 uints per probe, which the trace writes and the integration reads.
+    // Each probe's masks of its marked cells and of its fast cells this frame, its band change, and its packed diffuse
+    // impact and speed (MOVED CELLS in screen_probe.glsl): 6 uints per probe, which the trace writes and the integration
+    // reads.
     private GpuBuffer movedCells;
     private GpuBuffer pixelLight;
 
@@ -252,17 +248,11 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     // probe (THE LAG in screen_probe_lag.comp).
     private GpuBuffer lagBuffer;
 
-    // The probe grid of the frame whose temporal filter wrote the lag buffer's samples, or no grid while the buffer
-    // holds none: after it is made and after a clear. The lag pass reads the samples in this grid's rows.
-    private (uint X, uint Y) lagGrid;
-
     // Each probe's kept share under contact occlusion, which the placement writes and the integration mixes bilinearly
     // after its probe loops (probesKept in screen_probe_integrate.comp): a texel per probe's tile.
     private GpuImage keptShares;
     private RenderTargets targets;
     private SurfaceHistory surfaces;
-    private uint frameIndex;
-    private bool cleared;
 
     public ScreenProbePass(
         VulkanDevice device,
@@ -390,7 +380,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         barriers.Flush(context.Vk, context.CommandBuffer);
         // A frame that resets every history starts the probes from nothing, as the first frame does: the cells of the last
         // frame, which steer this frame's rays, show the view before a camera cut.
-        if (!cleared || context.History.Reset)
+        if (!frame.Cleared || context.History.Reset)
             Clear(context);
         cacheCold = context.History.Reset;
         if (UsesCache)
@@ -411,6 +401,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     public override void Record(FrameContext context)
     {
+        frame = drawn;
         int parity = context.History.Parity;
         placedParity = parity;
         Extent2D extent = context.Extent;
@@ -418,8 +409,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         (uint probesX, uint probesY) = ProbesOf(extent);
         Begin(context);
 
-        uint firstFrame = frameIndex;
-        frameIndex++;
+        uint firstFrame = frame.FrameIndex;
+        frame.FrameIndex++;
         ScreenProbePush push = PushOf(
             parity: parity,
             probesX: probesX,
@@ -432,7 +423,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         push.Filtered = radiance[0].Address;
         if (CacheBounces && cacheCold)
             WarmCache(context: context, push: ref push, probesX: probesX, probesY: probesY);
-        FramesRun = (int)(frameIndex - firstFrame);
+        FramesRun = (int)(frame.FrameIndex - firstFrame);
         Dispatch(context: context, pipeline: trace, push: ref push, x: probesX, y: probesY);
         context.TimeStep("rays");
 
@@ -482,14 +473,14 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             LastHolds = holds[1 - parity].Address,
             ProbesX = probesX,
             ProbesY = probesY,
-            FrameIndex = frameIndex,
+            FrameIndex = frame.FrameIndex,
             Cache = UsesCache ? CacheTable.Address : 0,
             Flags = (Steering ? FlagSteering : 0) | (Guiding ? FlagGuiding : 0) | (CacheBounces ? FlagBounces : 0),
             Claims = claims.Address,
             NoiseSeed = noiseSeed,
             Lag = lagBuffer.Address,
-            LagProbesX = lagGrid.X,
-            LagProbesY = lagGrid.Y,
+            LagProbesX = frame.LagGrid.X,
+            LagProbesY = frame.LagGrid.Y,
         };
 
     // THE CUT'S WARM-UP (issue #234, docs/research/issue-234/README.md). A cache that starts over, or a camera that cuts to
@@ -510,8 +501,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             Dispatch(context: context, pipeline: cacheSweep, push: ref push, x: CacheCells / 64, y: 1);
             DispatchIndirect(context: context, pipeline: cacheWarmUpdate, push: ref push);
             EmptyCacheList(context);
-            frameIndex++;
-            push.FrameIndex = frameIndex;
+            frame.FrameIndex++;
+            push.FrameIndex = frame.FrameIndex;
         }
     }
 
@@ -553,7 +544,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
         // The lag field of the last frame's histories, which this frame's young histories read (THE LAG). The temporal
         // filter then writes this frame's samples in this frame's grid.
-        Contract.Requires(SamplesFit());
+        Contract.Requires(SamplesFit(frame.LagGrid));
         Dispatch(context: context, pipeline: lag, push: ref push, x: 1, y: 1);
         context.TimeStep("lag");
         Dispatch(
@@ -563,8 +554,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             x: (extent.Width + 7) / 8,
             y: (extent.Height + 7) / 8
         );
-        lagGrid = ProbesOf(extent);
-        Contract.Ensures(SamplesFit());
+        frame.LagGrid = ProbesOf(extent);
+        Contract.Ensures(SamplesFit(frame.LagGrid));
         // The composite reads the history in its fragment stage.
         MemoryBarrier(context, PipelineStageFlags2.FragmentShaderBit | PipelineStageFlags2.ComputeShaderBit);
     }
@@ -577,6 +568,19 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// <see cref="WrittenSize"/>'s width (screen_probe_temporal.comp). The buffer has room for the targets' full extent.
     /// </summary>
     internal GpuBuffer WrittenHistory => histories[placedParity];
+
+    /// <summary>
+    /// The pixel counts records that the last frame wrote: 4 uints per render pixel, in rows of <see cref="WrittenSize"/>'s
+    /// width (THE COUNTS RECORD in screen_probe_temporal.comp).
+    /// </summary>
+    internal GpuBuffer WrittenCounts => counts[placedParity];
+
+    /// <summary>
+    /// The probes' light of the last frame per render pixel, before the temporal filter: a float4 each, the diffuse light
+    /// in rgb with the follow weights in the low bits of red and green (takeFollowWeights in screen_probe.glsl), and the
+    /// reflection's shared-exponent word in alpha, in rows of <see cref="WrittenSize"/>'s width.
+    /// </summary>
+    internal GpuBuffer FreshLight => pixelLight;
 
     /// <summary>The render size of the last frame, whose pixels <see cref="WrittenHistory"/> holds.</summary>
     internal Extent2D WrittenSize { get; private set; }
@@ -606,7 +610,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             TopLevel: scene.TopLevel,
             Instances: scene.Instances,
             Cache: CacheBounces ? CacheTable.Address : 0,
-            FrameIndex: frameIndex
+            FrameIndex: frame.FrameIndex
         );
 
     /// <summary>
@@ -660,8 +664,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                 DstAccessMask = AccessFlags2.ShaderReadBit | AccessFlags2.ShaderWriteBit,
             }
         );
-        cleared = true;
-        lagGrid = default;
+        frame.Cleared = true;
+        frame.LagGrid = default;
     }
 
     private static void Barrier(FrameContext context, MemoryBarrier2 barrier)
@@ -687,8 +691,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         TransferBarrier(context);
         CarryCacheFrame(eye: eye, home: home, previous: context.Scene.PreviousView, reset: context.History.Reset);
         bool startsOver = MoveCacheOrigin(eye: eye, home: home);
-        cacheEye = eye;
-        if (startsOver || !cacheCleared)
+        frame.CacheEye = eye;
+        if (startsOver || !frame.CacheCleared)
         {
             context.Vk.CmdFillBuffer(
                 commandBuffer: context.CommandBuffer,
@@ -698,13 +702,13 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                 data: 0
             );
             TransferBarrier(context);
-            cacheCleared = true;
+            frame.CacheCleared = true;
             cacheCold = true;
         }
 
         // The eye's place in the cache, and the cache's axes, as the shaders read them (probe_cache.glsl's CacheHeader).
-        Double3 offset = cacheAxes.Rotate(eye - cacheOrigin);
-        var axes = cacheAxes.ToQuaternion();
+        Double3 offset = frame.CacheAxes.Rotate(eye - frame.CacheOrigin);
+        var axes = frame.CacheAxes.ToQuaternion();
         uint* header = stackalloc uint[16];
         header[0] = 0;
         header[1] = 1;
@@ -737,21 +741,21 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     // cache's axes, so that a place in the cache keeps a float step of a few µm. Returns whether it started over.
     private bool MoveCacheOrigin(Double3 eye, in RenderHome home)
     {
-        Double3 off = cacheAxes.Rotate(eye - cacheOrigin);
+        Double3 off = frame.CacheAxes.Rotate(eye - frame.CacheOrigin);
         bool stays =
-            cacheOriginSet
-            && home.Id == cacheHome
-            && home.Shifts == cacheShifts
+            frame.CacheOriginSet
+            && home.Id == frame.CacheHome
+            && home.Shifts == frame.CacheShifts
             && Math.Abs(off.X) <= CacheReach
             && Math.Abs(off.Y) <= CacheReach
             && Math.Abs(off.Z) <= CacheReach;
         if (stays)
             return false;
-        cacheOrigin = new(Math.Round(eye.X), Math.Round(eye.Y), Math.Round(eye.Z));
-        cacheAxes = DQuaternion.Identity;
-        cacheHome = home.Id;
-        cacheShifts = home.Shifts;
-        cacheOriginSet = true;
+        frame.CacheOrigin = new(Math.Round(eye.X), Math.Round(eye.Y), Math.Round(eye.Z));
+        frame.CacheAxes = DQuaternion.Identity;
+        frame.CacheHome = home.Id;
+        frame.CacheShifts = home.Shifts;
+        frame.CacheOriginSet = true;
         return true;
     }
 
@@ -763,19 +767,20 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     // the camera's frame continues without a reset.
     private void CarryCacheFrame(Double3 eye, in RenderHome home, in PreviousView previous, bool reset)
     {
-        bool changed = home.Id != cacheHome || home.Shifts != cacheShifts || previous.Turn != Quaternion.Identity;
-        if (!cacheOriginSet || !changed || reset)
+        bool changed =
+            home.Id != frame.CacheHome || home.Shifts != frame.CacheShifts || previous.Turn != Quaternion.Identity;
+        if (!frame.CacheOriginSet || !changed || reset)
             return;
-        cacheOrigin = CarriedCacheOrigin(
-            origin: cacheOrigin,
-            lastEye: cacheEye,
+        frame.CacheOrigin = CarriedCacheOrigin(
+            origin: frame.CacheOrigin,
+            lastEye: frame.CacheEye,
             eye: eye,
             lastEyeFromEye: previous.Eye,
             turn: previous.Turn
         );
-        cacheAxes = CarriedCacheAxes(axes: cacheAxes, turn: previous.Turn);
-        cacheHome = home.Id;
-        cacheShifts = home.Shifts;
+        frame.CacheAxes = CarriedCacheAxes(axes: frame.CacheAxes, turn: previous.Turn);
+        frame.CacheHome = home.Id;
+        frame.CacheShifts = home.Shifts;
     }
 
     /// <summary>
@@ -902,7 +907,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     public void Resize(RenderTargets resized, SurfaceHistory resizedSurfaces)
     {
         DestroyBuffers();
-        cleared = false;
+        drawn.Cleared = false;
         targets = resized;
         surfaces = resizedSurfaces;
         Create();
@@ -938,7 +943,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         harmonicsBuffer = Buffer(probes * 7 * 16, "probe harmonics");
         points = Buffer(probes * Cells * 4, "probe cell points");
         coverage = Buffer(probes * Cells * 4, "probe cell coverage");
-        movedCells = Buffer(probes * 20, "probe moved cells");
+        movedCells = Buffer(probes * 24, "probe moved cells");
         keptShares = GpuImage.Create(
             device: device,
             allocator: allocator,
@@ -952,7 +957,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         claims = Buffer(probes * (Cells + 1) * 16, "probe cache claims");
         pixelLight = Buffer(pixels * 16, "probe light per pixel");
         lagBuffer = Buffer((LagRegionCount + 2 * probes) * 16, "probe history lag");
-        lagGrid = default;
+        drawn.LagGrid = default;
 
         BindImages();
         Contract.Ensures(BindsOpenShare());
@@ -986,9 +991,10 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     }
 
     /// <summary>Checks the invariants in the class remarks.</summary>
-    internal void AssertInvariants() => Contract.Invariant(BindsOpenShare() && SamplesFit());
+    internal void AssertInvariants() => Contract.Invariant(BindsOpenShare() && SamplesFit(drawn.LagGrid));
 
-    private bool SamplesFit() => (LagRegionCount + 2 * (ulong)lagGrid.X * lagGrid.Y) * 16 <= lagBuffer.Size;
+    private bool SamplesFit((uint X, uint Y) grid) =>
+        (LagRegionCount + 2 * (ulong)grid.X * grid.Y) * 16 <= lagBuffer.Size;
 
     private bool BindsOpenShare() =>
         boundShare == (contact?.OpenShare ?? emptyShare) && boundAlbedo == (contact?.BlockerAlbedo ?? emptyAlbedo);
@@ -1018,6 +1024,36 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         pixelLight.Dispose();
         lagBuffer.Dispose();
         claims.Dispose();
+    }
+
+    public override void Drew() => drawn = frame;
+
+    /// <summary>The state that the pass carries from frame to frame: see <see cref="frame"/> and <see cref="drawn"/>.</summary>
+    private struct Carried
+    {
+        // The count of the frames of the cache, which the shaders read as the frame index: one per frame, and one per
+        // frame of a cut's warm-up.
+        public uint FrameIndex;
+
+        // Whether a frame cleared the probe records, pixel histories and cells since the buffers were made.
+        public bool Cleared;
+
+        // Whether a frame cleared the hash grid cache since it was made.
+        public bool CacheCleared;
+
+        // THE CACHE'S FIXED POINT (MoveCacheOrigin): a point in the coordinates of the camera's physics home, the cache's
+        // axes (a turn from the home's axes into the cache's), the eye of the last frame in those coordinates, the home's
+        // id and the count of its origin's shifts, and whether a frame placed it yet.
+        public Double3 CacheOrigin;
+        public DQuaternion CacheAxes;
+        public Double3 CacheEye;
+        public long CacheHome;
+        public long CacheShifts;
+        public bool CacheOriginSet;
+
+        // The probe grid of the frame whose temporal filter wrote the lag buffer's samples, or no grid while the buffer
+        // holds none: after it is made and after a clear. The lag pass reads the samples in this grid's rows.
+        public (uint X, uint Y) LagGrid;
     }
 
     public override void Dispose()
