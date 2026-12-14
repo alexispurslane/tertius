@@ -61,8 +61,14 @@ internal struct ImpostorCapture
     /// <summary>Which way is up for the object's hemisphere ambient light, as the capture bakes it.</summary>
     public HemisphereUp Hemisphere;
 
-    /// <summary>The object's map, whose light the capture bakes.</summary>
+    /// <summary>The object's map, whose light the capture bakes without the screen probes.</summary>
     public int Map;
+
+    /// <summary>
+    /// Under the screen probes, the slot of the object's own light (<see cref="PreparedScene.AddForwardObject"/>), whose
+    /// probes the capture reads in place of the map's, or <see cref="GpuInstance.NoForwardLight"/>.
+    /// </summary>
+    public uint ForwardLight;
 }
 
 /// <summary>An object drawn as an impostor this frame.</summary>
@@ -130,12 +136,17 @@ internal readonly record struct ImpostorStatus(bool Impostor, int Tile, long Cap
 /// <see cref="CapturesPerFrame"/> candidates of highest priority are captured, from two binary heaps (recaptures
 /// and first captures) merged by priority. A first capture needs a tile: a free one, or else the least recently
 /// used tile whose key was not seen this frame or is back to geometry. Without one, first captures wait.</para>
-/// <para>A capture made this frame is drawn this frame: <see cref="ImpostorPass"/> renders captures before the
-/// G-buffer pass. An impostor that was drawn last frame and waits for a recapture keeps drawing with its previous
-/// capture. A key that holds a stale capture but was not drawn last frame (it was geometry, or out of view) draws
-/// as geometry until it is recaptured, with the priority of a first capture.</para>
+/// <para>A capture made this frame is drawn from the next frame: <see cref="ImpostorPass"/> renders captures after the
+/// forward light pass, whose probe of the object's own place a capture reads under the screen probes (issue #375), and so
+/// after the G-buffer pass. Until then an object with its first capture draws as geometry, and an impostor that is
+/// recaptured draws its previous capture with that capture's axes. An impostor that was drawn last frame and waits for a
+/// recapture keeps drawing with its previous capture. A key that holds a stale capture but was not drawn last frame (it
+/// was geometry, or out of view) draws as geometry until it is recaptured, with the priority of a first capture.</para>
 /// <para>States of keys that were not seen for <see cref="StateLifetime"/> frames are dropped, unless they hold a
 /// tile; those live until the tile is evicted, so that an object coming back into view can reuse its capture.</para>
+/// <para>The renderer keeps the state of each submitted frame (<see cref="Drew"/>), and puts it back when a frame throws
+/// before its submission (<see cref="Threw"/>), so that the retry takes the captures that the GPU never rendered again
+/// (ARCHITECTURE.md, "A frame that throws").</para>
 /// </remarks>
 internal sealed partial class ImpostorManager : IInstanceProcessor
 {
@@ -186,6 +197,17 @@ internal sealed partial class ImpostorManager : IInstanceProcessor
     private int drawCount;
     private int captureCount;
 
+    // The state that the last drawn frame left, which Threw puts back: the frame count, the keys' states, the free
+    // state slots and the tiles' owners and uses.
+    private readonly int[] drawnTileOwner;
+    private readonly long[] drawnTileUsed;
+    private State[] drawnStates = [];
+    private int drawnStateSlots;
+    private int[] drawnFreeStates = [];
+    private int drawnFreeCount;
+    private long drawnFrame;
+    private int drawnTilesInUse;
+
     /// <param name="tiles">The number of atlas tiles. At least 1.</param>
     public ImpostorManager(int tiles)
     {
@@ -194,9 +216,14 @@ internal sealed partial class ImpostorManager : IInstanceProcessor
         tileUsed = new long[tiles];
         Array.Fill(tileOwner, -1);
         Array.Fill(tileUsed, -1);
+        drawnTileOwner = (int[])tileOwner.Clone();
+        drawnTileUsed = (long[])tileUsed.Clone();
     }
 
-    /// <summary>Counts <see cref="Process"/> calls. Captures and tile use are stamped with it.</summary>
+    /// <summary>
+    /// Counts the <see cref="Process"/> calls, except those of a frame that threw before its submission (<see cref="Threw"/>).
+    /// Captures and tile use are stamped with it.
+    /// </summary>
     public long Frame { get; private set; }
 
     /// <summary>Atlas tiles.</summary>
@@ -207,7 +234,8 @@ internal sealed partial class ImpostorManager : IInstanceProcessor
 
     /// <summary>
     /// Objects that wanted to be impostors this frame but drew as geometry: they wait for a first capture, or for the
-    /// recapture of a stale one after a spell as geometry or out of view.
+    /// recapture of a stale one after a spell as geometry or out of view, or for the next frame, which draws the capture
+    /// that this frame makes.
     /// </summary>
     public int Waiting { get; private set; }
 
@@ -295,8 +323,54 @@ internal sealed partial class ImpostorManager : IInstanceProcessor
         for (int i = 0; i < visible.Length; i++)
             decisions[i] = Decide(scene: scene, instance: ref visible[i], index: i, light: light, camera: camera);
 
-        SelectCaptures(visible, light, camera);
-        EmitDraws(scene, visible);
+        // The draws before the captures: a capture of this frame overwrites its state's axes, and the billboard of this
+        // frame still shows the tile's previous capture.
+        AddDraws(visible);
+        SelectCaptures(scene: scene, visible: visible, light: light, camera: camera);
+        RemoveDrawn(scene, visible);
+    }
+
+    /// <summary>The frame that the last <see cref="Process"/> served is submitted: its captures will be rendered.</summary>
+    public void Drew()
+    {
+        drawnFrame = Frame;
+        drawnTilesInUse = TilesInUse;
+        CopyInto(source: states, count: stateSlots, target: ref drawnStates);
+        drawnStateSlots = stateSlots;
+        CopyInto(source: freeStates, count: freeCount, target: ref drawnFreeStates);
+        drawnFreeCount = freeCount;
+        tileOwner.CopyTo(drawnTileOwner, 0);
+        tileUsed.CopyTo(drawnTileUsed, 0);
+    }
+
+    /// <summary>
+    /// Puts back the state of the last drawn frame after a frame that threw before its submission, so that its captures,
+    /// which the GPU never rendered, count as not taken.
+    /// </summary>
+    public void Threw()
+    {
+        Frame = drawnFrame;
+        TilesInUse = drawnTilesInUse;
+        // The arrays only grow, so each holds the drawn frame's entries.
+        drawnStates.AsSpan(0, drawnStateSlots).CopyTo(states);
+        states.AsSpan(drawnStateSlots, stateSlots - drawnStateSlots).Clear();
+        stateSlots = drawnStateSlots;
+        drawnFreeStates.AsSpan(0, drawnFreeCount).CopyTo(freeStates);
+        freeCount = drawnFreeCount;
+        drawnTileOwner.CopyTo(tileOwner, 0);
+        drawnTileUsed.CopyTo(tileUsed, 0);
+        lookup.Clear();
+        for (int slot = 0; slot < stateSlots; slot++)
+            if (states[slot].Live)
+                lookup.Add(states[slot].Key, slot);
+    }
+
+    /// <summary>Copies the first <paramref name="count"/> entries of <paramref name="source"/> into <paramref name="target"/>, grown to its length when it is short.</summary>
+    private static void CopyInto<T>(T[] source, int count, ref T[] target)
+    {
+        if (target.Length < count)
+            target = new T[source.Length];
+        source.AsSpan(0, count).CopyTo(target);
     }
 
     /// <summary>
@@ -349,15 +423,20 @@ internal sealed partial class ImpostorManager : IInstanceProcessor
 
         float error = CaptureError(state, instance, light) * height;
         bool current = error <= RecaptureError;
-        // A stale capture is drawn only by an impostor that was drawn last frame, until its recapture. An object that
-        // just became an impostor again, or came back into view, waits as geometry instead.
-        state.Drawable = current || state.DrawnFrame == Frame - 1;
+        // A stale capture is drawn only by an impostor that was drawn or captured last frame, until its recapture. An
+        // object that just became an impostor again, or came back into view, waits as geometry instead.
+        state.Drawable = current || state.DrawnFrame == Frame - 1 || state.CapturedFrame == Frame - 1;
         if (!current)
             recaptures.Push(state.Drawable ? error : MathF.PI * height, index);
     }
 
     /// <summary>Takes the highest-priority candidates, up to the budget, and records their captures.</summary>
-    private void SelectCaptures(ReadOnlySpan<PreparedInstance> visible, in SceneLight light, in CameraView camera)
+    private void SelectCaptures(
+        PreparedScene scene,
+        ReadOnlySpan<PreparedInstance> visible,
+        in SceneLight light,
+        in CameraView camera
+    )
     {
         int available = AvailableTiles();
         recaptures.Build();
@@ -377,12 +456,23 @@ internal sealed partial class ImpostorManager : IInstanceProcessor
                 available--;
             }
 
-            RecordCapture(slot: slot, instance: visible[index], light: light, camera: camera);
+            RecordCapture(scene: scene, slot: slot, instance: visible[index], light: light, camera: camera);
         }
     }
 
-    /// <summary>Moves every object with a capture from the visible list to the impostor draws.</summary>
-    private void EmitDraws(PreparedScene scene, Span<PreparedInstance> visible)
+    /// <summary>Adds an impostor draw for every visible object whose capture draws this frame.</summary>
+    private void AddDraws(ReadOnlySpan<PreparedInstance> visible)
+    {
+        for (int i = 0; i < visible.Length; i++)
+        {
+            int slot = decisions[i];
+            if (slot >= 0 && states[slot].Drawable)
+                AddDraw(ref states[slot], visible[i]);
+        }
+    }
+
+    /// <summary>Removes the objects that <see cref="AddDraws"/> drew as impostors from the visible list.</summary>
+    private void RemoveDrawn(PreparedScene scene, Span<PreparedInstance> visible)
     {
         int kept = 0,
             waiting = 0;
@@ -390,10 +480,7 @@ internal sealed partial class ImpostorManager : IInstanceProcessor
         {
             int slot = decisions[i];
             if (slot >= 0 && states[slot].Drawable)
-            {
-                AddDraw(ref states[slot], visible[i]);
                 continue;
-            }
 
             if (slot >= 0)
                 waiting++;
@@ -432,7 +519,17 @@ internal sealed partial class ImpostorManager : IInstanceProcessor
         state.DrawnFrame = Frame;
     }
 
-    private void RecordCapture(int slot, in PreparedInstance instance, in SceneLight light, in CameraView camera)
+    /// <summary>
+    /// Records the capture of the impostor of <paramref name="slot"/> from the eye, which the next frame draws, and the
+    /// probe of its own place that the capture reads.
+    /// </summary>
+    private void RecordCapture(
+        PreparedScene scene,
+        int slot,
+        in PreparedInstance instance,
+        in SceneLight light,
+        in CameraView camera
+    )
     {
         ref State state = ref states[slot];
         Vector3 toward = -instance.Position / instance.Distance;
@@ -456,7 +553,6 @@ internal sealed partial class ImpostorManager : IInstanceProcessor
         state.Parallax = radius / distance;
         state.Light = light.At(instance);
         state.CapturedFrame = Frame;
-        state.Drawable = true;
         tileUsed[state.Tile] = Frame;
 
         captures[captureCount++] = new()
@@ -478,6 +574,7 @@ internal sealed partial class ImpostorManager : IInstanceProcessor
             TanHalfAngle = tanHalfAngle,
             Hemisphere = instance.Hemisphere,
             Map = instance.Map,
+            ForwardLight = scene.AddForwardObject(instance),
         };
     }
 

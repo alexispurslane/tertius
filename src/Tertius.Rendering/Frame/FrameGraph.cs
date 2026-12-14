@@ -281,6 +281,13 @@ internal abstract class RenderPass : IDisposable
     /// <summary>Records this pass into <see cref="FrameContext.CommandBuffer"/>.</summary>
     public abstract void Record(FrameContext context);
 
+    /// <summary>
+    /// The frame that the pass recorded last is submitted: the pass keeps the state that it carries to the next frame.
+    /// A frame that throws before its submission does not reach here, so its retry starts from the state of the last
+    /// submitted frame (#379). Optional.
+    /// </summary>
+    public virtual void Drew() { }
+
     public virtual void Dispose() { }
 }
 
@@ -290,8 +297,8 @@ internal abstract class RenderPass : IDisposable
 /// <see cref="RendererOptions.Deformation"/>), <see cref="Stage.ShadowMaps"/> (<see cref="ShadowPass"/>, then
 /// <see cref="LocalShadowPass"/> under <see cref="LocalShadowAtlas"/>), the environment map's
 /// stages (<see cref="EnvironmentFacePass"/> and <see cref="EnvironmentPrefilterPass"/>, under
-/// <see cref="SceneEnvironmentMap"/>), <see cref="Stage.ImpostorCaptures"/> (<see cref="ImpostorPass"/>, when impostors are on) and
-/// <see cref="Stage.GBuffer"/> through <see cref="Stage.Readback"/>, the screen tracer's passes and the pixel slabs
+/// <see cref="SceneEnvironmentMap"/>), and <see cref="Stage.GBuffer"/> through <see cref="Stage.Readback"/>, with
+/// <see cref="Stage.ImpostorCaptures"/> (<see cref="ImpostorPass"/>, when impostors are on) after the exposure pass, the screen tracer's passes and the pixel slabs
 /// (under <see cref="ScreenTrace"/>), the skin scatter (<see cref="SkinScatterPass"/>, under
 /// <see cref="SeparableSubsurface"/>), the exposure pass
 /// (<see cref="ExposurePass"/>, under <see cref="AutoExposure"/>), FSR and the overlay (<see cref="OutlinePass"/>) included. Draws
@@ -324,10 +331,9 @@ internal sealed class FrameGraph : IDisposable
 
         /// <summary>
         /// The specular map and the irradiance cube, after the faces, because they derive from the faces of this frame, and
-        /// before every reader of the map, the impostor captures first.
+        /// before every reader of the map, the G-buffer pass first.
         /// </summary>
         EnvironmentPrefilter,
-        ImpostorCaptures,
         GBuffer,
 
         /// <summary>
@@ -385,6 +391,13 @@ internal sealed class FrameGraph : IDisposable
 
         /// <summary>The exposure's meter and adapt step, under <see cref="AutoExposure"/>: after every writer of the HDR image, before the tone map reads it.</summary>
         Exposure,
+
+        /// <summary>
+        /// The impostor captures, when impostors are on: after the forward light pass in <see cref="ScreenTrace"/>, whose
+        /// probes the captures read (issue #375), so the next frame's G-buffer pass draws them. Among the passes after the
+        /// render size, because a capture's cost follows its tile's size, not the render size.
+        /// </summary>
+        ImpostorCaptures,
         Upscale,
 
         /// <summary>
@@ -401,6 +414,18 @@ internal sealed class FrameGraph : IDisposable
         /// <summary>Debug drawing over the output image, such as frame outlines, before the readback so a capture holds it.</summary>
         Overlay,
         Readback,
+    }
+
+    /// <summary>
+    /// The frame that the passes recorded is submitted: each pass that recorded it keeps its carried state
+    /// (<see cref="RenderPass.Drew"/>). A pass in <see cref="Skipped"/> did not record the frame, so it keeps the state of
+    /// the last frame that it recorded and that was submitted.
+    /// </summary>
+    public void Drew()
+    {
+        foreach ((_, _, RenderPass pass) in passes)
+            if (!Skipped.Contains(pass.Name))
+                pass.Drew();
     }
 
     /// <exception cref="InvalidOperationException">The graph already holds <see cref="GpuTimer.MaxPasses"/> passes.</exception>

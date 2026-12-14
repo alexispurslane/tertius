@@ -106,8 +106,8 @@ public sealed class StressTests(ITestOutputHelper output)
             RenderStats first = renderer.LastFrameStats;
             output.WriteLine($"first frame: {first}");
             first.ImpostorCaptures.Should().Be(4);
-            // Every visible object here is below 200 px.
-            first.ImpostorsWaiting.Should().Be(first.VisibleInstances - 4);
+            // Every visible object here is below 200 px, and the frame's 4 captures draw from the next frame.
+            first.ImpostorsWaiting.Should().Be(first.VisibleInstances);
 
             AssertFullBudgetWhileTilesAreFree(renderer, snapshot);
 
@@ -153,7 +153,7 @@ public sealed class StressTests(ITestOutputHelper output)
     {
         const int width = 1280,
             height = 720;
-        VulkanRenderer renderer = Gpu.Headless(width: width, height: height);
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: width, height: height);
         try
         {
             // The sun is low in front and to the right, and the field stands on a ground plane, so the shadows show.

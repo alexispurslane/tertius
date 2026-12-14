@@ -9,10 +9,13 @@ public sealed class SceneTests
     private const int Width = 1280;
     private const int Height = 720;
 
-    [Fact]
-    public void ReferenceSceneDrawsEveryDepthRange()
+    /// <summary>The reference scene, with the cascades and with the ray shadows that take their place (#325).</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReferenceSceneDrawsEveryDepthRange(bool rayShadows)
     {
-        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height);
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height, rayShadows: rayShadows);
         try
         {
             var scene = TestScene.Create(renderer);
@@ -29,11 +32,11 @@ public sealed class SceneTests
                 .BeGreaterThanOrEqualTo(2, "boxes, spheres and the ground are in the near range");
             stats.TransparentCommands.Should().Be(1);
             stats.Lights.Should().Be(3, "the star, the lamp and the spot light are in one list");
-            // The ground, three boxes and two spheres cast shadows into all four cascades.
-            stats.ShadowCasters.Should().Be(6);
-            stats.ShadowCascades.Should().Be(4);
-            // One multi-draw per opaque range, one for the transparent range and one per shadow cascade.
-            stats.IndirectDrawCalls.Should().Be(4 + ShadowCascades.Count);
+            // The ground, three boxes and two spheres cast shadows into all four cascades. The ray shadows draw none.
+            stats.ShadowCasters.Should().Be(rayShadows ? 0 : 6);
+            stats.ShadowCascades.Should().Be(rayShadows ? 0 : 4);
+            // One multi-draw per opaque range, one for the transparent range and one per drawn shadow cascade.
+            stats.IndirectDrawCalls.Should().Be(4 + (rayShadows ? 0 : ShadowCascades.Count));
 
             static Vector2 Pixel(Vector3 p) => Gpu.Project(point: p, width: Width, height: Height);
             float sky = image.MeanLuma(new(Width * 0.5f, Height * 0.12f), 3);

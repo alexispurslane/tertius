@@ -16,8 +16,21 @@ internal sealed unsafe class GpuImage : IDisposable
     private readonly MemoryAllocation memory;
     private bool disposed;
 
-    /// <summary>The layout and last synchronized use of every mip level and layer. See <see cref="BarrierBatch"/>.</summary>
-    public ResourceState State;
+    private ResourceState state;
+
+    /// <summary>
+    /// The layout and last synchronized use of every mip level and layer. See <see cref="BarrierBatch"/>. A frame's
+    /// change waits for its submission in the device's <see cref="ResourceStateJournal"/>.
+    /// </summary>
+    public ResourceState State
+    {
+        get => state;
+        set
+        {
+            device.States.Note(this, state);
+            state = value;
+        }
+    }
 
     private GpuImage(
         VulkanDevice device,
@@ -44,8 +57,11 @@ internal sealed unsafe class GpuImage : IDisposable
         ArrayLayers = arrayLayers;
         Aspect = aspect;
         Name = name;
-        State = ResourceState.Undefined;
+        state = ResourceState.Undefined;
     }
+
+    /// <summary>Puts back the state of the last submitted frame, for <see cref="ResourceStateJournal.Rollback"/>.</summary>
+    internal void Restore(ResourceState before) => state = before;
 
     public Image Handle { get; }
     public ImageView View { get; }

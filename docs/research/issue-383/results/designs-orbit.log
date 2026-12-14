@@ -1,0 +1,15 @@
+eye inside instance 3; eye rays start past its box
+eye inside instance 30; eye rays start past its box
+glass instances by pixels seen (step 3): [(23, 197760), (26, 0), (25, 0), (24, 0), (22, 0), (21, 0), (20, 0), (19, 0)]
+pane instance 23: 197760 pixels, reflectance 1.000, F0 0.1600
+pane middle [ 0.57 -0.    0.  ], half extents 1.010 x 0.610 m, eye distance to plane 0.570 m
+  middle           pane 1.0609 / 0.4060 = 2.613   over space 1.2036 / 0.4244 = 2.836
+  lattice 2x1      pane 0.1165 / 0.4060 = 0.287   over space 0.1201 / 0.4244 = 0.283
+  lattice 3x2      pane 0.2038 / 0.4060 = 0.502   over space 0.2154 / 0.4244 = 0.508
+  lattice 4x3      pane 0.3319 / 0.4060 = 0.818   over space 0.3044 / 0.4244 = 0.717
+  lattice 6x4      pane 0.4660 / 0.4060 = 1.148   over space 0.4219 / 0.4244 = 0.994
+  lattice 8x5      pane 0.4805 / 0.4060 = 1.184   over space 0.4784 / 0.4244 = 1.127
+  lattice 12x8     pane 0.3664 / 0.4060 = 0.903   over space 0.3667 / 0.4244 = 0.864
+  march-cell       pane 0.7574 / 0.4060 = 1.866   over space 0.9660 / 0.4244 = 2.276
+  march-smooth     pane 0.8308 / 0.4060 = 2.046   over space 1.1134 / 0.4244 = 2.623
+  march-exact      pane 0.8351 / 0.4060 = 2.057   over space 1.0830 / 0.4244 = 2.552

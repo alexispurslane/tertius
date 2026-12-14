@@ -1,0 +1,110 @@
+{
+ "scene": "orbit",
+ "window": {
+  "width": 1920,
+  "height": 1080
+ },
+ "steps": [
+  {
+   "do": "camera",
+   "entity": "person"
+  },
+  {
+   "do": "run",
+   "ticks": 30
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "topic",
+    "name": "input"
+   },
+   "event": "InputEvent",
+   "payload": {
+    "kind": "keyDown",
+    "code": 83
+   }
+  },
+  {
+   "do": "run",
+   "ticks": 40
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "topic",
+    "name": "input"
+   },
+   "event": "InputEvent",
+   "payload": {
+    "kind": "keyUp",
+    "code": 83
+   }
+  },
+  {
+   "do": "run",
+   "ticks": 30
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "topic",
+    "name": "input"
+   },
+   "event": "InputEvent",
+   "payload": {
+    "kind": "keyDown",
+    "code": 68
+   }
+  },
+  {
+   "do": "run",
+   "ticks": 200
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "topic",
+    "name": "input"
+   },
+   "event": "InputEvent",
+   "payload": {
+    "kind": "keyUp",
+    "code": 68
+   }
+  },
+  {
+   "do": "run",
+   "ticks": 30
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "topic",
+    "name": "input"
+   },
+   "event": "InputEvent",
+   "payload": {
+    "kind": "mouseMove",
+    "delta": [
+     628.3185,
+     174.5329
+    ]
+   }
+  },
+  {
+   "do": "run",
+   "ticks": 3
+  },
+  {
+   "do": "run",
+   "ticks": 30
+  },
+  {
+   "do": "film",
+   "name": "pane",
+   "frames": 120,
+   "every": 1
+  }
+ ]
+}
