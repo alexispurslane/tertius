@@ -1,6 +1,6 @@
 #version 460
 // The hash grid cache's update (issue #227, probe_cache.glsl): one invocation per active cell, by the indirect dispatch
-// that the sweep counted. Each cell traces its share of the rays from its anchor (THE RAYS BY AREA), spread by the
+// that the sweep counted. Each cell traces its share of the rays from its anchor (THE RAYS BY DEMAND), spread by the
 // cosine around the anchor's normal or aimed by the cell's guide (probe_guide.glsl), and lights each hit as the probes'
 // rays do (ray_hit.glsl): its direct light, its glow, and the cache's own light at the hit from the last frame. A ray
 // that misses reads the distant environment, as a probe's ray does. So the irradiance that the rays carry back holds
@@ -20,24 +20,26 @@ layout(local_size_x = 64) in;
 // True in the update of a frame of a cut's warm-up (ScreenProbePass.WarmCache, ShaderConstants.CacheWarmUp): every listed
 // cell traces 4 rays and replaces its light with their mean, so that each such frame adds one whole bounce.
 layout(constant_id = 15) const bool cacheWarmUp = false;
-// The rays of each cell in a frame of a cut's warm-up. In an ordinary frame a cell takes its share (THE RAYS BY AREA).
-// In the orbit cabin, 63% of the ceiling's light passes through the cache, and the cache's noise limits the guide's
-// gain (#243, README "The cache's noise"). Four rays in the cells that the probes read quieted the ceiling most, but
-// cost 0.97 ms on the deck. The cache keeps one ray per cell on the mean, and its running mean of 8 updates
+// The rays of each cell in a frame of a cut's warm-up. In an ordinary frame a cell takes its share (THE RAYS BY
+// DEMAND). In the orbit cabin, 63% of the ceiling's light passes through the cache, and the cache's noise limits the
+// guide's gain (#243, README "The cache's noise"). Four rays in the cells that the probes read quieted the ceiling
+// most, but cost 0.97 ms on the deck. The cache keeps one ray per cell on the mean, and its running mean of 8 updates
 // (CacheMaxSamples) quiets it nearly as much for 0.04 ms.
 const uint CacheWarmUpRays = 4u;
-// THE RAYS BY AREA (#345). A cell's side grows with its distance from the eye (cacheCellSize), so a cell at the far end
-// of a hallway stands for up to 256 times the surface of a cell near the eye. With one ray per cell, the light of the
-// far walls, which their cells' bounces give almost whole, rested on a few rays, and the walls drifted over seconds. So
-// each cell's share of the update's rays is its weight over the mean weight of the listed cells (cacheWeight): the area
-// of its face in the cache's reach, and the weight of the smallest cell beyond it. A planet's ground lies beyond the
-// reach, in cells of kilometres. With their faces' areas, the cells of the Earth in the orbit's windows took the rays
-// of the ship's walls, and the walls drifted more than on main. The shares sum to the count of listed cells, so the
-// frame traces as many rays as one ray for each cell that updates. A share's whole part is that many rays, and its
-// fraction one more ray at the chance of the fraction, drawn by a hash of the cell's key and the frame, so that no
-// order of the GPU's invocations changes it. A cell traces at most CacheMaxRays.
+// THE RAYS BY DEMAND (#345). With one ray per cell, the light of the far walls of a hallway drifted over seconds.
+// Rays by the area of each cell's face cut the drift, but they took the rays of the cells near the eye: a cell of
+// 1/8 m traced a ray in 1 of 16 updates, and a new cell waited 20 frames for its first ray. So a cell's share of the
+// update's rays follows its demand, the probe rays that read it in the last frames (CacheDemandShift): the cells whose
+// error reaches the picture. Few probe rays read each of the Earth's cells of kilometres in the orbit's windows, so
+// they take few rays. Every cell keeps CacheFloorRays per update for the light that reaches the picture only through
+// other cells' rays, and a fresh cell updates at once. The shares sum to the count of listed cells, so the frame
+// traces as many rays as one ray for each cell that updates. A share's whole part is that many rays. Its fraction
+// gives one more ray in that fraction of the cell's updates, spread evenly from a phase that a hash of the cell's key
+// draws, so that no order of the GPU's invocations changes it. A cell traces at most CacheMaxRays.
 const uint CacheMaxRays = 64u;
-// Mixes the frame into the hash of each cell's draw of its last ray.
+// The update rays that every cell keeps per update, beside its share of the demand.
+const float CacheFloorRays = 0.25;
+// Mixes the cell's key into the hash of its phase.
 const uint RaysSalt = 0x5bd1e995u;
 // The cone of one update ray, in rad, which picks the texture's level at the hit.
 const float CacheRaySpread = 0.8;
@@ -52,14 +54,18 @@ vec4 anchorHemisphere(vec3 origin, vec3 normal, vec3 position)
     return h.hit ? rayHemisphere(rayInstance(h.instance)) : vec4(0.0);
 }
 
-// The update rays of the cell at `at` in this frame: its share of the rays (THE RAYS BY AREA), its weight over the mean
-// weight of the listed cells, rounded by a draw of its key and the frame.
-uint updateRays(CacheHeader header, uint at)
+// The update rays of the cell at `at`, whose flags word is `flags`, in this frame: CacheFloorRays and its share of the
+// demand, with the fraction spread evenly over its updates (THE RAYS BY DEMAND).
+uint updateRays(CacheHeader header, uint at, uint flags)
 {
-    uint level = (cacheCells().cells[at].head.w >> CacheLevelShift) & 15u;
-    float share = float(header.dispatch.w) * float(cacheWeight(level)) / float(max(header.weights.x, 1u));
-    float chance = float(probeHash(cacheKeys().words[at] ^ probeHash(probe.frameIndex + RaysSalt)) >> 8) / 16777216.0;
-    return min(uint(share) + (chance < fract(share) ? 1u : 0u), CacheMaxRays);
+    float demand = float(flags >> CacheDemandShift) / float(max(header.demand.x, 1u));
+    float share = CacheFloorRays + (1.0 - CacheFloorRays) * float(header.dispatch.w) * demand;
+    // A cell updates every other frame, so frameIndex / 2 counts its updates.
+    float update = float((probe.frameIndex >> 1u) & 4095u);
+    float phase = float(probeHash(cacheKeys().words[at] ^ RaysSalt) >> 8) / 16777216.0;
+    float fraction = fract(share);
+    uint extra = uint(floor((update + 1.0) * fraction + phase) - floor(update * fraction + phase));
+    return min(uint(share) + extra, CacheMaxRays);
 }
 
 // THE GROUP'S RAYS. A cell's share runs from 0 to CacheMaxRays rays. When each invocation traced its own cell's rays,
@@ -150,12 +156,20 @@ void main()
         // Half of the cells update in each frame, by the parity of their key; the others carry their light over. The
         // key, not the index: the index of a cell in its bucket depends on the order in which the GPU ran the
         // inserts. A frame of a cut's warm-up updates every cell.
-        rays = cacheWarmUp ? CacheWarmUpRays : updateRays(header, at);
-        if (!cacheWarmUp && (((cacheKeys().words[at] ^ probe.frameIndex) & 1u) != 0u || rays == 0u))
+        // A fresh cell updates at once, with a ray at least (THE RAYS BY DEMAND).
+        uint flags = cells.cells[at].head.w;
+        rays = cacheWarmUp ? CacheWarmUpRays : updateRays(header, at, flags);
+        if (!cacheWarmUp && (flags & CacheFresh) != 0u)
+            rays = max(rays, 1u);
+        else if (!cacheWarmUp && (((cacheKeys().words[at] ^ probe.frameIndex) & 1u) != 0u || rays == 0u))
         {
             cells.cells[at].light[cacheWriteParity()] = cells.cells[at].light[1u - cacheWriteParity()];
             rays = 0u;
         }
+        // The demand halves in each frame, so it counts the reads of the last frames. No probe ray reads the cache
+        // in the update.
+        uint demand = (flags >> CacheDemandShift) / 2u;
+        cells.cells[at].head.w = (flags & CacheAnchored) | (demand << CacheDemandShift);
     }
     groupCell[lane] = at;
     groupRays[lane] = rays;
@@ -198,7 +212,6 @@ void main()
     }
     if (rays == 0u)
         return;
-    atomicAdd(cells.cells[at].head.w, rays << CacheRaysShift);
     vec3 irradiance = sum / float(rays);
     vec4 last = cells.cells[at].light[1u - cacheWriteParity()];
     float samples = cacheWarmUp ? CacheMaxSamples : min(last.a + 1.0, CacheMaxSamples);

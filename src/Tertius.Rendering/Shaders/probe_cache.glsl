@@ -66,22 +66,19 @@ const float CacheMaxSamples = 8.0;
 const float CacheGuardLift = 0.25;
 // The flag of a cell whose anchor is set.
 const uint CacheAnchored = 1u;
-// The flags word of a cell holds, beside CacheAnchored, the cell's level in bits 4 to 7, log2 of its side over
-// CacheMinCell, and in bits 8 to 31 the count of the update rays that it traced, which wraps (THE RAYS BY AREA in
+// The flag of a cell that took its anchor in this frame's sweep, so that it updates at once (THE RAYS BY DEMAND in
 // screen_probe_cache.comp).
-const uint CacheLevelShift = 4u;
-const uint CacheRaysShift = 8u;
-// The highest level whose cells lie in the cache's reach (CacheReach in ScreenProbePass.cs): cells of 4 m, 64 m to 128
-// m from the eye. A cell of a higher level lies beyond the reach, as the ground of a planet does (THE RAYS BY AREA in
-// screen_probe_cache.comp).
-const uint CacheReachLevel = 5u;
+const uint CacheFresh = 2u;
+// The flags word of a cell holds, beside CacheAnchored and CacheFresh, its demand in bits 8 to 31: the probe rays
+// that read the cell, a count that each frame's update halves (THE RAYS BY DEMAND in screen_probe_cache.comp).
+const uint CacheDemandShift = 8u;
 
 // The lobes of a cell's guide (THE GUIDE in probe_guide.glsl).
 const uint GuideLobes = 4u;
 
 // One cell: head (x the last frame that a probe ray read it or a probe stood in it, y the last frame that a read kept
-// it alive, z the ticket, w the flags, the level and the rays), the anchor (xyz its place from the cache's fixed point,
-// w its normal by packCacheNormal), its irradiance in the two parities of the frames (rgb, a the samples), its guide's
+// it alive, z the ticket, w the flags and the demand), the anchor (xyz its place from the cache's fixed point, w its
+// normal by packCacheNormal), its irradiance in the two parities of the frames (rgb, a the samples), its guide's
 // lobes (THE GUIDE in probe_guide.glsl) and the sums from which this frame's probes teach them.
 struct CacheCell
 {
@@ -94,10 +91,10 @@ struct CacheCell
 
 // The table: the header (x y z the arguments of the update's indirect dispatch, w the active cells; then xyz the eye's
 // place in the cache, w unused; then a quaternion that turns a direction in the camera frame's axes into the cache's
-// axes; then x the sum of the active cells' weights (cacheWeight), and 12 bytes unused), the cells'
-// keys (0 for a free cell), the list of active cells, then the cells. The keys of a bucket fill one line of 64 bytes,
-// so a scan of a bucket reads one line.
-layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheHeader { uvec4 dispatch; vec4 offset; vec4 axes; uvec4 weights; };
+// axes; then x the sum of the active cells' demand, and 12 bytes unused), the cells' keys (0 for a free cell), the
+// list of active cells, then the cells. The keys of a bucket fill one line of 64 bytes, so a scan of a bucket reads one
+// line.
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheHeader { uvec4 dispatch; vec4 offset; vec4 axes; uvec4 demand; };
 layout(buffer_reference, std430, buffer_reference_align = 4) buffer CacheWords { uint words[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheCells_ { CacheCell cells[]; };
 const uint CacheHeaderBytes = 64u;
@@ -187,21 +184,6 @@ float cacheCellSize(vec3 position)
     return exp2(floor(log2(wanted)));
 }
 
-// The level of a cell of side `size`: log2 of its side over CacheMinCell, 0 for the smallest cell, at most 15, so that
-// it fits in its 4 bits.
-uint cacheLevel(float size)
-{
-    return min(uint(max(int(log2(size / CacheMinCell)), 0)), 15u);
-}
-
-// The weight of a cell of `level` in the spread of the update's rays (THE RAYS BY AREA in screen_probe_cache.comp): in
-// the cache's reach the area of its face, in faces of the smallest cell, and beyond it the weight of the smallest
-// cell. The weights of a full table, 2^18 cells of at most 2^10, sum to less than 2^32.
-uint cacheWeight(uint level)
-{
-    return level <= CacheReachLevel ? 1u << (2u * level) : 1u;
-}
-
 // The key's two hashes: x picks the bucket, y is the fingerprint that the table stores (never 0, the empty cell).
 uvec2 cacheKey(vec3 position, vec3 normal, uint slot)
 {
@@ -289,6 +271,9 @@ vec3 cachedIrradiance(vec3 position, vec3 normal, uint claimRay)
             }
             return vec3(0.0);
         }
+        // A probe ray's read is the demand for the cell's light (THE RAYS BY DEMAND in screen_probe_cache.comp).
+        if (probeRay)
+            atomicAdd(cells.cells[at].head.w, 1u << CacheDemandShift);
         // Without the bounces, the probe rays still make and keep the cells, which hold the guides (ProbeGuiding).
         if (!(RAY_SCENE_BOUNCES))
             return vec3(0.0);

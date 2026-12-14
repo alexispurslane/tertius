@@ -1,10 +1,10 @@
 #version 460
 // The hash grid cache's sweep (issue #227, probe_cache.glsl): one invocation per cell of the table, after the probes'
 // rays. A cell that no ray read for CacheDecay frames is freed, with its light. A cell without an anchor takes the hit
-// of the ray that its ticket names, and the level of the cell's side at the anchor. Every other live cell joins the
-// list of active cells, and adds its weight, the area of its face (cacheWeight), to the header's sum of the weights,
-// which spreads the update's rays (THE RAYS BY AREA in screen_probe_cache.comp). The list's length sets the arguments
-// of the update's indirect dispatch, one invocation per active cell.
+// of the ray that its ticket names, and is fresh. Every other live cell joins the list of active cells, and adds its
+// demand to the header's sum of the demand, which spreads the update's rays (THE RAYS BY DEMAND in
+// screen_probe_cache.comp). The list's length sets the arguments of the update's indirect dispatch, one invocation per
+// active cell.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -40,15 +40,12 @@ void main()
     {
         if (head.z == 0u)
             return;
-        vec4 anchor = ProbeVectors(probe.claims).v[~head.z];
-        cells.cells[at].anchor = anchor;
-        // The key of the claim's ray took the side at the anchor's distance from this frame's eye (cacheKey).
-        head.w |= CacheAnchored | (cacheLevel(cacheCellSize(placeOfCache(anchor.xyz))) << CacheLevelShift);
-        cells.cells[at].head.w = head.w;
+        cells.cells[at].anchor = ProbeVectors(probe.claims).v[~head.z];
+        cells.cells[at].head.w = head.w | CacheAnchored | CacheFresh;
     }
     CacheHeader header = cacheHeader();
     uint place = atomicAdd(header.dispatch.w, 1u);
     cacheList().words[place] = at;
     atomicMax(header.dispatch.x, place / 64u + 1u);
-    atomicAdd(header.weights.x, cacheWeight((head.w >> CacheLevelShift) & 15u));
+    atomicAdd(header.demand.x, head.w >> CacheDemandShift);
 }
