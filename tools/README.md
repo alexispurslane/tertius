@@ -1769,11 +1769,12 @@ The Blue Danube scenes draw third-party models: Pioneer's station, lunar shuttle
 bash tools/blue-danube-assets/setup.sh
 ```
 
-It enters the assets dev shell (`nix develop .#assets`, which holds Blender 5.2.2), then does three things for each model:
+It enters the assets dev shell (`nix develop .#assets`, which holds Blender 5.2.2), then does four things for each model:
 
 1. It fetches every file that the model's sidecar pins into the source cache, `content/tertius.demo/bin/sources/blue-danube/`, and checks the file's size and SHA-256. A file in the cache with the right hash is not downloaded again.
 2. It converts the files in headless Blender into one glTF binary with embedded textures, in engine axes: meters, +Y up, the front toward -Z. The output is `content/tertius.demo/bin/assets/blue-danube/<model path>/model.glb`, with `report.json` (bounds, triangles, textures, glow bins) and `convert.log` beside it.
-3. It writes `model.stamp`, the hash of the sidecar, the sources, the converter's Python files and the Blender version. A model whose stamp matches is not converted again. Two conversions of the same inputs give the same bytes.
+3. It runs the texture cook on the `.glb`, which adds a block-compressed copy of each material map (see "Block-compressed textures").
+4. It writes `model.stamp`, the hash of the sidecar, the sources, the converter's Python files, the Blender version and the encoder's build. A model whose stamp matches is not converted again. Two conversions of the same inputs give the same bytes.
 
 The options:
 
@@ -1824,6 +1825,29 @@ nix develop .#assets --command python3 -I tools/test_blue_danube_assets.py
 ```
 
 In the assets dev shell, `TERTIUS_BLENDER` is set, and the class `TheHabitatOverlay` also runs `check_habitat.py` in Blender. Outside it, that class skips.
+
+### Block-compressed textures
+
+The texture cook, `tools/blue-danube-assets/textures.py`, runs after each conversion and in the Earth cook. It writes each material map a second time, as a DDS image in the block format of its role, with every mip level. The renderer uploads these levels as they are (ARCHITECTURE.md, "Material textures").
+
+| Role | Format | bc7enc options |
+|---|---|---|
+| Base color | BC7, sRGB | `-u6 -s`: bc7e.ispc at its best level, with perceptual metrics |
+| Metallic-roughness | BC7, linear | `-u6`. The cook clears R and A, which the engine does not read |
+| Normal | BC5 | `-5 -f`: rgbcx's BC5 of the unit normal's x and y |
+
+- The encoder is `bc7enc` of Rich Geldreich's bc7enc_rdo, which `native/bc7enc.nix` builds from a pinned commit and hash with ISPC. Its code is MIT or public domain, `bc7e.ispc` is Apache 2.0, and LodePNG is zlib. Both dev shells hold it.
+- The cook makes the mip chain itself, as the renderer's blits did: each side halved and rounded down to at least 1, each texel the bilinear mean of the level above at its center. A base color averages in linear light. A normal level holds the unit mean direction of its texels.
+- In a `.glb`, each texture keeps its source image and names its DDS image through the glTF extension `MSFT_texture_dds`. A reader without the extension, such as main before #360, draws the source. The Earth's `material.zip` holds `color.dds`, `normal.dds` and `roughness.dds` beside the PNGs.
+- The cook replaces each file through a rename. So the other hard links of a cooked file keep their old bytes.
+- Two cooks of the same input on one machine give the same bytes. The stamp of a model and the Earth's digest hold the path of the encoder's build in the Nix store, so a new encoder cooks again.
+- `python3 -I tools/blue-danube-assets/textures.py <image> <role> <out.dds>` cooks one image. The fixtures of `BlockCompressedTextureTests` come from it.
+
+The cook's tests run the real encoder in the default shell:
+
+```bash
+nix develop --command python3 -I tools/test_texture_cook.py
+```
 
 ### The runtime side
 
