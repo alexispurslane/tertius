@@ -17,8 +17,8 @@ layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec4 inTangent;
 layout(location = 3) in vec2 inTexCoord;
-layout(location = 4) flat in uvec4 inInstanceWords;  // x: the material. y: the instance's map. z: GpuInstance.holdsLight. w:
-                                                     // the card code (mesh.vert)
+layout(location = 4) flat in uvec3 inInstanceWords;  // x: the material. y: the instance's map. z: GpuInstance.holdsLight
+                                                     // (mesh_vertex.glsl)
 layout(location = 5) flat in vec4 inHemisphere;
 
 layout(location = 0) out vec4 outColor;   // RGBA32F: scene-referred lit color premultiplied by coverage (1 here), coverage

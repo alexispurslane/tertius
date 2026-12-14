@@ -11,7 +11,7 @@
     {"do":"camera","entity":"sill-camera"},
     {"do":"film","name":"sill","frames":154,"every":1},
     {"do":"camera","entity":"docked-camera"},
-    {"do":"film","name":"parked","frames":226,"every":1},
+    {"do":"film","name":"parked","frames":225,"every":1},
     {"do":"camera","entity":"work-camera"},
     {"do":"film","name":"work","frames":487,"every":1},
     {"do":"camera","entity":"deck-camera"},

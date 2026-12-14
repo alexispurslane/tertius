@@ -190,7 +190,7 @@ internal sealed unsafe class ShadowPass : RenderPass
             material: caster.Material,
             map: 0,
             holdsLight: caster.HoldsLight,
-            // A shadow image writes no card code.
+            // A shadow image reads no motion row.
             placedIndex: 0
         );
 
