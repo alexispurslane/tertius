@@ -36,11 +36,11 @@ Mean ratios move non-monotonically with lattice count. `scripts/run-spacing.sh` 
 - Orbit at 2.07 m (`results/spacing-orbit-1.5.log`, noise floor block MAE 0.224, middle 0.771): over-space ratio stays inside 0.997 to 1.069 for `s >= 0.27 m`.
 - Exit at 0.31 m (`results/spacing-exit-0.log`, noise floor block MAE 0.116, middle 0.805) and 0.22 m (`results/spacing-exit-0.4.log`, noise floor 0.107, middle 0.303): `s = 0.27 m` (`12 × 3`) puts block MAE at 0.223 and 0.195 and mean ratio at 1.089 and 1.003.
 
-`ForwardLattice` uses `Spacing(d) = 0.45 * max(d, 0.2)` with a proportional surface probe budget of 36 (`EffectiveSpacing = max(Spacing(d), sqrt(4 * wideA * wideB / 36))`), quantized to levels `1, 2, 3, 4, 6, 8, 12` with hysteresis margin 0.8. Only thin surfaces (`thinnest <= 0.1 * middle`) seen from outside their box (`eyeDistance > 0`) take a 2D lattice. Thick volumes (such as the station's hollow hub and ring glass meshes) and boxes holding the eye keep one middle probe.
+`ForwardLattice` uses `Spacing(d) = 0.45 * max(d, 0.1)` with a proportional surface probe budget of 36 (`EffectiveSpacing = max(Spacing(d), sqrt(4 * wideA * wideB / 36))`), quantized to levels `1, 2, 3, 4, 6, 8, 12` with hysteresis margin 0.8. Only thin surfaces (`thinnest <= 0.1 * middle`) seen from outside their box (`eyeDistance > 0`) take a 2D lattice. Thick volumes (such as the station's hollow hub and ring glass meshes) and boxes holding the eye keep one middle probe.
 
 ## Mesh boxes
 
-The shuttle's glazing meshes bake their slant into their vertex positions and draw with an identity instance rotation. An axis-aligned mesh box inflated the exit window's box by 25 times in volume and hid its thin normal axis. `MeshBox.Fit` fits an oriented box from the unique triangle corners' principal axes and keeps it when its volume is at least 1% smaller than the mesh's axis-aligned box.
+The shuttle's glazing meshes bake their slant into their vertex positions and draw with an identity instance rotation. An axis-aligned mesh box inflated the exit window's box by 25 times in volume and hid its thin normal axis. `MeshBox.Of` fits an oriented box from the unique triangle corners' principal axes and keeps it when its volume is at least 1% smaller than the mesh's axis-aligned box.
 
 ## In-engine reflection tables
 
@@ -61,7 +61,7 @@ In the orbit cabin, the engine's mirror camera matches the path tracer within 2%
 
 ## Scatter preservation
 
-Each object's middle probe still traces the full sphere and stores all nine spherical-harmonic bands. Lattice probes serve specular reflections only and skip harmonic work. Diffuse light and Earth's blue scatter through translucent panes stay intact (`pictures/still-orbit-main-vs-branch.png`).
+Each object's middle probe still traces the full sphere and stores all nine spherical-harmonic coefficients (bands 0 to 2). Lattice probes serve specular reflections only and skip harmonic work. Diffuse light and Earth's blue scatter through translucent panes stay intact (`pictures/still-orbit-main-vs-branch.png`).
 
 Over the orbit pane (frame 90 of `seed-0`, display sRGB 0 to 255):
 

@@ -201,7 +201,7 @@ void traceProbePart(uint probe, uint part, uint lane)
 }
 
 // The step of the harmonics: one invocation per probe adds up its parts' shares in order and packs them as
-// screen_probe.glsl packs a probe's, with the share of its rays that met a back face last (ownHiddenShare). A lattice
+// screen_probe.glsl packs a probe's, with the share of its rays that met a back face last (read by ownValidity). A lattice
 // probe only serves reflections, so it writes only its hidden share.
 void sumHarmonics(uint probe)
 {

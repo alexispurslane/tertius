@@ -182,4 +182,63 @@ public sealed class MeshBoxTests
             thinnest.Should().BeLessThan(1e-3f * MathF.Max(scale.X, scale.Z), "case {0}: a flat mesh's box is flat", i);
         }
     }
+
+    /// <summary>
+    /// Scaling a turned box by any uniform, non-uniform or mirrored scale keeps every scaled triangle corner inside the
+    /// returned box, including a mixed-sign mirror such as (-1, 1, 1) on a slanted pane (#383).
+    /// </summary>
+    [Fact]
+    public void TheScaledBoxHoldsEveryScaledTriangleCorner()
+    {
+        MeshData slantedPane = Turned(
+            mesh: Primitives.Plane(1),
+            scale: new(1.2f, 1, 0.7f),
+            turn: Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 4),
+            place: new(0.3f, -0.2f, 0.5f)
+        );
+        AssertScaledContainsAllCorners(slantedPane, new(-1, 1, 1), label: "slanted pane mirrored in X");
+        AssertScaledContainsAllCorners(slantedPane, new(1, -1, 1), label: "slanted pane mirrored in Y");
+        AssertScaledContainsAllCorners(slantedPane, new(-2, -2, -2), label: "slanted pane inverted uniformly");
+
+        var random = new Random(3837);
+        for (int i = 0; i < 2000; i++)
+        {
+            MeshData mesh = RandomMesh(random);
+            float u = Extent(random);
+            Vector3 scale = (i % 5) switch
+            {
+                0 => new(u, u, u),
+                1 => new(-u, -u, -u),
+                2 => new(-u, u, u),
+                3 => new(u, -u, -u),
+                _ => new(
+                    (random.Next(2) == 0 ? 1 : -1) * Extent(random),
+                    (random.Next(2) == 0 ? 1 : -1) * Extent(random),
+                    (random.Next(2) == 0 ? 1 : -1) * Extent(random)
+                ),
+            };
+            AssertScaledContainsAllCorners(mesh, scale, label: $"case {i} scale {scale}");
+        }
+    }
+
+    private static void AssertScaledContainsAllCorners(MeshData mesh, Vector3 scale, string label)
+    {
+        MeshBox box = StagedMesh.Of(mesh).Box!.Value;
+        (Vector3 middle, Quaternion turn, Vector3 half) = box.Scaled(scale);
+        var back = Quaternion.Conjugate(turn);
+        float reach = half.Length();
+        foreach (uint index in mesh.Indices)
+        {
+            Vector3 scaled = mesh.Vertices[index].Position * scale;
+            var local = Vector3.Abs(Vector3.Transform(scaled - middle, back));
+            Vector3 over = local - half;
+            over.Should()
+                .Match<Vector3>(
+                    v => v.X <= 1e-4f * reach + 1e-5f && v.Y <= 1e-4f * reach + 1e-5f && v.Z <= 1e-4f * reach + 1e-5f,
+                    "{0}: corner {1} lies inside the scaled box",
+                    label,
+                    index
+                );
+        }
+    }
 }

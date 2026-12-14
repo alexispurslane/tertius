@@ -855,4 +855,146 @@ public sealed class ForwardOwnLightRenderTests
             Gpu.DisposeAndAssertClean(renderer);
         }
     }
+
+    /// <summary>
+    /// A wide translucent pane with a reflection lattice still reads its diffuse light from its middle probe's spherical
+    /// harmonics, even though the lattice's own probes skip harmonics (#383). With reflectance 0 and opacity 0.5, the pane
+    /// sends only diffuse light from a glowing wall that lights its front hemisphere.
+    /// </summary>
+    [Fact]
+    public void ATranslucentWidePaneWithALatticeKeepsDiffuseLightFromItsMiddleProbe()
+    {
+        const float glow = 4;
+        const float opacity = 0.5f;
+        var middle = new Vector3(0, 0, -0.5f);
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1));
+            MaterialId translucent = renderer.CreateMaterial(
+                new MaterialDesc(BaseColor: new(x: 1, y: 1, z: 1, w: opacity), Roughness: 0.05f, Reflectance: 0) with
+                {
+                    Alpha = new GlassAlpha(),
+                }
+            );
+            RenderSnapshot scene = Dark();
+            scene.Instances.Add(
+                Slab(
+                    box: box,
+                    material: BrdfTesting.Glow(renderer, new(glow)),
+                    min: new(-4, -4, 0.8f),
+                    max: new(4, 4, 1.0f),
+                    entity: 3
+                )
+            );
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: plane,
+                    material: translucent,
+                    position: middle,
+                    scale: new(1.2f, 1, 0.7f),
+                    rotation: FacingTheCamera,
+                    radius: 1.4f,
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 4
+                )
+            );
+            for (int frame = 0; frame < 4; frame++)
+            {
+                scene.Time += FrameHistoryTesting.FilmStep;
+                renderer.Render(scene, 1f);
+            }
+            float[] hdr = renderer.ReadHdr();
+            Vector2 pixel = Gpu.Project(point: middle, width: Width, height: Height);
+            int i = ((int)pixel.Y * Width + (int)pixel.X) * 4;
+            float atMiddle = Luminance(new(hdr[i], hdr[i + 1], hdr[i + 2]));
+
+            atMiddle
+                .Should()
+                .BeGreaterThan(
+                    0.3f * opacity * glow,
+                    "the translucent wide pane reads diffuse light from its middle probe's harmonics"
+                );
+            atMiddle.Should().BeLessThan(1.1f * opacity * glow, "diffuse scatter cannot exceed the glowing hemisphere");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// When an outer probe of a wide pane's lattice lies inside an opaque solid frame, its rays meet back faces and
+    /// <c>ownValidity</c> drops its weight so the exposed glass beside the frame still reflects the lit room instead of
+    /// blending in dark light from the embedded probe (#383).
+    /// </summary>
+    [Fact]
+    public void AWidePaneIgnoresALatticeProbeEmbeddedInAnOpaqueFrame()
+    {
+        const float glow = 4;
+        const float reflected = 0.16f;
+        var paneCenter = new Vector3(-0.75f, 0, -0.5f);
+        // The 8-wide lattice puts probe 6 at x = 0.00 m and probe 7 at x = +0.30 m; x = +0.15 m sits halfway between them
+        // on the exposed glass just clear of the dark frame box [0.18, 0.60] that encloses probe 7.
+        var nearFrame = new Vector3(0.15f, 0, -0.5f);
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1));
+            RenderSnapshot scene = Dark();
+            scene.Instances.Add(
+                Slab(
+                    box: box,
+                    material: BrdfTesting.Glow(renderer, new(glow)),
+                    min: new(-6, -4, 1.0f),
+                    max: new(6, 4, 1.2f),
+                    entity: 3
+                )
+            );
+            scene.Instances.Add(
+                Slab(
+                    box: box,
+                    material: Matte(renderer, 0),
+                    min: new(0.18f, -1.0f, -0.8f),
+                    max: new(0.60f, 1.0f, -0.2f),
+                    entity: 5
+                )
+            );
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: plane,
+                    material: ClearGlass(renderer),
+                    position: paneCenter,
+                    scale: new(1.2f, 1, 0.7f),
+                    rotation: FacingTheCamera,
+                    radius: 1.4f,
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 4
+                )
+            );
+            for (int frame = 0; frame < 4; frame++)
+            {
+                scene.Time += FrameHistoryTesting.FilmStep;
+                renderer.Render(scene, 1f);
+            }
+            float[] hdr = renderer.ReadHdr();
+            Vector2 pixel = Gpu.Project(point: nearFrame, width: Width, height: Height);
+            int i = ((int)pixel.Y * Width + (int)pixel.X) * 4;
+            float atNearFrame = Luminance(new(hdr[i], hdr[i + 1], hdr[i + 2]));
+
+            atNearFrame
+                .Should()
+                .BeApproximately(
+                    reflected * glow,
+                    0.2f * reflected * glow,
+                    "exposed glass beside the frame drops the embedded probe's weight and keeps the room's full reflection"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
 }

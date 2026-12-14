@@ -52,10 +52,10 @@ internal readonly record struct MeshBox(Vector3 Min, Vector3 Max)
         Vector3 middle = Vector3.Transform((Min + Max) / 2, Turn) * scale;
         Vector3 half = (Max - Min) / 2;
         float largest = MathF.Max(MathF.Abs(scale.X), MathF.Max(MathF.Abs(scale.Y), MathF.Abs(scale.Z)));
-        float smallest = MathF.Min(MathF.Abs(scale.X), MathF.Min(MathF.Abs(scale.Y), MathF.Abs(scale.Z)));
+        float span = MathF.Max(scale.X, MathF.Max(scale.Y, scale.Z)) - MathF.Min(scale.X, MathF.Min(scale.Y, scale.Z));
         if (Turn == Quaternion.Identity)
             return (middle, Quaternion.Identity, Vector3.Abs(half * scale));
-        if (largest - smallest <= 1e-5f * largest)
+        if (span <= 1e-5f * largest)
             return (middle, Turn, half * largest);
         Vector3 reach =
             Vector3.Abs(Vector3.Transform(half.X * Vector3.UnitX, Turn) * scale)

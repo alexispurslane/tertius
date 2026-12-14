@@ -145,14 +145,14 @@ internal sealed unsafe class ForwardLightPass : RenderPass
     {
         PreparedScene scene = context.Scene;
         Slot slot = slots[context.Frame.Index];
-        // A cut moves the eye, and a turn of the axes turns every cell's direction: no kept ray then holds its cell's light.
+        // A cut resets the lattices and the kept rays; a turn of the axes turns every cell's world direction so no kept
+        // ray holds its cell's light, while the lattice size lives in the object's own box axes and keeps its hysteresis.
         tracedNow = false;
-        bool reset = context.History.Reset || !context.History.KeepsTheLastAxes;
-        AddProbes(scene: scene, reset: reset);
+        AddProbes(scene: scene, reset: context.History.Reset);
         puffs = (uint)scene.PuffCount;
         slot.Ensure(probeCount: (int)probeCount, objectCount: scene.ForwardObjectCount, puffCount: scene.PuffCount);
         EnsureRays(probeCount: (int)probeCount, frame: context.Number);
-        forgetsLast = reset || raysNew;
+        forgetsLast = context.History.Reset || !context.History.KeepsTheLastAxes || raysNew;
         MatchLastSlots();
         probeList.AsSpan(0, (int)probeCount).CopyTo(new Span<GpuForwardProbe>(slot.Probes.Mapped, (int)probeCount));
         scene
