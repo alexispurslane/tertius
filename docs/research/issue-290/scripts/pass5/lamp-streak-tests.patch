@@ -1,0 +1,426 @@
+diff --git a/tests/Tertius.Rendering.Tests/GlossyFloorRenderTests.LampStreak.cs b/tests/Tertius.Rendering.Tests/GlossyFloorRenderTests.LampStreak.cs
+new file mode 100644
+index 000000000..89cb565d3
+--- /dev/null
++++ b/tests/Tertius.Rendering.Tests/GlossyFloorRenderTests.LampStreak.cs
+@@ -0,0 +1,375 @@
++using System.Numerics;
++using Tertius.Testing;
++using static Tertius.Rendering.Tests.ReflectionTesting;
++
++namespace Tertius.Rendering.Tests;
++
++public sealed partial class GlossyFloorRenderTests
++{
++    // ---------------------------------------------------------------------------------------------------------------
++    // The lamps' streaks under the walk (#290).
++    // ---------------------------------------------------------------------------------------------------------------
++
++    /// <summary>
++    /// The walk's frame whose pose the streak measures read: the last frame of #290's walk, before the eye stands still.
++    /// The lamps' reflections then lie as streaks on the floor below the lamps.
++    /// </summary>
++    private const int StreakFrame = 79;
++
++    /// <summary>The still frames after the walk, at the pose of <see cref="StreakFrame"/>, that the still measures read.</summary>
++    private const int StreakStillFrames = 256;
++
++    /// <summary>The first still frame whose ray sample the still ray mean averages: the history's start no longer matters there.</summary>
++    private const int StreakRayMeanFrom = 4;
++
++    /// <summary>How many columns to each side of a lamp's reflection the streak's band reaches.</summary>
++    private const int StreakHalfWidth = 30;
++
++    /// <summary>The rows of the streak's band, below the mirror image of the lamp's top: from the 5th row on, 14 rows.</summary>
++    private const int BandFirstRow = 5,
++        BandRows = 14;
++
++    /// <summary>
++    /// How many columns of the band to each side of the ray mean's brightest column the still measure averages, so that
++    /// the measure reads the same pixels in the history and in the ray mean.
++    /// </summary>
++    private const int StillBandHalfWidth = 3;
++
++    /// <summary>The rows of the lag glow's windows above the lamps' streaks at <see cref="StreakFrame"/>.</summary>
++    private const int GlowTop = 174,
++        GlowBottom = 185;
++
++    /// <summary>The columns of a lag glow window, inward of a lamp's reflection, toward the doorway: from 8 to 18.</summary>
++    private const int GlowNear = 8,
++        GlowFar = 18;
++
++    /// <summary>
++    /// The path trace's streaks at the pose of <see cref="StreakFrame"/> (16384 rays per pixel, the renderer's GGX model,
++    /// #290's research on branch research-290-remeasure, results/bar290-wide-phases.txt): the band peak
++    /// (<see cref="StreaksOf"/>), the width and height at half of it in px, and the lag glow (<see cref="LagGlowOf"/>),
++    /// at roughness 0.2 and 0.25.
++    /// </summary>
++    private static readonly PathTracedStreak PathTraceStreak20 = new(Peak: 0.7904f, Width: 10, Height: 15, Glow: 0.05699f),
++        PathTraceStreak25 = new(Peak: 1.2705f, Width: 10, Height: 15.5f, Glow: 0.11717f);
++
++    /// <summary>
++    /// The still ray mean's band peak over the path trace's (<see cref="StreaksOf"/>), at roughness 0.2 and 0.25: the plain
++    /// mean of the resolved ray samples over still frames at the pose of <see cref="StreakFrame"/>, which no history
++    /// clamps or reprojects (#290, Expected 1), as a mean over the five noise seeds. The rays bring this much of the path
++    /// trace's light, so the walk's history can show no more. Main 6b1535c2c reads 0.931, 0.934, 0.920, 0.947 and 0.936 at
++    /// 0.2, and 0.682, 0.671, 0.663, 0.665 and 0.677 at 0.25, at seeds 0, 37, 101, 211 and 503. Before #339 and #358
++    /// changed the reflection rays, c62b19407 read 1.009 and 0.728.
++    /// </summary>
++    private const float StillRayMeanShare20 = 0.934f,
++        StillRayMeanShare25 = 0.672f;
++
++    /// <summary>The share of the still ray mean's band peak that the walk's streak peak reaches, as a mean over the seeds (#290, Expected 1).</summary>
++    private const float WalkPeakShare = 0.75f;
++
++    /// <summary>How many px the walked streak's width and height at half peak may differ from the path trace's (#290, Expected 2).</summary>
++    private const float StreakShapeSlack = 2;
++
++    /// <summary>
++    /// The share of the still ray mean that the slow history in the streak's band reaches after <see cref="StreakStillFrames"/>
++    /// still frames, as a mean over the seeds (#290, Preventative measures). Main 6b1535c2c keeps 0.761 to 0.787 at 0.2 and
++    /// 0.779 to 0.811 at 0.25: its slow history still holds the walk's dark frames, because the streak's history stayed
++    /// where the streak had been.
++    /// </summary>
++    private const float StillHistoryShare = 0.9f;
++
++    /// <summary>
++    /// The largest lag glow over the path trace's (<see cref="LagGlowOf"/>) at roughness 0.2 and 0.25 (#314,
++    /// <see cref="NoisePhases.BoundFromMain"/>). Main 6b1535c2c reads 9.76, 9.65, 10.83, 10.28 and 9.97 at 0.2, and 4.38,
++    /// 4.17, 4.66, 4.23 and 4.10 at 0.25, at seeds 0, 37, 101, 211 and 503. The locked values are #290's 10.7 and 4.6,
++    /// main's worst over noise phases 0 to 4, one window of draws.
++    /// </summary>
++    private static readonly float MainLagGlow20 = NoisePhases.BoundFromMain(
++            locked: 10.7f,
++            mainAtSeeds: [9.76f, 9.65f, 10.83f, 10.28f, 9.97f]
++        ),
++        MainLagGlow25 = NoisePhases.BoundFromMain(locked: 4.6f, mainAtSeeds: [4.38f, 4.17f, 4.66f, 4.23f, 4.10f]);
++
++    /// <summary>A path trace's streak at the pose of <see cref="StreakFrame"/>.</summary>
++    private readonly record struct PathTracedStreak(float Peak, float Width, float Height, float Glow);
++
++    /// <summary>One lamp's streak in the band below its reflection: the band peak, and the width and height at half of it in px.</summary>
++    private readonly record struct Streak(float Peak, float Width, float Height, int Column, int BandTop);
++
++    /// <summary>
++    /// The streak measures of one walk at one seed: the walked frame's streaks and lag glow in the lit image, and after
++    /// the still frames, the slow history's and the ray mean's light in the still band.
++    /// </summary>
++    private sealed record StreakReading(
++        Streak[] Walked,
++        float WalkedGlow,
++        float StillHistoryBand,
++        float StillRayMeanBand,
++        float StillRayMeanPeak
++    );
++
++    /// <summary>The path trace's streak at <paramref name="roughness255"/>, and the still ray mean's share of its band peak.</summary>
++    private static (PathTracedStreak PathTrace, float RayMeanShare) StreakTruthOf(int roughness255) =>
++        roughness255 switch
++        {
++            51 => (PathTraceStreak20, StillRayMeanShare20),
++            64 => (PathTraceStreak25, StillRayMeanShare25),
++            _ => throw new ArgumentOutOfRangeException(nameof(roughness255), roughness255, "No path trace at this roughness."),
++        };
++
++    /// <summary>
++    /// The screen place of the world point <paramref name="point"/> at the pose of <see cref="StreakFrame"/>, in pixels from
++    /// the image's top left corner.
++    /// </summary>
++    private static Vector2 StreakPixelOf(Vector3 point) =>
++        Gpu.Project(point: point - EyeAt(StreakFrame), cameraRotation: WalkerLook, width: Width, height: Height);
++
++    /// <summary>
++    /// The streaks of both lamps in <paramref name="image"/> at the pose of <see cref="StreakFrame"/>, #314's band peak.
++    /// A lamp's band holds the rows from <see cref="BandFirstRow"/> to <see cref="BandFirstRow"/> + <see cref="BandRows"/>
++    /// − 1 below the mirror image of the lamp's top, and the columns within <see cref="StreakHalfWidth"/> of the mirror
++    /// image of its front face's middle. The band peak is the brightest of the band's column means. The width is the run
++    /// of columns around it whose mean stays at or above half the peak. The height is the run of rows from the mirror
++    /// image of the lamp's top down whose mean over the peak's column and its two neighbors stays at or above half the
++    /// peak.
++    /// </summary>
++    private static Streak[] StreaksOf(float[,] image) =>
++        [
++            .. LampSides.Select(side =>
++            {
++                int middle = (int)MathF.Round(StreakPixelOf(DoorFoot + new Vector3(side, -0.075f, 0.075f)).X);
++                float mirrorTop = StreakPixelOf(DoorFoot + new Vector3(side, -0.15f, 0.075f)).Y;
++                int bandTop = (int)MathF.Round(mirrorTop) + BandFirstRow;
++                float[] band = new float[2 * StreakHalfWidth + 1];
++                for (int i = 0; i < band.Length; i++)
++                {
++                    for (int y = bandTop; y < bandTop + BandRows; y++)
++                        band[i] += image[y, middle - StreakHalfWidth + i];
++                    band[i] /= BandRows;
++                }
++                int brightest = 0;
++                for (int i = 1; i < band.Length; i++)
++                    if (band[i] > band[brightest])
++                        brightest = i;
++                float peak = band[brightest];
++                int low = brightest;
++                while (low > 0 && band[low - 1] >= peak / 2)
++                    low--;
++                int high = brightest;
++                while (high < band.Length - 1 && band[high + 1] >= peak / 2)
++                    high++;
++                int column = middle - StreakHalfWidth + brightest;
++                int firstRow = (int)MathF.Floor(mirrorTop) + 1;
++                int row = firstRow;
++                while (row < Height && (image[row, column - 1] + image[row, column] + image[row, column + 1]) / 3 >= peak / 2)
++                    row++;
++                return new Streak(Peak: peak, Width: high - low + 1, Height: row - firstRow, Column: column, BandTop: bandTop);
++            }),
++        ];
++
++    /// <summary>
++    /// The lag glow in <paramref name="image"/> at the pose of <see cref="StreakFrame"/>: the mean light of the floor pixels
++    /// (<see cref="ShowsFloor"/>) in the rows from <see cref="GlowTop"/> to <see cref="GlowBottom"/>, from
++    /// <see cref="GlowNear"/> to <see cref="GlowFar"/> columns inward of each lamp's reflection, toward the doorway, averaged
++    /// over both lamps. The streak slides down the floor as the eye walks, so a history that keeps the streak's light where
++    /// it was leaves it in these windows.
++    /// </summary>
++    private static float LagGlowOf(float[,] image) =>
++        LampSides.Average(side =>
++        {
++            int middle = (int)MathF.Round(StreakPixelOf(DoorFoot + new Vector3(side, -0.075f, 0.075f)).X);
++            int inward = side < 0 ? 1 : -1;
++            List<float> window = [];
++            for (int y = GlowTop; y <= GlowBottom; y++)
++            for (int step = GlowNear; step <= GlowFar; step++)
++                if (ShowsFloor(middle + inward * step, y, StreakFrame))
++                    window.Add(image[y, middle + inward * step]);
++            return window.Average();
++        });
++
++    /// <summary>
++    /// The mean of <paramref name="image"/> over both lamps' still bands: each band's rows (<see cref="StreaksOf"/>), and the
++    /// columns within <see cref="StillBandHalfWidth"/> of the brightest column of <paramref name="streaks"/>.
++    /// </summary>
++    private static float StillBandOf(float[,] image, Streak[] streaks) =>
++        streaks.Average(streak =>
++        {
++            float sum = 0;
++            for (int y = streak.BandTop; y < streak.BandTop + BandRows; y++)
++            for (int x = streak.Column - StillBandHalfWidth; x <= streak.Column + StillBandHalfWidth; x++)
++                sum += image[y, x];
++            return sum / (BandRows * (2 * StillBandHalfWidth + 1));
++        });
++
++    /// <summary>The streak readings already rendered, by roughness and seed: the tests of the streak read one walk each.</summary>
++    private static readonly Dictionary<(int Roughness255, int Seed), StreakReading> StreakReadings = [];
++
++    /// <summary>
++    /// The <see cref="StreakReading"/> of the floor of <paramref name="roughness255"/> at noise seed <paramref name="seed"/>:
++    /// the eye walks to <see cref="StreakFrame"/>, then stands still for <see cref="StreakStillFrames"/> frames.
++    /// </summary>
++    private static StreakReading StreakReadingAt(int roughness255, int seed)
++    {
++        if (StreakReadings.TryGetValue((roughness255, seed), out StreakReading? known))
++            return known;
++        VulkanRenderer renderer = Demo(seed);
++        try
++        {
++            RenderSnapshot scene = DoorwayOverAFloor(renderer, roughness255 / 255f);
++            Vector3 previous = EyeAt(0);
++            for (int frame = 0; frame <= StreakFrame; frame++)
++            {
++                Place(scene, EyeAt(frame), previous);
++                previous = EyeAt(frame);
++                scene.Time += FrameHistoryTesting.FilmStep;
++                renderer.Render(scene, 1f);
++            }
++            float[,] walked = LuminanceOf(renderer.ReadHdr());
++            float[,] rayMean = new float[Height, Width];
++            for (int still = 0; still < StreakStillFrames; still++)
++            {
++                Place(scene, EyeAt(StreakFrame), EyeAt(StreakFrame));
++                scene.Time += FrameHistoryTesting.FilmStep;
++                renderer.Render(scene, 1f);
++                if (still < StreakRayMeanFrom)
++                    continue;
++                float[,] sample = LuminanceOf(renderer.ReadImage(renderer.ScreenTraceImages.Specular.Sample(0)));
++                for (int y = 0; y < Height; y++)
++                for (int x = 0; x < Width; x++)
++                    rayMean[y, x] += sample[y, x] / (StreakStillFrames - StreakRayMeanFrom);
++            }
++            float[,] stillHistory = LuminanceOf(renderer.ReadImage(renderer.ScreenTraceImages.Specular.Slow(0)));
++            Streak[] rayMeanStreaks = StreaksOf(rayMean);
++            StreakReading reading = new(
++                Walked: StreaksOf(walked),
++                WalkedGlow: LagGlowOf(walked),
++                StillHistoryBand: StillBandOf(stillHistory, rayMeanStreaks),
++                StillRayMeanBand: StillBandOf(rayMean, rayMeanStreaks),
++                StillRayMeanPeak: rayMeanStreaks.Average(streak => streak.Peak)
++            );
++            StreakReadings[(roughness255, seed)] = reading;
++            return reading;
++        }
++        finally
++        {
++            Gpu.DisposeAndAssertClean(renderer);
++        }
++    }
++
++    /// <summary>The lamps' streaks under the walk and on the still pose after it (#290; tests/STYLE.md, "Long tests").</summary>
++    [Collection(GpuCollection.Name)]
++    public sealed class LampStreaks
++    {
++        /// <summary>
++        /// The eye walks toward the glowing doorway over a floor of roughness 0.2 or 0.25. At the walk's frame 79, the
++        /// lamps' streak peak, as a mean over the five noise seeds, reaches <see cref="WalkPeakShare"/> of the still ray
++        /// mean's (#290, Expected 1). Main 6b1535c2c kept 0.338 and 0.260 of the path trace's, 0.36 and 0.39 of the ray
++        /// mean's: the reflected place followed the hit of the pixel's own ray, which missed the lamp, so the streak's
++        /// history stayed where the streak had been. The scene's lamps are bare emitters, which reflect through the rays and
++        /// the probes.
++        /// </summary>
++        [Theory]
++        [InlineData(51)]
++        [InlineData(64)]
++        public void ALampsStreakKeepsMostOfTheRaysLightUnderAWalkingEye(int roughness255)
++        {
++            (PathTracedStreak pathTrace, float rayMeanShare) = StreakTruthOf(roughness255);
++            (IReadOnlyList<(int Seed, float Value)> readings, float mean) = NoisePhases.ReadMean(seed =>
++                StreakReadingAt(roughness255, seed).Walked.Average(streak => streak.Peak) / pathTrace.Peak
++            );
++            foreach ((int seed, float share) in readings)
++            {
++                float rayMean = StreakReadingAt(roughness255, seed).StillRayMeanPeak / pathTrace.Peak;
++                TestReport.Write(
++                    $"walk at roughness {roughness255 / 255f:F2}: streak peak {share:F3} of the path trace's, {share / rayMean:F3} of this seed's still ray mean ({rayMean:F3}), seed {seed}"
++                );
++            }
++            float bar = WalkPeakShare * rayMeanShare;
++            TestReport.Write(
++                $"walk at roughness {roughness255 / 255f:F2}: streak peak {mean:F3} of the path trace's over the seeds, at least {bar:F3}"
++            );
++            mean.Should()
++                .BeGreaterThanOrEqualTo(
++                    bar,
++                    $"the rays bring {rayMeanShare} of the path trace's streak peak, and the walk keeps {WalkPeakShare} of it"
++                );
++        }
++
++        /// <summary>
++        /// The eye walks toward the glowing doorway over a floor of roughness 0.2 or 0.25. At the walk's frame 79, the
++        /// lamps' streaks keep the path trace's width at half peak within <see cref="StreakShapeSlack"/> px, and at 0.25
++        /// also its height, as a mean over the five noise seeds (#290, Expected 2). A history that follows the streak too
++        /// slowly changes its shape. The height at 0.2 is not #290's: the doorway's lamps are bare emitters, and the demo's
++        /// lamps that hold a light draw their streak through the analytic lobe (#369).
++        /// </summary>
++        [Theory]
++        [InlineData(51)]
++        [InlineData(64)]
++        public void ALampsWalkedStreakKeepsThePathTracesWidthAndHeight(int roughness255)
++        {
++            PathTracedStreak pathTrace = StreakTruthOf(roughness255).PathTrace;
++            (IReadOnlyList<(int Seed, float Value)> widths, float width) = NoisePhases.ReadMean(seed =>
++                StreakReadingAt(roughness255, seed).Walked.Average(streak => streak.Width)
++            );
++            (IReadOnlyList<(int Seed, float Value)> heights, float height) = NoisePhases.ReadMean(seed =>
++                StreakReadingAt(roughness255, seed).Walked.Average(streak => streak.Height)
++            );
++            foreach (((int seed, float w), (_, float h)) in widths.Zip(heights))
++                TestReport.Write(
++                    $"walk at roughness {roughness255 / 255f:F2}: streak {w:F1} x {h:F1} px, path trace {pathTrace.Width} x {pathTrace.Height}, seed {seed}"
++                );
++            width.Should().BeApproximately(pathTrace.Width, StreakShapeSlack, "the path trace's streak width at half peak");
++            if (roughness255 == 64)
++                height.Should().BeApproximately(pathTrace.Height, StreakShapeSlack, "the path trace's streak height at half peak");
++        }
++
++        /// <summary>
++        /// The eye walks toward the glowing doorway over a floor of roughness 0.2 or 0.25. At the walk's frame 79, the light
++        /// that the lamps' reflections leave above their streaks, toward the doorway, is no more than main's (#290, Expected
++        /// 3): a history that a cut shortens where the streak leaves keeps less of it there.
++        /// </summary>
++        [Theory]
++        [InlineData(51)]
++        [InlineData(64)]
++        public void ALampsReflectionLeavesNoMoreLagGlowThanMainsUnderAWalkingEye(int roughness255)
++        {
++            PathTracedStreak pathTrace = StreakTruthOf(roughness255).PathTrace;
++            float bound = roughness255 == 51 ? MainLagGlow20 : MainLagGlow25;
++            IReadOnlyList<(int Seed, float Value)> readings = NoisePhases.Read(seed =>
++                StreakReadingAt(roughness255, seed).WalkedGlow / pathTrace.Glow
++            );
++            foreach ((int seed, float glow) in readings)
++                TestReport.Write(
++                    $"walk at roughness {roughness255 / 255f:F2}: lag glow {glow:F2} of the path trace's, at most {bound:F2}, seed {seed}"
++                );
++            foreach ((int seed, float glow) in readings)
++                glow.Should().BeLessThanOrEqualTo(bound, $"main left a lag glow of {bound} of the path trace's (seed {seed})");
++        }
++
++        /// <summary>
++        /// The eye walks toward the glowing doorway over a floor of roughness 0.2 or 0.25, then stands still for 256 frames.
++        /// The reflection's slow history in the lamps' streak bands then holds <see cref="StillHistoryShare"/> of the ray
++        /// mean's light there, as a mean over the five noise seeds (#290, Preventative measures). A slow history that no
++        /// cut shortens still holds the walk's dark frames: main's held 0.685 and 0.680 of it, 270 frames long.
++        /// </summary>
++        [Theory]
++        [InlineData(51)]
++        [InlineData(64)]
++        public void ALampsStreakReachesTheRaysMeanOnceTheEyeStandsStill(int roughness255)
++        {
++            (IReadOnlyList<(int Seed, float Value)> readings, float mean) = NoisePhases.ReadMean(seed =>
++            {
++                StreakReading reading = StreakReadingAt(roughness255, seed);
++                return reading.StillHistoryBand / reading.StillRayMeanBand;
++            });
++            foreach ((int seed, float share) in readings)
++                TestReport.Write(
++                    $"still at roughness {roughness255 / 255f:F2}: slow history {share:F3} of the ray mean in the streak's band, seed {seed}"
++                );
++            mean.Should()
++                .BeGreaterThanOrEqualTo(
++                    StillHistoryShare,
++                    "a cut shortens the slow history once the streak's light holds, so the still history reaches the rays' mean"
++                );
++        }
++    }
++}
+diff --git a/tests/Tertius.Rendering.Tests/GlossyFloorRenderTests.cs b/tests/Tertius.Rendering.Tests/GlossyFloorRenderTests.cs
+index 14d96e549..d5c98508c 100644
+--- a/tests/Tertius.Rendering.Tests/GlossyFloorRenderTests.cs
++++ b/tests/Tertius.Rendering.Tests/GlossyFloorRenderTests.cs
+@@ -13,7 +13,7 @@ namespace Tertius.Rendering.Tests;
+ /// and the lag also reads 0.6.
+ /// </summary>
+ [Collection(GpuCollection.Name)]
+-public sealed class GlossyFloorRenderTests
++public sealed partial class GlossyFloorRenderTests
+ {
+     private static VulkanRenderer Demo(int seed, bool upscaling = false) =>
+         Gpu.Headless(
+@@ -1396,7 +1396,7 @@ public sealed class GlossyFloorRenderTests
+             List<(int X, int Y)> window = [];
+             for (int y = LampTop; y <= LampBottom; y++)
+             for (int x = middle - LampHalfWidth; x <= middle + LampHalfWidth; x++)
+-                if (ShowsFloor(x, y))
++                if (ShowsFloor(x, y, SharpnessFrame))
+                     window.Add((x, y));
+             float peak = window.Max(p => image[p.Y, p.X]);
+             halo += window.Count(p => image[p.Y, p.X] > 0.1f * peak);
+@@ -1408,10 +1408,10 @@ public sealed class GlossyFloorRenderTests
+     private static readonly float[] LampSides = [-2.5f, 2.2f];
+ 
+     /// <summary>
+-    /// Whether the view ray through the centre of pixel (<paramref name="x"/>, <paramref name="y"/>) at the pose of
+-    /// <see cref="SharpnessFrame"/> meets the floor before the doorway and the lamps.
++    /// Whether the view ray through the centre of pixel (<paramref name="x"/>, <paramref name="y"/>) at the pose of walk
++    /// frame <paramref name="frame"/> meets the floor before the doorway and the lamps.
+     /// </summary>
+-    private static bool ShowsFloor(int x, int y)
++    private static bool ShowsFloor(int x, int y, int frame)
+     {
+         float tanY = MathF.Tan(Gpu.Fov / 2);
+         Vector3 view = new(
+@@ -1420,7 +1420,7 @@ public sealed class GlossyFloorRenderTests
+             -1
+         );
+         var direction = Vector3.Normalize(Vector3.Transform(view, WalkerLook));
+-        Vector3 eye = EyeAt(SharpnessFrame);
++        Vector3 eye = EyeAt(frame);
+         if (direction.Y >= 0)
+             return false;
+         float toFloor = (FloorHeight - eye.Y) / direction.Y;

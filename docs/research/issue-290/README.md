@@ -526,7 +526,7 @@ This round tested two rules. Both store the smoothed distance in the fast histor
 - **V, validity share.** The reflected place takes the share of its taps' weight whose stored hit distance passes `sameHit` with this frame's distance. The rest follows the fit rule: `secondShare = mix(fit, 1, valid)`.
 - **W, V with a footprint fall.** Where the two places lie within the lobe's own screen footprint (2 α × hit distance, seen at the virtual point's distance, α = roughness²), both read the same blurred light. There the surface place takes the history, because it needs no hit distance. The share rises from 0 at one footprint to V's at two.
 
-Both rules are in [scripts/pass5/record-and-share-variants.patch](scripts/pass5/record-and-share-variants.patch) (`R290_MODE` 6 and 7). Each table cell is a mean or a range over the five seeds, ordered by the orchestrator's bars: the doorway first, then the lamp.
+Both rules are in [scripts/pass5/record-and-share-variants.patch](scripts/pass5/record-and-share-variants.patch) (`R290_MODE` 6 and 7). The walk peak, shape, lag glow and still history tests of this pass are in [scripts/pass5/lamp-streak-tests.patch](scripts/pass5/lamp-streak-tests.patch). Each table cell is a mean or a range over the five seeds, ordered by the orchestrator's bars: the doorway first, then the lamp.
 
 | Bar | main | V | W |
 |---|---|---|---|
