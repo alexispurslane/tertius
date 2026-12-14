@@ -1207,7 +1207,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
                 barriers: barriers,
                 releases: releases,
                 frame: FrameNumber,
-                waiting: uploads.WaitingGeometry()
+                waiting: uploads.WaitingGeometry(),
+                reserveDeformCopies: deformation
             );
             deforms.Upload(
                 commandBuffer: commandBuffer,

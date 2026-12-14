@@ -39,6 +39,9 @@ internal sealed unsafe partial class GeometryStore : IDisposable
     private ulong indexCapacity;
     private int regionCapacity;
 
+    /// <summary>The vertices of one deformed copy of each uploaded deforming mesh, which a growth reserves in the region.</summary>
+    private long deformCopyVertices;
+
     public GeometryStore(VulkanDevice device, DeviceAllocator allocator)
     {
         this.device = device;
@@ -136,7 +139,10 @@ internal sealed unsafe partial class GeometryStore : IDisposable
     /// Records the upload of queued meshes. They are usable by draws recorded after this call. Each deforming mesh of
     /// <paramref name="deforms"/>, at its mesh's index, is placed in <paramref name="deformStore"/>.
     /// The buffers grow to also hold <paramref name="waiting"/>, the meshes that still wait in the upload queue, so that a
-    /// load spread over several batches grows them once, as a load in one batch does (issue #359).
+    /// load spread over several batches grows them once, as a load in one batch does (issue #359). With
+    /// <paramref name="reserveDeformCopies"/>, a new vertex buffer's deform region also holds one deformed copy of every
+    /// deforming mesh, uploaded, in this batch or waiting, so that the first drawn frame of a load need not grow it
+    /// (issue #388).
     /// </summary>
     public void Upload(
         CommandBuffer commandBuffer,
@@ -147,28 +153,33 @@ internal sealed unsafe partial class GeometryStore : IDisposable
         BarrierBatch barriers,
         DeferredReleases releases,
         long frame,
-        (long VertexSlots, long Indices) waiting = default
+        QueuedGeometry waiting = default,
+        bool reserveDeformCopies = false
     )
     {
         if (pending.Count == 0)
             return;
         ulong newVertices = 0,
             newIndices = 0;
+        long newDeformVertices = 0;
         for (int i = 0; i < pending.Count; i++)
         {
             StagedMesh mesh = pending[i].Mesh;
             newVertices += (ulong)mesh.Vertices.Length * (ulong)RangesOf(mesh, deforms[i]);
             newIndices += (ulong)mesh.Data.Indices.Length;
+            newDeformVertices += deforms[i]?.Deform.VertexCount ?? 0;
         }
 
         Grow(
             commandBuffer: commandBuffer,
             vertices: VertexCount + newVertices + (ulong)waiting.VertexSlots,
             indices: IndexCount + newIndices + (ulong)waiting.Indices,
+            regionVertices: reserveDeformCopies ? deformCopyVertices + newDeformVertices + waiting.DeformVertices : 0,
             barriers: barriers,
             releases: releases,
             frame: frame
         );
+        deformCopyVertices += newDeformVertices;
 
         int vertexSize = Unsafe.SizeOf<GpuVertex>();
         StagingSlice vertexStage = staging.Allocate(newVertices * (ulong)vertexSize);
@@ -273,10 +284,16 @@ internal sealed unsafe partial class GeometryStore : IDisposable
         }
     }
 
+    /// <summary>
+    /// Grows the static vertices to <paramref name="vertices"/> and the indices to <paramref name="indices"/>. A new vertex
+    /// buffer also makes its deform region hold <paramref name="regionVertices"/>, so that a load replaces the vertex
+    /// buffer once, and not again for the region in its first drawn frame (issue #388).
+    /// </summary>
     private void Grow(
         CommandBuffer commandBuffer,
         ulong vertices,
         ulong indices,
+        long regionVertices,
         BarrierBatch barriers,
         DeferredReleases releases,
         long frame
@@ -287,16 +304,21 @@ internal sealed unsafe partial class GeometryStore : IDisposable
             ulong capacity = vertexCapacity;
             while (capacity < vertices)
                 capacity *= 2;
+            int region =
+                regionVertices > regionCapacity
+                    ? RegionCapacityFor((int)Math.Min(regionVertices, maxRegion), maxRegion)
+                    : regionCapacity;
             VertexBuffer = Replace(
                 commandBuffer: commandBuffer,
                 old: VertexBuffer,
-                replacement: CreateVertexBuffer(capacity + (ulong)regionCapacity),
+                replacement: CreateVertexBuffer(capacity + (ulong)region),
                 usedBytes: VertexCount * (ulong)Unsafe.SizeOf<GpuVertex>(),
                 barriers: barriers,
                 releases: releases,
                 frame: frame
             );
             vertexCapacity = capacity;
+            regionCapacity = region;
         }
 
         if (indices > indexCapacity)

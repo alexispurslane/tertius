@@ -27,13 +27,16 @@ public sealed class UploadQueueBudgetModelTests
         Model,
     }
 
-    /// <summary>A resource of the model: its kind, its id, the bytes that it stages.</summary>
+    /// <summary>
+    /// A resource of the model: its kind, its id, the bytes that it stages, and for a mesh the vertex slots and the indices
+    /// that it takes in the geometry store.
+    /// </summary>
     [SuppressMessage(
         "Tertius.Unions",
         "TU0005",
-        Justification = "The kind says which id space the id counts in. The id and the bytes mean something for every kind."
+        Justification = "The kind says which id space the id counts in. The id and the bytes mean something for every kind, the slots and the indices are 0 but for a mesh."
     )]
-    private sealed record Entry(Kind Kind, int Id, long Bytes);
+    private sealed record Entry(Kind Kind, int Id, long Bytes, long VertexSlots = 0, long Indices = 0);
 
     /// <summary>The most padding that a staging slice's alignment of 16 bytes adds, which a take counts for each slice.</summary>
     private const long SlicePadding = 15;
@@ -141,7 +144,7 @@ public sealed class UploadQueueBudgetModelTests
             (long)mesh.Vertices.Length * Unsafe.SizeOf<GpuVertex>()
             + (long)mesh.Indices.Length * sizeof(uint)
             + 2 * SlicePadding;
-        model.Added.Add(new(Kind: Kind.Mesh, Id: id.Value, Bytes: bytes));
+        model.Added.Add(new(Kind: Kind.Mesh, Id: id.Value, Bytes: bytes, VertexSlots: mesh.Vertices.Length, Indices: mesh.Indices.Length));
     }
 
     private static void AddMaterial(UploadQueue queue, Model model, Random random)
@@ -214,6 +217,20 @@ public sealed class UploadQueueBudgetModelTests
     private static void CheckQueued(UploadQueue queue, Model model, int step)
     {
         queue.Waiting.Should().Be(model.Added.Count - model.Taken, "after step {0}", step);
+        // The rigid meshes of the model take one range each and deform not.
+        List<Entry> waiting = [.. model.Added.Skip(model.Taken)];
+        queue
+            .WaitingGeometry()
+            .Should()
+            .Be(
+                new QueuedGeometry(
+                    VertexSlots: waiting.Sum(entry => entry.VertexSlots),
+                    Indices: waiting.Sum(entry => entry.Indices),
+                    DeformVertices: 0
+                ),
+                "after step {0}",
+                step
+            );
         foreach (Kind kind in Enum.GetValues<Kind>())
         {
             for (int id = 0; id <= model.Count(kind); id++)
