@@ -1,4 +1,6 @@
 #version 460
-// The block rays of the screen tracer that walk the screen's depth (screen_trace_block_rays.glsl).
+// The block rays of the screen tracer, which trace the ray scene (screen_trace_block_rays.glsl, traceThroughTheRayScene
+// in screen_trace.glsl).
+#define TERTIUS_REFLECTION_RAYS
 #extension GL_GOOGLE_include_directive : require
 #include "screen_trace_block_rays.glsl"

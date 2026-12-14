@@ -24,8 +24,17 @@
 # The record and the liveness rule are those of every machine lock (tools/README.md, "The record of a machine lock").
 # tools/stryker/run.py holds the same rule in Python, and tools/test_gpu_lock.py tests that each lock judges the other's
 # record as the other does. A waiter clears a stale lock: one whose record names a process that is gone. A lock without
-# a record, or with a record that lacks its pid, start or token, is being taken right now, or the helper before ter-r88x
-# took it. A waiter never clears it.
+# a record, or with a record that lacks its pid, start or token, is being taken right now, its taker died before its
+# record, or the helper before ter-r88x took it. The claim below tells these apart.
+#
+# The claim names the run that may make the lock. The oldest waiter writes it when it finds no lock, next to the lock:
+# the file <lock>.take.<ticket>, with the run's record. Only a run with its claim makes the lock. It removes the claim
+# once its record is in the lock, when it finds a lock, or when it is no longer the oldest waiter. So a run that dies
+# between the mkdir and its record leaves its claim, and a run that dies while it waits for a held lock leaves none.
+# The oldest waiter clears a lock without a complete record when another run's claim is there and every other run's
+# claim names a run that is gone (issue #127). A lock without such a claim stays: a helper before this rule took it,
+# and the helper before ter-r88x holds such a lock. A waiter removes the claim of a run that is gone when it finds a
+# lock with a live record.
 #
 # The waiters take turns in the order in which they came. Each waiter writes a ticket, a file named by its start time
 # and its process id, into /tmp/tertius-gpu-measure.queue. The ticket holds the waiter's record, so that the liveness
@@ -46,8 +55,7 @@
 # The queue and the folder shared are the two folders that a waiter lists and whose files it reads. A run that dies
 # while it writes a file into one of them leaves the file without a complete record. The waiter then judges the file by
 # the pid in its name, which is the writer's ticket (writer_gone). So no file of a dead run in these folders keeps the
-# lock held or blocks the queue (issue #121). The lock directory has no such name: a run that dies between the mkdir of
-# the lock and its record still leaves a lock without a record, which waits for a person (issue #127).
+# lock held or blocks the queue (issue #121). The claim gives the lock directory such a name.
 set -uo pipefail
 shopt -s nullglob
 
@@ -66,6 +74,7 @@ if [ "$shared" = 1 ] && [[ ! $cap =~ ^[0-9]+$ || $cap -lt 1 ]]; then
     exit 2
 fi
 ticket=${EPOCHREALTIME/./}-$$
+claim=$lock.take.$ticket
 token=$ticket-$SRANDOM$SRANDOM
 label="$log: $*"
 label=${label//$'\n'/ }
@@ -85,7 +94,7 @@ end_on_signals() {
 }
 
 held=0
-trap '[ "$held" = 1 ] && release; rm -f "$queue/$ticket"' EXIT
+trap '[ "$held" = 1 ] && release; rm -f "$queue/$ticket" "$claim"' EXIT
 defer_signals
 
 # The start time of the process $1 in UTC, with its spaces squeezed, or nothing for a process that does not run or when
@@ -166,10 +175,10 @@ oldest_ticket() {
     done
 }
 
-# Takes the lock and writes the record into it, or fails while another run holds it. If no complete record can be
-# written, it removes the lock that it just made and ends the run.
+# Takes the lock and writes the record into it, or fails while another run holds it or while this run has no claim. If
+# no complete record can be written, it removes the lock that it just made and ends the run.
 take() {
-    mkdir "$lock" 2> /dev/null || return 1
+    [ -e "$claim" ] && mkdir "$lock" 2> /dev/null || return 1
     if [ -z "$own_start" ] || ! printf %s "$own_record" > "$lock/holder.new" \
             || ! mv "$lock/holder.new" "$lock/holder"; then
         rm -f "$lock/holder.new"
@@ -184,14 +193,15 @@ cannot_write() {
     exit 1
 }
 
-# Takes the lock in the shared mode: it makes the lock and its folder shared, or joins the shared holders while they are
-# fewer than the cap. It fails while an exclusive run holds the lock, while the cap is reached, and while the lock has
-# neither a holder file nor the folder: a run takes it at this moment, or a helper of 93e46dd7f holds it. If the last
+# Takes the lock in the shared mode: it makes the lock and its folder shared, which needs this run's claim, or joins the
+# shared holders while they are fewer than the cap. It fails while an exclusive run holds the lock, while the cap is
+# reached, and while the lock has neither a holder file nor the folder: a run takes it at this moment, or a helper of
+# 93e46dd7f holds it. If the last
 # shared holder removes the folder before this run's record is in it, the write fails, and the run tries again. If no
 # complete record can be written into a folder that stays, the run removes what it made and ends.
 take_shared() {
     local into=$lock/shared made=0
-    if mkdir "$lock" 2> /dev/null; then
+    if [ -e "$claim" ] && mkdir "$lock" 2> /dev/null; then
         made=1
         mkdir "$into" || { rmdir "$lock"; cannot_write; }
     else
@@ -217,10 +227,53 @@ remove_empty_shared() {
     rmdir "$lock/shared" 2> /dev/null && rmdir "$lock"
 }
 
+# Succeeds when another run's claim is next to the lock and every other run's claim names a run that is gone. A claim
+# is named by its writer's ticket, so writer_gone judges it as a ticket of the queue. Sets the array takers to the
+# claims of other runs.
+takers_gone() {
+    local entry found=1
+    takers=()
+    for entry in "$lock".take.*; do
+        [ "$entry" = "$claim" ] && continue
+        takers+=("$entry")
+        writer_gone "$entry" || return 1
+        found=0
+    done
+    return "$found"
+}
+
+# Removes the claims of other runs that are gone.
+forget_dead_claims() {
+    local entry
+    for entry in "$lock".take.*; do
+        [ "$entry" != "$claim" ] && writer_gone "$entry" && rm -f "$entry"
+    done
+}
+
+# Clears a lock without a complete record whose taker is gone (takers_gone), and removes the claims that it judged. The
+# renamed lock goes back if a record came into it or another claim came since the check, because then a live run can
+# be taking it. The second look and the removal only use the claims' names: in the same second, gone counts a process
+# that kill -0 finds as alive.
+clear_unfinished() {
+    takers_gone || return
+    local cleared=$lock.stale.$ticket entry
+    local -a now=()
+    mv "$lock" "$cleared" 2> /dev/null || return
+    for entry in "$lock".take.*; do
+        [ "$entry" != "$claim" ] && now+=("$entry")
+    done
+    if read_record "$cleared/holder" || [ "${now[*]}" != "${takers[*]}" ]; then
+        mv "$cleared" "$lock"
+        return
+    fi
+    rm -rf "$cleared"
+    rm -f "${takers[@]}"
+}
+
 # Clears the lock if its record names a process that is gone. The renamed lock holds the token that the check read,
 # unless a run took the lock since the read. Then it goes back. In a shared lock, it removes each file of the folder
 # shared whose writer is gone, also a record that its writer did not finish, and the lock when no file stays. A file
-# holds one holder, so its removal needs no rename.
+# holds one holder, so its removal needs no rename. A lock without a complete record goes to clear_unfinished.
 clear_if_stale() {
     if [ -d "$lock/shared" ]; then
         local entry
@@ -230,7 +283,14 @@ clear_if_stale() {
         remove_empty_shared
         return
     fi
-    read_record "$lock/holder" && gone "$record_pid" "$record_start" || return
+    if ! read_record "$lock/holder"; then
+        clear_unfinished
+        return
+    fi
+    if ! gone "$record_pid" "$record_start"; then
+        forget_dead_claims
+        return
+    fi
     local stale=$record_token cleared=$lock.stale.$ticket
     mv "$lock" "$cleared" 2> /dev/null || return
     if read_record "$cleared/holder" && [ "$record_token" = "$stale" ]; then
@@ -280,16 +340,26 @@ while :; do
     [ -n "$signal" ] && exit "$signal"
     oldest_ticket
     if [ "$oldest" = "$ticket" ]; then
+        # The claim is there only while the lock is not. Its write is a builtin, and its removal forks only when the
+        # lock appears. A waiter for a held lock does not try mkdir, so the wait forks no more often than before.
+        if [ -e "$lock" ]; then
+            [ -e "$claim" ] && rm -f "$claim"
+        elif [ ! -e "$claim" ] && { [ -z "$own_start" ] || ! printf %s "$own_record" > "$claim"; } 2> /dev/null; then
+            cannot_write
+        fi
         if [ "$shared" = 1 ]; then
             take_shared && break
         else
             take && break
         fi
         clear_if_stale
+    elif [ -e "$claim" ]; then
+        rm -f "$claim"
     fi
     sleep 0.1
 done
-rm -f "$queue/$ticket"
+rm -f "$queue/$ticket" "$claim"
+forget_dead_claims
 end_on_signals
 [ -n "$signal" ] && exit "$signal"
 {

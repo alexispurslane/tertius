@@ -4,7 +4,7 @@ using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 176 bytes.</summary>
+/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 180 bytes, which the struct pads to 184.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ScreenProbePush
 {
@@ -33,16 +33,24 @@ internal struct ScreenProbePush
     public ulong LastHolds;
     public ulong Holds;
     public ulong Coverage;
+    public uint NoiseSeed;
 }
 
 /// <summary>
 /// What a shader other than the probes' needs to read the ray scene through ray_hit.glsl in this frame: the top level and
 /// the instance table of <see cref="RayScenePass"/>, and the probes' hash grid cache (0 without it) with the frame index
-/// that picks its parity. <see cref="None"/> holds zeros, for a renderer without the probes.
+/// that picks its parity. <see cref="None"/> holds zeros, for a pass that traces no ray.
 /// </summary>
 internal readonly record struct RaySceneReads(ulong TopLevel, ulong Instances, ulong Cache, uint FrameIndex)
 {
     public static RaySceneReads None => default;
+
+    /// <summary>
+    /// The reads of <paramref name="scene"/> in this frame: with <paramref name="probes"/>, their cache and frame index
+    /// (<see cref="ScreenProbePass.Reads"/>); without them, no cache, and frame index 0, which nothing reads.
+    /// </summary>
+    public static RaySceneReads Of(RayScenePass scene, ScreenProbePass? probes) =>
+        probes?.Reads ?? new(TopLevel: scene.TopLevel, Instances: scene.Instances, Cache: 0, FrameIndex: 0);
 }
 
 /// <summary>
@@ -88,22 +96,6 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     /// <summary>The cells of a probe.</summary>
     public const int Cells = 64;
-
-    /// <summary>
-    /// The half side, in m, of the box around the eye in which the probes keep the lights off the screen (<see cref="KeepsLight"/>).
-    /// The probes' rays hit surfaces off the screen near the camera, so the lights that reach those surfaces must stay in
-    /// the frame. 9.5 m, the half side of the box that the light volume kept its lights for before its removal (issue #226).
-    /// </summary>
-    public const float KeptLightHalfSide = 9.5f;
-
-    /// <summary>
-    /// Whether the batcher keeps a light for the probes' hits: whether its reach sphere, at camera-relative
-    /// <paramref name="center"/> with <paramref name="radius"/> in m, comes within <see cref="KeptLightHalfSide"/> of the
-    /// eye along every axis.
-    /// </summary>
-    public static bool KeepsLight(Vector3 center, float radius) =>
-        MathF.Max(MathF.Abs(center.X), MathF.Max(MathF.Abs(center.Y), MathF.Abs(center.Z)))
-        <= KeptLightHalfSide + radius;
 
     /// <summary>
     /// The passes of the spatial filter, chosen by eye: 2, or TERTIUS_PROBE_FILTER_PASSES. The harmonics gather the rays of
@@ -402,7 +394,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         Begin(context);
 
         frameIndex++;
-        ScreenProbePush push = PushOf(parity: parity, probesX: probesX, probesY: probesY);
+        ScreenProbePush push = PushOf(
+            parity: parity,
+            probesX: probesX,
+            probesY: probesY,
+            noiseSeed: context.History.NoiseSeed
+        );
         Dispatch(context: context, pipeline: place, push: ref push, x: (probesX + 7) / 8, y: (probesY + 7) / 8);
         context.TimeStep("placement");
 
@@ -438,7 +435,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     }
 
     // The push constants of this frame's dispatches, before the steps that set their own fields.
-    private ScreenProbePush PushOf(int parity, uint probesX, uint probesY) =>
+    private ScreenProbePush PushOf(int parity, uint probesX, uint probesY, uint noiseSeed) =>
         new()
         {
             TopLevel = scene.TopLevel,
@@ -462,6 +459,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             Cache = UsesCache ? CacheTable.Address : 0,
             Flags = (Steering ? FlagSteering : 0) | (Guiding ? FlagGuiding : 0) | (CacheBounces ? FlagBounces : 0),
             Claims = claims.Address,
+            NoiseSeed = noiseSeed,
         };
 
     // THE CUT'S WARM-UP (issue #234, docs/research/issue-234/README.md). A cache that starts over, or a camera that cuts to
@@ -559,7 +557,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     /// <summary>
     /// The ray scene and the cache as this frame's probes read them, for the passes after this one in the frame: the
-    /// screen tracer's hardware reflections.
+    /// screen tracer's reflection rays.
     /// </summary>
     public RaySceneReads Reads =>
         new(
