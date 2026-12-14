@@ -692,7 +692,7 @@ internal sealed unsafe class RayScenePass : RenderPass
         /// </summary>
         public ulong OneFrameScratch(VulkanDevice device, DeviceAllocator allocator, ulong size, ulong alignment)
         {
-            GpuBuffer buffer = GpuBuffer.Create(
+            var buffer = GpuBuffer.Create(
                 device: device,
                 allocator: allocator,
                 size: size + alignment,
