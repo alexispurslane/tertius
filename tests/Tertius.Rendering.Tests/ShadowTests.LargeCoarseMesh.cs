@@ -28,7 +28,7 @@ public sealed partial class ShadowTests
     public void TheSunsLightOnALargeCoarseMeshStaysStillWhileTheCameraRisesSlowly()
     {
         float elevation = 10f * MathF.PI / 180;
-        Vector3 sun = Vector3.Normalize(
+        var sun = Vector3.Normalize(
             new(MathF.Cos(elevation) * 0.5f, MathF.Sin(elevation), -MathF.Cos(elevation) * 0.866f)
         );
         // The globe's frame has its origin at the globe's center and its pole along +Y.
@@ -99,9 +99,7 @@ public sealed partial class ShadowTests
             shadowed
                 .Should()
                 .OnlyContain(share => share < 0.5, "nothing but the globe can shade the globe, which faces the sun");
-            changed
-                .Should()
-                .OnlyContain(share => share < 0.5, "a camera that rises 5 mm moves no shadow");
+            changed.Should().OnlyContain(share => share < 0.5, "a camera that rises 5 mm moves no shadow");
         }
         finally
         {
@@ -112,9 +110,9 @@ public sealed partial class ShadowTests
     /// <summary>A camera's rotation that looks along <paramref name="direction"/>, level, with no roll.</summary>
     private static Quaternion LookingAlong(Double3 direction)
     {
-        Vector3 forward = Vector3.Normalize(direction.ToVector3());
-        Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
-        Vector3 up = Vector3.Cross(right, forward);
+        var forward = Vector3.Normalize(direction.ToVector3());
+        var right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
+        var up = Vector3.Cross(right, forward);
         Matrix4x4 basis = Matrix4x4.Identity;
         basis.M11 = right.X;
         basis.M12 = right.Y;
