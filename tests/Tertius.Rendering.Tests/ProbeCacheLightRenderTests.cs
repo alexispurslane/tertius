@@ -141,7 +141,10 @@ public sealed class ProbeCacheLightRenderTests
             .Should()
             .AllSatisfy(l =>
                 l.Value.Should()
-                    .BeGreaterThanOrEqualTo(NearWalkLeast, $"the near cells take their first light at once (seed {l.Seed})")
+                    .BeGreaterThanOrEqualTo(
+                        NearWalkLeast,
+                        $"the near cells take their first light at once (seed {l.Seed})"
+                    )
             );
     }
 
@@ -298,13 +301,13 @@ public sealed class ProbeCacheLightRenderTests
         double sum = 0;
         int count = 0;
         for (int y = rows.From; y < rows.To; y++)
-        foreach ((int from, int to) in columns)
-            for (int x = from; x < to; x++)
-            {
-                int at = (y * Width + x) * 4;
-                sum += Vector3.Dot(new(hdr[at], hdr[at + 1], hdr[at + 2]), Luma);
-                count++;
-            }
+            foreach ((int from, int to) in columns)
+                for (int x = from; x < to; x++)
+                {
+                    int at = (y * Width + x) * 4;
+                    sum += Vector3.Dot(new(hdr[at], hdr[at + 1], hdr[at + 2]), Luma);
+                    count++;
+                }
         return (float)(sum / count);
     }
 
@@ -406,7 +409,11 @@ public sealed class ProbeCacheLightRenderTests
         for (int i = -2; i <= 2; i++)
         {
             Vector3 at = new(0, inner1.Y - 0.1f, 12 * i);
-            Slab(at - new Vector3(lampSide / 2, 0, lampSide / 2), at + new Vector3(lampSide / 2, 0.1f, lampSide / 2), lamp);
+            Slab(
+                at - new Vector3(lampSide / 2, 0, lampSide / 2),
+                at + new Vector3(lampSide / 2, 0.1f, lampSide / 2),
+                lamp
+            );
             scene.Lights.Add(
                 new RectRenderLight(
                     EntityIndex: entity - 1,
