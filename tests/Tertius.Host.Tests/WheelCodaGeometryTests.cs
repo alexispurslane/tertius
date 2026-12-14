@@ -126,14 +126,14 @@ public sealed class WheelCodaGeometryTests
             .. WheelCoda.ToStand(default).Select(waypoint => waypoint.Position),
         ];
         for (int leg = 1; leg < way.Length; leg++)
-            for (int step = 0; step <= 1000; step++)
-            {
-                Double3 place = Double3.Lerp(way[leg - 1], way[leg], step / 1000.0);
-                if (Math.Abs(place.Y - WheelCoda.StackY) < WheelCoda.BoxHalf + StationExit.PersonRadius)
-                    Math.Abs(Floor.Spinward(middle, place))
-                        .Should()
-                        .BeGreaterThan(clear, $"leg {leg} of the walk to the stand passes beside the stack at {place}");
-            }
+        for (int step = 0; step <= 1000; step++)
+        {
+            var place = Double3.Lerp(way[leg - 1], way[leg], step / 1000.0);
+            if (Math.Abs(place.Y - WheelCoda.StackY) < WheelCoda.BoxHalf + StationExit.PersonRadius)
+                Math.Abs(Floor.Spinward(middle, place))
+                    .Should()
+                    .BeGreaterThan(clear, $"leg {leg} of the walk to the stand passes beside the stack at {place}");
+        }
     }
 
     /// <summary>Each mark lies on the floor where a flat field of ω² R lands the design's throw.</summary>

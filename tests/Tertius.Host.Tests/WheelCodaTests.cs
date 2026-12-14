@@ -239,7 +239,10 @@ public sealed class WheelCodaTests(CodaRun run) : IClassFixture<CodaRun>
                 across = place.Y - WheelCoda.Stand.Y;
             Math.Sqrt(along * along + across * across)
                 .Should()
-                .BeGreaterThan(1, $"stack-{i} lies away from the stand, at {along:F2} m spinward and {across:F2} m across");
+                .BeGreaterThan(
+                    1,
+                    $"stack-{i} lies away from the stand, at {along:F2} m spinward and {across:F2} m across"
+                );
         }
     }
 
