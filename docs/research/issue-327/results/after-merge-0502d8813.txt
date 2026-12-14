@@ -128,3 +128,8 @@ fix run 4: GPU frame span: mean 9.490 ms, median 9.156 ms, p95 11.711 ms over 12
 main run 4: GPU frame span: mean 9.658 ms, median 9.168 ms, p95 13.414 ms over 120 frames, load 16.28 to 19.71
 main run 5: GPU frame span: mean 9.123 ms, median 9.050 ms, p95 9.810 ms over 120 frames, load 19.71 to 21.09
 fix run 5: GPU frame span: mean 9.125 ms, median 9.100 ms, p95 9.281 ms over 120 frames, load 21.09 to 19.52
+
+== The third merge, 798901492 on main 58c90147a (#359, the staged load's upload budget)
+The lag class at the five seeds, fix: Total: 9, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 38.394s
+The whole Rendering suite in Checked under the shared GPU lock, fix: Checked Rendering: total 4051, failed 0, succeeded 4040, skipped 11
+The films and the timing were not repeated for this merge.
