@@ -8,8 +8,9 @@
 #include "exposure.glsl"
 #include "environment.glsl"
 #include "motion.glsl"
+#include "screen.glsl"
 
-layout(location = 0) in vec3 inPosition;
+layout(location = 0) in vec3 inPosition;  // not read: main() takes the point from the rasterizer's depth
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec4 inTangent;
 layout(location = 3) in vec2 inTexCoord;
@@ -46,8 +47,14 @@ uvec4 unorm8Codes(vec4 values)
 
 void main()
 {
+    // The pixel's point: the view ray through the pixel's sample times the view depth, 1 / gl_FragCoord.w. Only the main
+    // view draws with this shader, so the eye is at the origin. The interpolated inPosition is not precise enough on a
+    // large triangle: its float vertices lie far from the eye, and across a 156 km face of a globe its error reached
+    // meters, which put points beyond the surface into the surface's own shadow and changed them as the camera moved
+    // (issue #365). The rasterizer's 1/w is affine on the screen for a flat face, so its error grows with the depth only.
+    vec3 position = viewRayThrough(gl_FragCoord.xy) / gl_FragCoord.w;
     // A surface at the eye has no direction toward it, and one whose vertex normal has no direction faces the eye.
-    vec3 V = towardEye(inPosition);
+    vec3 V = towardEye(position);
     SurfaceSample s = sampleMaterial(inInstanceWords.x, inTexCoord, inNormal, inTangent, V);
     outBaseColor = vec4(s.baseColor.rgb, mapCode(inInstanceWords.y));
     // The shading normal for lighting, a hair's fiber normal, and the vertex normal for shadow-map bias: a normal map does
@@ -55,13 +62,13 @@ void main()
     outNormal = vec4(octEncode(s.normal), octEncode(s.geometricNormal));
     // The alphas: how much of the hemisphere ambient light the lobe and the normal get from the sky. Both need the
     // instance's up, which only this pass knows. Only the hemisphere reads them, so with the map on they hold 0.
-    float lobeSky = environmentMapOn ? 0.0 : lobeSkyFraction(inHemisphere, inPosition, s.normal, V, s.roughness);
-    float normalSky = environmentMapOn ? 0.0 : skyFraction(inHemisphere, inPosition, s.normal);
+    float lobeSky = environmentMapOn ? 0.0 : lobeSkyFraction(inHemisphere, position, s.normal, V, s.roughness);
+    float normalSky = environmentMapOn ? 0.0 : skyFraction(inHemisphere, position, s.normal);
     outSpecular = unorm8Codes(vec4(s.metallic, s.roughness, s.reflectance, lobeSky));
     outEmissive = vec4(s.emissive, normalSky);
     // Euclidean distance, not depth: the direct and ambient passes rebuild the position as ray × distance, which does not
     // depend on which depth range drew the pixel.
-    outDistance = length(inPosition - draw.eye.xyz);
+    outDistance = length(position);
     // The model's code, a hair's strand (https://github.com/alexispurslane/tertius/wiki/skin-and-hair, "The shading target"), and whether
     // the entity holds a light, whose face its glow is (https://github.com/alexispurslane/tertius/wiki/screen-space-illumination, "The bounce source").
     outShading = uvec4(s.model == ShadingHair ? strandCode(s.strand) : uvec2(0u),
