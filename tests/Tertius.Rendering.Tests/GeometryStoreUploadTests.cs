@@ -76,7 +76,8 @@ public sealed class GeometryStoreUploadTests
     public void ALoadGrowsTheDeformRegionInTheSameReplacementAsTheStaticVertices()
     {
         // Given a deforming cylinder uploaded before, and a batch with a second cylinder and a sphere that outgrows the
-        // first static buffers, while deforming meshes of 1,000 vertices still wait (#388)
+        // first static buffers, while deforming meshes still wait (#388). The need of one copy each lies one vertex past
+        // a power of two, so a reservation that left out any of the three copies would round below it.
         using var plumbing = new RecordingPlumbing();
         using var store = new GeometryStore(plumbing.Device, plumbing.Allocator);
         using var deforms = new DeformStore(plumbing.Device, plumbing.Allocator, maxBytes: 1 << 20);
@@ -94,7 +95,7 @@ public sealed class GeometryStoreUploadTests
             frame: 0,
             reserveDeformCopies: true
         );
-        const long waitingDeformVertices = 1_000;
+        long waitingDeformVertices = 2_048 + 1 - 2 * cylinder.Vertices.Length;
         store.Upload(
             commandBuffer: plumbing.Commands,
             pending: [(new MeshId(1), cylinder), (new MeshId(2), sphere)],

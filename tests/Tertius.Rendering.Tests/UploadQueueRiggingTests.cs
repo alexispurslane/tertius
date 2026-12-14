@@ -52,18 +52,24 @@ public sealed class UploadQueueRiggingTests
     [Fact]
     public void AWaitingDeformingMeshCountsOneCopyOfItsVerticesUntilATakeHandsItOver()
     {
-        // Given a deforming cylinder and a rigid box in the queue
+        // Given a deforming cylinder, a rigid box and a smaller deforming cylinder in the queue
         UploadQueue queue = Queue();
         MeshData cylinder = Cylinder();
+        MeshData small = Primitives.TwistingBendingCylinder(radius: 0.2f, length: 2, segments: 12, rings: 8);
         queue.AddMesh(cylinder);
         queue.AddMesh(Primitives.Box(Vector3.One));
+        queue.AddMesh(small);
         long waitingBefore = queue.WaitingGeometry().DeformVertices;
 
-        // When a take hands them over
-        queue.Take(long.MaxValue);
+        // When a take of the least budget hands over the first mesh alone
+        queue.Take(1);
 
-        // Then the waiting geometry counted one deformed copy of the cylinder, and counts nothing after the take (#388)
-        waitingBefore.Should().Be(cylinder.Vertices.Length, "the box does not deform");
+        // Then the waiting geometry counted one deformed copy of each cylinder, and still counts the one that waits (#388)
+        waitingBefore.Should().Be(cylinder.Vertices.Length + small.Vertices.Length, "the box does not deform");
+        queue.WaitingGeometry().DeformVertices.Should().Be(small.Vertices.Length);
+
+        // And a take of the rest leaves nothing counted
+        queue.Take(long.MaxValue);
         queue.WaitingGeometry().DeformVertices.Should().Be(0);
     }
 

@@ -39,9 +39,6 @@ internal sealed unsafe partial class GeometryStore : IDisposable
     private ulong indexCapacity;
     private int regionCapacity;
 
-    /// <summary>The vertices of one deformed copy of each uploaded deforming mesh, which a growth reserves in the region.</summary>
-    private long deformCopyVertices;
-
     public GeometryStore(VulkanDevice device, DeviceAllocator allocator)
     {
         this.device = device;
@@ -64,7 +61,7 @@ internal sealed unsafe partial class GeometryStore : IDisposable
 
     public ulong IndexCount { get; private set; }
 
-    /// <summary>The deform region: right after the static capacity, empty until <see cref="ReserveDeformed"/> grows it.</summary>
+    /// <summary>The deform region: right after the static capacity, empty until <see cref="ReserveDeformed"/> or a growth in <see cref="Upload"/> grows it.</summary>
     public DeformRegion Region =>
         DeformRegion.Within(
             vertexBase: checked((int)vertexCapacity),
@@ -136,13 +133,10 @@ internal sealed unsafe partial class GeometryStore : IDisposable
         (int)Math.Min(BitOperations.RoundUpToPowerOf2((uint)Math.Max(vertices, RegionAlignment)), (uint)maxRegion);
 
     /// <summary>
-    /// Records the upload of queued meshes. They are usable by draws recorded after this call. Each deforming mesh of
-    /// <paramref name="deforms"/>, at its mesh's index, is placed in <paramref name="deformStore"/>.
-    /// The buffers grow to also hold <paramref name="waiting"/>, the meshes that still wait in the upload queue, so that a
-    /// load spread over several batches grows them once, as a load in one batch does (issue #359). With
-    /// <paramref name="reserveDeformCopies"/>, a new vertex buffer's deform region also holds one deformed copy of every
-    /// deforming mesh, uploaded, in this batch or waiting, so that the first drawn frame of a load need not grow it
-    /// (issue #388).
+    /// Records the upload of queued meshes for the draws recorded after this call, and places each deforming mesh of
+    /// <paramref name="deforms"/> in <paramref name="deformStore"/>. A growth also makes room for <paramref name="waiting"/>
+    /// and, with <paramref name="reserveDeformCopies"/>, for one deformed copy of each deforming mesh (ARCHITECTURE.md,
+    /// "GPU memory" and "Skinning and morph targets").
     /// </summary>
     public void Upload(
         CommandBuffer commandBuffer,
@@ -174,12 +168,11 @@ internal sealed unsafe partial class GeometryStore : IDisposable
             commandBuffer: commandBuffer,
             vertices: VertexCount + newVertices + (ulong)waiting.VertexSlots,
             indices: IndexCount + newIndices + (ulong)waiting.Indices,
-            regionVertices: reserveDeformCopies ? deformCopyVertices + newDeformVertices + waiting.DeformVertices : 0,
+            regionVertices: reserveDeformCopies ? UploadedDeformVertices() + newDeformVertices + waiting.DeformVertices : 0,
             barriers: barriers,
             releases: releases,
             frame: frame
         );
-        deformCopyVertices += newDeformVertices;
 
         int vertexSize = Unsafe.SizeOf<GpuVertex>();
         StagingSlice vertexStage = staging.Allocate(newVertices * (ulong)vertexSize);
@@ -213,6 +206,15 @@ internal sealed unsafe partial class GeometryStore : IDisposable
         );
         VertexCount += newVertices;
         IndexCount += newIndices;
+    }
+
+    /// <summary>The vertices of one deformed copy of each uploaded deforming mesh.</summary>
+    private long UploadedDeformVertices()
+    {
+        long vertices = 0;
+        foreach (MeshInfo mesh in meshes)
+            vertices += mesh.Deform?.VertexCount ?? 0;
+        return vertices;
     }
 
     /// <summary>
