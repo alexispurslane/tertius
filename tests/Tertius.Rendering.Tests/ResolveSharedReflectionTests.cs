@@ -132,7 +132,9 @@ public sealed class ResolveSharedReflectionTests
             scene.Instances.Add(
                 Block(
                     box: renderer.CreateMesh(Primitives.Box(new(0.5f))),
-                    material: renderer.CreateMaterial(new MaterialDesc(BaseColor: new(x: 0.5f, y: 0.5f, z: 0.5f, w: 1), Roughness: 0.8f)),
+                    material: renderer.CreateMaterial(
+                        new MaterialDesc(BaseColor: new(x: 0.5f, y: 0.5f, z: 0.5f, w: 1), Roughness: 0.8f)
+                    ),
                     center: new(0, CeilingHeight + 0.25f, -20),
                     size: new(60, 0.5f, 60)
                 )
