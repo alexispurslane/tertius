@@ -13,7 +13,11 @@ namespace Tertius.Rendering;
 /// its retry fills again, so that no descriptor names a destroyed image (ARCHITECTURE.md, "A frame that throws").
 /// </summary>
 /// <remarks>
-/// Invariant: <see cref="Count"/> is at most the count of images, and slot n holds image n.
+/// Invariants, checked by <see cref="AssertInvariants"/>:
+/// <list type="bullet">
+/// <item>The slots that the last submission left are at most <see cref="Count"/>.</item>
+/// <item><see cref="Count"/> is at most the count of images, and slot n holds image n.</item>
+/// </list>
 /// </remarks>
 internal sealed unsafe class TextureStore : IDisposable
 {
@@ -205,6 +209,9 @@ internal sealed unsafe class TextureStore : IDisposable
 
     /// <summary>Drops the slots of a recording that threw before its submission, and keeps their images for its retry.</summary>
     public void Threw() => Count = submittedCount;
+
+    /// <summary>Checks the invariants of the class remarks. A failure is a bug of the store.</summary>
+    public void AssertInvariants() => Contract.Invariant(submittedCount <= Count && Count <= images.Count);
 
     /// <summary>The Vulkan format of <paramref name="data"/>'s format and color space.</summary>
     internal static Format FormatOf(TextureData data) =>

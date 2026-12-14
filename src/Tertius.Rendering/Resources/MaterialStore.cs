@@ -27,7 +27,8 @@ internal sealed unsafe class MaterialStore : IDisposable
     /// <summary>The slots the default material takes, before the first material that the renderer hands out.</summary>
     public const int BuiltInCount = 1;
 
-    private const int InitialCapacity = 256;
+    /// <summary>The slots of the first buffer, which grows by doubling.</summary>
+    internal const int InitialCapacity = 256;
 
     private readonly VulkanDevice device;
     private readonly DeviceAllocator allocator;
@@ -217,6 +218,9 @@ internal sealed unsafe class MaterialStore : IDisposable
             memoryUsage: MemoryUsage.GpuOnly,
             name: "materials"
         );
+
+    /// <summary>Checks the invariants of its buffer (<see cref="GrowingBuffer.AssertInvariants"/>).</summary>
+    public void AssertInvariants() => buffer.AssertInvariants();
 
     public void Dispose() => buffer.Dispose();
 }

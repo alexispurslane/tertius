@@ -113,6 +113,13 @@ internal sealed class DeformStore(VulkanDevice device, DeviceAllocator allocator
         Deltas.Threw(releases, frame);
     }
 
+    /// <summary>Checks the invariants of its buffers (<see cref="GrowingBuffer.AssertInvariants"/>).</summary>
+    public void AssertInvariants()
+    {
+        Vertices.AssertInvariants();
+        Deltas.AssertInvariants();
+    }
+
     public void Dispose()
     {
         Deltas.Dispose();
@@ -264,6 +271,9 @@ internal sealed unsafe class DeviceArray<T> : IDisposable
             memoryUsage: MemoryUsage.GpuOnly,
             name: name
         );
+
+    /// <summary>Checks the invariants of its buffer (<see cref="GrowingBuffer.AssertInvariants"/>).</summary>
+    public void AssertInvariants() => buffer.AssertInvariants();
 
     public void Dispose() => buffer.Dispose();
 }

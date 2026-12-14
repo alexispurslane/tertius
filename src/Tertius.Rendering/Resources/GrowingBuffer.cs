@@ -3,14 +3,15 @@ using Silk.NET.Vulkan;
 namespace Tertius.Rendering;
 
 /// <summary>
-/// The device buffer of a store that grows by replacement: a growth records the copy of the old contents into a new
-/// buffer. The copy runs only when its recording is submitted, so the old buffer, which holds what the submissions left,
-/// stays until <see cref="Submitted"/> retires it, and <see cref="Threw"/> puts it back in place of a replacement that no
-/// submission filled (ARCHITECTURE.md, "A frame that throws").
+/// The device buffer of a store that grows by replacement. The copy of the old contents runs at the submission of its
+/// recording, so the old buffer stays until <see cref="Submitted"/> retires it, and <see cref="Threw"/> puts it back
+/// (ARCHITECTURE.md, "A frame that throws").
 /// </summary>
 /// <remarks>
-/// Invariant: <c>submitted</c> is null, or it is the buffer that the last submission left, and <see cref="Current"/> is a
-/// replacement that no submission has filled.
+/// Invariants, checked by <see cref="AssertInvariants"/>:
+/// <list type="bullet">
+/// <item><c>submitted</c> is null, or it is the buffer that the last submission left, which is not <see cref="Current"/>.</item>
+/// </list>
 /// </remarks>
 internal sealed unsafe class GrowingBuffer(VulkanDevice device, GpuBuffer initial) : IDisposable
 {
@@ -80,6 +81,9 @@ internal sealed unsafe class GrowingBuffer(VulkanDevice device, GpuBuffer initia
         submitted = null;
         return true;
     }
+
+    /// <summary>Checks the invariants of the class remarks. A failure is a bug of the store that owns the buffer.</summary>
+    public void AssertInvariants() => Contract.Invariant(submitted is null || !ReferenceEquals(submitted, Current));
 
     public void Dispose()
     {

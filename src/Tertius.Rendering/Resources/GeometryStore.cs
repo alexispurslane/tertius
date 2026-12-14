@@ -443,6 +443,13 @@ internal sealed unsafe partial class GeometryStore : IDisposable
             name: "global indices"
         );
 
+    /// <summary>Checks the invariants of its buffers (<see cref="GrowingBuffer.AssertInvariants"/>).</summary>
+    public void AssertInvariants()
+    {
+        vertexBuffer.AssertInvariants();
+        indexBuffer.AssertInvariants();
+    }
+
     public void Dispose()
     {
         vertexBuffer.Dispose();

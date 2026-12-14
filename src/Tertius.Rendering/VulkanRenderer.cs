@@ -348,6 +348,12 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
 
     internal int PendingReleases => releases.Count;
 
+    /// <summary>
+    /// Runs after a recording records its uploads, in a drawn frame or in an upload-only submission. A test hook: a test
+    /// throws in it to throw before the submission (ARCHITECTURE.md, "A frame that throws").
+    /// </summary>
+    internal Action? UploadsRecorded { get; set; }
+
     /// <summary>Creates a renderer that draws into an offscreen image of <see cref="RendererOptions.Width"/> by
     /// <see cref="RendererOptions.Height"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException">
@@ -991,6 +997,15 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         Impostors?.Threw();
     }
 
+    /// <summary>Checks the invariants of the stores that the uploads fill. A test hook.</summary>
+    internal void AssertUploadInvariants()
+    {
+        textures.AssertInvariants();
+        geometry.AssertInvariants();
+        deforms.AssertInvariants();
+        materials.AssertInvariants();
+    }
+
     /// <summary>
     /// The number of the frame that the renderer draws next: the count of drawn frames, which the history keeps. A frame
     /// that throws before its submission keeps its number, so its retry takes its frame slot, its releases and its parity.
@@ -1299,6 +1314,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             ScatterImages?.Upload(commandBuffer: commandBuffer, staging: frame.Staging, barriers: barriers);
             device.EndLabel(commandBuffer);
         }
+
+        UploadsRecorded?.Invoke();
     }
 
     /// <summary>
