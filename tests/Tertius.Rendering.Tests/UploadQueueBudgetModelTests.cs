@@ -144,7 +144,15 @@ public sealed class UploadQueueBudgetModelTests
             (long)mesh.Vertices.Length * Unsafe.SizeOf<GpuVertex>()
             + (long)mesh.Indices.Length * sizeof(uint)
             + 2 * SlicePadding;
-        model.Added.Add(new(Kind: Kind.Mesh, Id: id.Value, Bytes: bytes, VertexSlots: mesh.Vertices.Length, Indices: mesh.Indices.Length));
+        model.Added.Add(
+            new(
+                Kind: Kind.Mesh,
+                Id: id.Value,
+                Bytes: bytes,
+                VertexSlots: mesh.Vertices.Length,
+                Indices: mesh.Indices.Length
+            )
+        );
     }
 
     private static void AddMaterial(UploadQueue queue, Model model, Random random)
