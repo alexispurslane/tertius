@@ -80,9 +80,15 @@ internal sealed class RenderTargets : IDisposable
 
     /// <summary>
     /// The binding of the shading target in the G-buffer set. The other G-buffer targets take the bindings of their
-    /// attachments, 0 to 4, 5, 6 and 8 are taken, and 7 and 9 are free (Shaders/gbuffer_inputs.glsl).
+    /// attachments, 0 to 4, and bindings 5 to 9 and 11 are taken (Shaders/gbuffer_inputs.glsl).
     /// </summary>
     public const uint ShadingBinding = 10;
+
+    /// <summary>
+    /// The binding of the motion target in the G-buffer set, as a fragment-only storage image so forward transparent
+    /// shaders read background motion without raising any stage's sampled-image count (#401).
+    /// </summary>
+    public const uint MotionBinding = 12;
 
     /// <summary>The G-buffer color formats in attachment order, matching the outputs of Shaders/gbuffer.frag.</summary>
     public static readonly Format[] GBufferFormats =
@@ -191,7 +197,7 @@ internal sealed class RenderTargets : IDisposable
     /// <summary>The shading model of each pixel and a hair pixel's strand, the sixth G-buffer target.</summary>
     public GpuImage Shading { get; private set; }
 
-    /// <summary>The motion target, the seventh G-buffer target, which no shading pass reads.</summary>
+    /// <summary>The motion target, the seventh G-buffer target, which temporal compute passes and <see cref="TransparentPass"/> read.</summary>
     public GpuImage Motion { get; private set; }
 
     public GpuImage Depth { get; private set; }
@@ -363,18 +369,19 @@ internal sealed class RenderTargets : IDisposable
     /// <summary>Points the G-buffer, direct, post and meter sets at the targets that <see cref="Create"/> made.</summary>
     private void WriteSets()
     {
-        // The first five targets' bindings are their attachments' indices; the shading target came after the bindings
-        // 5 to 9 were taken, and binding 9 is free since the direct image went. No shading pass reads the motion target, so the set holds none.
+        // The first five targets' bindings are their attachments' indices; the shading target sits at 10, and the motion
+        // target sits at 12 as a fragment-only storage image (#401).
         for (int i = 0; i < 5; i++)
             layouts.WriteImage(set: GBufferSet, binding: (uint)i, arrayElement: 0, image: GBuffer[i]);
         layouts.WriteImage(set: GBufferSet, binding: ShadingBinding, arrayElement: 0, image: Shading);
+        layouts.WriteStorageImage(set: GBufferSet, binding: MotionBinding, image: Motion);
         layouts.WriteImage(set: PostSet, binding: 0, arrayElement: 0, image: PostHdr);
         layouts.WriteImage(set: MeterSet, binding: 0, arrayElement: 0, image: Hdr);
         layouts.WriteImage(set: MeterSet, binding: 1, arrayElement: 0, image: Distance);
         if (Upscale is { } upscale)
         {
             layouts.WriteStorageImage(set: MeterSet, binding: 2, image: upscale.Color);
-            layouts.WriteStorageImage(set: MeterSet, binding: 3, image: upscale.OpaqueOnly);
+            layouts.WriteStorageImage(set: MeterSet, binding: 3, image: upscale.Reactive);
         }
     }
 

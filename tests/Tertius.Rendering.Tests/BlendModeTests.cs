@@ -33,7 +33,7 @@ public sealed class BlendModeTests
     }
 
     [Fact]
-    public void TheAdditiveBlendAddsTheSourceColorAndKeepsTheTargetsAlpha()
+    public void TheAdditiveBlendAddsTheSourceColorAndTakesTheMaxOfTheAlphas()
     {
         PipelineColorBlendAttachmentState state = GraphicsPipelineDesc.BlendState(BlendMode.Additive);
 
@@ -43,12 +43,12 @@ public sealed class BlendModeTests
             .Be((BlendFactor.One, BlendFactor.One, BlendOp.Add));
         (state.SrcAlphaBlendFactor, state.DstAlphaBlendFactor, state.AlphaBlendOp)
             .Should()
-            .Be((BlendFactor.Zero, BlendFactor.One, BlendOp.Add));
+            .Be((BlendFactor.One, BlendFactor.One, BlendOp.Max));
         state.ColorWriteMask.Should().Be(AllChannels);
     }
 
     [Fact]
-    public void TheTransmittanceBlendAddsTheFirstOutputToTheTargetTimesTheSecondAndKeepsTheTargetsAlpha()
+    public void TheTransmittanceBlendAddsTheFirstOutputToTheTargetTimesTheSecondAndTakesTheMaxOfTheAlphas()
     {
         PipelineColorBlendAttachmentState state = GraphicsPipelineDesc.BlendState(BlendMode.Transmittance);
 
@@ -58,7 +58,7 @@ public sealed class BlendModeTests
             .Be((BlendFactor.One, BlendFactor.Src1Color, BlendOp.Add));
         (state.SrcAlphaBlendFactor, state.DstAlphaBlendFactor, state.AlphaBlendOp)
             .Should()
-            .Be((BlendFactor.Zero, BlendFactor.One, BlendOp.Add));
+            .Be((BlendFactor.One, BlendFactor.One, BlendOp.Max));
         state.ColorWriteMask.Should().Be(AllChannels);
     }
 }

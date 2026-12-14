@@ -37,6 +37,10 @@ layout(set = 2, binding = 11) uniform texture2DArray shadowBounds;    // RG32F: 
                                                                        // the least and the greatest reversed depth of
                                                                        // each window (shadow_bounds.comp); partially
                                                                        // bound
+#ifdef TERTIUS_GBUFFER_MOTION
+layout(set = 2, binding = 12, rgba16f) uniform readonly image2D gbufferMotion; // RGBA16F: G-buffer motion target,
+                                                                               // fragment-only storage image (#401)
+#endif
 
 // The tile records of key and fill (key_fill.glsl), which only the direct pass under key and fill reads; partially
 // bound, empty without it.
