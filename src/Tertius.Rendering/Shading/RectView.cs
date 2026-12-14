@@ -219,7 +219,7 @@ internal readonly record struct RectView
     }
 
     /// <summary>Two unit tangents that make a right-handed frame with <paramref name="normal"/>.</summary>
-    private static (Double3 First, Double3 Second) Basis(Double3 normal)
+    internal static (Double3 First, Double3 Second) Basis(Double3 normal)
     {
         Double3 first = Double3.Cross(Math.Abs(normal.X) < 0.9 ? Double3.UnitX : Double3.UnitY, normal).Normalized();
         return (first, Double3.Cross(normal, first));
@@ -229,7 +229,7 @@ internal readonly record struct RectView
     /// The frame of the LTC: the first tangent toward <paramref name="toView"/> in the surface's plane, as the fit's view
     /// lies in its x–z plane, or any tangent head on, where the cosine is round.
     /// </summary>
-    private static (Double3 First, Double3 Second) Basis(Double3 normal, Double3 toView)
+    internal static (Double3 First, Double3 Second) Basis(Double3 normal, Double3 toView)
     {
         Double3 along = toView - Double3.Dot(toView, normal) * normal;
         if (along.LengthSquared <= 1e-10)
