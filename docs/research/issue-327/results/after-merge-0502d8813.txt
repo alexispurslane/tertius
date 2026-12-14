@@ -133,3 +133,8 @@ fix run 5: GPU frame span: mean 9.125 ms, median 9.100 ms, p95 9.281 ms over 120
 The lag class at the five seeds, fix: Total: 9, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 38.394s
 The whole Rendering suite in Checked under the shared GPU lock, fix: Checked Rendering: total 4051, failed 0, succeeded 4040, skipped 11
 The films and the timing were not repeated for this merge.
+
+== The fourth merge, c5d771666 on main 9bc2028ae (#365, the main view's point from the rasterizer's depth)
+The lag class at the five seeds, fix: Total: 9, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 63.625s
+The whole Rendering suite in Checked under the shared GPU lock, fix: Checked Rendering: total 4052, failed 0, succeeded 4041, skipped 11
+The films and the timing were not repeated for this merge.
