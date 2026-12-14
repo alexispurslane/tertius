@@ -146,3 +146,38 @@ the G-buffer's inside a band of 10⁻⁴. On a large two-sided triangle, the two
 now take the point from `mainViewPoint` (`main_view_point.glsl`). The films and the A/B above were taken again on the
 final head ce145a643. Its boarding and deck films differ from main as the first head's did (0.622 and 0.224 levels on
 average), and its slow rise differs from the first head's by 0.016 levels on average.
+
+## After the merge of main 661ae5f06 (#364's anchored globe)
+
+The branch merged main 661ae5f06, which holds #364: the globe is an anchored mesh. Then the transparent pass's glass,
+fringes and puffs moved to `mainViewPoint` too, so every fragment shader of the main view takes its point from the
+rasterizer. The passes of other views, the environment maps' faces and the impostors' captures, keep the interpolated
+position. All evidence below is on that tree, against main 661ae5f06.
+
+- The anchor does not remove the fault. On main 661ae5f06 the cap still shows the wedges and the acne stripes, and they
+  change from frame to frame. `slow-rise-main-left-branch-right.mp4` and `rise-frame60-main-left-branch-right.png`
+  now come from main 661ae5f06 (left) and the merged branch (right). The globe on the branch stays still.
+- The film test and `PlanetGroundPlaceTests` (12 tests) pass on the branch. `PlanetGroundPlaceTests` passes on main
+  too.
+- The Rendering suite in Checked: main 661ae5f06 4018 total, 4007 passed, 0 failed, 11 skipped. The branch 4019
+  total, 4008 passed, 0 failed, 11 skipped. The one more test is the film test.
+- The boarding and deck films against main 661ae5f06 differ as before: 0.637 and 0.224 levels on average, at most
+  0.53 % and 0.11 % of a frame's pixels over 8 levels. The worst boarding frame, 31, shows only the probes' new noise
+  pattern (mean +0.08 levels). The forward passes' change moves no reference image beyond the probes' noise.
+
+Two deck A/B sessions against main 661ae5f06, 5 runs each, under the exclusive lock with the 1-minute load under 6 at
+the start (`ab-deck-merged-1.txt`, `ab-deck-merged-2.txt`):
+
+| Session | Main median (spread of runs) | Branch median (spread of runs) | Branch against main |
+|---|---:|---:|---:|
+| 1 (load 5.0 to 7.1) | 8.615 ms (0.057) | 8.634 ms (0.049) | +0.020 ms, runs overlap |
+| 2 (load 2.6 to 5.5) | 8.632 ms (0.053) | 8.609 ms (0.057) | −0.023 ms, runs overlap |
+| Both, 10 runs each | 8.628 ms | 8.624 ms | −0.004 ms |
+
+The medians of the earlier sessions, on 6b1535c2c's main, were −0.011 and −0.068 ms. So the cost is within the noise.
+Two passes move the same way in every session: the back-face pass is 0.016 ms cheaper, because its vertex shaders no
+longer pass the position, and the surface test is 0.007 ms dearer. The surface test makes the same decisions on both
+trees: `scripts/ShadowTests.ResearchSurfaceTest.cs.txt` walks a camera past the casters under the upscaler's jitter at
+2/3 scale for 24 frames, and the shares of its pass bits and of its pixel-place passes are the same to the last digit
+on main and on the branch (`surface-test-shares-main-and-branch.txt`). This record did not find the cause of the
+surface test's 0.007 ms.
