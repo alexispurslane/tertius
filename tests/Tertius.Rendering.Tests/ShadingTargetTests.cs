@@ -69,7 +69,10 @@ public sealed class ShadingTargetTests
                 .Equal([0, 0, 0, (byte)ShadingCode.Skin], "a skin pixel holds no strand");
             At(shading: shading, point: centers[2])[2..]
                 .Should()
-                .Equal([0, (byte)ShadingCode.Hair], "a hair pixel holds its strand in R and G, and the model's code in A");
+                .Equal(
+                    [0, (byte)ShadingCode.Hair],
+                    "a hair pixel holds its strand in R and G, and the model's code in A"
+                );
         }
         finally
         {
@@ -120,12 +123,7 @@ public sealed class ShadingTargetTests
                 .Should()
                 .BeCloseTo(x, 1, "the shader's strand differs from the C# one by its rounding only");
             ((int)stored[1]).Should().BeCloseTo(y, 1);
-            stored[2..]
-                .Should()
-                .Equal(
-                    [0, (byte)ShadingCode.Hair],
-                    "B holds no light mark, and A the hair's code"
-                );
+            stored[2..].Should().Equal([0, (byte)ShadingCode.Hair], "B holds no light mark, and A the hair's code");
         }
         finally
         {
