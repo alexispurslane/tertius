@@ -1002,12 +1002,14 @@ public sealed class UpscalingRenderTests
 
     /// <summary>
     /// A camera that looks straight down at a ground 0.6 m below it, under a slab above it whose edge runs along x, lit by
-    /// a sun almost overhead. The slab's shadow covers the far part of the ground, the top of the image.
+    /// a sun almost overhead. The slab's shadow covers the far part of the ground, the top of the image. The sun's disc is
+    /// 0.02 rad in radius, so that the ray shadows (#325) give the edge a penumbra about 6 cm wide on the ground 1.55 m below
+    /// the slab. The cascades' filter gives it its own.
     /// </summary>
     private static RenderSnapshot SlabShadowScene(VulkanRenderer renderer)
     {
         RenderSnapshot scene = Gpu.Snapshot(new(0.2f, 1f, -0.3f));
-        Gpu.Star(snapshot: scene, angularRadius: 0f);
+        Gpu.Star(snapshot: scene, angularRadius: 0.02f);
         Quaternion down = Gpu.PitchDown(MathF.PI / 2);
         scene.Camera.Rotation = down;
         scene.Camera.PreviousRotation = down;

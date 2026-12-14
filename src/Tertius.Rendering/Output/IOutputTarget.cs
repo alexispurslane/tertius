@@ -29,7 +29,10 @@ internal interface IOutputTarget : IDisposable
     /// <summary>Submits the frame's command buffer, signaling its fence, and presents if there is anything to present to.</summary>
     void SubmitAndPresent(FrameResources frame);
 
-    /// <summary>Changes the size. The device must be idle.</summary>
+    /// <summary>
+    /// Asks for <paramref name="extent"/>. The device must be idle. An output may defer the change, as a swapchain does
+    /// while a thrown frame holds its image, so the caller reads <see cref="Extent"/> for the size that it has now.
+    /// </summary>
     void Resize(Extent2D extent);
 }
 

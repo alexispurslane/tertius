@@ -1,0 +1,10 @@
+main-control-s0.mkv          rms 1.834  p99 3.40
+fix-control-s0.mkv           rms 1.835  p99 3.40
+main-control-s37.mkv         rms 1.814  p99 3.40
+fix-control-s37.mkv          rms 1.814  p99 3.40
+main-control-s101.mkv        rms 1.825  p99 3.62
+fix-control-s101.mkv         rms 1.824  p99 3.62
+main-control-s211.mkv        rms 1.813  p99 3.36
+fix-control-s211.mkv         rms 1.814  p99 3.36
+main-control-s503.mkv        rms 1.829  p99 3.43
+fix-control-s503.mkv         rms 1.828  p99 3.43

@@ -23,21 +23,27 @@ namespace Tertius.Rendering;
 /// layers of a set without casters too, because the shading passes sample every set that a light names. Depth clamping
 /// pancakes casters between a cascade box and its light onto the box's light side, and the rasterizer adds a slope-scaled
 /// depth bias. Faces are not culled, so single-sided meshes such as planes cast shadows too.</para>
+/// <para>Under ray shadows (#325, <see cref="SunShadowPass"/>) the pass draws nothing. It still writes the sets' matrices,
+/// the splits and the biases into the frame constants: the hand-over to the far shadows at the coarsest cascade's end
+/// (beyondShadowMaps in Shaders/shadows.glsl) stays as it is.</para>
 /// <para>The texel grid passes through the origin of the camera's reference frame, which the snapshot gives as
 /// <see cref="RenderSnapshot.OriginInFrame"/> (<see cref="ShadowCascades.Anchor"/>).</para>
 /// </remarks>
 internal sealed unsafe class ShadowPass : RenderPass
 {
     private readonly ShadowMap map;
+    private readonly bool rays;
     private readonly Pipeline pipeline;
     private readonly Pipeline cutoutPipeline;
     private Caster[] casters = new Caster[64];
     private int[] order = new int[64];
     private int[] meshStarts = new int[64];
 
-    public ShadowPass(VulkanDevice device, ShaderLibrary shaders, DescriptorLayouts layouts, ShadowMap map)
+    /// <param name="rays">Whether ray shadows take the cascades' place, so that the pass draws nothing.</param>
+    public ShadowPass(VulkanDevice device, ShaderLibrary shaders, DescriptorLayouts layouts, ShadowMap map, bool rays)
     {
         this.map = map;
+        this.rays = rays;
         (pipeline, cutoutPipeline) = CreatePipelines(
             device: device,
             shaders: shaders,
@@ -92,6 +98,13 @@ internal sealed unsafe class ShadowPass : RenderPass
         if (scene.CascadeSetCount == 0)
             return;
         WriteSets(scene);
+        if (rays)
+        {
+            // Nothing is drawn, so no layer keeps an earlier frame's depth.
+            scene.HeldCascades = 0;
+            WriteConstants(scene);
+            return;
+        }
         ReadOnlySpan<MeshInfo> meshes = context.Scene.Meshes;
         // Without a caster the maps would shadow nothing, so none is drawn and the shaders skip them: the frame
         // constants keep 0 cascades per set.
@@ -328,7 +341,7 @@ internal sealed unsafe class ShadowPass : RenderPass
     public override void Record(FrameContext context)
     {
         PreparedScene scene = context.Scene;
-        if (scene.CascadeSetCount == 0)
+        if (scene.CascadeSetCount == 0 || rays)
             return;
         Vk vk = context.Vk;
         CommandBuffer commandBuffer = context.CommandBuffer;
