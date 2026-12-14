@@ -10,7 +10,6 @@ namespace Tertius.Rendering.Tests;
 /// cells often enough that the near floor takes its light as soon as main's cache gave it. Every measure reads the HDR
 /// image at a fixed exposure.
 /// </summary>
-[Collection(GpuCollection.Name)]
 public sealed class ProbeCacheLightRenderTests
 {
     private const int Width = 640;
@@ -77,6 +76,8 @@ public sealed class ProbeCacheLightRenderTests
     private const float FarLampDistance = 20;
 
     private static readonly Vector3 Luma = new(0.2126f, 0.7152f, 0.0722f);
+    private static readonly Vector3 CabinHalf = new(9.5f, 3.5f, 29.5f);
+    private static readonly Vector3 CabinEye = new(0, -1.85f, 28);
 
     /// <summary>
     /// The least mean luminance of the near floor on the walk (<see cref="NearLevelOnWalk"/>): main's least over the
@@ -111,107 +112,132 @@ public sealed class ProbeCacheLightRenderTests
     private static readonly float FarOnSettleMost =
         SlowerThanMain * NoisePhases.BoundFromMain(locked: 0, mainAtSeeds: [132, 134, 134, 135, 134]);
 
-    /// <summary>
-    /// Under a still eye in a closed cabin lit by five lamps, the nose wall 57.5 m away drifts by at most
-    /// <see cref="ClosedDriftBound"/> of its light over 10 s, on the mean of the five seeds: the standard deviation of
-    /// its mean luminance after a smooth of <see cref="SmoothFrames"/> frames, as a percentage of its mean.
-    /// </summary>
-    [Fact]
-    public void TheFarEndOfAStillCabinDriftsLessThanOnMain()
+    /// <summary>The nose wall's drift in a still closed cabin (tests/STYLE.md, "Long tests").</summary>
+    [Collection(GpuCollection.Name)]
+    public sealed class StillCabinDrift
     {
-        (IReadOnlyList<(int Seed, float Value)> readings, float mean) = NoisePhases.ReadMean(seed =>
-            CabinDrift(seed: seed, window: false)
-        );
-
-        mean.Should()
-            .BeLessThanOrEqualTo(
-                ClosedDriftBound,
-                $"the far cells take enough rays to hold their light ({string.Join(", ", readings)})"
+        /// <summary>
+        /// Under a still eye in a closed cabin lit by five lamps, the nose wall 57.5 m away drifts by at most
+        /// <see cref="ClosedDriftBound"/> of its light over 10 s, on the mean of the five seeds: the standard deviation
+        /// of its mean luminance after a smooth of <see cref="SmoothFrames"/> frames, as a percentage of its mean.
+        /// </summary>
+        [Fact]
+        public void TheFarEndOfAStillCabinDriftsLessThanOnMain()
+        {
+            (IReadOnlyList<(int Seed, float Value)> readings, float mean) = NoisePhases.ReadMean(seed =>
+                CabinDrift(seed: seed, window: false)
             );
+
+            mean.Should()
+                .BeLessThanOrEqualTo(
+                    ClosedDriftBound,
+                    $"the far cells take enough rays to hold their light ({string.Join(", ", readings)})"
+                );
+        }
     }
 
-    /// <summary>
-    /// The nose wall drifts by at most <see cref="WindowDriftBound"/> when a window near the eye looks onto a glowing
-    /// wall 1 km away, whose cells are 32 m wide and more. By the area of their faces, the cells of the Earth in the
-    /// orbit's windows took the rays of the ship's walls (issue #345).
-    /// </summary>
-    [Fact]
-    public void TheFarEndDriftsLessThanOnMainWhenAWindowLooksOntoAFarGlowingWall()
+    /// <summary>The nose wall's drift beside a window onto a far glowing wall (tests/STYLE.md, "Long tests").</summary>
+    [Collection(GpuCollection.Name)]
+    public sealed class WindowCabinDrift
     {
-        (IReadOnlyList<(int Seed, float Value)> readings, float mean) = NoisePhases.ReadMean(seed =>
-            CabinDrift(seed: seed, window: true)
-        );
-
-        mean.Should()
-            .BeLessThanOrEqualTo(
-                WindowDriftBound,
-                $"the far glowing wall's cells do not take the cabin's rays ({string.Join(", ", readings)})"
+        /// <summary>
+        /// The nose wall drifts by at most <see cref="WindowDriftBound"/> when a window near the eye looks onto a
+        /// glowing wall 1 km away, whose cells are 32 m wide and more. By the area of their faces, the cells of the
+        /// Earth in the orbit's windows took the rays of the ship's walls (issue #345).
+        /// </summary>
+        [Fact]
+        public void TheFarEndDriftsLessThanOnMainWhenAWindowLooksOntoAFarGlowingWall()
+        {
+            (IReadOnlyList<(int Seed, float Value)> readings, float mean) = NoisePhases.ReadMean(seed =>
+                CabinDrift(seed: seed, window: true)
             );
+
+            mean.Should()
+                .BeLessThanOrEqualTo(
+                    WindowDriftBound,
+                    $"the far glowing wall's cells do not take the cabin's rays ({string.Join(", ", readings)})"
+                );
+        }
     }
 
-    /// <summary>
-    /// On a walk along a lamp-lit hallway at 3 m/s, the floor 4 m to 6 m ahead of the eye keeps its light as on main.
-    /// Its cells are new as the eye comes near, because a cell's side shrinks with its distance, so a cache that is
-    /// slow to give a new cell its first update darkens the near floor.
-    /// </summary>
-    [Fact]
-    public void TheNearFloorKeepsItsLightOnAWalk()
+    /// <summary>The near floor's light on a walk along a lamp-lit hallway (tests/STYLE.md, "Long tests").</summary>
+    [Collection(GpuCollection.Name)]
+    public sealed class NearFloorWalk
     {
-        IReadOnlyList<(int Seed, float Value)> levels = NoisePhases.Read(NearLevelOnWalk);
+        /// <summary>
+        /// On a walk along a lamp-lit hallway at 3 m/s, the floor 4 m to 6 m ahead of the eye keeps its light as on
+        /// main. Its cells are new as the eye comes near, because a cell's side shrinks with its distance, so a cache
+        /// that is slow to give a new cell its first update darkens the near floor.
+        /// </summary>
+        [Fact]
+        public void TheNearFloorKeepsItsLightOnAWalk()
+        {
+            IReadOnlyList<(int Seed, float Value)> levels = NoisePhases.Read(NearLevelOnWalk);
 
-        levels
-            .Should()
-            .AllSatisfy(l =>
-                l.Value.Should()
-                    .BeGreaterThanOrEqualTo(
-                        NearWalkLeast,
-                        $"the near cells take their first light at once (seed {l.Seed})"
-                    )
-            );
+            levels
+                .Should()
+                .AllSatisfy(l =>
+                    l.Value.Should()
+                        .BeGreaterThanOrEqualTo(
+                            NearWalkLeast,
+                            $"the near cells take their first light at once (seed {l.Seed})"
+                        )
+                );
+        }
     }
 
-    /// <summary>
-    /// When the lamps of a hallway go off and on again, the near floor's light reaches 90% of each change within a
-    /// tenth of main's settle time.
-    /// </summary>
-    [Fact]
-    public void TheNearFloorFollowsALampSwitchAboutAsFastAsOnMain()
+    /// <summary>The near floor's settle time after a hallway lamp switch (tests/STYLE.md, "Long tests").</summary>
+    [Collection(GpuCollection.Name)]
+    public sealed class NearLampSwitch
     {
-        IReadOnlyList<(int Seed, (int Off, int On) Value)> settles = NoisePhases.Read(SwitchSettles);
+        /// <summary>
+        /// When the lamps of a hallway go off and on again, the near floor's light reaches 90% of each change within a
+        /// tenth of main's settle time.
+        /// </summary>
+        [Fact]
+        public void TheNearFloorFollowsALampSwitchAboutAsFastAsOnMain()
+        {
+            IReadOnlyList<(int Seed, (int Off, int On) Value)> settles = NoisePhases.Read(SwitchSettles);
 
-        settles
-            .Should()
-            .AllSatisfy(s =>
-            {
-                ((float)s.Value.Off)
-                    .Should()
-                    .BeLessThanOrEqualTo(OffSettleMost, $"the near cells keep their updates (seed {s.Seed}, off)");
-                ((float)s.Value.On)
-                    .Should()
-                    .BeLessThanOrEqualTo(OnSettleMost, $"the near cells keep their updates (seed {s.Seed}, on)");
-            });
+            settles
+                .Should()
+                .AllSatisfy(s =>
+                {
+                    ((float)s.Value.Off)
+                        .Should()
+                        .BeLessThanOrEqualTo(OffSettleMost, $"the near cells keep their updates (seed {s.Seed}, off)");
+                    ((float)s.Value.On)
+                        .Should()
+                        .BeLessThanOrEqualTo(OnSettleMost, $"the near cells keep their updates (seed {s.Seed}, on)");
+                });
+        }
     }
 
-    /// <summary>
-    /// When the lamps of a closed cabin 20 m and more from a still eye go off and on again, the nose wall's light
-    /// reaches 90% of each change within a tenth of main's settle time.
-    /// </summary>
-    [Fact]
-    public void TheFarEndFollowsAFarLampSwitchAboutAsFastAsOnMain()
+    /// <summary>The nose wall's settle time after a far lamp switch in a cabin (tests/STYLE.md, "Long tests").</summary>
+    [Collection(GpuCollection.Name)]
+    public sealed class FarLampSwitch
     {
-        IReadOnlyList<(int Seed, (int Off, int On) Value)> settles = NoisePhases.Read(FarSwitchSettles);
+        /// <summary>
+        /// When the lamps of a closed cabin 20 m and more from a still eye go off and on again, the nose wall's light
+        /// reaches 90% of each change within a tenth of main's settle time.
+        /// </summary>
+        [Fact]
+        public void TheFarEndFollowsAFarLampSwitchAboutAsFastAsOnMain()
+        {
+            IReadOnlyList<(int Seed, (int Off, int On) Value)> settles = NoisePhases.Read(FarSwitchSettles);
 
-        settles
-            .Should()
-            .AllSatisfy(s =>
-            {
-                ((float)s.Value.Off)
-                    .Should()
-                    .BeLessThanOrEqualTo(FarOffSettleMost, $"the far cells follow the change (seed {s.Seed}, off)");
-                ((float)s.Value.On)
-                    .Should()
-                    .BeLessThanOrEqualTo(FarOnSettleMost, $"the far cells follow the change (seed {s.Seed}, on)");
-            });
+            settles
+                .Should()
+                .AllSatisfy(s =>
+                {
+                    ((float)s.Value.Off)
+                        .Should()
+                        .BeLessThanOrEqualTo(FarOffSettleMost, $"the far cells follow the change (seed {s.Seed}, off)");
+                    ((float)s.Value.On)
+                        .Should()
+                        .BeLessThanOrEqualTo(FarOnSettleMost, $"the far cells follow the change (seed {s.Seed}, on)");
+                });
+        }
     }
 
     /// <summary>
@@ -515,9 +541,6 @@ public sealed class ProbeCacheLightRenderTests
             renderer.Render(scene, 1f);
         }
     }
-
-    private static readonly Vector3 CabinHalf = new(9.5f, 3.5f, 29.5f);
-    private static readonly Vector3 CabinEye = new(0, -1.85f, 28);
 
     /// <summary>A corner of the nose wall's inner face in <see cref="Cabin"/>: x and y at −1 or 1.</summary>
     private static Vector3 CabinNose(int x, int y) => new(x * CabinHalf.X, y * CabinHalf.Y, -CabinHalf.Z);
