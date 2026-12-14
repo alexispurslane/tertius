@@ -4,13 +4,12 @@ using Tertius.Testing;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// The depth pyramid of the screen tracer on the GPU (https://github.com/alexispurslane/tertius/wiki/screen-space-reflections, "GPU tests of the
-/// pyramids"): the depth pyramid and its finest level against their C# copy, the padding of its image, a resize, and the
-/// passes that the setting adds. The scene is a floor, two boxes and a lamp under the sky, at 640 × 360, whose odd levels exercise the sizes that round up.
-/// A second scene puts a panel before a wall, for the bounds at a depth edge.
+/// The pixel slabs on the GPU (https://github.com/alexispurslane/tertius/wiki/back-face-depth-layer, "The model"): the slabs against their C# copy, a
+/// resize, and the pass that the setting adds. The scene is a floor, two boxes and a lamp under the sky, at 640 × 360. A
+/// second scene puts a panel before a wall, for a slab at a depth edge, and a third a box and a card before the sky.
 /// </summary>
 [Collection(GpuCollection.Name)]
-public sealed class PyramidRenderTests
+public sealed class PixelSlabRenderTests
 {
     private const int Width = 640,
         Height = 360;
@@ -25,7 +24,7 @@ public sealed class PyramidRenderTests
     [InlineData(1, 1)]
     [InlineData(2, 1)]
     [InlineData(2, 2)]
-    public void ATinyScreenBuildsItsFinestDepthWithoutATail(int width, int height)
+    public void ATinyScreenOfSkyBuildsItsPixelSlabs(int width, int height)
     {
         VulkanRenderer renderer = Gpu.Headless(
             width: width,
@@ -37,76 +36,7 @@ public sealed class PyramidRenderTests
         {
             renderer.Render(Gpu.Snapshot(Vector3.UnitY), 1f);
 
-            renderer.ReadDepthFinest().Should().Equal(new CellBounds[width * height]);
-        }
-        finally
-        {
-            Gpu.DisposeAndAssertClean(renderer);
-        }
-    }
-
-    // At 640 × 360 the depth image is 512 × 256, and levels 5 to 10 are the tail, which one workgroup builds
-    // (PyramidTail.FirstMip).
-    [Theory]
-    [InlineData(1)]
-    [InlineData(3)]
-    [InlineData(4)]
-    [InlineData(5)]
-    [InlineData(6)]
-    [InlineData(9)]
-    [InlineData(10)]
-    public void EachDepthPyramidCellHoldsTheBoundsOfThePixelsUnderIt(int level)
-    {
-        VulkanRenderer renderer = Gpu.Headless(screenTrace: ScreenTrace.Default);
-        try
-        {
-            renderer.Render(Scene(renderer), 1f);
-            DepthPyramid expected = ReflectionTesting.PyramidOf(renderer);
-            float[] slack = UndecidedSlack(renderer);
-            (float[] bounds, int mipWidth, _) = renderer.ReadDepthPyramidLevel(level);
-
-            (int levelWidth, int levelHeight) = DepthPyramid.LevelSize(Width, Height, level);
-            int compared = 0;
-            for (int y = 0; y < levelHeight; y++)
-            for (int x = 0; x < levelWidth; x++)
-            {
-                CellBounds cell = expected.Bounds(level, x, y);
-                (bool nearUndecided, bool backUndecided) = Undecided(
-                    expected: expected,
-                    slack: slack,
-                    level: level,
-                    cell: (x, y)
-                );
-                int index = 2 * (y * mipWidth + x);
-                if (!nearUndecided)
-                {
-                    bounds[index]
-                        .Should()
-                        .BeApproximately(
-                            cell.Near,
-                            cell.Near * InverseDepthTolerance,
-                            "the near bound of cell ({0}, {1})",
-                            x,
-                            y
-                        );
-                    compared++;
-                }
-                if (!backUndecided)
-                {
-                    bounds[index + 1]
-                        .Should()
-                        .BeApproximately(
-                            cell.Back,
-                            cell.Back * InverseDepthTolerance,
-                            "the back w of cell ({0}, {1})",
-                            x,
-                            y
-                        );
-                    compared++;
-                }
-            }
-
-            compared.Should().BeGreaterThan(levelWidth * levelHeight, "few bounds rest on an undecided pixel");
+            renderer.ReadPixelSlabs().Should().Equal(new Slab[width * height]);
         }
         finally
         {
@@ -115,7 +45,7 @@ public sealed class PyramidRenderTests
     }
 
     [Fact]
-    public void ACellAtADepthEdgeBoundsTheNearSurfaceOnlyToTheCenterLineOfItsLastRowWhereItsPlanePassesTheFarSurface()
+    public void ASlabAtADepthEdgeEndsTheNearSurfaceAtTheCenterLineOfItsLastRowWhereItsPlanePassesTheFarSurface()
     {
         // The panel's plane, seen from below at a grazing angle, runs steeply in depth: one pixel below the panel's far
         // edge it lies within 1 % of the wall behind. Only the wall's plane, which never passes back through the panel's
@@ -126,7 +56,7 @@ public sealed class PyramidRenderTests
             renderer.Render(PanelBeforeAWall(renderer), 1f);
             float[] distance = renderer.ReadDistance();
             CameraView camera = renderer.LastScene.Camera;
-            (float[] bounds, int mipWidth, _) = renderer.ReadDepthPyramidLevel(1);
+            Slab[] slabs = renderer.ReadPixelSlabs();
 
             distance[PanelLastRow * Width + Width / 2]
                 .Should()
@@ -134,16 +64,16 @@ public sealed class PyramidRenderTests
             distance[(PanelLastRow + 1) * Width + Width / 2]
                 .Should()
                 .BeGreaterThan(PanelFarEdge, "the next row sees the wall");
-            // The cells of level 1 whose lower row is the panel's last row, under the middle of the panel.
+            // The pixels of the panel's last row, under the middle of the panel.
             float centerLine = camera.ViewRayThrough(new(Width / 2, PanelLastRow + 0.5f)).Y / PanelHeight;
-            for (int x = 100; x < 220; x++)
-                bounds[2 * (PanelLastRow / 2 * mipWidth + x) + 1]
-                    .Should()
+            for (int x = 200; x < 440; x++)
+                slabs[PanelLastRow * Width + x]
+                    .Back.Should()
                     .BeGreaterThanOrEqualTo(
                         centerLine * (1 - 1e-5f),
-                        "the panel's slab ends at its last row's center line, not at the wall, in cell ({0}, {1})",
+                        "the panel's slab ends at its last row's center line, not at the wall, in pixel ({0}, {1})",
                         x,
-                        PanelLastRow / 2
+                        PanelLastRow
                     );
         }
         finally
@@ -153,7 +83,7 @@ public sealed class PyramidRenderTests
     }
 
     [Fact]
-    public void EachTexelOfTheFinestLevelHoldsOneOverTheViewDepthOfItsPixelsCenterAndSkyHoldsZero()
+    public void EachPixelSlabStartsAtOneOverTheViewDepthOfItsPixelsCenterAndSkyHoldsZero()
     {
         VulkanRenderer renderer = Gpu.Headless(screenTrace: ScreenTrace.Default);
         try
@@ -161,7 +91,7 @@ public sealed class PyramidRenderTests
             renderer.Render(Scene(renderer), 1f);
             CameraView camera = renderer.LastScene.Camera;
             float[] distance = renderer.ReadDistance();
-            CellBounds[] finest = renderer.ReadDepthFinest();
+            Slab[] slabs = renderer.ReadPixelSlabs();
 
             int surfaces = 0;
             var wrong = new List<string>();
@@ -173,7 +103,7 @@ public sealed class PyramidRenderTests
                     distanceToEye <= 0 ? 0 : camera.ViewRayThrough(new(x + 0.5f, y + 0.5f)).Length() / distanceToEye;
                 if (distanceToEye > 0)
                     surfaces++;
-                float texel = finest[y * Width + x].Near;
+                float texel = slabs[y * Width + x].Near;
                 if (MathF.Abs(texel - expected) > InverseDepthTolerance * expected)
                     wrong.Add($"({x}, {y}): {texel}, not {expected}");
             }
@@ -188,17 +118,16 @@ public sealed class PyramidRenderTests
     }
 
     [Fact]
-    public void TheFinestLevelAndLevelOneHoldTheSlabsOfTheCopyForABoxACardAndTheSky()
+    public void ThePixelSlabsHoldTheSlabsOfTheCopyForABoxACardAndTheSky()
     {
         VulkanRenderer renderer = Gpu.Headless(screenTrace: ScreenTrace.Default);
         try
         {
             renderer.Render(BoxCardAndSky(renderer), 1f);
-            DepthPyramid expected = ReflectionTesting.PyramidOf(renderer);
+            PixelSlabs expected = ReflectionTesting.SlabsOf(renderer);
             float[] slack = UndecidedSlack(renderer);
             float[] share = renderer.ReadBackShare();
-            CellBounds[] finest = renderer.ReadDepthFinest();
-            (float[] bounds, int mipWidth, _) = renderer.ReadDepthPyramidLevel(1);
+            Slab[] slabs = renderer.ReadPixelSlabs();
 
             share.Count(value => value is > 0 and < 1).Should().BeGreaterThan(1_000, "the premise: the box's pixels");
             share.Count(value => value == 1).Should().BeGreaterThan(1_000, "the premise: the card's pixels");
@@ -207,29 +136,11 @@ public sealed class PyramidRenderTests
             for (int y = 0; y < Height; y++)
             for (int x = 0; x < Width; x++)
             {
-                CellBounds pixel = expected.PixelSlab(x, y);
-                CellBounds texel = finest[y * Width + x];
+                Slab pixel = expected.SlabOf(x, y);
+                Slab texel = slabs[y * Width + x];
                 bool backUndecided = slack[y * Width + x] > 0;
                 if (!Close(texel.Near, pixel.Near) || !backUndecided && !Close(texel.Back, pixel.Back))
                     wrong.Add($"pixel ({x}, {y}): {texel}, not {pixel}");
-            }
-            (int levelWidth, int levelHeight) = DepthPyramid.LevelSize(Width, Height, 1);
-            for (int y = 0; y < levelHeight; y++)
-            for (int x = 0; x < levelWidth; x++)
-            {
-                CellBounds cell = expected.Bounds(1, x, y);
-                (bool nearUndecided, bool backUndecided) = Undecided(
-                    expected: expected,
-                    slack: slack,
-                    level: 1,
-                    cell: (x, y)
-                );
-                int index = 2 * (y * mipWidth + x);
-                if (
-                    !nearUndecided && !Close(bounds[index], cell.Near)
-                    || !backUndecided && !Close(bounds[index + 1], cell.Back)
-                )
-                    wrong.Add($"cell ({x}, {y}): ({bounds[index]}, {bounds[index + 1]}), not {cell}");
             }
 
             wrong.Should().BeEmpty("the GPU builds the slabs of the copy from the same back share");
@@ -243,94 +154,7 @@ public sealed class PyramidRenderTests
     }
 
     [Fact]
-    public void TheSlabOfEachCellOfLevelOneHoldsTheSlabOfEachPixelUnderIt()
-    {
-        VulkanRenderer renderer = Gpu.Headless(screenTrace: ScreenTrace.Default);
-        try
-        {
-            renderer.Render(Scene(renderer), 1f);
-            CellBounds[] finest = renderer.ReadDepthFinest();
-            (float[] bounds, int mipWidth, _) = renderer.ReadDepthPyramidLevel(1);
-
-            var wrong = new List<string>();
-            int surfaces = 0;
-            for (int y = 0; y < Height; y++)
-            for (int x = 0; x < Width; x++)
-            {
-                CellBounds pixel = finest[y * Width + x];
-                if (pixel.Near <= 0)
-                    continue;
-                surfaces++;
-                int cell = 2 * (y / 2 * mipWidth + x / 2);
-                if (bounds[cell] < pixel.Near || bounds[cell + 1] > pixel.Back)
-                    wrong.Add($"({x}, {y}): {pixel} under ({bounds[cell]}, {bounds[cell + 1]})");
-            }
-
-            surfaces.Should().BeGreaterThan(Width * Height / 4, "the premise: floor and boxes");
-            wrong.Should().BeEmpty("the walk passes no pixel's slab that a cell above it holds");
-        }
-        finally
-        {
-            Gpu.DisposeAndAssertClean(renderer);
-        }
-    }
-
-    [Fact]
-    public void ACellOfOnlySkyHoldsTheEmptyBounds()
-    {
-        VulkanRenderer renderer = Gpu.Headless(screenTrace: ScreenTrace.Default);
-        try
-        {
-            renderer.Render(Scene(renderer), 1f);
-            DepthPyramid expected = ReflectionTesting.PyramidOf(renderer);
-            (float[] bounds, _, _) = renderer.ReadDepthPyramidLevel(3);
-
-            // The top row of level 3 covers the 8 top rows of the screen, which look at the sky over the floor.
-            expected.Bounds(level: 3, x: 0, y: 0).Should().Be(CellBounds.Empty, "the scene puts sky at the top");
-            bounds[0].Should().Be(0, "a cell with no surface has no near bound");
-            bounds[1].Should().Be(CellBounds.EmptyBack, "and the empty far bound, exactly");
-        }
-        finally
-        {
-            Gpu.DisposeAndAssertClean(renderer);
-        }
-    }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(3)]
-    [InlineData(7)]
-    public void ACellBesideTheScreenHoldsTheEmptyBounds(int level)
-    {
-        VulkanRenderer renderer = Gpu.Headless(screenTrace: ScreenTrace.Default);
-        try
-        {
-            renderer.Render(Scene(renderer), 1f);
-            (float[] bounds, int mipWidth, int mipHeight) = renderer.ReadDepthPyramidLevel(level);
-
-            (int levelWidth, int levelHeight) = DepthPyramid.LevelSize(Width, Height, level);
-            var padding = new List<(float Near, float Far)>();
-            for (int y = 0; y < mipHeight; y++)
-            for (int x = 0; x < mipWidth; x++)
-                if (x >= levelWidth || y >= levelHeight)
-                    padding.Add((bounds[2 * (y * mipWidth + x)], bounds[2 * (y * mipWidth + x) + 1]));
-
-            padding.Should().NotBeEmpty("the image pads level {0} of {1} × {2} cells", level, levelWidth, levelHeight);
-            padding
-                .Should()
-                .AllBeEquivalentTo(
-                    (0f, CellBounds.EmptyBack),
-                    "the trace reads the padding as cells outside the screen"
-                );
-        }
-        finally
-        {
-            Gpu.DisposeAndAssertClean(renderer);
-        }
-    }
-
-    [Fact]
-    public void ThePyramidFollowsAResize()
+    public void ThePixelSlabsFollowAResize()
     {
         const int newWidth = 321,
             newHeight = 181;
@@ -341,47 +165,22 @@ public sealed class PyramidRenderTests
             renderer.Render(snapshot, 1f);
             renderer.Resize(newWidth, newHeight);
             renderer.Render(snapshot, 1f);
-            DepthPyramid expected = ReflectionTesting.PyramidOf(renderer);
-            float[] slack = UndecidedSlack(renderer);
-            (float[] bounds, int mipWidth, _) = renderer.ReadDepthPyramidLevel(1);
+            PixelSlabs expected = ReflectionTesting.SlabsOf(renderer);
+            Slab[] slabs = renderer.ReadPixelSlabs();
 
-            renderer.ReadDepthFinest().Length.Should().Be(newWidth * newHeight, "the finest level has the new size");
+            slabs.Length.Should().Be(newWidth * newHeight, "the slabs have the new size");
             expected.Width.Should().Be(newWidth);
-            (int levelWidth, int levelHeight) = DepthPyramid.LevelSize(newWidth, newHeight, 1);
-            for (int y = 0; y < levelHeight; y++)
-            for (int x = 0; x < levelWidth; x++)
-                if (!Undecided(expected: expected, slack: slack, level: 1, cell: (x, y)).Near)
-                    bounds[2 * (y * mipWidth + x)]
-                        .Should()
-                        .BeApproximately(
-                            expected.Bounds(1, x, y).Near,
-                            expected.Bounds(1, x, y).Near * InverseDepthTolerance,
-                            "cell ({0}, {1}) of level 1 after the resize",
-                            x,
-                            y
-                        );
-        }
-        finally
-        {
-            Gpu.DisposeAndAssertClean(renderer);
-        }
-    }
-
-    // ResizeTargets, not Resize: the output of a device whose largest image is 16,384 px would refuse the size first.
-    [Fact]
-    public void AResizePastTheLongestSideIsRefusedAndKeepsThePyramid()
-    {
-        VulkanRenderer renderer = Gpu.Headless(screenTrace: ScreenTrace.Default);
-        try
-        {
-            FluentActions
-                .Invoking(() => renderer.ResizeTargets(new(16_385, 16)))
-                .Should()
-                .ThrowExactly<ArgumentOutOfRangeException>()
-                .WithMessage("*16384 px a side*");
-
-            renderer.Render(Scene(renderer), 1f);
-            renderer.ReadDepthFinest().Length.Should().Be(Width * Height, "the refused size destroyed nothing");
+            for (int y = 0; y < newHeight; y++)
+            for (int x = 0; x < newWidth; x++)
+                slabs[y * newWidth + x]
+                    .Near.Should()
+                    .BeApproximately(
+                        expected.CenterInverseDepth(x, y),
+                        expected.CenterInverseDepth(x, y) * InverseDepthTolerance,
+                        "pixel ({0}, {1}) after the resize",
+                        x,
+                        y
+                    );
         }
         finally
         {
@@ -390,7 +189,7 @@ public sealed class PyramidRenderTests
     }
 
     [Fact]
-    public void NoScreenTraceAddsNoPyramidPass()
+    public void NoScreenTraceAddsNoPixelSlabPass()
     {
         VulkanRenderer renderer = Gpu.Headless(screenTrace: new NoScreenTrace());
         try
@@ -398,7 +197,7 @@ public sealed class PyramidRenderTests
             renderer
                 .Graph.Passes.Select(pass => pass.Name)
                 .Should()
-                .NotContain(["depth pyramid", "leaving light"], "only the tracer's rays read the pyramid");
+                .NotContain(["pixel slabs", "leaving light"], "only the tracer's contact occlusion reads the slabs");
         }
         finally
         {
@@ -407,7 +206,7 @@ public sealed class PyramidRenderTests
     }
 
     [Fact]
-    public void TheScreenTracerBuildsTheDepthPyramidAfterTheGBufferAndBeforeItsRays()
+    public void TheScreenTracerBuildsThePixelSlabsAfterTheGBufferAndBeforeItsRays()
     {
         VulkanRenderer renderer = Gpu.Headless(screenTrace: ScreenTrace.Default);
         try
@@ -417,7 +216,7 @@ public sealed class PyramidRenderTests
                 .Should()
                 .ContainInOrder([
                     "G-buffer",
-                    "depth pyramid",
+                    "pixel slabs",
                     "direct light",
                     "leaving light",
                     "reflection rays",
@@ -434,7 +233,7 @@ public sealed class PyramidRenderTests
     /// <summary>
     /// The share of a pixel's inverse depth within which the GPU and its C# copy can decide a continuation differently.
     /// Each computes a plane's inverse depth at a neighbor's center with its own rounding, a few units in the last place
-    /// (<see cref="InverseDepthTolerance"/>), and cuts hard at <see cref="CellBounds.ContinuationShare"/>. So a neighbor
+    /// (<see cref="InverseDepthTolerance"/>), and cuts hard at <see cref="PixelPlane.ContinuationShare"/>. So a neighbor
     /// whose center stands within rounding of the cut can continue the plane on one side and not on the other, and move
     /// the pixel's bound by half a pixel's change of inverse depth: the scene of these tests has one neighbor 8.6 · 10⁻⁶
     /// from the cut and seven within 10⁻⁴. A hundred times the rounding.
@@ -479,37 +278,10 @@ public sealed class PyramidRenderTests
             PixelPlane.Of(x: x, y: y, distances: distances, geometricNormals: normals, camera: camera);
     }
 
-    /// <summary>
-    /// Whether a cell's near bound and its far bound can rest on an undecided pixel under it: one whose bound, moved by
-    /// its <see cref="UndecidedSlack"/>, reaches the cell's bound. Only there may the GPU's bound differ from the C# copy's.
-    /// </summary>
-    private static (bool Near, bool Back) Undecided(
-        DepthPyramid expected,
-        float[] slack,
-        int level,
-        (int X, int Y) cell
-    )
-    {
-        CellBounds bounds = expected.Bounds(level, cell.X, cell.Y);
-        (bool near, bool back) = (false, false);
-        for (int y = cell.Y << level; y < Math.Min((cell.Y + 1) << level, expected.Height); y++)
-        for (int x = cell.X << level; x < Math.Min((cell.X + 1) << level, expected.Width); x++)
-        {
-            float pixelSlack = slack[y * expected.Width + x];
-            if (pixelSlack == 0)
-                continue;
-            CellBounds pixel = expected.Bounds(0, x, y);
-            near |= pixel.Near + pixelSlack >= bounds.Near * (1 - InverseDepthTolerance);
-            back |= pixel.Back - pixelSlack <= bounds.Back * (1 + InverseDepthTolerance);
-        }
-        return (near, back);
-    }
-
     /// <summary>The height of the bottom of the panel of <see cref="PanelBeforeAWall"/> above the eye, in m.</summary>
     private const float PanelHeight = 0.5f;
 
-    /// <summary>The last screen row that sees the panel of <see cref="PanelBeforeAWall"/>: odd, so that it is the lower
-    /// row of its cell of level 1, and the wall's first row lies in the next cell.</summary>
+    /// <summary>The last screen row that sees the panel of <see cref="PanelBeforeAWall"/>.</summary>
     private const int PanelLastRow = 149;
 
     /// <summary>The tangent of the elevation of one screen row, under <see cref="Gpu.Fov"/> at <see cref="Height"/>.
