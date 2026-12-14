@@ -3,8 +3,8 @@ using static Tertius.Rendering.Tests.BrdfTesting;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// The specular lobe of a sphere light in the C# BRDF (https://github.com/alexispurslane/tertius/wiki/pbr-brdf, "Sized lights"): Karis's representative
-/// point with the widened lobe's normalization. The light keeps about the energy of a point light of the same
+/// The specular lobe of a sphere light in the C# BRDF (ARCHITECTURE.md, "Sphere lights"): the share of the lobe's LTC
+/// that the sphere covers (<see cref="SphereView"/>). The light keeps about the energy of a point light of the same
 /// irradiance, and a mirror never shows it brighter than the light's own surface. A white metal has F = 1, so the
 /// specular part is the compensated lobe alone.
 /// </summary>
@@ -92,7 +92,7 @@ public sealed class SphereLightLobeTests
 
     [Theory]
     [MemberData(nameof(Lights))]
-    public void ASizedLightReflectsBetween85And100PercentOfTheLightOfAPointLight(
+    public void ASizedLightReflectsBetween85And105PercentOfTheLightOfAPointLight(
         double roughness,
         double lightSine,
         double lightAngle
@@ -105,9 +105,9 @@ public sealed class SphereLightLobeTests
             .Should()
             .BeInRange(
                 0.85,
-                1.005,
-                "a sphere light of the same irradiance reflects about the point light's energy, and the widened lobe "
-                    + "never adds light (roughness {0}, sine {1}, {2} rad from the normal)",
+                1.05,
+                "a sphere light of the same irradiance reflects about the point light's energy, within the LTC's fit of "
+                    + "the lobe, which adds up to 4.5 % at roughness 0.8 (roughness {0}, sine {1}, {2} rad from the normal)",
                 roughness,
                 lightSine,
                 lightAngle
@@ -164,8 +164,7 @@ public sealed class SphereLightLobeTests
     [InlineData(0.3, 0.6)]
     public void AMirrorShowsALargeLightAtNearlyItsOwnSurfaceRadianceInsideItsDisc(double lightSine, double lightAngle)
     {
-        // The roughness floor spreads a little of the disc's light past its edge, (1 + 2 α √(v·h) / sin ϕ)⁻² of it
-        // stays: 92 % for a light of sine 0.1 head-on.
+        // The floored lobe spreads a little of the disc's light past its edge.
         MaterialSample mirror = WhiteMetal(0);
         Double3 toLight = TowardLight(lightAngle);
         Double3 toView = Mirror(Double3.UnitZ, toLight);
@@ -188,14 +187,12 @@ public sealed class SphereLightLobeTests
     [InlineData(0.3, 0.6)]
     [InlineData(0.5, 0.0)]
     [InlineData(0.5, 0.6)]
-    public void AFullyRoughLobeWidensNoFurtherSoALargeLightReflectsNearlyThePointLightsEnergy(
+    public void AFullyRoughSurfaceReflectsALargeLightWithNearlyThePointLightsEnergy(
         double lightSine,
         double lightAngle
     )
     {
-        // At roughness 1, α′ stops at α = 1: GGX has no wider lobe, so the normalization (α / α′)² stays 1 and only the
-        // representative point moves. Its move gives 0.961 to 1.013 of the point light's energy over these cases. Without
-        // the stop, (α / α′)² would take about 24 % of it at sine 0.3 and 36 % at sine 0.5.
+        // The LTC's share gives 1.026 and 1.045 of the point light's energy at sine 0.3 and 0.5, 0.6 rad from the normal.
         double point = SpecularExitance(roughness: 1, lightAngle: lightAngle, lightSine: 0);
         double sized = SpecularExitance(roughness: 1, lightAngle: lightAngle, lightSine: lightSine);
 
@@ -203,31 +200,11 @@ public sealed class SphereLightLobeTests
             .Should()
             .BeInRange(
                 0.95,
-                1.02,
+                1.05,
                 "a fully rough surface reflects a large light with nearly the point light's energy (sine {0}, {1} rad from the "
                     + "normal)",
                 lightSine,
                 lightAngle
             );
-    }
-
-    [Fact]
-    public void WhereASizedLightsRepresentativePointSinksBelowTheHorizonItAddsNoSpecularLight()
-    {
-        // A light of sine 0.3 stands 1.4 rad from the normal, and the eye looks from its side at a grazing angle. The
-        // mirror ray points away from the light, so the point of the sphere nearest the ray's line lies 0.12 below the
-        // horizon, while the light's center stands 0.17 above it.
-        var gray = new MaterialSample(BaseColor: new(0.5, 0.5, 0.5), Metallic: 0, Roughness: 0.5, Reflectance: 0.5);
-        DirectTerms terms = gray.ReflectedTerms(
-            normal: Double3.UnitZ,
-            toView: new Double3(0.98, 0, 0.2).Normalized(),
-            toLight: TowardLight(1.4),
-            tables: BrdfTables.Shared,
-            lightSine: 0.3
-        );
-
-        terms
-            .Specular.Should()
-            .Be(Double3.Zero, "a representative point below the horizon gives no specular light, never a negative one");
     }
 }

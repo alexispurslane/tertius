@@ -7,7 +7,7 @@
 
 const float MinRoughness = 0.045;   // GgxLobe.MinRoughness
 const float MinNdotV = 1e-4;        // MaterialSample's floor on μ
-const float MinHalfCosine = 1e-4;   // GgxLobe.MinHalfCosine, the floor of v·h in sphereNormalization
+const float MinHalfCosine = 1e-4;   // GgxLobe.MinHalfCosine, the floor of v·h in tubeNormalization
 
 const float DfgSize = 32.0;         // BrdfTables.DfgSize
 const float LobeSkyWidth = 64.0;    // BrdfTables.LobeSkyWidth
@@ -69,20 +69,9 @@ vec3 sphereLightDirection(vec3 L, vec3 R, float lightSine)
     return normalizedOr(closest, L);
 }
 
-// GgxLobe.SphereNormalization: (α / α′)², the normalization of the lobe that a sphere light widens (Karis 2013, p. 16,
-// equation 14), with α′ = min(α + sin ϕ / (2 √(v·h)), 1) (https://github.com/alexispurslane/tertius/wiki/pbr-brdf, "Sized lights"). Karis's equation 10
-// adds sin ϕ / 3. The half vectors of the light's disc span 1 / (4 v·h) of its solid angle, so a mirror shows the light's
-// own radiance when the radius of their cone, sin ϕ / (2 √(v·h)), widens α.
-float sphereNormalization(float alpha, float lightSine, float VdotH)
-{
-    float widened = min(alpha + lightSine * 0.5 * inversesqrt(max(VdotH, MinHalfCosine)), 1.0);
-    float share = alpha / widened;
-    return share * share;
-}
-
 // GgxLobe.TubeNormalization: (α / α′_c) (α / α′_a), the normalization of the lobe that a tube light widens by the
 // half-widths of the ellipse of its representative point, crossSine across the tube and alongSine along it, each
-// widened as sphereNormalization widens α (ARCHITECTURE.md, "Tube lights").
+// widened to α′ = min(α + sin ϕ / (2 √(v·h)), 1) (ARCHITECTURE.md, "Tube lights").
 float tubeNormalization(float alpha, float crossSine, float alongSine, float VdotH)
 {
     float spread = 0.5 * inversesqrt(max(VdotH, MinHalfCosine));

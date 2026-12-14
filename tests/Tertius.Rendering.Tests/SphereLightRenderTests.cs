@@ -6,9 +6,9 @@ namespace Tertius.Rendering.Tests;
 
 /// <summary>
 /// The highlight of a sized light on the GPU (https://github.com/alexispurslane/tertius/wiki/pbr-brdf, "Sized lights"): a mirror shows the light's disc
-/// at the light's angular size and at one radiance across its inside, and a light of radius 0 shades as the point light
-/// did before the widened lobe. At the edges of the model, the GPU shows the C# light: on a fully rough surface, inside
-/// a light's sphere, and where the representative point sinks below the horizon.
+/// as the floored lobe integrated over the disc shows it, at its size and at one radiance across its flat inside, and a
+/// light of radius 0 shades as the point light did before the sized lights. At the edges of the model, the GPU shows the
+/// C# light: on a fully rough surface, inside a light's sphere, and where the horizon cuts the light.
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class SphereLightRenderTests
@@ -26,11 +26,8 @@ public sealed class SphereLightRenderTests
     /// <summary>The test lamp's radiant intensity, in W/sr.</summary>
     private const float LampIntensity = 0.8f;
 
-    /// <summary>
-    /// The half-maximum angle of the floored GGX lobe beyond the disc, in rad of the reflected ray, per α: D falls to half
-    /// its peak where tan² θ_h = α² (√2 − 1), and the reflected ray turns by 2 θ_h.
-    /// </summary>
-    private static readonly double HalfMaximumPerAlpha = 2 * Math.Sqrt(Math.Sqrt(2) - 1);
+    /// <summary>The number of directions of <see cref="FloorImage"/>'s sum around the ray.</summary>
+    private const int ImageDirections = 4096;
 
     /// <summary>The tilt of the mirror, in rad, in the test of the disc's inside: 30°.</summary>
     private const float ObliqueTilt = MathF.PI / 6;
@@ -167,6 +164,12 @@ public sealed class SphereLightRenderTests
     {
         public double FocalLength => Height / 2.0 / Math.Tan(Fov / 2);
 
+        /// <summary>
+        /// The floored lobe's α in rad of the camera's view: seen from the camera, the turn of the reflected ray scales
+        /// by the light's distance from the mirror over the distance of its image.
+        /// </summary>
+        public double ImageAlpha => new GgxLobe(0).Alpha * LightToMirror / ImageDistance;
+
         /// <summary>The "sun" or the "lamp" of <see cref="SizedLights"/> in the mirror tilted by <paramref name="tilt"/> rad.</summary>
         public static MirrorDisc Of(string light, float tilt)
         {
@@ -224,23 +227,20 @@ public sealed class SphereLightRenderTests
                     plateau.X
                 );
             double radius = Math.Atan(HalfMaximumRadius(image, threshold: shown[0].X) / disc.FocalLength);
-            // Outside the disc, the lobe of the roughness floor falls from the disc's edge as it falls from a point
-            // light's peak. Seen from the camera, the turn of the reflected ray scales by the light's distance from the
-            // mirror over the distance of its image.
-            double alpha = new GgxLobe(0).Alpha;
-            double imageScale = disc.LightToMirror / disc.ImageDistance;
-            // A pixel, and the center's 1 %: it moves the threshold from half the shown peak to between 0.495 and
-            // 0.505 of it, where the lobe falls by 0.91 of its peak per α of tan θ_h, which moves the edge by up to
-            // 0.011 α of the reflected ray.
+            // The center's 1 % moves the threshold from half the shown peak to between 0.495 and 0.505 of it, and a
+            // pixel's interpolation adds a pixel.
+            double alpha = disc.ImageAlpha;
+            double pixel = disc.Fov / Height;
             radius
                 .Should()
-                .BeApproximately(
-                    disc.ImageAngularRadius + HalfMaximumPerAlpha * alpha * imageScale,
-                    disc.Fov / Height + 0.011 * alpha * imageScale,
-                    "the mirror shows the {0}'s disc of angular radius {1} rad, widened by the floored lobe's half "
-                        + "maximum",
+                .BeInRange(
+                    FloorImageRadius(discRadius: disc.ImageAngularRadius, alpha: alpha, level: 0.505) - pixel,
+                    FloorImageRadius(discRadius: disc.ImageAngularRadius, alpha: alpha, level: 0.495) + pixel,
+                    "the mirror shows the {0}'s disc of angular radius {1} rad as the floored lobe integrated over "
+                        + "the disc does, half its center's light at {2} rad",
                     light,
-                    disc.ImageAngularRadius
+                    disc.ImageAngularRadius,
+                    FloorImageRadius(discRadius: disc.ImageAngularRadius, alpha: alpha, level: 0.5)
                 );
         }
         finally
@@ -271,12 +271,15 @@ public sealed class SphereLightRenderTests
                 "sphere-light-flat-" + light + "-glow"
             );
 
-            // Every pixel within 60 % of the disc's radius sees h = n. Where a 32-bit n·h falls a float step or two
-            // below 1, the form 1 − (n·h)² of D's denominator moves D by several percent at the floor's α² = 4.1e-6,
-            // from one pixel to the next: a speckle. A mirror that faces the camera gets n·h = 1 exactly and hides it,
-            // so this mirror stands at 30°. Across that inside, the view, the light's distance and its sine change the
-            // radiance by less than 0.3 %.
-            int inside = (int)(0.6 * Math.Tan(disc.ImageAngularRadius) * disc.FocalLength);
+            // The flat inside: the pixels whose ray lies so far inside the disc that the floored lobe integrated over
+            // the disc stays within 0.3 % of its center, 55 % of the lamp's radius and 9 % of the sun's, whose disc is
+            // under twice the lobe's width. A speckle from one pixel to the next there is a fault of the arithmetic,
+            // such as a 32-bit n·h a float step below 1 in the form 1 − (n·h)² of D's denominator at the floor's
+            // α² = 4.1e-6. A mirror that faces the camera gets n·h = 1 exactly and hides it, so this mirror stands at
+            // 30°. Across that inside, the view, the light's distance and its sine change the radiance by less than
+            // 0.3 %.
+            double flat = FloorImageRadius(discRadius: disc.ImageAngularRadius, alpha: disc.ImageAlpha, level: 0.997);
+            int inside = (int)(Math.Tan(flat) * disc.FocalLength);
 
             RedsOutside(image: image, radius: inside, low: shown[0].X, high: shown[1].X)
                 .Should()
@@ -326,12 +329,11 @@ public sealed class SphereLightRenderTests
     }
 
     [Fact]
-    public void OnAFullyRoughSurfaceTheWidenedLobeStopsAtRoughnessOne()
+    public void OnAFullyRoughSurfaceALargeSunShowsTheLightOfTheLobeOverItsDisk()
     {
         // A black non-metal of roughness 1 faces the camera, and a sun of angular radius 0.5 rad stands 0.6 rad off the
-        // view axis. Its representative point lies 0.1 rad from the normal, where α + sin ϕ / (2 √(v·h)) reaches 1.24.
-        // The stop at 1 keeps (α / α′)² at 1, where 1.24 would take 35 % of the light. The representative point's
-        // n·l of 0.995, not the center's 0.825, gives Vis · (n·l) 10 % above the center's.
+        // view axis, so its disk reaches from 0.1 rad to 1.1 rad from the normal: the widest LTC of the table, over
+        // the large ellipse of a disk above the horizon.
         const float angularRadius = 0.5f;
         var toSun = new Double3(0, Math.Sin(0.6), Math.Cos(0.6));
         var rough = new MaterialDesc(BaseColor: new(x: 0, y: 0, z: 0, w: 1), Roughness: 1, Reflectance: 0.5f);
@@ -362,7 +364,7 @@ public sealed class SphereLightRenderTests
             .BeInRange(
                 low,
                 high,
-                "a fully rough surface shows the C# light {0} of the lobe of roughness 1 toward the representative point",
+                "a fully rough surface shows the C# light {0} of the lobe of roughness 1 over the sun's disk",
                 expected.X
             );
     }
@@ -371,9 +373,8 @@ public sealed class SphereLightRenderTests
     public void ASurfaceInsideALightsSphereSeesTheLightWithTheSineOfOne()
     {
         // A lamp of radius 0.3 m stands 0.1 m in front of the mirror's center, so the center lies inside its sphere:
-        // sin ϕ = min(R / d, 1) = 1, where R / d = 3 would widen the lobe from α + 1/2 to the stop at 1 and take three
-        // quarters of the light. Inside its sphere a light gives I / R², and the window of its reach differs from 1 by
-        // under 1e-8 at 0.1 m.
+        // sin ϕ = min(R / d, 1) = 1, where R / d = 3 would give no disk, and the disk stops at the sine 0.99. Inside its
+        // sphere a light gives I / R², and the window of its reach differs from 1 by under 1e-8 at 0.1 m.
         const float radius = 0.3f,
             gap = 0.1f,
             intensity = 3;
@@ -416,12 +417,12 @@ public sealed class SphereLightRenderTests
     }
 
     [Fact]
-    public void WhereASizedLightsRepresentativePointSinksBelowTheHorizonTheSurfaceShowsOnlyItsDiffuseLight()
+    public void WhereTheHorizonCutsASizedLightTheSurfaceShowsTheLightOfItsCutDisk()
     {
         // The square tilts 1.37 rad, so the eye sees its center 0.2 above its plane. A sun of sine 0.3 stands 1.4 rad
-        // from the square's normal, on the eye's side: the mirror ray points away from it, so the point of the sphere
-        // nearest the ray's line lies 0.12 below the horizon, while the sun's center stands 0.17 above it
-        // (SphereLightLobeTests). A lobe toward that point would take 14 % of the gray non-metal's diffuse light.
+        // from the square's normal, on the eye's side, with its center 0.17 above the horizon, so the horizon cuts its
+        // disk. The LTC's own horizon cuts the ellipse, and the sphere of the same vector form factor gives its cut
+        // share.
         const float tilt = 1.37f;
         var normal = new Double3(0, -Math.Sin(tilt), Math.Cos(tilt));
         var toSun = new Double3(0, Math.Sin(1.4 - tilt), Math.Cos(1.4 - tilt));
@@ -456,7 +457,7 @@ public sealed class SphereLightRenderTests
         );
 
         red.Should()
-            .BeInRange(low, high, "the square shows its C# diffuse light {0} and no specular light", expected.X);
+            .BeInRange(low, high, "the square shows the C# light {0} of the sun's cut disk", expected.X);
     }
 
     /// <summary>
@@ -606,6 +607,55 @@ public sealed class SphereLightRenderTests
         double rightEdge = right + Crossing(image.Color(right, y).X, image.Color(right + 1, y).X, threshold);
         double leftEdge = left - Crossing(image.Color(left, y).X, image.Color(left - 1, y).X, threshold);
         return (rightEdge - leftEdge) / 2;
+    }
+
+    /// <summary>
+    /// The light of the floored lobe integrated over a disc of angular radius <paramref name="discRadius"/>, along a ray
+    /// <paramref name="offset"/> from the disc's center, with both angles in rad and small, over 2π: the half vector
+    /// turns by half the ray's turn, so D falls as (1 + (ρ / 2α)²)⁻² with the angle ρ between the ray and a point of the
+    /// disc, and its integral over the area ρ dρ dφ out to ρ is 2α² (1 − 1 / (1 + (ρ / 2α)²)). The sum runs over
+    /// <see cref="ImageDirections"/> directions φ around the ray, each across the chord that the disc cuts from its line.
+    /// </summary>
+    private static double FloorImage(double offset, double discRadius, double alpha)
+    {
+        double Area(double rho) => 1 - 1 / (1 + rho * rho / (4 * alpha * alpha));
+        double sum = 0;
+        for (int i = 0; i < ImageDirections; i++)
+        {
+            double phi = 2 * Math.PI * (i + 0.5) / ImageDirections;
+            double along = offset * Math.Cos(phi);
+            double across = offset * Math.Sin(phi);
+            double halfChord = discRadius * discRadius - across * across;
+            if (halfChord <= 0)
+                continue;
+            double far = -along + Math.Sqrt(halfChord);
+            double near = Math.Max(-along - Math.Sqrt(halfChord), 0);
+            if (far > near)
+                sum += Area(far) - Area(near);
+        }
+
+        return sum / ImageDirections;
+    }
+
+    /// <summary>
+    /// The angle, in rad from the disc's center, at which <see cref="FloorImage"/> falls to <paramref name="level"/> of
+    /// its light at the center, by bisection, as the light falls from the center outward.
+    /// </summary>
+    private static double FloorImageRadius(double discRadius, double alpha, double level)
+    {
+        double center = FloorImage(offset: 0, discRadius: discRadius, alpha: alpha);
+        double low = 0;
+        double high = discRadius + 100 * alpha;
+        for (int step = 0; step < 40; step++)
+        {
+            double middle = (low + high) / 2;
+            if (FloorImage(offset: middle, discRadius: discRadius, alpha: alpha) >= level * center)
+                low = middle;
+            else
+                high = middle;
+        }
+
+        return (low + high) / 2;
     }
 
     /// <summary>Where between two neighboring pixels, from 0 to 1, a value falls from <paramref name="inside"/> to
