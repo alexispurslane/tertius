@@ -717,19 +717,23 @@ public sealed class PlanetGroundPlaceTests
     }
 
     /// <summary>
-    /// An update keeps the trace of the globe's level (#374). The camera flies 2.4 km at 10 m above the plane of the globe's
-    /// triangle off the axes, so the globe rebases within the flight (<see cref="GlobeFlightPath"/>). One flight updates the
-    /// level at each rebase. The control builds a new level at each rebase, as the ray scene did before. The screen probes'
-    /// rays that hit the globe within 100 m must match the control's as
+    /// An updated level of the globe traces as a new level does, and it follows the anchor (#374). The camera flies over
+    /// the globe's pole, where 256 triangles 156 km long meet, always 10 m above the triangle under it
+    /// (<see cref="PoleFlightPath"/>). The first frame anchors the globe 2.2 km from the pole on one side. From the second
+    /// frame on, the camera flies away from the pole on the other side, so the globe rebases in the second frame, to a point
+    /// of another triangle, whose plane lies about 50 m from the old anchor. A level that kept the old anchor would draw
+    /// that triangle about 50 m away. The globe rebases once more near the flight's end. One flight updates the level at
+    /// each rebase. The control builds a new level at each rebase, as the ray scene did before. The screen probes' rays that
+    /// hit the globe within 100 m must match the control's as
     /// <see cref="TheRaySceneAndTheShadowsSeeTheGroundWhereTheViewDrawsItThroughARebase"/>'s match its controls': in every
     /// frame the update keeps at least 80% of the control's hits, and in at least 90% of the frames its hits match.
     /// </summary>
     [Fact]
     public void AnUpdatedGlobeLevelTracesAsANewLevelDoes()
     {
-        const string site = "off the axes";
+        const string site = "pole";
         MeshData globe = Primitives.Sphere((float)GroundTop, 256, 128);
-        Func<long, Double3> path = GlobeFlightPath(site, globe);
+        Func<long, Double3> path = PoleFlightPath(globe);
         Flight updated = Fly(site: site, ground: globe, shift: Double3.Zero, rays: true, setup: new(Path: path));
         Flight rebuilt = Fly(
             site: site,
@@ -740,37 +744,34 @@ public sealed class PlanetGroundPlaceTests
         );
 
         updated
-            .RebaseFrames.Count(frame => frame > 0)
-            .Should()
-            .BeGreaterThan(0, "the flight passes the distance at which the globe is rebased");
-        updated.LevelUpdates.Should().BeGreaterThan(0, "the ray scene updates the globe's level at a rebase");
+            .RebaseFrames.Should()
+            .Contain(1, "the camera's leap from one side of the pole to the other rebases the globe in the second frame");
+        updated
+            .LevelUpdates.Should()
+            .Be(updated.RebaseFrames.Length - 1, "the ray scene updates the globe's level at each rebase after the first frame");
         rebuilt.LevelUpdates.Should().Be(0, "the control builds a new level at each rebase");
         HitsMatchTheControls(updated, [rebuilt], "the globe");
     }
 
     /// <summary>
-    /// The eye's place in each tick of a flight of 2.4 km at 10 m above the plane of the triangle of
-    /// <paramref name="globe"/> under the eye at <paramref name="site"/>, along the flight's direction in that plane.
+    /// The eye's place in each tick of a flight over the pole of <paramref name="globe"/>, 10 m above the triangle under
+    /// the eye, along a direction a quarter of a triangle's angle from the flight's direction at the pole, so that the path
+    /// stays inside one triangle on each side of the pole. Tick 0 lies 2.2 km behind the pole, and tick t from 1 on lies
+    /// 40 (t − 1) m ahead of it.
     /// </summary>
-    private static Func<long, Double3> GlobeFlightPath(string site, MeshData globe)
+    private static Func<long, Double3> PoleFlightPath(MeshData globe)
     {
-        Double3 up = SiteTurn(site).Rotate(Double3.UnitY);
-        Double3 GroundUnder(Double3 move)
+        Double3 up = Double3.UnitY;
+        Double3 ahead = DQuaternion.FromAxisAngle(up, Math.PI / 256 / 2).Rotate(FlightAhead("pole"));
+        Double3 EyeAbove(double along)
         {
-            Double3 eye = EyeAt(site, move);
-            return eye
-                - up
-                    * (MeetsGround(globe, eye, -up) ?? throw new InvalidOperationException("No ground under the eye."));
+            Double3 high = up * (GroundTop + 100) + ahead * along;
+            double down = MeetsGround(globe, high, -up) ?? throw new InvalidOperationException("No ground under the eye.");
+            return high - up * (down - Height);
         }
-        Double3 middle = GroundUnder(Double3.Zero);
-        Double3 normal = Double3
-            .Cross(GroundUnder(Double3.UnitZ * 100) - middle, GroundUnder(Double3.UnitX * 100) - middle)
-            .Normalized();
-        if (Double3.Dot(normal, up) < 0)
-            normal = -normal;
-        Double3 ahead = FlightAhead(site);
-        ahead = (ahead - normal * Double3.Dot(ahead, normal)).Normalized();
-        return tick => middle + normal * Height + ahead * (-1200 + FlightStep * tick);
+        Double3 start = EyeAbove(-2200);
+        Double3[] eyes = [.. Enumerable.Range(1, FlightTicks + 1).Select(tick => EyeAbove(FlightStep * (tick - 1)))];
+        return tick => tick == 0 ? start : eyes[Math.Min(tick, FlightTicks + 1) - 1];
     }
 
     /// <summary>

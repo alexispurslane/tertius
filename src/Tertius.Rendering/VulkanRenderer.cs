@@ -333,14 +333,14 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     internal int MeshRebases => geometry.Rebases;
 
     /// <summary>
-    /// How many bottom levels of static meshes the ray scene has built in the frames that the renderer submitted. 0 without
-    /// the ray scene. A test hook.
+    /// How many builds of bottom levels of static meshes the ray scene has recorded, also in a frame that threw before its
+    /// submission. 0 without the ray scene. A test hook.
     /// </summary>
     internal int RayLevelBuilds => rayScene?.StaticBuilds ?? 0;
 
     /// <summary>
-    /// How many times the ray scene has updated the bottom level of a rebased mesh in place, in the frames that the
-    /// renderer submitted (#374). 0 without the ray scene. A test hook.
+    /// How many updates in place of the bottom level of a rebased mesh the ray scene has recorded (#374), also in a frame
+    /// that threw before its submission. 0 without the ray scene. A test hook.
     /// </summary>
     internal int RayLevelUpdates => rayScene?.StaticUpdates ?? 0;
 

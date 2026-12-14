@@ -184,8 +184,8 @@ internal sealed unsafe class RayScenePass : RenderPass
 
     /// <summary>
     /// Whether a rebase builds a new bottom level of the mesh, without <see cref="BuildAccelerationStructureFlagsKHR.AllowUpdateBitKhr"/>,
-    /// instead of updating the old one in place. A control of the update's trace quality. It applies to the levels that
-    /// the pass builds after it is set.
+    /// instead of updating the old one in place. A control of the update's trace quality. It applies from the next
+    /// rebase on, also to a level built before it was set.
     /// </summary>
     public bool RebuildsRebasedLevels { get; set; }
 
@@ -346,8 +346,8 @@ internal sealed unsafe class RayScenePass : RenderPass
     /// Plans this frame's work on the bottom level of static mesh <paramref name="mesh"/>, whose vertices lie relative to
     /// <paramref name="anchor"/>. A level that holds them needs none. A mesh with no level gets a new one. A level built
     /// from another anchor, before a rebase of the mesh (#97), is updated in place from the new vertices (#374). A rebase
-    /// only moves every vertex by one vector, so the update keeps the tree's shape and its trace. Only a level built
-    /// without <see cref="BuildAccelerationStructureFlagsKHR.AllowUpdateBitKhr"/> goes to the retired levels under frame
+    /// only moves every vertex by one vector, so the update keeps the tree's shape and its trace. A level built without
+    /// <see cref="BuildAccelerationStructureFlagsKHR.AllowUpdateBitKhr"/>, or any level under <see cref="RebuildsRebasedLevels"/>, goes to the retired levels under frame
     /// <paramref name="frame"/>, which the pass destroys when that frame has finished, and the mesh gets a new level.
     /// </summary>
     private void PlanStatic(int mesh, Double3? anchor, long frame)
@@ -359,7 +359,7 @@ internal sealed unsafe class RayScenePass : RenderPass
         }
         if (built.Anchor == anchor)
             return;
-        if (built.Updatable)
+        if (built.Updatable && !RebuildsRebasedLevels)
         {
             pendingUpdates.Add(mesh);
             return;
