@@ -301,6 +301,87 @@ public sealed class ContactOcclusionRenderTests
         shared.Should().BeApproximately(main, 0.01f * main, "the box lies outside the radius of the floor point");
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void AFloorPointBehindAThickBoxDarkensWhereTheBoxsVisibleFrontLiesOutsideTheRadius(int slices)
+    {
+        ContactMaterials materials = new(Floor: White, Box: Dark);
+        // 3 cm behind the box's back face and 12 cm beside its side face, just past the box's outline on the screen.
+        // The camera sees neither face. The faces that it sees, the box's front and top, lie 0.5 m or more from the
+        // point, but the box's back corner lies 0.124 m from it (issue #84). Within 0.25 m, the box blocks 8 % of the
+        // point's directions, weighed by their cosine: an open share of 0.917, from a count of 200,000 directions.
+        Vector3 point = new(0.37f, FloorTop, -BoxFront - 0.53f);
+        float main = MeanRedAroundOverDraws(
+            contactOcclusion: false,
+            materials: materials,
+            slices: slices,
+            point: point
+        );
+        float shared = MeanRedAroundOverDraws(
+            contactOcclusion: true,
+            materials: materials,
+            slices: slices,
+            point: point
+        );
+
+        TestReport.Write(
+            $"floor behind the thick box, {slices} slices per draw: {main:G4} without the open share, {shared:G4} with it"
+        );
+        main.Should().BeGreaterThan(1e-4f, "the light reaches the floor beside the box");
+        // Over 64 draws the point keeps 0.980 of its light with 1 slice and 0.968 with 2. Before #84 it kept 0.9995: the
+        // pass weighed the box at its front, outside the radius. The bar lies between them.
+        shared
+            .Should()
+            .BeLessThan(
+                0.99f * main,
+                "the box's body, which the back faces show, blocks light within 0.25 m of the point"
+            );
+    }
+
+    /// <summary>
+    /// The mean of <see cref="RedAround"/> at <paramref name="point"/> over the draws of a still film of the contact
+    /// scene under the ambient light, a dark box on a white floor. The shown share of one draw is the history clamped
+    /// into the range of that draw's fresh shares of the pixel and its 3 × 3 neighbors. With 1 slice, each of those
+    /// shares comes from one slice angle of the blue noise. Where no neighbor's angle crosses a small blocker, the range
+    /// is 1 alone and the draw shows the open floor, whatever the history holds: a still of one draw then depends on the
+    /// noise at a few pixels. The mean over the film's draws gives the share that a viewer sees.
+    /// </summary>
+    private static float MeanRedAroundOverDraws(
+        bool contactOcclusion,
+        ContactMaterials materials,
+        int slices,
+        Vector3 point
+    )
+    {
+        const int Draws = 32;
+        VulkanRenderer renderer = Renderer(contactOcclusion: contactOcclusion, slices: slices);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId floor = renderer.CreateMaterial(materials.Floor);
+            MaterialId boxMaterial = renderer.CreateMaterial(materials.Box);
+            float sum = 0;
+            for (int draw = 0; draw < Draws; draw++)
+            {
+                RenderSnapshot scene = Lit(SceneLight.Ambient, ContactCamera);
+                scene.Instances.Add(ContactFloor(box, floor));
+                scene.Instances.Add(ContactBox(box, boxMaterial));
+                // The headless clock reads the snapshot's time: a step of 0 would make each draw a still, which resets
+                // every history.
+                scene.Time = draw * FrameSeconds;
+                renderer.Render(scene, 1f);
+                sum += RedAround(renderer.ReadHdr(), point, ContactCamera);
+            }
+
+            return sum / Draws;
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
     /// <summary>
     /// Renders a flat floor that the camera, 0.3 m above it, sees at grazing angles, under the ambient light. The floor
     /// turns by <paramref name="tilt"/> about its center 0.4 m below the camera.
@@ -771,16 +852,28 @@ public sealed class ContactOcclusionRenderTests
     }
 
     /// <summary>
-    /// A clamp that takes its neighbors' shares only inside the pass's groups of 8 × 8 pixels gives a pixel on a group's
-    /// edge 6 shares and one in a corner 4, where a pixel inside gets 9. A narrower range pulls a still history to one
-    /// draw's noise more often, which shows as a lattice of flicker with a step of 8 pixels. So the mean change of a still
-    /// shadow's share from one draw to the next must be as small in the groups' edge columns and rows (x or y modulo 8 of 0
-    /// or 7) as in the columns and rows beside them (1 or 6), which see nearly the same shadow.
+    /// A clamp that takes its neighbors' shares only inside the pass's groups of 8 × 8 pixels gives a pixel on a
+    /// group's edge 6 shares and one in a corner 4, where a pixel inside gets 9. A narrower range pulls a still history
+    /// to one draw's noise more often, which shows as a lattice of flicker with a step of 8 pixels. So the mean change
+    /// of a still shadow's share from one draw to the next must be as small in the groups' edge columns and rows (x or
+    /// y modulo 8 of 0 or 7) as in the columns and rows beside them (1 or 6), which see nearly the same shadow. The
+    /// scene is drawn at twice the test size: at the test size, the shadow held too few pixels, and shifts of the box
+    /// by 1 to 3 cm moved the ratio of the two means from 1.02 to 1.10 without a clamp in groups (issue #84). At twice
+    /// the size it lay from 0.95 to 1.01.
     /// </summary>
     [Fact]
     public void AStillContactShadowChangesAsLittleOnTheEdgesOfThePassesGroupsAsBesideThem()
     {
-        VulkanRenderer renderer = Renderer(contactOcclusion: true, warmUpFrames: 0);
+        const int width = 2 * Width,
+            height = 2 * Height;
+        VulkanRenderer renderer = Gpu.Headless(
+            width: width,
+            height: height,
+            exposure: new FixedExposure(0),
+            screenTrace: ScreenTrace.Default,
+            warmUpFrames: 0,
+            contactOcclusion: true
+        );
         try
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -802,12 +895,12 @@ public sealed class ContactOcclusionRenderTests
                 scene.Time = draw * FrameSeconds;
                 renderer.Render(scene, 1f);
                 float[] after = renderer.ReadOpenShare() ?? throw new InvalidOperationException("The pass is on.");
-                for (int i = 0; i < Width * Height; i++)
+                for (int i = 0; i < width * height; i++)
                 {
                     if (MathF.Min(before[2 * i], after[2 * i]) >= 0.98f)
                         continue;
                     float change = MathF.Abs(after[2 * i] - before[2 * i]);
-                    foreach (int place in (ReadOnlySpan<int>)[i % Width % 8, i / Width % 8])
+                    foreach (int place in (ReadOnlySpan<int>)[i % width % 8, i / width % 8])
                     {
                         if (place is 0 or 7)
                             edge = (edge.Change + change, edge.Pixels + 1);
@@ -1063,7 +1156,7 @@ public sealed class ContactOcclusionRenderTests
         ShouldMatch(
             Render(true),
             Render(false),
-            "without the screen tracer there is no depth pyramid, and the open share is 1"
+            "without the screen tracer there are no pixel slabs, and the open share is 1"
         );
     }
 

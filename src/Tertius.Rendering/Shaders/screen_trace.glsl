@@ -1,26 +1,27 @@
-// Glossy reflection sampling, depth traversal and ray records shared by the screen-trace passes.
+// Glossy reflection sampling, the reflection rays through the ray scene and ray records shared by the screen-trace
+// passes.
 #ifndef TERTIUS_SCREEN_TRACE_GLSL
 #define TERTIUS_SCREEN_TRACE_GLSL
 
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
 #include "frame.glsl"
-// Under TERTIUS_HARDWARE_REFLECTIONS a reflection ray traces the ray scene (traceThroughTheRayScene), and a hit that the
-// screen does not show is lit with the shadow rays of ShadowMapsRays.
-#ifdef TERTIUS_HARDWARE_REFLECTIONS
+// Under TERTIUS_REFLECTION_RAYS, which the two ray passes define, a reflection ray traces the ray scene
+// (traceThroughTheRayScene), and a hit that the screen does not show is lit with the shadow rays of ShadowMapsRays.
+#ifdef TERTIUS_REFLECTION_RAYS
 #define TERTIUS_RAY_SHADOWS
 #endif
 #include "gbuffer_surface.glsl"
 #include "temporal.glsl"
 #include "signals.glsl"
-#include "screen_walk.glsl"
+#include "screen.glsl"
+#include "octahedral.glsl"
 #include "own_rays.glsl"
 #include "motion.glsl"
 #include "sample_age.glsl"
+#include "ray_origin.glsl"
 #include "meter.glsl"
 
-layout(set = 3, binding = 0) uniform texture2D depthFinest;                    // RG32F: each pixel's center w and back w
-layout(set = 3, binding = 1) uniform texture2D depthPyramid;                   // RG32F, mip m = level m + 1
 layout(set = 3, binding = 2, rgba32f) uniform readonly image2D directDiffuseLight;   // actual scene radiance
 layout(set = 3, binding = 3, rgba32f) uniform readonly image2D directSpecularLight;
 layout(set = 3, binding = 4, r16ui) uniform readonly uimage2D surfaceTest;      // the pass bits (signals.glsl)
@@ -43,7 +44,7 @@ layout(set = 3, binding = 12, rgba16ui) uniform uimage2D ownRay;
 layout(set = 3, binding = 13, rgba32f) uniform writeonly image2D specularSample;
 OWN_RAY_LIST(3, 14, reflectionOwnRays);
 // The hit light (ticket ter-67y3, ScreenTraceImages.HitLight), one record per location: rgb the light that
-// leaves each pixel that a walk can hit toward a ray of the kind (leavingLightOf), and a the pixel's moved mark, 1 where
+// leaves each pixel that a ray's hit can read toward a ray of the kind (leavingLightOf), and a the pixel's moved mark, 1 where
 // its surface moved since the last draw (movedSurfaceAt), else 0. The leaving light pass writes it, and a hit reads
 // both. Bindings 15 to 19 are the light age's.
 layout(set = 3, binding = 20, rgba32f) uniform image2D hitLight;
@@ -229,17 +230,15 @@ HISTORY_READER(slowSpecularAt, slowSpecular)
 layout(push_constant, std430) uniform ScreenTracePush
 {
     uint noiseIndex;         // the draw's index since the last reset plus the noise seed (section 6, "Randomness")
-    uint reflectionSteps;    // the caps of decision 41
-    // The ray scene's addresses (ray_hit.glsl), which only the hardware reflections read, else 0 (RaySceneReads).
+    uint frameIndex;         // the probes' frame index, which picks the cache's parity
+    // The ray scene's addresses (ray_hit.glsl), which only the reflection rays read, else 0 (RaySceneReads).
     uvec2 topLevel;
     uvec2 instances;
     uvec2 cache;
     uvec2 claims;            // always 0: a reflection ray's read of the cache makes no cell (CacheNone)
-    uint frameIndex;         // the probes' frame index, which picks the cache's parity
-    uint unused;             // pads the block to 8 bytes
 } trace;
 
-#ifdef TERTIUS_HARDWARE_REFLECTIONS
+#ifdef TERTIUS_REFLECTION_RAYS
 #define RAY_SCENE_PUSH trace
 #include "sky.glsl"
 #include "ray_hit.glsl"
@@ -292,10 +291,11 @@ struct TracingPixel
     vec3 normal;            // the normal of the rays' lobes: the shading normal, a hair pixel's fiber normal
     vec3 V;                 // toward the eye
     vec3 point;             // the surface point, camera-relative
-    vec3 origin;            // the rays' start: the surface point off the geometric surface, as today's trace starts
+    vec3 origin;            // the rays' start: the surface point off the geometric surface by originOffsetAt
+                            // (ray_origin.glsl), as every ray of the ray scene starts. The resolve rebuilds a borrowed
+                            // ray's hit from it (rebuiltHitOf), so the rebuilt hit lies where the ray hit (#340).
     float viewDepth;
     float alpha;            // the floored roughness squared
-    uint ownCard;           // a hair pixel's card code, NoCard for another model
 };
 
 // Whether the pixel holds a lit surface whose rays the tracer traces: not sky and not an impostor, whose light the atlas
@@ -317,11 +317,9 @@ TracingPixel tracingPixelAt(ivec2 pixel)
     p.normal = p.s.model == ShadingHair ? fiberNormal(p.s.strand, p.V, p.s.normal) : p.s.normal;
     p.viewDepth = distanceToEye / length(ray);
     p.point = p.s.position;
-    p.origin = p.point + p.s.geometricNormal * originOffset(p.viewDepth);
+    p.origin = p.point + p.s.geometricNormal * originOffsetAt(p.point);
     float roughness = flooredRoughness(p.s.roughness);
     p.alpha = roughness * roughness;
-    uvec4 shading = texelFetch(gbufferShading, pixel, 0);
-    p.ownCard = cardOfWords(shading.b, shading.a);
     return p;
 }
 
@@ -398,23 +396,6 @@ vec3 reflectionDirection(TracingPixel p, vec2 u)
     return reflect(-p.V, coreHalfVector(reflectionCoreOf(p.normal, p.V, p.alpha), u));
 }
 
-// On a walk's miss, the environment's light along the sampled reflection direction. The environment holds the light at
-// the eye, so under the screen probes a miss takes the probes' reflection at the pixel instead, the light that the probes
-// find around the lobe at the pixel's own place (sceneIndirectLight).
-vec3 missLightOf(TracingPixel p, ivec2 pixel, vec3 direction)
-{
-    if (screenProbesOn())
-        return min(screenProbeLightAt(pixel).specular, vec3(GlossyRadianceLimit));
-    vec3 light;
-    if (environmentMapOn)
-        light = environmentSpecular(p.s.map, p.s.position, direction, p.s.geometricNormal, sqrt(p.alpha),
-                withAmbientFootprint(p.s, pixel).reflectionFootprint);
-    else
-        light = mix(frame.ambientGround.rgb, frame.ambientSky.rgb,
-            p.s.lobeSkyFraction);
-    return min(light, vec3(GlossyRadianceLimit));
-}
-
 // Reproject the previous reflection in its unchanged scene-radiance units.
 vec3 lastLightOf(Reprojection r)
 {
@@ -483,11 +464,10 @@ vec3 leavingLightAt(ivec2 q)
     return leavingLightOf(q, materialAt(q), -normalize(viewRayThrough(vec2(q) + 0.5)), reprojectionsAt(q));
 }
 
-// Whether a walk can hit the pixel, inside the viewport: its finest depth lies in front of the eye (walkScreen). The sky's
-// is 0.
+// Whether a ray can hit the pixel, inside the viewport: it shows a surface, whose distance is above 0. The sky's is 0.
 bool hittable(ivec2 pixel)
 {
-    return texelFetch(depthFinest, pixel, 0).r > 0.0;
+    return texelFetch(gbufferDistance, pixel, 0).r > 0.0;
 }
 
 // The 16-bit units of a unit direction's octahedral code.
@@ -515,7 +495,7 @@ struct TracedRay
 #endif
 };
 
-#ifdef TERTIUS_HARDWARE_REFLECTIONS
+#ifdef TERTIUS_REFLECTION_RAYS
 // How far a hit may lie off the plane of the surface that the screen shows at its pixel, for screenShows: a share of the
 // hit's distance from the eye, plus a fixed part in m. And the least cosine between the two surfaces' normals.
 const float ShownPlaneShare = 0.005;
@@ -558,13 +538,13 @@ vec3 openSpaceLightOf(TracingPixel p, ivec2 pixel, vec3 direction)
 
 // The rest of traceFrom for a ray that traces the ray scene (#247): one traversal finds the hit, and the screen serves
 // only as a cache of light that is already computed. Where the screen shows the hit, the ray takes the light that leaves
-// its pixel (hitLight), as a walk's hit does. Elsewhere, off the screen or hidden from the eye, the hit is lit as a probe
+// its pixel (hitLight). Elsewhere, off the screen or hidden from the eye, the hit is lit as a probe
 // ray's hit is (hitRadiance, with the cache's irradiance). A ray that leaves the ray scene reads the open space's light
 // (openSpaceLightOf). So a reflection takes the light at its own surface's place, not the light at the eye. The
 // ray's cone, which picks a lit hit's texture level, is the lobe's width, alpha rad.
 TracedRay traceThroughTheRayScene(ivec2 pixel, TracingPixel p, TracedRay result)
 {
-    vec3 origin = p.point + p.s.geometricNormal * originOffsetAt(p.point);
+    vec3 origin = p.origin;
     RayHit h = traceRay(origin, result.direction, MissDistance);
     if (!h.hit)
     {
@@ -588,9 +568,8 @@ TracedRay traceThroughTheRayScene(ivec2 pixel, TracingPixel p, TracedRay result)
 #endif
     return result;
 }
-#endif
 
-// Traces the ray of the kind from the pixel that starts it: its draw, its walk to the kind's cap, and its light. A
+// Traces the ray of the kind from the pixel that starts it: its draw, its trace through the ray scene and its light. A
 // direction below the geometric plane brings no light and traces nothing (section 6, "The ray kinds"). `cell` is the
 // ray's cell of the blue-noise mask: its block for a block's ray, its pixel for a pixel's own ray.
 TracedRay traceFrom(ivec2 pixel, ivec2 cell, TracingPixel p)
@@ -598,7 +577,7 @@ TracedRay traceFrom(ivec2 pixel, ivec2 cell, TracingPixel p)
     TracedRay result;
     uvec3 draw = drawOf(pixel, trace.noiseIndex, DirectionDraw);
     vec2 u = reflectionNumbersOf(cell, trace.noiseIndex, draw);
-    // The record holds the direction's code, and the resolve weighs the ray by the code's direction. So the ray walks
+    // The record holds the direction's code, and the resolve weighs the ray by the code's direction. So the ray traces
     // that direction, and its density is that direction's: at the roughness floor, the rounding of the code alone moves
     // D(h) by several percent.
     result.direction = directionOfCode(directionCodeOf(reflectionDirection(p, u)));
@@ -616,34 +595,9 @@ TracedRay traceFrom(ivec2 pixel, ivec2 cell, TracingPixel p)
 #endif
     if (!result.traced)
         return result;
-#ifdef TERTIUS_HARDWARE_REFLECTIONS
     return traceThroughTheRayScene(pixel, p, result);
-#endif
-    ScreenWalk walk = screenWalkOf(screenRayOf(p.origin, result.direction, p.viewDepth), result.direction, p.ownCard);
-    vec2 hit;
-    ivec2 hitPixel;
-    float entryShare;
-    uint steps = trace.reflectionSteps;
-    if (walkScreen(depthFinest, depthPyramid, walk, steps, hit, hitPixel, entryShare) != WalkHit)
-    {
-        result.light = missLightOf(p, pixel, result.direction);
-        return result;
-    }
-    // The hit's surface point from its own distance, not from the ray's inverse depth, which is coarse far away.
-    vec3 hitPoint = normalize(viewRayThrough(hit)) * texelFetch(gbufferDistance, hitPixel, 0).r;
-    result.distance = length(hitPoint - p.origin);
-    float fade = edgeFade(hit) * (1.0 - entryShare);
-    vec4 leaving = imageLoad(hitLight, hitPixel);
-    result.light = fade >= 1.0 ? leaving.rgb : mix(missLightOf(p, pixel, result.direction), leaving.rgb, fade);
-#ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
-    if (fade > 0.0)
-    {
-        result.age = imageLoad(lightAge, hitPixel).g;
-        result.moved = leaving.a != 0.0;
-    }
-#endif
-    return result;
 }
+#endif
 
 // The weight of light from `direction` in the pixel's specular sample, for a ray drawn at `density` per steradian: the
 // pixel's f_s(ω) cos θ along the direction over the density, divided by the specular factor (Stachowiak 2015). For the
@@ -655,23 +609,31 @@ vec3 specularWeightOf(TracingPixel p, SurfaceLobes lobes, MaterialFactors factor
     return response / (density * max(factors.specular, vec3(LeastFactor)));
 }
 
+// The point that a reflection ray of `sender` hit, rebuilt from the ray's record: the origin that the ray started at
+// (TracingPixel.origin) plus `direction` times `hitDistance`, the hit's distance from that origin in m (#340).
+vec3 rebuiltHitOf(TracingPixel sender, vec3 direction, float hitDistance)
+{
+    return sender.origin + direction * hitDistance;
+}
+
 // The weight of a reflection ray's light at a receiving pixel that takes the rays of several senders, one ray from each
 // (#284): the receiver's specularWeightOf toward the ray's hit, over `density`, the density with which the ray's own
 // sender drew it, for the ratio estimate Σ w L / Σ w. The receiver and the senders can be any tracing pixels, the
 // receiver itself among them for its own ray. The direction toward the hit runs from the receiver's own origin to the
-// sender's origin plus `direction` times `hitDistance`. A miss, of hit distance 0, keeps `direction`. A ray of density 0
-// weighs 0. `inCore` tells whether the direction toward the hit lies in the receiver's own core (reflection_core.glsl):
-// the rays estimate the core's light, L_rays(core), and the probes carry the rest of the lobe (#281), so the resolve
-// takes the rays outside the core only where no ray in it weighs above 0 (FittingRays). A ray that the receiver's lobe
-// would rarely draw counts little against the rays that its lobe favors, however near its sender lies.
+// sender's rebuilt hit (rebuiltHitOf). A miss, of hit distance 0, keeps `direction`. A ray of density 0 weighs 0.
+// `inCore` tells whether the direction toward the hit lies in the receiver's own core (reflection_core.glsl): the rays
+// estimate the core's light, L_rays(core), and the probes carry the rest of the lobe (#281), so the resolve takes the
+// rays outside the core only where no ray in it weighs above 0 (FittingRays). A ray that the receiver's lobe would
+// rarely draw counts little against the rays that its lobe favors, however near its sender lies.
 // The ratio's variance is lower than that of the sum Σ w L over every sender's density, and the sum widened a smooth
 // floor's lamp halos to 265 pixels, against the path trace's 201. But the ratio's normalization loses light where a few
 // rays bring much of it: the lamps' halos held 27.7 % less light than the path trace's at roughness 0.1 and 25.5 % less
 // at 0.2, where the pixels' own rays alone held 9.5 % and 7.3 % less (#284).
-vec3 borrowedRayWeight(TracingPixel receiver, SurfaceLobes lobes, MaterialFactors factors, vec3 senderOrigin,
+vec3 borrowedRayWeight(TracingPixel receiver, SurfaceLobes lobes, MaterialFactors factors, TracingPixel sender,
     vec3 direction, float hitDistance, float density, out bool inCore)
 {
-    vec3 toward = hitDistance > 0.0 ? normalize(senderOrigin + direction * hitDistance - receiver.origin) : direction;
+    vec3 toward = hitDistance > 0.0 ? normalize(rebuiltHitOf(sender, direction, hitDistance) - receiver.origin)
+                                    : direction;
     inCore = reflectionDensity(receiver, toward) > 0.0;
     return density > 0.0 ? specularWeightOf(receiver, lobes, factors, toward, density) : vec3(0.0);
 }

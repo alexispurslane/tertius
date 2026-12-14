@@ -28,6 +28,21 @@ internal static class Gpu
 {
     public const float Fov = MathF.PI / 3f;
 
+    /// <summary>
+    /// Descriptor pools of its own for a pass that a test adds to a renderer's graph. The renderer's shared pool plans the
+    /// sets of the renderer's own passes only (issue #117), so a test pass that makes a set, such as a second composite
+    /// pass, takes it from these pools. The device caches the set and pipeline layouts, so the layouts here are the
+    /// renderer's. The pass disposes the pools after the renderer's last frame.
+    /// </summary>
+    public static DescriptorLayouts OwnPools(FrameContext context) =>
+        new(
+            device: context.Device,
+            framesInFlight: 1,
+            glowLevels: 0,
+            historyMode: context.Layouts.HistoryMode,
+            instrumentation: context.Layouts.Instrumentation
+        );
+
     private static readonly Lazy<string> RepoRoot = new(() =>
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
@@ -76,7 +91,6 @@ internal static class Gpu
         bool contactOcclusion = false,
         int contactOcclusionSlices = RendererOptions.DefaultContactOcclusionSlices,
         bool screenProbes = false,
-        bool hardwareReflections = true,
         uint noiseSeed = 0
     ) =>
         CreateHeadless(
@@ -106,8 +120,6 @@ internal static class Gpu
                 ContactOcclusion = contactOcclusion,
                 ContactOcclusionSlices = contactOcclusionSlices,
                 ScreenProbes = screenProbes,
-                // Set here, so that TERTIUS_HARDWARE_REFLECTIONS in the environment does not switch the tests' path.
-                HardwareReflections = hardwareReflections,
                 NoiseSeed = noiseSeed,
             }
         );
