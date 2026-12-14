@@ -11,7 +11,7 @@ namespace Tertius.Physics.Tests;
 /// </summary>
 public sealed class PuffSnapshotTests
 {
-    /// <summary>The hash of the snapshot puffs of <see cref="PuffTesting.BusySceneWithCamera"/> after 300 ticks, on aleph, x86-64 (<see cref="RecordedReference"/>).</summary>
+    /// <summary>The hash of the snapshot puffs of <see cref="PuffTesting.BusySceneWithCamera"/> after 300 ticks, on aleph, x86-64 with FMA and AVX2 (<see cref="RecordedReference"/>).</summary>
     private const ulong PinnedHash = 1622472378787088234;
 
     /// <summary>
