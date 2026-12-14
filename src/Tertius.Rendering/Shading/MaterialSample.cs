@@ -44,8 +44,8 @@ internal readonly record struct MaterialSample(Double3 BaseColor, double Metalli
 
     /// <summary>
     /// <see cref="Reflected"/> in its two parts, the C# copy of surfaceResponse: c_diff / π · (n·l) toward the light's
-    /// center, and the compensated lobe times n·l toward the representative point of a sphere light, normalized
-    /// (https://github.com/alexispurslane/tertius/wiki/pbr-brdf, "Sized lights"). A light of radius 0 is a point light.
+    /// center, and the compensated lobe times n·l of a point light, or <see cref="SphereSpecular"/> for a light whose sine
+    /// reaches <see cref="SphereView.MinSine"/> (ARCHITECTURE.md, "Sized lights").
     /// </summary>
     /// <param name="lightSine">sin ϕ of the light's angular radius at the point, R / d: 0 for a point light.</param>
     public DirectTerms ReflectedTerms(
@@ -59,17 +59,21 @@ internal readonly record struct MaterialSample(Double3 BaseColor, double Metalli
         double nDotL = Double3.Dot(normal, toLight);
         if (nDotL <= 0)
             return default;
+        Double3 diffuse = DiffuseColor / Math.PI * nDotL;
+        if (lightSine >= SphereView.MinSine)
+            return new(
+                Diffuse: diffuse,
+                Specular: SphereSpecular(
+                    normal: normal,
+                    toView: toView,
+                    toLight: toLight,
+                    lightSine: lightSine,
+                    tables: tables
+                )
+            );
         double lobeAlbedo = tables.SampleDfg(nDotV: ViewCosine(normal, toView), roughness: Lobe.Roughness).LobeAlbedo;
-        return new(
-            Diffuse: DiffuseColor / Math.PI * nDotL,
-            Specular: SpecularResponse(
-                normal: normal,
-                toView: toView,
-                toLight: toLight,
-                lightSine: lightSine,
-                compensation: EnergyCompensation(lobeAlbedo)
-            )
-        );
+        Double3 lobe = SingleScatteringLobe(normal: normal, toView: toView, toLight: toLight);
+        return new(Diffuse: diffuse, Specular: lobe * EnergyCompensation(lobeAlbedo) * nDotL);
     }
 
     /// <summary>
@@ -217,35 +221,60 @@ internal readonly record struct MaterialSample(Double3 BaseColor, double Metalli
         Math.Clamp(Double3.Dot(normal, toView), MinViewCosine, 1);
 
     /// <summary>
-    /// The C# copy of specularResponse: D · Vis · F · c · (n·l) toward the representative point l of a sphere light, with
-    /// D normalized, or toward <paramref name="toLight"/> for a light of radius 0.
+    /// The C# copy of sphereSpecular: the shine of a sphere light per unit irradiance (ARCHITECTURE.md, "Sized lights").
+    /// Where the sphere is wide next to the lobe, it is the compensated specular albedo times the share of the lobe's LTC
+    /// that the sphere covers (<see cref="SphereView.LtcShare"/>), over π sin² ϕ, the sphere's face radiance per unit
+    /// irradiance. Where the lobe changes little across the sphere, it is the point lobe averaged over 4 directions of the
+    /// disk (<see cref="SphereView.DiskDirections"/>), which tends to the point lobe times the solid angle as the sphere
+    /// shrinks. <see cref="SphereView.DiskWeight"/> blends the two (#328).
     /// </summary>
-    private Double3 SpecularResponse(
-        Double3 normal,
-        Double3 toView,
-        Double3 toLight,
-        double lightSine,
-        Double3 compensation
-    )
+    private Double3 SphereSpecular(Double3 normal, Double3 toView, Double3 toLight, double lightSine, BrdfTables tables)
     {
-        bool sized = lightSine > 0;
-        Double3 toPoint = sized
-            ? GgxLobe.SphereLightDirection(
-                toLight: toLight,
-                mirror: 2 * Double3.Dot(normal, toView) * normal - toView,
-                lightSine: lightSine
-            )
-            : toLight;
-        double nDotPoint = Double3.Dot(normal, toPoint);
-        if (nDotPoint <= 0)
-            return Double3.Zero;
-        Double3 lobe = SingleScatteringLobe(normal: normal, toView: toView, toLight: toPoint);
-        if (sized)
-            lobe *= Lobe.SphereNormalization(
-                lightSine: lightSine,
-                vDotH: Double3.Dot(toView, (toView + toPoint).Normalized())
-            );
-        return lobe * compensation * nDotPoint;
+        double sine = Math.Min(lightSine, SphereView.MaxSine);
+        double weight = SphereView.DiskWeight(
+            normal: normal,
+            toView: toView,
+            toLight: toLight,
+            sine: sine,
+            alpha: Lobe.Alpha
+        );
+        Double3 ltc =
+            weight < 1
+                ? LtcSpecular(normal: normal, toView: toView, toLight: toLight, sine: sine, tables: tables)
+                : default;
+        Double3 disk =
+            weight > 0
+                ? DiskSpecular(normal: normal, toView: toView, toLight: toLight, sine: sine, tables: tables)
+                : default;
+        return ltc * (1 - weight) + disk * weight;
+    }
+
+    /// <summary>The LTC's shine of the sphere: W times <see cref="SphereView.LtcShare"/> over π sin² ϕ.</summary>
+    private Double3 LtcSpecular(Double3 normal, Double3 toView, Double3 toLight, double sine, BrdfTables tables)
+    {
+        double share = SphereView.LtcShare(
+            normal: normal,
+            toView: toView,
+            toLight: toLight,
+            lightSine: sine,
+            inverse: LtcTable.Shared.Sample(roughness: Lobe.Roughness, nDotV: ViewCosine(normal, toView))
+        );
+        Double3 weight = CompensatedSpecularAlbedo(normal: normal, toView: toView, tables: tables);
+        return weight * (share / (Math.PI * sine * sine));
+    }
+
+    /// <summary>The point lobe's shine, compensated, times n·l, averaged over <see cref="SphereView.DiskDirections"/>.</summary>
+    private Double3 DiskSpecular(Double3 normal, Double3 toView, Double3 toLight, double sine, BrdfTables tables)
+    {
+        double lobeAlbedo = tables.SampleDfg(nDotV: ViewCosine(normal, toView), roughness: Lobe.Roughness).LobeAlbedo;
+        Double3 sum = default;
+        foreach (Double3 direction in SphereView.DiskDirections(normal: normal, toLight: toLight, sine: sine))
+        {
+            double nDotL = Double3.Dot(normal, direction);
+            if (nDotL > 0)
+                sum += SingleScatteringLobe(normal: normal, toView: toView, toLight: direction) * nDotL;
+        }
+        return sum * (EnergyCompensation(lobeAlbedo) / 4);
     }
 
     /// <summary>D · Vis · F, the GGX lobe with single scattering, per steradian.</summary>

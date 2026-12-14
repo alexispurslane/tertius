@@ -259,13 +259,13 @@ public sealed class UploadQueueRiggingTests
     }
 
     [Fact]
-    public void ADrainHandsOverEachMeshsPackedDeformBesideIt()
+    public void ATakeHandsOverEachMeshsPackedDeformBesideIt()
     {
         UploadQueue queue = Queue();
         queue.AddMesh(Primitives.Box(Vector3.One));
         queue.AddMesh(Cylinder());
 
-        UploadQueue.Pending pending = queue.Drain();
+        UploadQueue.Pending pending = queue.Take(long.MaxValue);
 
         pending.Deforms.Should().HaveCount(2);
         pending.Deforms[0].Should().BeNull("a rigid mesh does not deform");
@@ -273,16 +273,16 @@ public sealed class UploadQueueRiggingTests
     }
 
     [Fact]
-    public void EachDrainHandsOverOnlyTheDeformsOfItsOwnMeshes()
+    public void EachTakeHandsOverOnlyTheDeformsOfItsOwnMeshes()
     {
         UploadQueue queue = Queue();
         queue.AddMesh(Cylinder());
-        queue.Drain();
+        queue.Take(long.MaxValue);
         queue.AddMesh(Primitives.MorphingBox(Vector3.One));
-        queue.Drain();
+        queue.Take(long.MaxValue);
         queue.AddMesh(Primitives.Box(Vector3.One));
 
-        UploadQueue.Pending pending = queue.Drain();
+        UploadQueue.Pending pending = queue.Take(long.MaxValue);
 
         pending.Deforms.Should().Equal([null], "the batch holds one rigid mesh");
     }

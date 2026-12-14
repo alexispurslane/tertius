@@ -8,9 +8,7 @@ namespace Tertius.Rendering;
 // frame block). Change both sides together; RendererLayoutTests checks the sizes.
 
 /// <summary>
-/// A vertex as the global vertex buffer holds it: a staged <see cref="Vertex"/> and the number of its card in its mesh,
-/// <see cref="MeshCards.Number"/>, which a hair pixel's card code takes (https://github.com/alexispurslane/tertius/wiki/skin-and-hair, "The card number").
-/// 52 bytes. deform.comp writes the same layout into the deform region.
+/// A vertex as the global vertex buffer holds it: a staged <see cref="Vertex"/>. 48 bytes. deform.comp writes the same layout into the deform region.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct GpuVertex
@@ -23,18 +21,14 @@ internal struct GpuVertex
 
     public Vector2 TexCoord;
 
-    /// <summary>The number of the vertex's card: the connected strip of triangles that holds it.</summary>
-    public uint Card;
-
-    /// <summary><paramref name="vertex"/>, staged, with the number of its <paramref name="card"/>.</summary>
-    public static GpuVertex Of(in Vertex vertex, uint card) =>
+    /// <summary><paramref name="vertex"/>, staged.</summary>
+    public static GpuVertex Of(in Vertex vertex) =>
         new()
         {
             Position = vertex.Position,
             Normal = vertex.Normal,
             Tangent = vertex.Tangent,
             TexCoord = vertex.TexCoord,
-            Card = card,
         };
 }
 
@@ -188,7 +182,7 @@ internal struct GpuInstance
 
     /// <summary>
     /// The instance's place among the frame's placed instances, <see cref="PreparedInstance.PlacedIndex"/>: the same in
-    /// every view and depth range that draws it. Its hair pixels' card codes mix it in (<see cref="CardCode.Of"/>).
+    /// every view and depth range that draws it, which picks its motion row.
     /// </summary>
     public uint PlacedIndex;
 
@@ -196,7 +190,11 @@ internal struct GpuInstance
     /// <param name="holdsLight">Whether the instance's entity holds a light.</param>
     /// <param name="placedIndex">
     /// The instance's place among the frame's placed instances, <see cref="PreparedInstance.PlacedIndex"/>. A draw that
-    /// writes no card code passes 0. Required, so that no G-buffer draw gives all its instances one place by omission.
+    /// reads no motion row passes 0. Required, so that no G-buffer draw gives all its instances one place by omission.
+    /// </param>
+    /// <param name="translation">
+    /// The translation of the rows, <see cref="PreparedInstance.Translation"/>, or null for <paramref name="position"/>,
+    /// from which the hemisphere's center is.
     /// </param>
     public static GpuInstance From(
         Vector3 position,
@@ -206,10 +204,15 @@ internal struct GpuInstance
         int map,
         bool holdsLight,
         int placedIndex,
-        HemisphereUp hemisphere = default
+        HemisphereUp hemisphere = default,
+        Vector3? translation = null
     )
     {
-        (Vector4 row0, Vector4 row1, Vector4 row2) = RowsOf(position: position, rotation: rotation, scale: scale);
+        (Vector4 row0, Vector4 row1, Vector4 row2) = RowsOf(
+            position: translation ?? position,
+            rotation: rotation,
+            scale: scale
+        );
         return new()
         {
             ModelRow0 = row0,

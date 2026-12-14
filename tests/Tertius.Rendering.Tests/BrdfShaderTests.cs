@@ -79,7 +79,7 @@ public sealed class BrdfShaderTests
         return new(0, Math.Sin(tilt), Math.Cos(tilt));
     }
 
-    /// <summary>The Sun's size and a sun 0.2 rad wide, whose widened lobe changes every square.</summary>
+    /// <summary>The Sun's size and a sun 0.2 rad wide, whose disk changes every square's highlight.</summary>
     [Theory]
     [InlineData(false, Gpu.StarAngularRadius)]
     [InlineData(true, Gpu.StarAngularRadius)]

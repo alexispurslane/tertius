@@ -19,6 +19,22 @@ public sealed class RendererOptions
     public int FramesInFlight { get; set; } = 2;
 
     /// <summary>
+    /// The most bytes of queued meshes, textures and materials that one submission stages, at least 1. A frame never
+    /// draws a snapshot that names a resource still in the queue: it first uploads the queue up to that resource in
+    /// submissions of at most this size, then draws, and its own commands stage at most one more such batch. So a load's
+    /// staging memory grows with the budget, not with the content (issue #359, ARCHITECTURE.md, "GPU memory"). A
+    /// resource larger than the budget goes alone, in a staging buffer of its own. The default is
+    /// <see cref="DefaultUploadBudget"/>.
+    /// </summary>
+    public long UploadBudget { get; set; } = DefaultUploadBudget;
+
+    /// <summary>
+    /// The upload budget unless the options give another: 32 MiB, the largest staging buffer that a frame's arena keeps
+    /// between its frames. A take counts the padding of each staging slice, so a batch of this budget fits in that buffer.
+    /// </summary>
+    public const long DefaultUploadBudget = 32L << 20;
+
+    /// <summary>
     /// Whether a captured frame stays in flight. False: <see cref="VulkanRenderer.Render"/> waits for the captured frame
     /// and hands its pixels to the sink before it returns, so the GPU idles until the next frame. True: the renderer hands
     /// them over when it draws the frame's slot again or at <see cref="VulkanRenderer.FinishCaptures"/>, so a run of
@@ -166,7 +182,7 @@ public sealed class RendererOptions
 
     /// <summary>
     /// Whether posed instances draw their meshes deformed by their rig poses, in every pass. Off, each draws as uploaded.
-    /// On by default. Each deformed instance takes 52 bytes of device memory per vertex (https://github.com/alexispurslane/tertius/wiki/skinning-and-morphs,
+    /// On by default. Each deformed instance takes 48 bytes of device memory per vertex (https://github.com/alexispurslane/tertius/wiki/skinning-and-morphs,
     /// "Memory and cost").
     /// </summary>
     public bool Deformation { get; set; } = true;

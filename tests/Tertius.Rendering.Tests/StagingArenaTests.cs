@@ -26,10 +26,10 @@ public sealed class StagingArenaTests
         using var plumbing = new RecordingPlumbing();
         using var arena = new StagingArena(plumbing.Device, plumbing.Allocator, "test");
         Stage(arena, 100 * MiB);
-        arena.Reset(frame: 0);
+        arena.Reset(submission: 0);
 
         Stage(arena, MiB);
-        arena.Reset(frame: 2);
+        arena.Reset(submission: 2);
 
         arena
             .Capacity.Should()
@@ -43,7 +43,7 @@ public sealed class StagingArenaTests
         using var arena = new StagingArena(plumbing.Device, plumbing.Allocator, "test");
         Stage(arena, 100 * MiB);
 
-        arena.Reset(frame: 0);
+        arena.Reset(submission: 0);
 
         arena
             .Capacity.Should()
@@ -54,12 +54,50 @@ public sealed class StagingArenaTests
     }
 
     [Fact]
+    public void AFirstSliceLargerThanTheKeptBufferReplacesIt()
+    {
+        // Given an arena that kept a small buffer after a frame that staged little
+        using var plumbing = new RecordingPlumbing();
+        using var arena = new StagingArena(plumbing.Device, plumbing.Allocator, "test");
+        Stage(arena, MiB);
+        arena.Reset(submission: 0);
+
+        // When the first slice after the reset is a texture larger than that buffer, as in a staged load (#359)
+        arena.Allocate(20 * MiB);
+
+        // Then the arena holds one buffer for the texture, not the kept buffer beside it
+        arena.Capacity.Should().Be(20 * MiB, "no slice was staged in the kept buffer, so nothing reads it");
+    }
+
+    [Fact]
+    public void AResourceLargerThanTheSharedRoomLeavesNoBufferBeyondItAfterTheReset()
+    {
+        // Given an arena whose first slice after a reset was one texture of 40 MiB, which took a buffer of its own
+        using var plumbing = new RecordingPlumbing();
+        using var arena = new StagingArena(plumbing.Device, plumbing.Allocator, "test");
+        Stage(arena, MiB);
+        arena.Reset(submission: 0);
+        arena.Allocate(40 * MiB);
+
+        // When its submission is done
+        arena.Reset(submission: 1);
+
+        // Then the arena keeps at most the room that shares a block, as after a load of many slices
+        arena
+            .Capacity.Should()
+            .BeLessThanOrEqualTo(
+                DeviceAllocator.BlockSize / 2,
+                "the texture's buffer is a dedicated allocation that the next submissions of a load need not"
+            );
+    }
+
+    [Fact]
     public void AFrameThatOverflowedLeavesOneBufferThatHoldsTheSameFrameAgain()
     {
         using var plumbing = new RecordingPlumbing();
         using var arena = new StagingArena(plumbing.Device, plumbing.Allocator, "test");
         Stage(arena, 10 * MiB);
-        arena.Reset(frame: 0);
+        arena.Reset(submission: 0);
         ulong capacity = arena.Capacity;
 
         Stage(arena, 10 * MiB);
@@ -73,9 +111,9 @@ public sealed class StagingArenaTests
         using var plumbing = new RecordingPlumbing();
         using var arena = new StagingArena(plumbing.Device, plumbing.Allocator, "test");
         Stage(arena, 10 * MiB);
-        arena.Reset(frame: 0);
+        arena.Reset(submission: 0);
         GpuBuffer buffer = Stage(arena, 6 * MiB).Buffer;
-        arena.Reset(frame: 2);
+        arena.Reset(submission: 2);
 
         GpuBuffer next = Stage(arena, 10 * MiB).Buffer;
 
@@ -88,10 +126,10 @@ public sealed class StagingArenaTests
         using var plumbing = new RecordingPlumbing();
         using var arena = new StagingArena(plumbing.Device, plumbing.Allocator, "test");
         Stage(arena, 20 * MiB);
-        arena.Reset(frame: 0);
+        arena.Reset(submission: 0);
         ulong capacity = arena.Capacity;
 
-        arena.Reset(frame: 0);
+        arena.Reset(submission: 0);
 
         arena
             .Capacity.Should()

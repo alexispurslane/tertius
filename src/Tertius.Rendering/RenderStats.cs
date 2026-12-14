@@ -119,6 +119,18 @@ public readonly record struct RenderStats
     /// <summary>False when the frame was skipped, for example because the swapchain was out of date.</summary>
     public bool Rendered { get; init; }
 
+    /// <summary>
+    /// The meshes, textures, materials and models that still waited in the upload queue after the frame: resources that
+    /// no snapshot has named yet, which later frames upload one budget at a time (<see cref="RendererOptions.UploadBudget"/>).
+    /// </summary>
+    public int UploadsWaiting { get; init; }
+
+    /// <summary>
+    /// The submissions of uploads alone that the frame made before it drew: one per budget of queued resources before the
+    /// last one that its snapshot names. 0 when the frame's own batch held every queued resource that its snapshot names.
+    /// </summary>
+    public int UploadSubmissions { get; init; }
+
     /// <summary>All indirect commands of the frame.</summary>
     public int IndirectCommands => FarCommands + MiddleCommands + NearCommands + TransparentCommands + ShadowCommands;
 }

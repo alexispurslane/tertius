@@ -26,9 +26,8 @@ layout(set = 2, binding = 8) uniform texture2DArray shadowAtlas;      // D32: on
                                                                        // partially bound, empty without the atlas
 layout(set = 2, binding = 10) uniform utexture2D gbufferShading;       // RGBA8 UINT: rg a hair pixel's strand code (strandCode,
                                                                        // octahedral.glsl), bit 0 of b 1 where the entity
-                                                                       // holds a light, bits 0 and 1 of a the shading
-                                                                       // model's code, and a hair pixel's card code above
-                                                                       // them (lightModelAndCardWords, frame.glsl);
+                                                                       // holds a light, a the shading model's code
+                                                                       // (lightAndModelWords, frame.glsl);
                                                                        // 0 where nothing lit draws
 layout(set = 2, binding = 11) uniform texture2DArray shadowBounds;    // RG32F: per layer of the atlas, at half its side,
                                                                        // the least and the greatest reversed depth of

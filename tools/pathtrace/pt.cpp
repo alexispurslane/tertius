@@ -22,7 +22,8 @@
 //         One ray through each pixel's center. At the first surface: its glow, its diffuse light (albedo times the
 //         traced E/pi, direct and indirect), and its GGX reflection, sampled by D at alpha = max(r, 0.045)^2 with the
 //         renderer's height-correlated Smith visibility, Schlick's F with F0 = (1 - m) 0.16 rho^2 + m b, and the normal
-//         map's shading normal. A ray that meets nothing shows the painted sky.
+//         map's shading normal. The sky leaves out the sun's ball, so each sample adds the sun's reflection from one
+//         direction of its disc (sunSpecular). A ray that meets nothing shows the painted sky.
 //
 // Environment switches:
 //   NOSUN=1      leaves out the sun's light, so also that of every planet.
@@ -30,6 +31,8 @@
 //   NOSLOT=1     lets the light of a lamp without a shadow slot pass through walls, as the engine does.
 //   NOSKY=1      a path that meets nothing brings no light, as #242's tracer did.
 //   NODIFFUSE=1, NOSPEC=1   (cam) leave out the diffuse or the specular term.
+//   SUNSPEC=1    (cam) gives the sun's specular reflection alone (sunSpecular), to compare with the renderer's
+//                direct-specular.f32 in a scene that the sun alone lights.
 //
 // The model's limits: glass instances are left out, cutout and fringed instances are traced as solid (the alpha cutoff is
 // not tested), paths bounce diffusely after the first surface, tube lights stop the program, the stars are left out, and
@@ -935,6 +938,29 @@ static void specularMode(const vector<double>& rays, const char* out, long sampl
     writeFile(out, output);
 }
 
+// The sun's specular light in the mode cam: a path's reflection ray that meets nothing reads the sky alone, as the sky
+// leaves out the sun's ball. So each sample also takes one direction l of the sun's disc, as direct() does, and adds
+// F D Vis (N.l) times the sun's irradiance where l lies above both normals and nothing blocks it. Sampling the disc
+// uniformly makes the sum the lobe integrated over the disc.
+static V sunSpecular(V o, V n, V gn, V v, V f0, double alpha, Rng& g)
+{
+    if (sunLight < 0)
+        return V();
+    V t, b;
+    basis(sunDirection, t, b);
+    double q = sqrt(g.uniform()) * 4.571e-3, a = 2 * M_PI * g.uniform();
+    V l = norm(sunDirection + t * (q * cos(a)) + b * (q * sin(a)));
+    double nl = dot(n, l), nv = max(1e-4, dot(n, v));
+    if (nl <= 0 || dot(gn, l) <= 0 || blocked(o, l, 1e12))
+        return V();
+    V half = norm(l + v);
+    double a2 = alpha * alpha, c = dot(n, half), vh = min(1., max(0., dot(v, half)));
+    double distribution = a2 / (M_PI * pow(c * c * (a2 - 1) + 1, 2));
+    double visibility = .5 / (nl * sqrt(nv * nv * (1 - a2) + a2) + nv * sqrt(nl * nl * (1 - a2) + a2));
+    V fresnel = f0 + (V(1, 1, 1) - f0) * pow(1 - vh, 5);
+    return fresnel * sunIrradiance * (distribution * visibility * nl);
+}
+
 static void cameraMode(const string& folder, const char* window, const char* out, long samples)
 {
     vector<float> C = readFile<float>(folder + "/camera.f32");
@@ -951,7 +977,7 @@ static void cameraMode(const string& folder, const char* window, const char* out
     x1 = min(w, x1);
     y1 = min(h, y1);
     fprintf(stderr, "pt: camera %d x %d, window %d,%d to %d,%d\n", w, h, x0, y0, x1, y1);
-    bool noDiffuse = getenv("NODIFFUSE"), noSpecular = getenv("NOSPEC");
+    bool noDiffuse = getenv("NODIFFUSE"), noSpecular = getenv("NOSPEC"), sunAlone = getenv("SUNSPEC");
     vector<float> image((size_t)w * h * 4, 0.f);
     int width = x1 - x0;
     parallel(max(0, width * (y1 - y0)),
@@ -964,7 +990,7 @@ static void cameraMode(const string& folder, const char* window, const char* out
                  Hit hit;
                  if (!cast(V(), d, 1e30, hit, false))
                  {
-                     V sky = noSky ? V() : paintedSky;
+                     V sky = noSky || sunAlone ? V() : paintedSky;
                      q[0] = sky.x;
                      q[1] = sky.y;
                      q[2] = sky.z;
@@ -982,8 +1008,10 @@ static void cameraMode(const string& folder, const char* window, const char* out
                  double s1 = 0, s2 = 0;
                  for (long k = 0; k < samples; k++)
                  {
-                     V L = s.glow;
-                     if (!noSpecular && luma(s.f0) > 0)
+                     V L = sunAlone ? V() : s.glow;
+                     if (sunAlone)
+                         L = sunSpecular(p + gn * 1e-4, n, gn, v, s.f0, alpha, g);
+                     else if (!noSpecular && luma(s.f0) > 0)
                      {
                          double u = g.uniform(), a = 2 * M_PI * g.uniform();
                          double c2 = (1 - u) / (1 + (alpha * alpha - 1) * u), c = sqrt(c2), sn = sqrt(max(0., 1 - c2));
@@ -1006,8 +1034,9 @@ static void cameraMode(const string& folder, const char* window, const char* out
                                  L = L + fresnel * path(p + gn * 1e-4, l, instance, g, segments, firstPoint, met) * weight;
                              }
                          }
+                         L = L + sunSpecular(p + gn * 1e-4, n, gn, v, s.f0, alpha, g);
                      }
-                     if (!noDiffuse && luma(s.albedo) > 0)
+                     if (!sunAlone && !noDiffuse && luma(s.albedo) > 0)
                      {
                          double segments[MostSegments] = {0};
                          V firstPoint;

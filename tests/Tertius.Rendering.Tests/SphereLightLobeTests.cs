@@ -1,12 +1,14 @@
+using System.Collections.Concurrent;
 using static Tertius.Rendering.Tests.BrdfTesting;
 
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// The specular lobe of a sphere light in the C# BRDF (https://github.com/alexispurslane/tertius/wiki/pbr-brdf, "Sized lights"): Karis's representative
-/// point with the widened lobe's normalization. The light keeps about the energy of a point light of the same
-/// irradiance, and a mirror never shows it brighter than the light's own surface. A white metal has F = 1, so the
-/// specular part is the compensated lobe alone.
+/// The specular lobe of a sphere light in the C# BRDF (ARCHITECTURE.md, "Sized lights"). The light keeps about the
+/// energy of a point light of the same irradiance, and a mirror never shows it brighter than the light's own surface.
+/// Against the GGX lobe integrated over the sphere (<see cref="SphereLobeOracle"/>, #328), the LTC draws the shine where
+/// the sphere is wide next to the lobe, and the lobe itself, averaged over the disk, draws it where the lobe changes
+/// little across the sphere. A white metal has F = 1, so the specular part is the compensated lobe alone.
 /// </summary>
 public sealed class SphereLightLobeTests
 {
@@ -92,7 +94,7 @@ public sealed class SphereLightLobeTests
 
     [Theory]
     [MemberData(nameof(Lights))]
-    public void ASizedLightReflectsBetween85And100PercentOfTheLightOfAPointLight(
+    public void ASizedLightReflectsBetween85And105PercentOfTheLightOfAPointLight(
         double roughness,
         double lightSine,
         double lightAngle
@@ -105,9 +107,9 @@ public sealed class SphereLightLobeTests
             .Should()
             .BeInRange(
                 0.85,
-                1.005,
-                "a sphere light of the same irradiance reflects about the point light's energy, and the widened lobe "
-                    + "never adds light (roughness {0}, sine {1}, {2} rad from the normal)",
+                1.05,
+                "a sphere light of the same irradiance reflects about the point light's energy, within the LTC's fit of "
+                    + "the lobe, which adds up to 4.5 % at roughness 0.8 (roughness {0}, sine {1}, {2} rad from the normal)",
                 roughness,
                 lightSine,
                 lightAngle
@@ -164,8 +166,7 @@ public sealed class SphereLightLobeTests
     [InlineData(0.3, 0.6)]
     public void AMirrorShowsALargeLightAtNearlyItsOwnSurfaceRadianceInsideItsDisc(double lightSine, double lightAngle)
     {
-        // The roughness floor spreads a little of the disc's light past its edge, (1 + 2 α √(v·h) / sin ϕ)⁻² of it
-        // stays: 92 % for a light of sine 0.1 head-on.
+        // The floored lobe spreads a little of the disc's light past its edge.
         MaterialSample mirror = WhiteMetal(0);
         Double3 toLight = TowardLight(lightAngle);
         Double3 toView = Mirror(Double3.UnitZ, toLight);
@@ -188,14 +189,9 @@ public sealed class SphereLightLobeTests
     [InlineData(0.3, 0.6)]
     [InlineData(0.5, 0.0)]
     [InlineData(0.5, 0.6)]
-    public void AFullyRoughLobeWidensNoFurtherSoALargeLightReflectsNearlyThePointLightsEnergy(
-        double lightSine,
-        double lightAngle
-    )
+    public void AFullyRoughSurfaceReflectsALargeLightWithNearlyThePointLightsEnergy(double lightSine, double lightAngle)
     {
-        // At roughness 1, α′ stops at α = 1: GGX has no wider lobe, so the normalization (α / α′)² stays 1 and only the
-        // representative point moves. Its move gives 0.961 to 1.013 of the point light's energy over these cases. Without
-        // the stop, (α / α′)² would take about 24 % of it at sine 0.3 and 36 % at sine 0.5.
+        // The LTC's share gives 1.026 and 1.045 of the point light's energy at sine 0.3 and 0.5, 0.6 rad from the normal.
         double point = SpecularExitance(roughness: 1, lightAngle: lightAngle, lightSine: 0);
         double sized = SpecularExitance(roughness: 1, lightAngle: lightAngle, lightSine: lightSine);
 
@@ -203,7 +199,7 @@ public sealed class SphereLightLobeTests
             .Should()
             .BeInRange(
                 0.95,
-                1.02,
+                1.05,
                 "a fully rough surface reflects a large light with nearly the point light's energy (sine {0}, {1} rad from the "
                     + "normal)",
                 lightSine,
@@ -211,23 +207,168 @@ public sealed class SphereLightLobeTests
             );
     }
 
-    [Fact]
-    public void WhereASizedLightsRepresentativePointSinksBelowTheHorizonItAddsNoSpecularLight()
-    {
-        // A light of sine 0.3 stands 1.4 rad from the normal, and the eye looks from its side at a grazing angle. The
-        // mirror ray points away from the light, so the point of the sphere nearest the ray's line lies 0.12 below the
-        // horizon, while the light's center stands 0.17 above it.
-        var gray = new MaterialSample(BaseColor: new(0.5, 0.5, 0.5), Metallic: 0, Roughness: 0.5, Reflectance: 0.5);
-        DirectTerms terms = gray.ReflectedTerms(
-            normal: Double3.UnitZ,
-            toView: new Double3(0.98, 0, 0.2).Normalized(),
-            toLight: TowardLight(1.4),
-            tables: BrdfTables.Shared,
-            lightSine: 0.3
-        );
+    /// <summary>The share of the lobe over the Sun's disk by which the Sun's shine on rough gold may miss it.</summary>
+    private const double SunError = 0.03;
 
-        terms
-            .Specular.Should()
-            .Be(Double3.Zero, "a representative point below the horizon gives no specular light, never a negative one");
+    /// <summary>
+    /// The Sun shines on gold of roughness 0.4, 0.6 and 0.8 from 20°, 50° and 70° off the normal, seen from 0° to 85°
+    /// off it, in the plane of the light, across it and on the light's side. The shine is the GGX lobe integrated over
+    /// the Sun's disk within <see cref="SunError"/>, at grazing views and past the LTC's horizon too. The LTC alone
+    /// gave 0.1 to 0.6 of it at grazing views and nothing past its horizon, which darkened the rim of sunlit rough
+    /// metal.
+    /// </summary>
+    [Fact]
+    public void TheSunOnRoughGoldShinesAsTheLobeOverItsDiskDoes()
+    {
+        ConcurrentBag<string> misses = [];
+        IEnumerable<(double roughness, double lightZenith, double viewZenith, double azimuth)> cases =
+            from roughness in new[] { 0.4, 0.6, 0.8 }
+            from lightZenith in new[] { 20.0, 50, 70 }
+            from viewZenith in new[] { 0.0, 30, 60, 75, 85 }
+            from azimuth in new[] { 180.0, 90, 0 }
+            select (roughness, lightZenith, viewZenith, azimuth);
+        Parallel.ForEach(
+            cases,
+            c =>
+            {
+                MaterialSample gold = new(
+                    BaseColor: new(1, 0.71, 0.29),
+                    Metallic: 1,
+                    Roughness: c.roughness,
+                    Reflectance: 0.5
+                );
+                Double3 toLight = Direction(zenithDegrees: c.lightZenith, azimuthDegrees: 0);
+                Double3 toView = Direction(zenithDegrees: c.viewZenith, azimuthDegrees: c.azimuth);
+                double shine = SphereLobeOracle.Shine(material: gold, toView: toView, toLight: toLight, sine: SunSine);
+                double lobe = SphereLobeOracle.OverTheSphere(
+                    material: gold,
+                    toView: toView,
+                    toLight: toLight,
+                    sine: SunSine
+                );
+                if (Math.Abs(shine / lobe - 1) > SunError)
+                    misses.Add($"{c}: the shine is {shine / lobe:F3} of the lobe over the disk");
+            }
+        );
+        foreach (string miss in misses.Order())
+            TestReport.Write(miss);
+        misses.Should().BeEmpty("the Sun's shine is the lobe integrated over its disk");
+    }
+
+    /// <summary>
+    /// The share of a sweep's brightest point above which a point is the sweep's core: there the LTC's shape of the
+    /// highlight stays.
+    /// </summary>
+    private const double CoreShare = 0.1;
+
+    /// <summary>
+    /// How far the core may miss the lobe over the sphere: no farther than the LTC alone missed it, plus
+    /// <see cref="CoreSlack"/>, or within <see cref="CoreError"/>.
+    /// </summary>
+    private const double CoreSlack = 0.01,
+        CoreError = 0.03;
+
+    /// <summary>The shares of the lobe over the sphere between which the shine must lie in the tail (#328).</summary>
+    private const double LeastTailShare = 0.6,
+        MostTailShare = 1.1;
+
+    /// <summary>
+    /// Sweeps of a light across a metal floor seen from 30°, 60° and 80° off its normal, for roughness 0.05 to 0.5 and
+    /// sines of 10⁻⁴ to 0.5: from the view's mirror direction toward the normal, and sideways from it, out to 0.7 rad. In
+    /// each sweep's core the shine misses the lobe over the sphere no more than the LTC alone did (by
+    /// <see cref="CoreSlack"/>), or by less than <see cref="CoreError"/>, so the highlight keeps its shape. In the tail it
+    /// lies between <see cref="LeastTailShare"/> and <see cref="MostTailShare"/> of the lobe (#328), where the LTC alone
+    /// gave 0.05 to 3.5 of it. At an 80° view the lobe is far narrower across the plane of the view than along it, and a
+    /// sphere of sine 0.05 or more, or any sphere on a floor of roughness 0.05, spans the lobe's whole cross-section. There
+    /// the LTC's cross-section carries more light than GGX's, the lobe over 4 points of the disk cannot resolve it, and the
+    /// tail misses the lobe no more than the LTC alone did.
+    /// </summary>
+    [Fact]
+    public void ASphereLightsTailIsTheLobeIntegratedOverTheSphere()
+    {
+        ConcurrentBag<string> misses = [];
+        IEnumerable<Sweep> sweeps =
+            from roughness in new[] { 0.05, 0.1, 0.2, 0.3, 0.5 }
+            from viewZenith in new[] { 30.0, 60, 80 }
+            from sine in new[] { 1e-4, 1e-3, 0.01, 0.05, 0.2, 0.5 }
+            from sideways in new[] { false, true }
+            select new Sweep(Roughness: roughness, ViewZenith: viewZenith, Sine: sine, Sideways: sideways);
+        Parallel.ForEach(sweeps, sweep => CheckSweep(sweep, misses));
+        foreach (string miss in misses.Order())
+            TestReport.Write(miss);
+        misses.Should().BeEmpty("the tail is the lobe integrated over the sphere");
+    }
+
+    /// <summary>
+    /// A sweep of a light of <paramref name="Sine"/> across a metal floor of <paramref name="Roughness"/>.
+    /// </summary>
+    private sealed record Sweep(double Roughness, double ViewZenith, double Sine, bool Sideways)
+    {
+        /// <summary>
+        /// Where the sphere spans the lobe's whole cross-section at a grazing view, so neither the LTC nor the lobe over
+        /// the disk reaches the tail's bounds (#328).
+        /// </summary>
+        public bool SpansTheCrossSection => ViewZenith >= 80 && (Sine >= 0.05 || Roughness <= 0.05);
+    }
+
+    /// <summary>The offsets of a sweep's lights from the view's mirror direction, in rad.</summary>
+    private static readonly double[] Offsets = [0, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.4, 0.7];
+
+    private static void CheckSweep(Sweep sweep, ConcurrentBag<string> misses)
+    {
+        MaterialSample floor = new(BaseColor: new(1, 1, 1), Metallic: 1, Roughness: sweep.Roughness, Reflectance: 0.5);
+        Double3 toView = Direction(zenithDegrees: sweep.ViewZenith, azimuthDegrees: 0);
+        Double3 mirror = new(-toView.X, 0, toView.Z);
+        List<(double Offset, double Shine, double Ltc, double Lobe)> points = [];
+        foreach (double offset in Offsets)
+        {
+            Double3 toLight = sweep.Sideways
+                ? (Math.Cos(offset) * mirror + Math.Sin(offset) * Double3.UnitY).Normalized()
+                : Direction(zenithDegrees: sweep.ViewZenith - offset * 180 / Math.PI, azimuthDegrees: 180);
+            if (toLight.Z < 0.02)
+                continue;
+            points.Add(
+                (
+                    offset,
+                    SphereLobeOracle.Shine(material: floor, toView: toView, toLight: toLight, sine: sweep.Sine),
+                    SphereLobeOracle.LtcShine(material: floor, toView: toView, toLight: toLight, sine: sweep.Sine),
+                    SphereLobeOracle.OverTheSphere(material: floor, toView: toView, toLight: toLight, sine: sweep.Sine)
+                )
+            );
+        }
+        double peak = points.Max(p => p.Lobe);
+        foreach ((double offset, double shine, double ltc, double lobe) in points)
+        {
+            double share = shine / lobe,
+                ltcShare = ltc / lobe;
+            bool held = Held(sweep: sweep, core: lobe >= CoreShare * peak, share: share, ltcShare: ltcShare);
+            if (!held)
+                misses.Add(
+                    $"{sweep}, offset {offset}: shine {share:F3} of the lobe over the sphere, the LTC {ltcShare:F3}"
+                );
+        }
+    }
+
+    /// <summary>
+    /// Whether a point's shine of <paramref name="share"/> of the lobe over the sphere holds, where the LTC alone gave
+    /// <paramref name="ltcShare"/> of it: see <see cref="ASphereLightsTailIsTheLobeIntegratedOverTheSphere"/>.
+    /// </summary>
+    private static bool Held(Sweep sweep, bool core, double share, double ltcShare)
+    {
+        if (core)
+            return Math.Abs(share - 1) <= Math.Max(Math.Abs(ltcShare - 1) + CoreSlack, CoreError);
+        if (sweep.SpansTheCrossSection)
+            return Math.Abs(Math.Log(share)) <= Math.Abs(Math.Log(ltcShare)) + CoreSlack;
+        return share is >= LeastTailShare and <= MostTailShare;
+    }
+
+    /// <summary>
+    /// The direction <paramref name="zenithDegrees"/> off +Z, turned <paramref name="azimuthDegrees"/> about it.
+    /// </summary>
+    private static Double3 Direction(double zenithDegrees, double azimuthDegrees)
+    {
+        double zenith = zenithDegrees * Math.PI / 180,
+            azimuth = azimuthDegrees * Math.PI / 180;
+        return new(Math.Sin(zenith) * Math.Cos(azimuth), Math.Sin(zenith) * Math.Sin(azimuth), Math.Cos(zenith));
     }
 }
