@@ -45,7 +45,11 @@ public sealed class FrameRetryTests
     public void AFrameThatThrowsInAnyStepDrawsAgainFromTheStatesOfTheLastSubmittedFrame(string stage, bool inPrepare)
     {
         Capture control = Unthrown.Value;
-        Capture retried = Fly(stage: Enum.Parse<FrameGraph.Stage>(stage), inPrepare: inPrepare, throwing: ThrowingTicks);
+        Capture retried = Fly(
+            stage: Enum.Parse<FrameGraph.Stage>(stage),
+            inPrepare: inPrepare,
+            throwing: ThrowingTicks
+        );
 
         int differing = 0;
         for (int i = 0; i < control.Rgba.Length; i++)
