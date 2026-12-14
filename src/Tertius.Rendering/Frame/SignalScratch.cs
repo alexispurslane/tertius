@@ -3,35 +3,25 @@ using Silk.NET.Vulkan;
 namespace Tertius.Rendering;
 
 /// <summary>
-/// The scratch images of the signals' accumulations, one per part, RGBA16F diffuse scratch and RGBA32F glossy scratch in every history mode: the temporal dispatch
-/// writes its slow history into one, and the spatial dispatch reads its neighbors from it (https://github.com/alexispurslane/tertius/wiki/temporal-renderer,
-/// section 8, "Images"). The signals accumulate one after another, so they share these images.
+/// The scratch images that the signals share, because they accumulate one after another: per part, an RGBA16F and an
+/// RGBA32F image that hold the slow history between the temporal and the spatial dispatch. It holds the parts of the
+/// signal with the most parts (ARCHITECTURE.md, "The accumulator").
 /// </summary>
-internal sealed class SignalScratch : IDisposable
+/// <param name="targets">The render targets, whose size the images take.</param>
+/// <param name="layouts">The renderer's layouts, which own its specular history and its instrumentation.</param>
+internal sealed class SignalScratch(
+    VulkanDevice device,
+    DeviceAllocator allocator,
+    RenderTargets targets,
+    DescriptorLayouts layouts
+) : IDisposable
 {
-    private readonly VulkanDevice device;
-    private readonly DeviceAllocator allocator;
-    private readonly RenderTargets targets;
-    private readonly DescriptorLayouts layouts;
-    private readonly GpuImage[] images = new GpuImage[TemporalSignal.MostParts];
-    private readonly GpuImage[] sceneImages;
-
-    /// <param name="targets">The render targets, whose size the images take.</param>
-    /// <param name="layouts">The renderer's layouts, which own its specular history and its instrumentation.</param>
-    public SignalScratch(
-        VulkanDevice device,
-        DeviceAllocator allocator,
-        RenderTargets targets,
-        DescriptorLayouts layouts
-    )
-    {
-        this.device = device;
-        this.allocator = allocator;
-        this.targets = targets;
-        this.layouts = layouts;
-        sceneImages = new GpuImage[TemporalSignal.MostParts];
-        Create();
-    }
+    private readonly VulkanDevice device = device;
+    private readonly DeviceAllocator allocator = allocator;
+    private readonly RenderTargets targets = targets;
+    private readonly DescriptorLayouts layouts = layouts;
+    private readonly List<GpuImage> images = [];
+    private readonly List<GpuImage> sceneImages = [];
 
     /// <summary>The renderer's specular history, which the layouts own (<see cref="DescriptorLayouts.HistoryMode"/>).</summary>
     public SpecularHistoryMode HistoryMode => layouts.HistoryMode;
@@ -39,37 +29,58 @@ internal sealed class SignalScratch : IDisposable
     /// <summary>The instrumentation of the specular history, which the layouts own.</summary>
     public HistoryInstrumentation Instrumentation => layouts.Instrumentation;
 
+    /// <summary>The number of parts that the scratch holds an image of each format for.</summary>
+    public int Parts => images.Count;
+
     /// <summary>The scratch image of a signal's part.</summary>
     public GpuImage Part(int part, SignalLight light = SignalLight.Diffuse) =>
         light == SignalLight.Diffuse ? images[part] : sceneImages[part];
+
+    /// <summary>
+    /// Makes the images of the parts up to <paramref name="parts"/> that the scratch does not hold yet, for a new signal of
+    /// that many parts. The images of the parts that it holds stay, so the sets of the signals that bind them stay valid.
+    /// </summary>
+    public void Reserve(int parts)
+    {
+        while (images.Count < parts)
+        {
+            int part = images.Count;
+            GpuImage diffuse = Create(part: part, format: TemporalSignal.SignalFormat);
+            GpuImage scene;
+            try
+            {
+                scene = Create(part: part, format: Format.R32G32B32A32Sfloat);
+            }
+            catch
+            {
+                diffuse.Dispose();
+                throw;
+            }
+
+            images.Add(diffuse);
+            sceneImages.Add(scene);
+        }
+    }
 
     /// <summary>Recreates the images at the targets' size. The device must be idle, and the signals resize after it,
     /// because their sets point at these images.</summary>
     public void Resize()
     {
+        int parts = Parts;
         Dispose();
-        Create();
+        Reserve(parts);
     }
 
-    private void Create()
-    {
-        Create(images, TemporalSignal.SignalFormat);
-        Create(sceneImages, Format.R32G32B32A32Sfloat);
-    }
-
-    private void Create(GpuImage[] destination, Format format)
-    {
-        for (int part = 0; part < destination.Length; part++)
-            destination[part] = GpuImage.Create(
-                device: device,
-                allocator: allocator,
-                extent: targets.Extent,
-                format: format,
-                usage: ImageUsageFlags.StorageBit,
-                mipLevels: 1,
-                name: $"signal scratch {part} {format}"
-            );
-    }
+    private GpuImage Create(int part, Format format) =>
+        GpuImage.Create(
+            device: device,
+            allocator: allocator,
+            extent: targets.Extent,
+            format: format,
+            usage: ImageUsageFlags.StorageBit,
+            mipLevels: 1,
+            name: $"signal scratch {part} {format}"
+        );
 
     public void Dispose()
     {
@@ -77,5 +88,7 @@ internal sealed class SignalScratch : IDisposable
             image.Dispose();
         foreach (GpuImage image in images)
             image.Dispose();
+        sceneImages.Clear();
+        images.Clear();
     }
 }
