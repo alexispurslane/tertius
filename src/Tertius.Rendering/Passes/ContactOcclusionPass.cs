@@ -136,15 +136,15 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
             layout: layouts.ContactOcclusionLayout,
             passSet: sets[parity]
         );
-        // The blue noise's frame, as the accumulator's dispatches take the draw index modulo 2^32.
-        uint drawIndex = unchecked((uint)context.History.DrawIndex);
+        // The blue noise's frame, as the accumulator's dispatches take it.
+        uint noiseIndex = context.History.NoiseIndex;
         context.Vk.CmdPushConstants(
             commandBuffer: context.CommandBuffer,
             layout: layouts.ContactOcclusionLayout,
             stageFlags: ShaderStageFlags.ComputeBit,
             offset: 0,
             size: sizeof(uint),
-            pValues: &drawIndex
+            pValues: &noiseIndex
         );
         Dispatch(context);
         // The second dispatch reads the fresh shares of each pixel's neighbors, which other groups of the first wrote. The
