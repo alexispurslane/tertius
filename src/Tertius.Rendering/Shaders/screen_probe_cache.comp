@@ -1,11 +1,11 @@
 #version 460
 // The hash grid cache's update (issue #227, probe_cache.glsl): one invocation per active cell, by the indirect dispatch
-// that the sweep counted. Each cell traces CacheRays rays from its anchor, spread by the cosine around the anchor's
-// normal or aimed by the cell's guide (probe_guide.glsl), and lights each hit as the probes' rays do (ray_hit.glsl): its
-// direct light, its glow, and the cache's own light at the hit from the last frame. A ray that misses reads the distant environment, as a probe's ray does. So the
-// irradiance that the rays carry back holds one bounce more than the cache held before, and the frames add the bounces
-// one by one. The cell blends the new irradiance into its last one, at 1 / the samples, up to CacheMaxSamples, and
-// writes it to this frame's parity.
+// that the sweep counted. Each cell traces its share of the rays from its anchor (THE RAYS BY AREA), spread by the
+// cosine around the anchor's normal or aimed by the cell's guide (probe_guide.glsl), and lights each hit as the probes'
+// rays do (ray_hit.glsl): its direct light, its glow, and the cache's own light at the hit from the last frame. A ray
+// that misses reads the distant environment, as a probe's ray does. So the irradiance that the rays carry back holds
+// one bounce more than the cache held before, and the frames add the bounces one by one. The cell blends the new
+// irradiance into its last one, at 1 / the samples, up to CacheMaxSamples, and writes it to this frame's parity.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -18,14 +18,27 @@
 layout(local_size_x = 64) in;
 
 // True in the update of a frame of a cut's warm-up (ScreenProbePass.WarmCache, ShaderConstants.CacheWarmUp): every listed
-// cell traces 4 rays and replaces its light with their mean, so that each such frame adds one whole bounce. A constant,
-// so that the update of every frame keeps its one ray unrolled.
+// cell traces 4 rays and replaces its light with their mean, so that each such frame adds one whole bounce.
 layout(constant_id = 15) const bool cacheWarmUp = false;
-// The rays of each updated cell. In the orbit cabin, 63% of the ceiling's light passes through the cache, and the
-// cache's noise limits the guide's gain (#243, README "The cache's noise"). Four rays in the cells that the probes read
-// quieted the ceiling most, but cost 0.97 ms on the deck. The cache keeps one ray, and its running mean of 8 updates
+// The rays of each cell in a frame of a cut's warm-up. In an ordinary frame a cell takes its share (THE RAYS BY AREA).
+// In the orbit cabin, 63% of the ceiling's light passes through the cache, and the cache's noise limits the guide's
+// gain (#243, README "The cache's noise"). Four rays in the cells that the probes read quieted the ceiling most, but
+// cost 0.97 ms on the deck. The cache keeps one ray per cell on the mean, and its running mean of 8 updates
 // (CacheMaxSamples) quiets it nearly as much for 0.04 ms.
-const uint CacheRays = cacheWarmUp ? 4u : 1u;
+const uint CacheWarmUpRays = 4u;
+// THE RAYS BY AREA (#345). A cell's side grows with its distance from the eye (cacheCellSize), so a cell at the far end
+// of a hallway stands for up to 256 times the surface of a cell near the eye. With one ray per cell, the light of the
+// far walls, which their cells' bounces give almost whole, rested on a few rays, and the walls drifted over seconds. So
+// each cell's share of the update's rays is its weight over the mean weight of the listed cells (cacheWeight): the area
+// of its face in the cache's reach, and the weight of the smallest cell beyond it. A planet's ground lies beyond the
+// reach, in cells of kilometres. With their faces' areas, the cells of the Earth in the orbit's windows took the rays
+// of the ship's walls, and the walls drifted more than on main. The shares sum to the count of listed cells, so the
+// frame traces as many rays as one ray for each cell that updates. A share's whole part is that many rays, and its
+// fraction one more ray at the chance of the fraction, drawn by a hash of the cell's key and the frame, so that no
+// order of the GPU's invocations changes it. A cell traces at most CacheMaxRays.
+const uint CacheMaxRays = 64u;
+// Mixes the frame into the hash of each cell's draw of its last ray.
+const uint RaysSalt = 0x5bd1e995u;
 // The cone of one update ray, in rad, which picks the texture's level at the hit.
 const float CacheRaySpread = 0.8;
 // Mixes the frame into the hash of each ray's choice to aim, apart from the rays' places.
@@ -39,27 +52,41 @@ vec4 anchorHemisphere(vec3 origin, vec3 normal, vec3 position)
     return h.hit ? rayHemisphere(rayInstance(h.instance)) : vec4(0.0);
 }
 
-void main()
+// The update rays of the cell at `at` in this frame: its share of the rays (THE RAYS BY AREA), its weight over the mean
+// weight of the listed cells, rounded by a draw of its key and the frame.
+uint updateRays(CacheHeader header, uint at)
 {
-    CacheHeader header = cacheHeader();
-    uint i = gl_GlobalInvocationID.x;
-    if (i >= header.dispatch.w)
-        return;
-    uint at = cacheList().words[i];
-    CacheCells_ cells = cacheCells();
-    // Every cell folds its guide's lesson in each frame, so the guide follows the probes' rays of every frame.
-    bool guiding = (probe.flags & ProbeGuiding) != 0u;
-    if (guiding)
-        foldGuide(at);
-    // Half of the cells update in each frame, by the parity of their key; the others carry their light over. The key, not
-    // the index: the index of a cell in its bucket depends on the order in which the GPU ran the inserts. A frame of a
-    // cut's warm-up updates every cell.
-    if (!cacheWarmUp && ((cacheKeys().words[at] ^ probe.frameIndex) & 1u) != 0u)
-    {
-        cells.cells[at].light[cacheWriteParity()] = cells.cells[at].light[1u - cacheWriteParity()];
-        return;
-    }
-    vec4 anchor = cells.cells[at].anchor;
+    uint level = (cacheCells().cells[at].head.w >> CacheLevelShift) & 15u;
+    float share = float(header.dispatch.w) * float(cacheWeight(level)) / float(max(header.weights.x, 1u));
+    float chance = float(probeHash(cacheKeys().words[at] ^ probeHash(probe.frameIndex + RaysSalt)) >> 8) / 16777216.0;
+    return min(uint(share) + (chance < fract(share) ? 1u : 0u), CacheMaxRays);
+}
+
+// THE GROUP'S RAYS. A cell's share runs from 0 to CacheMaxRays rays. When each invocation traced its own cell's rays,
+// a group of 64 cells ran as long as its cell with the most rays, and on the deck the update took 0.43 ms against
+// main's 0.09 ms for the same count of rays. So a group traces the rays of all its cells together. It numbers its
+// cells' rays in one row, cell by cell, and in each round of 64 rays invocation j traces the ray at j of the round for
+// the cell that owns it. Then each cell adds the light of its own rays in their order, so the sum does not depend on
+// which invocation traced a ray.
+const uint GroupSize = 64u;
+// Of each invocation's cell: its index in the table, its rays in this frame (0 for a cell that carries its light
+// over), the number of its first ray in the group's row, its anchor, its guide's lobes and its reader (THE LIFE OF A
+// CELL).
+shared uint groupCell[GroupSize];
+shared uint groupRays[GroupSize];
+shared uint groupFirst[GroupSize];
+shared vec4 groupAnchor[GroupSize];
+shared vec4 groupLobes[GroupSize * GuideLobes];
+shared uint groupReader[GroupSize];
+// The weighed light of each ray of a round, and the count of the group's rays.
+shared vec3 groupLight[GroupSize];
+shared uint groupTotal;
+
+// The weighed light of ray k of the update of the group's cell `owner`: a ray from its anchor, by the cosine or aimed
+// by its guide, lit as a probe ray's hit, over the density of its direction.
+vec3 updateRay(uint owner, uint k)
+{
+    vec4 anchor = groupAnchor[owner];
     vec3 position = placeOfCache(anchor.xyz);
     // The anchor's tangents lie in the cache's axes, so that a cell's rays keep their directions in the world when a
     // hand-off turns the world axes (#241).
@@ -69,44 +96,110 @@ void main()
     vec3 tangent = directionOfCache(cachedTangent);
     vec3 bitangent = cross(normal, tangent);
     vec3 origin = position + normal * originOffsetAt(position);
-    // The update's rays keep the cells that they read alive only while a probe ray reads this cell (THE LIFE OF A CELL).
-    uint reader = probe.frameIndex - cells.cells[at].head.x <= CacheDecay ? CacheKeep : CacheNone;
     // The R2 sequence over the frames and the rays, shifted by the cell's key, so that a cell's rays cover its
     // hemisphere evenly over the frames and neighbors do not repeat each other.
-    uint h = probeHash(cacheKeys().words[at]);
+    uint h = probeHash(cacheKeys().words[groupCell[owner]]);
     vec2 shift = vec2(float(h & 0xffffu), float(h >> 16)) / 65536.0;
-    vec3 sum = vec3(0.0);
     // Each ray aims by the guide with the chance guide.share, and every ray counts by the balance heuristic over the
     // cosine rays and the aimed rays (probe_guide.glsl).
     vec4 lobes[GuideLobes];
-    for (uint k = 0u; k < GuideLobes; k++)
-        lobes[k] = guiding ? cells.cells[at].guide[k] : vec4(0.0);
+    for (uint l = 0u; l < GuideLobes; l++)
+        lobes[l] = groupLobes[owner * GuideLobes + l];
     Guide guide = guideOf(lobes);
     // The first point of the R2 sequence for this update. A cell updates every other frame, except in a warm-up, so
-    // frameIndex / 2 counts its updates, and each update takes the next CacheRays points. The noise seed moves the
+    // frameIndex / 2 counts its updates, and each update takes the next CacheMaxRays points. The noise seed moves the
     // sequence's start (probeNoiseIndex).
-    uint first = cacheWarmUp ? probeNoiseIndex() * CacheRays : ((probe.frameIndex >> 1u) + probe.noiseSeed) * CacheRays;
-    for (uint k = 0u; k < CacheRays; k++)
+    uint first = cacheWarmUp ? probeNoiseIndex() * CacheWarmUpRays
+        : ((probe.frameIndex >> 1u) + probe.noiseSeed) * CacheMaxRays;
+    uint index = first + k;
+    vec2 u = fract(shift + float(index % 65536u) * vec2(0.7548776662466927, 0.5698402909980532));
+    float r = sqrt(u.x);
+    float phi = 2.0 * PI * u.y;
+    vec3 direction = normalize(tangent * (r * cos(phi)) + bitangent * (r * sin(phi)) + normal * sqrt(max(1.0 - u.x, 0.0)));
+    uint chance = probeHash(h ^ probeHash(index + AimSalt));
+    if (float(chance >> 8) / 16777216.0 < guide.share)
+        direction = guideSample(guide, vec3(u, float(probeHash(chance) >> 8) / 16777216.0));
+    RayHit hit = traceRay(origin, direction, MissDistance);
+    vec3 light = hit.hit
+        ? hitRadiance(hit, origin, direction, CacheRaySpread, groupReader[owner])
+        : missRadiance(direction, anchorHemisphere(origin, normal, position), position);
+    light = any(isnan(light)) || any(isinf(light)) ? vec3(0.0) : light;
+    float cosine = max(dot(direction, normal), 0.0);
+    float density = (1.0 - guide.share) * cosine / PI
+        + (guide.share > 0.0 ? guide.share * guideDensity(guide, direction) : 0.0);
+    return density > 0.0 ? light * cosine / density : vec3(0.0);
+}
+
+void main()
+{
+    CacheHeader header = cacheHeader();
+    uint i = gl_GlobalInvocationID.x;
+    uint lane = gl_LocalInvocationID.x;
+    CacheCells_ cells = cacheCells();
+    bool guiding = (probe.flags & ProbeGuiding) != 0u;
+    // Every invocation reaches the group's barriers, so one past the list or one whose cell carries its light over
+    // takes no rays and does not return early.
+    uint at = 0u;
+    uint rays = 0u;
+    if (i < header.dispatch.w)
     {
-        uint index = first + k;
-        vec2 u = fract(shift + float(index % 65536u) * vec2(0.7548776662466927, 0.5698402909980532));
-        float r = sqrt(u.x);
-        float phi = 2.0 * PI * u.y;
-        vec3 direction = normalize(tangent * (r * cos(phi)) + bitangent * (r * sin(phi)) + normal * sqrt(max(1.0 - u.x, 0.0)));
-        uint chance = probeHash(h ^ probeHash(index + AimSalt));
-        if (float(chance >> 8) / 16777216.0 < guide.share)
-            direction = guideSample(guide, vec3(u, float(probeHash(chance) >> 8) / 16777216.0));
-        RayHit hit = traceRay(origin, direction, MissDistance);
-        vec3 light = hit.hit
-            ? hitRadiance(hit, origin, direction, CacheRaySpread, reader)
-            : missRadiance(direction, anchorHemisphere(origin, normal, position), position);
-        light = any(isnan(light)) || any(isinf(light)) ? vec3(0.0) : light;
-        float cosine = max(dot(direction, normal), 0.0);
-        float density = (1.0 - guide.share) * cosine / PI
-            + (guide.share > 0.0 ? guide.share * guideDensity(guide, direction) : 0.0);
-        sum += density > 0.0 ? light * cosine / density : vec3(0.0);
+        at = cacheList().words[i];
+        // Every cell folds its guide's lesson in each frame, so the guide follows the probes' rays of every frame.
+        if (guiding)
+            foldGuide(at);
+        // Half of the cells update in each frame, by the parity of their key; the others carry their light over. The
+        // key, not the index: the index of a cell in its bucket depends on the order in which the GPU ran the
+        // inserts. A frame of a cut's warm-up updates every cell.
+        rays = cacheWarmUp ? CacheWarmUpRays : updateRays(header, at);
+        if (!cacheWarmUp && (((cacheKeys().words[at] ^ probe.frameIndex) & 1u) != 0u || rays == 0u))
+        {
+            cells.cells[at].light[cacheWriteParity()] = cells.cells[at].light[1u - cacheWriteParity()];
+            rays = 0u;
+        }
     }
-    vec3 irradiance = sum / float(CacheRays);
+    groupCell[lane] = at;
+    groupRays[lane] = rays;
+    if (rays > 0u)
+    {
+        groupAnchor[lane] = cells.cells[at].anchor;
+        for (uint l = 0u; l < GuideLobes; l++)
+            groupLobes[lane * GuideLobes + l] = guiding ? cells.cells[at].guide[l] : vec4(0.0);
+        // The update's rays keep the cells that they read alive only while a probe ray reads this cell (THE LIFE OF A
+        // CELL).
+        groupReader[lane] = probe.frameIndex - cells.cells[at].head.x <= CacheDecay ? CacheKeep : CacheNone;
+    }
+    barrier();
+    uint start = 0u;
+    for (uint c = 0u; c < lane; c++)
+        start += groupRays[c];
+    groupFirst[lane] = start;
+    if (lane == GroupSize - 1u)
+        groupTotal = start + rays;
+    barrier();
+    uint total = groupTotal;
+    vec3 sum = vec3(0.0);
+    for (uint round = 0u; round < total; round += GroupSize)
+    {
+        uint j = round + lane;
+        if (j < total)
+        {
+            // The owner of ray j is the last cell whose first ray is at or before j: a cell with no rays has the
+            // first ray of the next cell.
+            uint owner = 0u;
+            for (uint step = GroupSize / 2u; step > 0u; step >>= 1u)
+                if (groupFirst[owner + step] <= j)
+                    owner += step;
+            groupLight[lane] = updateRay(owner, j - groupFirst[owner]);
+        }
+        barrier();
+        for (uint ray = max(start, round); ray < min(start + rays, round + GroupSize); ray++)
+            sum += groupLight[ray - round];
+        barrier();
+    }
+    if (rays == 0u)
+        return;
+    atomicAdd(cells.cells[at].head.w, rays << CacheRaysShift);
+    vec3 irradiance = sum / float(rays);
     vec4 last = cells.cells[at].light[1u - cacheWriteParity()];
     float samples = cacheWarmUp ? CacheMaxSamples : min(last.a + 1.0, CacheMaxSamples);
     cells.cells[at].light[cacheWriteParity()] = vec4(cacheWarmUp ? irradiance : mix(last.rgb, irradiance, 1.0 / samples), samples);

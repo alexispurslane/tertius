@@ -1493,6 +1493,56 @@ public sealed unsafe class VulkanRenderer : IRenderer
         return [.. guides];
     }
 
+    /// <summary>
+    /// The hash grid cache's cells that hold an anchor (issue #345): each cell's index in the table, which stays while
+    /// the cell lives, its anchor, camera-relative in m, the side of its cube in m, and the count of the update rays
+    /// that it traced since it was made, which wraps at 2^24 (the flags word of probe_cache.glsl's CacheCell), and its
+    /// irradiance, the mean of its two parities' running means. A test hook: it waits for the device to be idle and
+    /// submits its own copy.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+    internal (
+        int Cell,
+        System.Numerics.Vector3 Place,
+        float Side,
+        uint Rays,
+        System.Numerics.Vector3 Light
+    )[] ReadScreenProbeCacheRays()
+    {
+        ScreenProbePass pass = screenProbes ?? throw new InvalidOperationException("The screen probes are off.");
+        float[] header =
+        [
+            .. ReadBufferWords(pass.CacheTable, offset: 0, bytes: 32).Select(BitConverter.UInt32BitsToSingle),
+        ];
+        System.Numerics.Vector3 offset = new(header[4], header[5], header[6]);
+        uint[] cells = ReadBufferWords(pass.CacheTable, offset: ScreenProbePass.CacheCellsOffset);
+        const int Words = ScreenProbePass.CacheCellWords;
+        List<(int Cell, System.Numerics.Vector3 Place, float Side, uint Rays, System.Numerics.Vector3 Light)> found =
+        [];
+        for (int at = 0; at + Words <= cells.Length; at += Words)
+        {
+            // head.w: bit 0 marks a cell with an anchor, bits 4 to 7 its level and bits 8 to 31 its rays.
+            uint flags = cells[at + 3];
+            if ((flags & 1u) == 0)
+                continue;
+            System.Numerics.Vector3 anchor = new(
+                BitConverter.UInt32BitsToSingle(cells[at + 4]),
+                BitConverter.UInt32BitsToSingle(cells[at + 5]),
+                BitConverter.UInt32BitsToSingle(cells[at + 6])
+            );
+            float side = MathF.ScaleB(1f / 8, (int)((flags >> 4) & 15u));
+            // The two lights follow the head and the anchor: rgb, then the samples.
+            System.Numerics.Vector3 light =
+                new System.Numerics.Vector3(
+                    BitConverter.UInt32BitsToSingle(cells[at + 8]) + BitConverter.UInt32BitsToSingle(cells[at + 12]),
+                    BitConverter.UInt32BitsToSingle(cells[at + 9]) + BitConverter.UInt32BitsToSingle(cells[at + 13]),
+                    BitConverter.UInt32BitsToSingle(cells[at + 10]) + BitConverter.UInt32BitsToSingle(cells[at + 14])
+                ) / 2;
+            found.Add((Cell: at / Words, Place: anchor - offset, Side: side, Rays: flags >> 8, Light: light));
+        }
+        return [.. found];
+    }
+
     /// <summary>The spatial filter's passes of the screen probes (<see cref="ScreenProbePass.FilterPasses"/>).</summary>
     /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
     internal int ScreenProbeFilterPasses

@@ -133,6 +133,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private const ulong CacheWordsBytes = 4 * (ulong)CacheCells;
     private const ulong CacheCellBytes = 64 + (32 * (ulong)GuideLobes);
 
+    // Where the header holds the sum of the active cells' weights (probe_cache.glsl's CacheHeader.weights.x).
+    private const ulong CacheWeightsOffset = 48;
+
     /// <summary>The lobes of a cache cell's guide (probe_cache.glsl's GuideLobes).</summary>
     internal const int GuideLobes = 4;
 
@@ -494,10 +497,14 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         }
     }
 
-    /// <summary>Writes an empty list of active cells into the cache's header, for the next sweep.</summary>
+    /// <summary>
+    /// Writes an empty list of active cells into the cache's header, and a sum of 0 of their weights, for the next
+    /// sweep.
+    /// </summary>
     private void EmptyCacheList(FrameContext context)
     {
         uint* dispatch = stackalloc uint[4] { 0, 1, 1, 0 };
+        uint weights = 0;
         TransferBarrier(context);
         context.Vk.CmdUpdateBuffer(
             commandBuffer: context.CommandBuffer,
@@ -505,6 +512,13 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             dstOffset: 0,
             dataSize: 4 * sizeof(uint),
             pData: dispatch
+        );
+        context.Vk.CmdUpdateBuffer(
+            commandBuffer: context.CommandBuffer,
+            dstBuffer: CacheTable.Handle,
+            dstOffset: CacheWeightsOffset,
+            dataSize: sizeof(uint),
+            pData: &weights
         );
         TransferBarrier(context);
     }
@@ -677,6 +691,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         ((float*)header)[9] = axes.Y;
         ((float*)header)[10] = axes.Z;
         ((float*)header)[11] = axes.W;
+        // Word 12 is the sum of the active cells' weights, which the sweep adds up from 0.
         header[12] = header[13] = header[14] = header[15] = 0;
         context.Vk.CmdUpdateBuffer(
             commandBuffer: context.CommandBuffer,
