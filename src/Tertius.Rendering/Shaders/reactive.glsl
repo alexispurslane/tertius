@@ -17,7 +17,8 @@ float radianceReactiveWeight(vec3 sceneRadiance)
     vec3 exposedColor = preExposed(max(sceneRadiance, vec3(0.0)));
     float peak = max(exposedColor.r, max(exposedColor.g, exposedColor.b));
     float tone = peak / (peak + 1.0);
-    return clamp(tone / ReactiveRadianceThreshold, 0.0, 1.0);
+    // Avoid clamp(NaN, 0, 1), which is undefined outside Metal; fail safe to 0.
+    return tone > 0.0 ? min(tone / ReactiveRadianceThreshold, 1.0) : 0.0;
 }
 
 // Reactive weight for an additive puff: scales up to MaxReactive from its pre-exposed added radiance.
@@ -31,14 +32,15 @@ float puffReactive(vec3 addedRadiance)
 // motion target by at least LeastMotion pixels (and beyond half-float rounding), or has no prior motion history.
 bool motionMismatchesBackground(ivec2 pixel, vec3 motionNow, vec3 motionLast)
 {
-    if (motionLast.z <= 0.0 || motionNow.z <= 0.0)
+    // Negated > comparisons fail safe to true when clip w or motion divergence is NaN.
+    if (!(motionLast.z > 0.0 && motionNow.z > 0.0))
         return true;
     vec2 surfaceMotion = motionOf(motionNow, motionLast).xy;
     vec2 backgroundMotion = imageLoad(gbufferMotion, pixel).xy;
     float apart = length((surfaceMotion - backgroundMotion) * frame.viewport.xy);
     float rounding = MotionRounding * max(length(surfaceMotion * frame.viewport.xy),
                                           length(backgroundMotion * frame.viewport.xy));
-    return apart >= max(LeastMotion, rounding);
+    return !(apart < max(LeastMotion, rounding));
 }
 
 // Causal reactive weight for a glass or fringe layer: 0 when its motion matches the background, else up to MaxReactive
@@ -49,7 +51,8 @@ float layerReactive(ivec2 pixel, vec3 motionNow, vec3 motionLast, vec3 seenRadia
         return 0.0;
     float cover = 1.0 - min(transmittance.r, min(transmittance.g, transmittance.b));
     float visualWeight = max(cover, radianceReactiveWeight(seenRadiance));
-    return MaxReactive * clamp(visualWeight, 0.0, 1.0);
+    float clamped = visualWeight > 0.0 ? min(visualWeight, 1.0) : 0.0;
+    return MaxReactive * clamped;
 }
 #endif
 

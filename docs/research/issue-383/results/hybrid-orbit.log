@@ -1,0 +1,9 @@
+eye inside instance 30; eye rays start past its box
+glass instances by pixels seen (step 6): [(23, 48960), (26, 0), (25, 0), (24, 0), (22, 0), (21, 0), (20, 0), (19, 0)]
+pane instance 23: 48960 pixels, reflectance 1.000, F0 0.1600
+pane middle [ 0.57 -0.    0.  ], half extents 1.010 x 0.610 m, eye distance to plane 0.570 m
+  middle           pane 1.0635 / 0.4140 = 2.569   over space 1.2038 / 0.4324 = 2.784
+  hybrid 1x1       pane 0.8273 / 0.4140 = 1.998   over space 1.1117 / 0.4324 = 2.571
+  hybrid 2x1       pane 0.4349 / 0.4140 = 1.051   over space 0.4894 / 0.4324 = 1.132
+  hybrid 3x2       pane 0.4335 / 0.4140 = 1.047   over space 0.4805 / 0.4324 = 1.111
+  hybrid 4x3       pane 0.3809 / 0.4140 = 0.920   over space 0.3726 / 0.4324 = 0.862

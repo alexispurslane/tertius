@@ -849,18 +849,20 @@ AmbientTerms environmentAmbient(ShadingInput s, SurfaceLobes lobes, vec3 V)
     return terms;
 }
 
-// A forward surface's own light as the ambient source (forward_light.glsl, issue #261): the diffuse term from the
-// harmonics' irradiance at the normal, the specular term from the cells around d. With the map, the cells hold the
+// A forward surface's own light as the ambient source (forward_light.glsl, issues #261 and #383): the diffuse term from
+// its object's middle probe's harmonics' irradiance at the normal, the specular term from the cells around d of the
+// probes of its object's lattice around the surface point. With the map, the cells hold the
 // stars' mean where their rays left the ray scene (missRadiance), so the reflection swaps in the stars that its lobe
 // resolves at the pixel's footprint, as the map's reflection adds them. Without the map, a miss holds no stars.
 AmbientTerms ownLightAmbient(ShadingInput s, SurfaceLobes lobes, vec3 V)
 {
+    ForwardObject o = ownObject(s.ownLight);
     vec3 c[9];
-    ownHarmonics(s.ownLight, c);
+    ownHarmonics(o.middleProbe, c);
     AmbientTerms terms;
     terms.diffuse = lobes.diffuseColor * harmonicIrradiance(c, s.normal);
     vec3 d = ambientSpecularDirection(s, V);
-    vec4 reflection = ownReflection(s.ownLight, c, d, lobes.alpha);
+    vec4 reflection = ownReflection(o, s.position, c, d, lobes.alpha);
     vec3 stars = environmentMapOn
         ? reflectedStars(d, starWidth(s.reflectionFootprint, lobes.alpha)) - starMeanRadiance(d)
         : vec3(0.0);

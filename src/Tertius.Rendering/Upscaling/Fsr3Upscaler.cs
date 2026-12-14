@@ -323,7 +323,7 @@ internal sealed unsafe class Fsr3Upscaler : IDisposable
 
     /// <summary>
     /// Records this frame's upscale: the pre-exposure ratio into the constants, the clear step, AMD's reactive mask
-    /// generator, AMD's other clears and the seven passes. It writes the sets of the frame <c>framesInFlight</c> frames ago, which must have finished.
+    /// generator when <see cref="Fsr3Inputs.OpaqueOnly"/> is supplied, AMD's other clears and the seven passes. It writes the sets of the frame <c>framesInFlight</c> frames ago, which must have finished.
     /// Every touched image stays in its last use's state, which <paramref name="barriers"/> carries.
     /// </summary>
     /// <exception cref="ArgumentException">The render size is not within the largest render size, the output is not of
@@ -843,8 +843,8 @@ internal sealed unsafe class Fsr3Upscaler : IDisposable
     }
 
     /// <summary>
-    /// Writes this frame's three constant buffers as AMD's host stages them, all but the word of the pre-exposure ratio,
-    /// which the exposure step owns.
+    /// Writes this frame's constant buffers as AMD's host stages them (plus the reactive generator's buffer when
+    /// <see cref="Fsr3Inputs.OpaqueOnly"/> is supplied), all but the word of the pre-exposure ratio, which the exposure step owns.
     /// </summary>
     private void WriteConstants(in Recording frame, Fsr3SpdConstants spd)
     {

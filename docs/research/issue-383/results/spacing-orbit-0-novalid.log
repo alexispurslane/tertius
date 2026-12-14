@@ -1,0 +1,26 @@
+eye inside instance 30; eye rays start past its box
+glass instances by pixels seen (step 6): [(23, 48960), (26, 0), (25, 0), (24, 0), (22, 0), (21, 0), (20, 0), (19, 0)]
+pane instance 23: 48960 pixels, reflectance 1.000, F0 0.1600
+pane middle [ 0.57 -0.    0.  ], half extents 1.010 x 0.610 m, eye distance to plane 0.570 m
+  middle           pane 1.0635 / 0.4140 = 2.569   over space 1.2038 / 0.4324 = 2.784
+  reference-2      pane 0.4148 / 0.4140 = 1.002   over space 0.4326 / 0.4324 = 1.000
+  noise floor      pane mae 0.543 block 0.153   over space mae 0.460 block 0.127
+  middle           pane mae 1.857 block 1.641   over space mae 1.967 block 1.798
+  s 1.00 3x2       pane 0.2044 / 0.4140 = 0.494   over space 0.2151 / 0.4324 = 0.497
+                   pane mae 0.833 block 0.712   over space mae 0.868 block 0.766
+  s 0.70 3x2       pane 0.2044 / 0.4140 = 0.494   over space 0.2151 / 0.4324 = 0.497
+                   pane mae 0.833 block 0.712   over space mae 0.868 block 0.766
+  s 0.50 5x3       pane 0.4284 / 0.4140 = 1.035   over space 0.4571 / 0.4324 = 1.057
+                   pane mae 0.632 block 0.399   over space mae 0.635 block 0.497
+  s 0.40 6x4       pane 0.4653 / 0.4140 = 1.124   over space 0.4225 / 0.4324 = 0.977
+                   pane mae 0.701 block 0.442   over space mae 0.631 block 0.436
+  s 0.33 7x4       pane 0.3658 / 0.4140 = 0.884   over space 0.2761 / 0.4324 = 0.638
+                   pane mae 0.665 block 0.432   over space mae 0.612 block 0.471
+  s 0.27 8x5       pane 0.4789 / 0.4140 = 1.157   over space 0.4793 / 0.4324 = 1.108
+                   pane mae 0.605 block 0.350   over space mae 0.531 block 0.344
+  s 0.22 10x6      pane 0.4194 / 0.4140 = 1.013   over space 0.4169 / 0.4324 = 0.964
+                   pane mae 0.516 block 0.256   over space mae 0.449 block 0.251
+  s 0.17 12x8      pane 0.3651 / 0.4140 = 0.882   over space 0.3694 / 0.4324 = 0.854
+                   pane mae 0.481 block 0.234   over space mae 0.432 block 0.239
+  s 0.13 16x10     pane 0.4403 / 0.4140 = 1.064   over space 0.4520 / 0.4324 = 1.045
+                   pane mae 0.455 block 0.191   over space mae 0.374 block 0.165

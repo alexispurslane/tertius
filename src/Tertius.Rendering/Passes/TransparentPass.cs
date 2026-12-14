@@ -20,19 +20,22 @@ internal sealed unsafe class TransparentPass : RenderPass
     private readonly SidedPipeline pipeline;
     private readonly SidedPipeline fringePipeline;
     private readonly Pipeline puffPipeline;
+    private readonly KeptPositions? kept;
 
     public TransparentPass(
         VulkanDevice device,
         ShaderLibrary shaders,
         DescriptorLayouts layouts,
         ShaderConstants constants,
-        bool sunRays
+        bool sunRays,
+        KeptPositions? kept
     )
     {
+        this.kept = kept;
         var glass = new GraphicsPipelineDesc
         {
             Name = "transparent",
-            VertexShader = "mesh_forward.vert",
+            VertexShader = "mesh_transparent.vert",
             FragmentShader = SunShadowPass.Variant("transparent.frag", sunRays),
             Layout = layouts.SceneLayout,
             ColorFormats = [RenderTargets.HdrFormat],
@@ -86,6 +89,9 @@ internal sealed unsafe class TransparentPass : RenderPass
         barriers.Buffer(context.Geometry.IndexBuffer, BufferUse.VertexInput);
         barriers.Buffer(context.Materials.Buffer, BufferUse.ShaderRead);
         barriers.Buffer(context.Exposure.Buffer, BufferUse.ShaderRead);
+        // After the last drawn frame's deform pass wrote them, which may have no job this frame.
+        if (kept?.Read(context.History.Parity) is { } lastPositions)
+            barriers.Buffer(lastPositions, BufferUse.ShaderRead);
 
         barriers.Image(targets.Distance, ImageUse.SampledFragment);
         barriers.Image(targets.Motion, ImageUse.StorageFragment);

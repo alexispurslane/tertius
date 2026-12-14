@@ -591,6 +591,95 @@ public sealed class UpscalingRenderTests
         }
     }
 
+    [Fact]
+    public void HazeOverStaticGeometryLeavesTheReactiveMaskZero()
+    {
+        VulkanRenderer renderer = ReactiveMotionRenderer();
+        try
+        {
+            RenderSnapshot scene = DarkWallScene(renderer, Vector3.Normalize(new(0, 1, 0.5f)));
+            var medium = new PlanetMedium(
+                Radius: 3_389_500,
+                SurfaceDensity: 0.02f,
+                ScaleHeight: 11_100,
+                Drag: 2,
+                SkyRadiance: new(0.6f, 0.4f, 0.25f),
+                Haze: new(new(2f, 1.5f, 1f), Distance: 5)
+            );
+            var center = new Vector3(0, -(float)medium.Radius, 0);
+            scene.Atmosphere = new(Center: center, PreviousCenter: center, Medium: medium, Sun: 0);
+
+            renderer.Render(scene, 1);
+            Capture capture = Gpu.RenderAndCapture(renderer: renderer, snapshot: scene, name: "haze reactive");
+            LuminanceAt(capture, capture.Width / 2, capture.Height / 2)
+                .Should()
+                .BeGreaterThan(80, "the atmosphere haze must visibly illuminate the dark wall in this test");
+
+            renderer
+                .ReadReactiveMask()
+                .Should()
+                .OnlyContain(value => value == 0, "haze writes 0 alpha so BlendOp.Max never marks opaque geometry reactive");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void StaticFrontGlassOverAMovingBackGlassPreservesTheBackLayersReactiveMark()
+    {
+        VulkanRenderer renderer = ReactiveMotionRenderer();
+        try
+        {
+            var glass = new MaterialDesc(
+                BaseColor: new(x: 0.9f, y: 0.95f, z: 1, w: 0.6f),
+                Roughness: 0.1f,
+                Emissive: new Vector3(3),
+                Alpha: new GlassAlpha()
+            );
+            RenderSnapshot scene = DarkWallWithPanelScene(renderer: renderer, material: glass, panelX: -0.3f);
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: renderer.CreateMesh(Primitives.Box(new(0.5f))),
+                    material: renderer.CreateMaterial(glass),
+                    position: new(0, 0, -2.5f),
+                    scale: new(6, 4, 0.05f),
+                    radius: 4f,
+                    entity: 3,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+
+            renderer.Render(scene, 1);
+
+            RenderInstance movingBack = scene.Instances[1];
+            movingBack.PreviousPosition = movingBack.Position;
+            movingBack.Position = new(0, 0, -4);
+            movingBack.PositionInHome = movingBack.Position;
+            scene.Instances[1] = movingBack;
+            scene.Time = 1.0 / 60.0;
+            renderer.Render(scene, 1);
+
+            byte[] mask = renderer.ReadReactiveMask();
+            CameraView camera = renderer.LastScene.Camera;
+            int center = camera.Height / 2 * camera.Width + camera.Width / 2;
+            mask[center]
+                .Should()
+                .BeGreaterThan(
+                    180,
+                    "BlendOp.Max preserves the moving back glass's reactive mark when static front glass draws over it"
+                );
+            mask[0]
+                .Should()
+                .Be(0, "where only the static front glass covers the static wall, the reactive mask stays zero");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
     private static VulkanRenderer ReactiveMotionRenderer() =>
         Gpu.CreateHeadless(
             new()
@@ -669,9 +758,9 @@ public sealed class UpscalingRenderTests
         return scene;
     }
 
-    private static RenderSnapshot DarkWallScene(VulkanRenderer renderer)
+    private static RenderSnapshot DarkWallScene(VulkanRenderer renderer, Vector3? starDirection = null)
     {
-        RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitZ);
+        RenderSnapshot scene = Gpu.Snapshot(starDirection ?? Vector3.UnitZ);
         scene.Instances.Add(
             Gpu.Instance(
                 mesh: renderer.CreateMesh(Primitives.Box(new(0.5f))),

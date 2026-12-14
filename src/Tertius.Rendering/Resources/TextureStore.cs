@@ -8,8 +8,17 @@ namespace Tertius.Rendering;
 /// resolve to. Texture n from <see cref="VulkanRenderer.CreateTexture"/> lives in slot n + <see cref="BuiltInCount"/>,
 /// so no <see cref="TextureId"/> names a built-in. A texture holds the levels of its <see cref="TextureData"/>, in RGBA8,
 /// BC7 or BC5 (ARCHITECTURE.md, "Material textures"). An RGBA8 texture of one level gets a full mip chain made with
-/// blits when the format allows linear blits.
+/// blits when the format allows linear blits. The slots stand once a submission carries their copies
+/// (<see cref="Submitted"/>), and a recording that throws drops them (<see cref="Threw"/>). It keeps their images, which
+/// its retry fills again, so that no descriptor names a destroyed image (ARCHITECTURE.md, "A frame that throws").
 /// </summary>
+/// <remarks>
+/// Invariants, checked by <see cref="AssertInvariants"/>:
+/// <list type="bullet">
+/// <item>The slots that the last submission left are at most <see cref="Count"/>.</item>
+/// <item><see cref="Count"/> is at most the count of images, and slot n holds image n.</item>
+/// </list>
+/// </remarks>
 internal sealed unsafe class TextureStore : IDisposable
 {
     /// <summary>The size of the bindless array. The descriptor binding has a variable count of this many.</summary>
@@ -29,7 +38,12 @@ internal sealed unsafe class TextureStore : IDisposable
 
     private readonly VulkanDevice device;
     private readonly DeviceAllocator allocator;
+
+    // The image of each slot, also of a slot that a thrown recording made and its retry fills again.
     private readonly List<GpuImage> images = [];
+
+    // The slots that the last submission left.
+    private int submittedCount;
 
     public TextureStore(VulkanDevice device, DeviceAllocator allocator)
     {
@@ -56,11 +70,14 @@ internal sealed unsafe class TextureStore : IDisposable
     /// <summary>Linear filtering, repeat addressing, trilinear mips and up to 16x anisotropy.</summary>
     public Sampler MaterialSampler { get; }
 
-    /// <summary>Slots on the GPU, the built-in defaults included. The bindless array is valid for slots below this.</summary>
-    public int Count => images.Count;
+    /// <summary>
+    /// Slots on the GPU once the recordings so far are submitted, the built-in defaults included. The bindless array is
+    /// valid for slots below this.
+    /// </summary>
+    public int Count { get; private set; }
 
     /// <summary>Textures from <see cref="VulkanRenderer.CreateTexture"/> on the GPU.</summary>
-    public int UserCount => Math.Max(images.Count - BuiltInCount, 0);
+    public int UserCount => Math.Max(Count - BuiltInCount, 0);
 
     public GpuImage this[int slot] => images[slot];
 
@@ -83,7 +100,7 @@ internal sealed unsafe class TextureStore : IDisposable
         BarrierBatch barriers
     )
     {
-        if (images.Count == 0)
+        if (Count == 0)
         {
             // In slot order: White, DefaultMetallicRoughness. A normal map has no default (GpuMaterial.NoMap).
             Add(
@@ -106,7 +123,7 @@ internal sealed unsafe class TextureStore : IDisposable
         {
             // The upload queue hands out dense ids under one lock and hands them over in order, so each id names the next
             // slot. If that broke, a material would sample another texture.
-            Contract.Assert(Slot(id) == images.Count);
+            Contract.Assert(Slot(id) == Count);
             Add(
                 commandBuffer: commandBuffer,
                 data: data,
@@ -117,6 +134,10 @@ internal sealed unsafe class TextureStore : IDisposable
         }
     }
 
+    /// <summary>
+    /// Records the copy of <paramref name="data"/> into the next slot. The slot's image is the one that a thrown recording
+    /// made for the same texture, or a new one.
+    /// </summary>
     private void Add(
         CommandBuffer commandBuffer,
         TextureData data,
@@ -138,16 +159,8 @@ internal sealed unsafe class TextureStore : IDisposable
             && data.Levels == 1
             && (features & blitFeatures) == blitFeatures;
         uint levels = blits ? (uint)TextureData.FullChain(data.Width, data.Height) : (uint)data.Levels;
-        var image = GpuImage.Create(
-            device: device,
-            allocator: allocator,
-            extent: new((uint)data.Width, (uint)data.Height),
-            format: format,
-            usage: ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit | ImageUsageFlags.TransferSrcBit,
-            mipLevels: levels,
-            name: name
-        );
-        images.Add(image);
+        GpuImage image = ImageOfNextSlot(data: data, format: format, levels: levels, name: name);
+        Count++;
 
         StagingSlice stage = staging.Allocate((ulong)data.Texels.Length);
         data.Texels.CopyTo(stage.Bytes);
@@ -163,6 +176,42 @@ internal sealed unsafe class TextureStore : IDisposable
             BlitMipChain(commandBuffer: commandBuffer, image: image, levels: levels, barriers: barriers);
         ReturnToShaders(commandBuffer: commandBuffer, image: image, levels: levels, blitted: blits, barriers: barriers);
     }
+
+    /// <summary>
+    /// The image of slot <see cref="Count"/>: the one that a thrown recording made, whose retry places the same texture
+    /// there, or a new one.
+    /// </summary>
+    private GpuImage ImageOfNextSlot(TextureData data, Format format, uint levels, string name)
+    {
+        if (Count < images.Count)
+        {
+            GpuImage made = images[Count];
+            Contract.Assert(made.Format == format && made.MipLevels == levels);
+            Contract.Assert(made.Extent.Width == (uint)data.Width && made.Extent.Height == (uint)data.Height);
+            return made;
+        }
+
+        var image = GpuImage.Create(
+            device: device,
+            allocator: allocator,
+            extent: new((uint)data.Width, (uint)data.Height),
+            format: format,
+            usage: ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit | ImageUsageFlags.TransferSrcBit,
+            mipLevels: levels,
+            name: name
+        );
+        images.Add(image);
+        return image;
+    }
+
+    /// <summary>Commits the slots whose copies the submission just carried.</summary>
+    public void Submitted() => submittedCount = Count;
+
+    /// <summary>Drops the slots of a recording that threw before its submission, and keeps their images for its retry.</summary>
+    public void Threw() => Count = submittedCount;
+
+    /// <summary>Checks the invariants of the class remarks. A failure is a bug of the store.</summary>
+    public void AssertInvariants() => Contract.Invariant(submittedCount <= Count && Count <= images.Count);
 
     /// <summary>The Vulkan format of <paramref name="data"/>'s format and color space.</summary>
     internal static Format FormatOf(TextureData data) =>

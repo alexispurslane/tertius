@@ -18,5 +18,7 @@ void main()
         return;
     vec4 color = texelFetch(sceneImage, pixel, 0);
     imageStore(exposedImage, pixel, vec4(preExposed(color.rgb), 1.0));
-    imageStore(reactiveImage, pixel, vec4(clamp(color.a, 0.0, 1.0), 0.0, 0.0, 0.0));
+    // Avoid clamp(NaN, 0, 1), which is undefined outside Metal; map NaN or negative values to 0.
+    float reactive = color.a > 0.0 ? min(color.a, 1.0) : 0.0;
+    imageStore(reactiveImage, pixel, vec4(reactive, 0.0, 0.0, 0.0));
 }

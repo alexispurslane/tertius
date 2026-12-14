@@ -1,0 +1,29 @@
+diff --git a/src/Tertius.Rendering/Passes/ForwardLightPass.cs b/src/Tertius.Rendering/Passes/ForwardLightPass.cs
+index c381a0e..dbd0be7 100644
+--- a/src/Tertius.Rendering/Passes/ForwardLightPass.cs
++++ b/src/Tertius.Rendering/Passes/ForwardLightPass.cs
+@@ -84,6 +84,7 @@ internal sealed unsafe class ForwardLightPass : RenderPass
+     /// <summary>The lattice of each object in the last prepared frame, and in this one, for the lattices' hysteresis.</summary>
+     private Dictionary<ForwardObjectKey, LatticeSize> lastLattices = [];
+     private Dictionary<ForwardObjectKey, LatticeSize> latticesNow = [];
++    private long r383Frame; // research #383: the frame of the lattice log
+ 
+     /// <summary>This frame's probes and their names, which <see cref="Prepare"/> builds from the scene's objects.</summary>
+     private GpuForwardProbe[] probeList = new GpuForwardProbe[16];
+@@ -138,6 +139,7 @@ internal sealed unsafe class ForwardLightPass : RenderPass
+             lastSlots.Clear();
+             lastLattices.Clear();
+         }
++        r383Frame = context.Number;
+         AddProbes(scene);
+         puffs = (uint)scene.PuffCount;
+         slot.Ensure(probeCount: (int)probeCount, objectCount: scene.ForwardObjectCount, puffCount: scene.PuffCount);
+@@ -186,6 +188,8 @@ internal sealed unsafe class ForwardLightPass : RenderPass
+                 last: lastLattices.TryGetValue(key, out LatticeSize last) ? last : null
+             );
+             latticesNow.TryAdd(key, lattice);
++            if (lastLattices.TryGetValue(key, out LatticeSize was) && was != lattice)
++                Console.Error.WriteLine($"r383 lattice frame {r383Frame} object {key.Entity}/{key.Part} {was.X}x{was.Y}x{was.Z} -> {lattice.X}x{lattice.Y}x{lattice.Z} eye {distance:F3} m");
+             o.MiddleProbe = AddProbe(center: o.Middle, objectSlot: i, key: new ForwardProbeKey(key, default, 0));
+             uint first = o.MiddleProbe;
+             for (int k = 0; lattice.Count > 1 && k < lattice.Count; k++)

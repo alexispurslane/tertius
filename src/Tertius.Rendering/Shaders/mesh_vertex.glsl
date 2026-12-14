@@ -21,13 +21,14 @@ layout(location = 3) out vec2 outTexCoord;
 // face's map from its own push constants.
 layout(location = 4) flat out uvec3 outInstanceWords;
 layout(location = 5) flat out vec4 outHemisphere;
-// The vertex's place in this frame's and in the last frame's motion clip space, x, y and w (motion.glsl). Only the
-// G-buffer's pipelines write them, and a last w of 0 marks an instance without history.
+// The vertex's place in this frame's and in the last frame's motion clip space, x, y and w (motion.glsl). The G-buffer
+// pipelines (mesh.vert) and the transparent pass's pipelines (mesh_transparent.vert) write them, and a last w of 0 marks
+// an instance without history.
 layout(location = 6) out vec3 outMotionNow;
 layout(location = 7) out vec3 outMotionLast;
 #ifdef TERTIUS_FORWARD_LIGHT
-// The slot of the instance's own light (GpuInstance.ForwardLight), which the transparent pass's glass and fringes read
-// (mesh_forward.vert). No other pass's fragment stage reads it.
+// The slot of the instance's own light (GpuInstance.ForwardLight), which the transparent pass's glass and fringes
+// (mesh_transparent.vert) and the impostor captures (mesh_forward.vert) read. No other pass's fragment stage reads it.
 layout(location = 8) flat out uint outForwardLight;
 #endif
 
