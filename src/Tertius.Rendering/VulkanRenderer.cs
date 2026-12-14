@@ -843,7 +843,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             ScaleController?.Measure(timings);
         Exposure.Collect(frame.Index, frame.Number);
         environmentMap?.Collect(frame.Index, frame.Number);
-        frame.Staging.Reset();
+        frame.Staging.Reset(frame.Number);
         // So that a sink that takes this slot's capture reads the readings of the captured frame.
         LastFrameStats = LastFrameStats with
         {

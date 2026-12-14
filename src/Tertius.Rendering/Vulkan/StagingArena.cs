@@ -5,19 +5,22 @@ namespace Tertius.Rendering;
 
 /// <summary>
 /// Linear allocator over host-visible buffers for one frame in flight's uploads. It is reset only after that frame's
-/// fence has signaled, so the copies that read it are done. When a frame needs more space, another buffer is added.
-/// The reset leaves one buffer whose size follows what the finished frame staged (<see cref="Reset"/>), so the arena
-/// keeps no room of a load after the frames that stage little (#8).
+/// fence has signaled, so the copies that read it are done. A frame that needs more space adds a buffer. The reset
+/// sizes the room for the next frame (ARCHITECTURE.md, "GPU memory").
 /// </summary>
 internal sealed unsafe class StagingArena(VulkanDevice device, DeviceAllocator allocator, string name) : IDisposable
 {
     private const ulong MinimumSize = 4ul << 20;
+
+    /// <summary>The most room that a reset keeps: the largest buffer that shares a block of the allocator.</summary>
+    private const ulong LargestKept = DeviceAllocator.BlockSize / 2;
 
     private readonly VulkanDevice device = device;
     private readonly DeviceAllocator allocator = allocator;
     private readonly string name = name;
     private readonly List<GpuBuffer> buffers = [];
     private ulong offset;
+    private long lastReset = long.MinValue;
 
     /// <summary>The bytes of staging memory that the arena holds, in all of its buffers.</summary>
     public ulong Capacity
@@ -93,17 +96,21 @@ internal sealed unsafe class StagingArena(VulkanDevice device, DeviceAllocator a
     }
 
     /// <summary>
-    /// Starts over. The frame that used this arena must be complete. The arena then holds one buffer of the room that the
-    /// finished frame needed (<see cref="Needed"/>), rounded up to a power of two and at least <see cref="MinimumSize"/>.
-    /// It keeps the buffer that it holds when that is its only buffer and has at least that room and at most four times
-    /// it, so frames that stage a little more or less make no new buffer. A frame that overflowed its buffer leaves one
-    /// buffer that holds it again, and a load's buffer goes back after the first frame that stages less than a quarter of
-    /// it. An arena without a buffer stays without one until a frame stages.
+    /// Starts over after <paramref name="frame"/>, which must be complete, and keeps one buffer of the room that the
+    /// frame needed, from 4 to 32 MiB (ARCHITECTURE.md, "GPU memory"). A second reset after the same frame changes
+    /// nothing.
     /// </summary>
-    public void Reset()
+    public void Reset(long frame)
     {
-        ulong room = Math.Max(MinimumSize, BitOperations.RoundUpToPowerOf2(Needed));
-        bool keep = buffers is [] || (buffers is [{ Size: var size }] && size >= room && size / 4 <= room);
+        // The renderer collects a slot again after a capture or a skipped frame. The arena then already holds the room
+        // for the next frame, and a second reset would size it for a frame that staged nothing.
+        if (frame == lastReset)
+            return;
+        lastReset = frame;
+        ulong room = Math.Clamp(BitOperations.RoundUpToPowerOf2(Needed), MinimumSize, LargestKept);
+        bool holdsRoom = buffers is [{ Size: var size }] && size >= room;
+        bool atMostFourRooms = buffers is [{ Size: var only }] && only / 4 <= room;
+        bool keep = buffers is [] || (holdsRoom && atMostFourRooms);
         if (!keep)
         {
             foreach (GpuBuffer buffer in buffers)
