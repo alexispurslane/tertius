@@ -70,3 +70,20 @@ The first runs found one fault in the tests. The two films of the contact tests 
 | C09 | `ContactOcclusionPass.cs:157` | one image for both histories | killed | killed | AResizedRendererDrawsTheSameContactsAsAFreshOneOfItsSize |
 | C10 | `CompositePass.cs:137` | composite binds the empty share | killed | killed | AResizedRendererDrawsTheSameContactsAsAFreshOneOfItsSize, AnOpenFlatWallHasAnOpenShareOfOne, EmittedLightIsUnchangedAtTheFootOfABox |
 | H01 | `ScriptCommand.Options.cs:125` | --contact-occlusion off ignored | killed | killed | TheContactOcclusionOptionTurnsTheHeadlessRenderersContactOcclusionOffAndOnKeepsIt |
+
+## The plane tolerance (#81)
+
+Issue #81 asked for a scene that needs the plane tolerance, or for its removal. The tilted floor needs none: the tangent cut keeps it open without the tolerance. A curved mesh with smooth normals needs it. Each facet of such a mesh is flat, but its normals lean toward the facet's corners, so a facet rises above the tangent plane of a point near a corner.
+
+`AFacetedSphereWithSmoothNormalsBlocksLittleOfItsOwnLight` draws a sphere of 12 segments and 6 rings at 320 × 240, at 1.5 m and, scaled by 4, at 6 m. It counts the sphere's pixels whose open share is below 0.99, of 15,988, and requires fewer than a third. `tools/mutate.py` ran the three mutants of the tolerance again on aleph, on commit 054b42172:
+
+| id | change | pixels below 0.99 at 1.5 m and 6 m | result |
+|---|---|---|---|
+| none | | 1,471 and 2,480 (9 % and 16 %) | |
+| T01 (S04) | no plane tolerance | 10,510 and 11,464 (66 % and 72 %) | killed |
+| T02 (S10) | a blocker up to the tolerance is no plane, but still sinks | 2,254 and 3,231 (14 % and 20 %) | survived |
+| T03 (S11) | blockers do not sink | 5,805 and 7,842 (36 % and 49 %) | killed |
+
+T02 is a judgment call. A blocker that sinks below the plane mostly gives a direction below the point's tangent, which sets no horizon. Off the slice's plane, such a direction can still lie above the tangent's cosine to the view vector, so T02 darkens about 1.5 times as many pixels. A bound tight enough to fail it would sit within 4 points of the unmutated 16 % at 6 m.
+
+A finer sphere has fewer dark pixels with the tolerance: 77 of 16,676 at 24 segments and 36 of 16,896 at 48 segments, at 1.5 m. Most of those lie at the outline.
