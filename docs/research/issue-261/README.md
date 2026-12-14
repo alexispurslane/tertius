@@ -19,9 +19,39 @@ auto exposure, frame 90 of each shot.
 `videos/exit-cabin-main-left-branch-right.mp4` holds the three exit-cabin shots of 3 s each at game speed, 60 frames a
 second: the cabin camera, then the far and the near cameras at the aft end.
 
-The exit cabin's windows look out on the lit station. The daylight through them saturates the glass, at 235 in sRGB in
-both trees, so the scene does not show their reflection. The orbit pane is the case that shows a pane's reflection and
-scatter of its lit room.
+## The puff and the glass in scene radiance
+
+`scripts/puffwall.py` turns the 8-bit frames back into scene radiance: the sRGB decode, the inverse of the ACES fit of
+`tonemap.glsl`, and each frame's exposure undone. It takes the mean luminance of the puff's core and of the wall strip
+between the black beam and the door, at the height of the core, over frames 60 to 179 of each shot. The near shot sees
+the puff from 2.4 m in the dim aft half, where the light at the eye is about the light at the puff, so there main and the
+branch both light it from about its own place.
+
+| Shot | Tree | Puff core | Wall | Puff / wall | Core pixels at 250 or more |
+|---|---|---|---|---|---|
+| Cabin camera | main | 10.52 (clipped) | 0.115 | ≥ 92 | 78% |
+| Cabin camera | branch | 0.637 | 0.072 | 8.9 | 0% |
+| Near | main | 0.573 | 0.068 | 8.4 | 0% |
+| Near | branch | 0.765 | 0.072 | 10.6 | 0% |
+
+The branch's puff seen from the lit cabin camera stands to its wall as the puff seen from nearby does, 8.9 against 8.4
+and 10.6. So it is as dark as its own place makes it. A puff is brighter than the wall by itself: its albedo is 0.85,
+and it scatters the light that reaches it from the whole sphere, the ceiling lamps included, while the wall sees half the
+sphere and the lamps at a grazing angle. Main's puff takes the light of the cabin camera's place and clips. The wall
+beside it reads 0.115 in main against 0.072 in the branch only because of the glow around main's clipped core: away from
+the puff, the opaque surfaces of the view agree within 1.5% (the left and right side walls, the floor, the ceiling and
+the aft wall right of the door).
+
+The exit cabin's windows look out on the lit station. Over the glass at the top left of the cabin view, the mean scene
+luminance is 1.4257 in main and 1.4265 in the branch, 0.06% apart. The camera stands in the room that these windows
+reflect, so the map at the eye and the panes' own light see the same room, and the two trees agree. The daylight through
+the glass also outweighs the reflection there. The orbit pane against black space is the case that shows a pane's
+reflection and scatter of its lit room, from a camera whose map holds no light of that room's.
+
+The CPU path tracer (`tools/pathtrace`) leaves glass instances out, so this record has no path trace of a pane.
+`ForwardOwnLightRenderTests` holds the pane against exact references instead. In a box that glows evenly, a clear pane
+shows the glow within 4% from its first frame. A pane that reflects a glowing side wall shows the same light, within 4%,
+in the first frame after a hand-off into turned axes as in the frame before.
 
 ## Cost
 
