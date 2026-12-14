@@ -407,6 +407,46 @@ public sealed class SphereLightLobeTests
         return share is >= LeastTailShare and <= MostTailShare;
     }
 
+    [Fact]
+    public void StripsStayFiniteAtGrazingAndNearlyOppositeEdges()
+    {
+        Double3 normal = Double3.UnitZ;
+        // V nearly opposite L with dot(V, N) < 0 and |V + L| <= 1e-6 returns Strips.None.
+        Double3 toLight = new Double3(1, 0, 1e-7).Normalized();
+        Double3 toView = new Double3(-1, 0, -5e-8).Normalized();
+        LobeStrips
+            .OverDisk(normal: normal, toView: toView, toLight: toLight, sine: 0.1, alpha: 0.04)
+            .Valid.Should()
+            .BeFalse("a half vector with |V + L| <= 1e-6 falls back to the LTC");
+
+        // Grazing half vector near the 1e-6 rise guard stays finite and non-negative.
+        Double3 grazingView = new Double3(-0.9999, 0, -0.014).Normalized();
+        Double3 grazingLight = new Double3(0.99989, 0.001, 0.014005).Normalized();
+        LobeStrips.Strips grazing = LobeStrips.OverDisk(
+            normal: normal,
+            toView: grazingView,
+            toLight: grazingLight,
+            sine: 0.05,
+            alpha: 0.04
+        );
+        double.IsFinite(grazing.Integral).Should().BeTrue("grazing strip integral must stay finite");
+        grazing.Integral.Should().BeGreaterThanOrEqualTo(0);
+
+        // A quad whose corner approaches 90 degrees from center falls back to Strips.None.
+        var nearRect = new RectView(toCenter: new(0, 0, 0.1), halfWidth: new(20, 0, 0), halfHeight: new(0, 20, 0));
+        Double3[] nearCorners = [nearRect.Corner(0), nearRect.Corner(1), nearRect.Corner(2), nearRect.Corner(3)];
+        LobeStrips
+            .OverQuad(
+                normal: normal,
+                toView: Double3.UnitZ,
+                toCenter: nearRect.ToCenter,
+                corners: nearCorners,
+                alpha: 0.04
+            )
+            .Valid.Should()
+            .BeFalse("a near-hemisphere quad with corner depth <= 1e-2 * |p| falls back to the LTC");
+    }
+
     /// <summary>
     /// The direction <paramref name="zenithDegrees"/> off +Z, turned <paramref name="azimuthDegrees"/> about it.
     /// </summary>

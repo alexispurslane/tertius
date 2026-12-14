@@ -334,7 +334,8 @@ void stripBasis(vec3 n, out vec3 first, out vec3 second)
 vec3 stripSlope3(vec3 N, vec3 V, vec3 pointOnPlane)
 {
     vec3 h = V + normalize(pointOnPlane);
-    return h / max(dot(h, N), 1e-6) - N;
+    float hn = dot(h, N);
+    return (h - N * hn) / max(hn, 1e-6);
 }
 
 // Derivative of the 3D slope S = h / (h·N) − N at `center` along a step `e` perpendicular to `center`.
@@ -380,7 +381,8 @@ vec2 stripCut(vec2 range, float a, float b)
     return a > 0.0 ? vec2(max(range.x, edge), range.y) : vec2(range.x, min(range.y, edge));
 }
 
-// atan2(y, x) for y >= 0, accurate to 1.5e-5 rad (Abramowitz & Stegun 4.4.49), without RADV's heavy atan2 expansion.
+// atan2(y, x) for y >= 0, exact to float32 precision (< 5e-7 rad and exact O(t^5) as t -> 0 so fraction + angle / root
+// in stripOverLine keeps full precision in the grazing tail), without RADV's heavy atan2 expansion.
 float stripAtanPos(float y, float x)
 {
     float ax = abs(x);
@@ -388,8 +390,11 @@ float stripAtanPos(float y, float x)
     if (m <= 0.0)
         return 0.0;
     float t = min(ax, y) / m;
-    float t2 = t * t;
-    float a = t * (0.9998660 + t2 * (-0.3302995 + t2 * (0.1801410 + t2 * (-0.0851330 + t2 * 0.0208351))));
+    float u = t > 0.41421356 ? (t - 1.0) / (t + 1.0) : t;
+    float u2 = u * u;
+    float a = u * (1.0 + u2 * (-0.33333333 + u2 * (0.2 + u2 * (-0.14285714 + u2 * (0.11111111 - 0.09090909 * u2)))));
+    if (t > 0.41421356)
+        a += 0.25 * PI;
     if (ax < y)
         a = 0.5 * PI - a;
     return x < 0.0 ? PI - a : a;
@@ -399,18 +404,23 @@ float stripAtanPos(float y, float x)
 // Keeping atLeast, atMost, and k after stripAtanPos and clamping mean inside frees 5 VGPRs across stripAtanPos/stripOverLine.
 vec2 stripOverLine(float alpha, float aside, float least, float most)
 {
-    float a2 = alpha * alpha + aside;
+    least = clamp(least, -1e15, 1e15);
+    most = clamp(most, -1e15, 1e15);
+    float a2 = alpha * alpha + min(aside, 1e30);
     float root = sqrt(a2);
     float span = most - least;
     float angle = stripAtanPos(root * span, a2 + least * most);
     float atLeast = a2 + least * least;
     float atMost = a2 + most * most;
+    float invAtLeast = 1.0 / atLeast;
+    float invAtMost = 1.0 / atMost;
     float k = 1.0 - alpha * alpha;
     float k2 = k * k;
-    float fraction = span * (a2 - least * most) / (atLeast * atMost);
+    float fraction = span * (a2 * invAtLeast * invAtMost - (least * invAtLeast) * (most * invAtMost));
     float density = span + (2.0 * k * angle) / root + k2 * (0.5 / a2) * (fraction + angle / root);
     float squares = span * (least + most);
-    float moment = 0.5 * squares + k * log(atMost / atLeast) + k2 * squares / (2.0 * atLeast * atMost);
+    float moment = 0.5 * squares + k * log(atMost * invAtLeast)
+        + 0.5 * k2 * (span * invAtLeast) * ((least + most) * invAtMost);
     float mean = clamp(moment / max(density, 1e-30), least, most);
     return vec2(density * (alpha * alpha / PI), mean);
 }
@@ -520,7 +530,8 @@ void stripsOverDisk(vec3 N, vec3 V, vec3 L, float radius, float nv, float alpha,
     out float weight, out float integral)
 {
     vec3 sum = V + L;
-    if (dot(sum, N) <= 1e-6 * length(sum))
+    float sumSq = dot(sum, sum);
+    if (sumSq <= 1e-12 || dot(sum, N) <= 1e-6 * sqrt(sumSq))
     {
         weight = 0.0;
         integral = 0.0;
@@ -531,9 +542,12 @@ void stripsOverDisk(vec3 N, vec3 V, vec3 L, float radius, float nv, float alpha,
     stripBasis(L, first, second);
     vec3 r1 = stripRate3(N, V, L, first);
     vec3 r2 = stripRate3(N, V, L, second);
-    float a = dot(r1, r1);
-    float b = dot(r1, r2);
-    float c = dot(r2, r2);
+    float rateScale = max(max(length(r1), length(r2)), 1e-12);
+    vec3 u1 = r1 / rateScale;
+    vec3 u2 = r2 / rateScale;
+    float a = dot(u1, u1);
+    float b = dot(u1, u2);
+    float c = dot(u2, u2);
     float diff = a - c;
     float disc = sqrt(diff * diff + 4.0 * b * b);
     vec2 v = a >= c ? vec2(0.5 * (diff + disc), b) : vec2(b, 0.5 * (-diff + disc));
@@ -553,7 +567,8 @@ void stripsOverQuad(vec3 N, vec3 V, vec3 center, vec3 c, vec3 w, vec3 h,
     float nv, float alpha, out float weight, out float integral)
 {
     vec3 sum = V + center;
-    if (dot(sum, N) <= 1e-6 * length(sum))
+    float sumSq = dot(sum, sum);
+    if (sumSq <= 1e-12 || dot(sum, N) <= 1e-6 * sqrt(sumSq))
     {
         weight = 0.0;
         integral = 0.0;
@@ -563,7 +578,7 @@ void stripsOverQuad(vec3 N, vec3 V, vec3 center, vec3 c, vec3 w, vec3 h,
     vec3 p1 = c - w + h; float d1 = dot(p1, center);
     vec3 p2 = c + w + h; float d2 = dot(p2, center);
     vec3 p3 = c + w - h; float d3 = dot(p3, center);
-    if (min(min(d0, d1), min(d2, d3)) <= 0.0)
+    if (d0 <= 1e-2 * length(p0) || d1 <= 1e-2 * length(p1) || d2 <= 1e-2 * length(p2) || d3 <= 1e-2 * length(p3))
     {
         weight = 0.0;
         integral = 0.0;
@@ -587,9 +602,9 @@ void stripsOverQuad(vec3 N, vec3 V, vec3 center, vec3 c, vec3 w, vec3 h,
 }
 
 // MaterialSample.StripsSpecular: the strips' ∫ D Vis n·l dω times F and the energy compensation toward L.
-vec3 stripsSpecular(SurfaceLobes lobes, vec3 V, vec3 L, float integral)
+vec3 stripsSpecular(SurfaceLobes lobes, vec3 N, vec3 V, vec3 L, float integral)
 {
-    vec3 H = normalize(V + L);
+    vec3 H = halfVectorOf(L, V, N);
     return schlickFresnel(lobes.f0, dot(V, H)) * energyCompensation(lobes) * integral;
 }
 
@@ -612,7 +627,7 @@ vec3 sphereSpecular(ShadingInput s, SurfaceLobes lobes, vec3 V, vec3 L, float li
     if (weight < 1.0)
         result = specularWeight(lobes) * share * (1.0 - weight);
     if (weight > 0.0)
-        result += stripsSpecular(lobes, V, L, integral) * weight;
+        result += stripsSpecular(lobes, s.normal, V, L, integral) * weight;
     return result / (PI * sine * sine);
 }
 
@@ -1240,14 +1255,15 @@ DirectTerms rectResponse(bool fiber, ShadingInput s, SurfaceLobes lobes, vec3 V,
         ltcMap(inverse, vec3(dot(c + w - h, first), dot(c + w - h, second), dot(c + w - h, N))));
     float ltcShare = cutCosine(lobe) / PI;
     // Now local[4], lobe[4], corners[4], c, w, h are all dead; stripsOverQuad consumes p's geometry at its top.
+    vec3 center = normalize(c);
     float weight;
     float integral;
-    stripsOverQuad(N, V, p.L, c, w, h, lobes.NdotV, lobes.alpha, weight, integral);
+    stripsOverQuad(N, V, center, c, w, h, lobes.NdotV, lobes.alpha, weight, integral);
     terms.diffuse = lobes.diffuseColor / PI * cosine;
     if (weight < 1.0)
         terms.specular = specularWeight(lobes) * ltcShare * (1.0 - weight);
     if (weight > 0.0)
-        terms.specular += stripsSpecular(lobes, V, p.L, integral) * weight;
+        terms.specular += stripsSpecular(lobes, N, V, center, integral) * weight;
     return terms;
 }
 

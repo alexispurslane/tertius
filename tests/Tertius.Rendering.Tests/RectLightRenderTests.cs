@@ -585,6 +585,140 @@ public sealed class RectLightRenderTests
         }
     }
 
+    [Fact]
+    public void AGrazingRectangleTailMatchesTheCSharpStrips()
+    {
+        // A tilted off-center panel seen in the grazing tail of a smooth metal square, where the quadrilateral has
+        // genuine perspective twist and LobeStrips carries almost all of the specular response (weight > 0.9).
+        const float tilt = 1.25f;
+        var normal = Vector3.Transform(Vector3.UnitY, SquareTurn(tilt));
+        var mirror = Vector3.Reflect(-Vector3.UnitZ, normal);
+        var toPanel = Vector3.Normalize(mirror + new Vector3(0.28f, 0.24f, 0.12f));
+        Vector3 back = -toPanel;
+        Quaternion facing = Quaternion.CreateFromAxisAngle(
+            Vector3.Normalize(Vector3.Cross(Vector3.UnitZ, back)),
+            MathF.Acos(back.Z)
+        );
+        // Tilt the panel obliquely about both local axes so its four corners lie at unequal depths (non-zero twist).
+        Quaternion oblique = Quaternion.Concatenate(
+            Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.55f),
+            Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.45f)
+        );
+        Quaternion rotation = Quaternion.Concatenate(oblique, facing);
+        var toCenter = (Double3)(2.2f * toPanel);
+        RectRenderLight panel = Panel(
+            position: new Vector3(0, 0, -SquareDistance) + toCenter.ToVector3(),
+            rotation: rotation,
+            power: 80,
+            width: 0.45f,
+            height: 0.25f
+        );
+        (Double3 halfWidth, Double3 halfHeight) = HalfSides(panel);
+        // Use an exact 8-bit G-buffer roughness step (38 / 255 ≈ 0.149): in the grazing tail D scales as r⁴, so a half
+        // code of quantization shifts the tail by 2.6 %.
+        var metal = new MaterialDesc(
+            BaseColor: new(x: 1, y: 1, z: 1, w: 1),
+            Roughness: 38f / 255f,
+            Reflectance: 0.5f,
+            Model: new StandardShading(Metallic: 1)
+        );
+        var rect = new RectView(toCenter: toCenter, halfWidth: halfWidth, halfHeight: halfHeight);
+        MaterialSample sample = TestMaterials.SampleOf(metal);
+        Double3[] corners = [rect.Corner(0), rect.Corner(1), rect.Corner(2), rect.Corner(3)];
+        LobeStrips.Strips strips = LobeStrips.OverQuad(
+            normal: normal,
+            toView: Double3.UnitZ,
+            toCenter: toCenter,
+            corners: corners,
+            alpha: sample.Lobe.Alpha
+        );
+        LobeStrips
+            .Weight(strips, clearance: 1)
+            .Should()
+            .BeGreaterThan(0.9, "the grazing tail must exercise stripsOverQuad rather than the LTC");
+        Double3 unitCenter = toCenter.Normalized();
+        double[] depths = [.. corners.Select(c => Double3.Dot(c, unitCenter))];
+        (depths.Max() - depths.Min())
+            .Should()
+            .BeGreaterThan(0.05, "unequal corner depths exercise the perspective twist term");
+
+        DirectTerms terms = sample.RectTerms(
+            normal: normal,
+            toView: Double3.UnitZ,
+            rect: rect,
+            tables: BrdfTables.Shared,
+            ltc: LtcTable.Shared
+        );
+        Double3 expected = terms.Specular * FaceRadianceInReach(panel, toCenter);
+
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height);
+        try
+        {
+            Capture image = RenderSquare(
+                renderer: renderer,
+                panel: panel,
+                desc: metal,
+                fov: 0.05f,
+                name: "rect-light-grazing-tail",
+                tilt: tilt
+            );
+            float[] hdr = renderer.ReadHdr();
+            // The view axis hits the corner shared by the four middle pixels of an even-sized frame.
+            float centerRed =
+                0.25f
+                * (
+                    hdr[((Height / 2 - 1) * Width + (Width / 2 - 1)) * 4]
+                    + hdr[((Height / 2 - 1) * Width + Width / 2) * 4]
+                    + hdr[(Height / 2 * Width + (Width / 2 - 1)) * 4]
+                    + hdr[(Height / 2 * Width + Width / 2) * 4]
+                );
+            centerRed
+                .Should()
+                .BeInRange(
+                    (float)(expected.X * 0.99),
+                    (float)(expected.X * 1.01),
+                    "the grazing rectangle tail HDR ({0}) matches C# MaterialSample.RectTerms {1} within 1 %",
+                    centerRed,
+                    expected.X
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void ANearRectangleWithACornerNearNinetyDegreesIsFinite()
+    {
+        // A wide panel very close to the square places corners across dot(p_i, center) = 0 over the square's pixels.
+        var toCenter = new Double3(0.3, 0, 0.15);
+        RectRenderLight panel = Panel(
+            position: new Vector3(0, 0, -SquareDistance) + toCenter.ToVector3(),
+            rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI),
+            power: 12,
+            width: 4.0f,
+            height: 2.0f
+        );
+        var metal = new MaterialDesc(
+            BaseColor: new(x: 1, y: 1, z: 1, w: 1),
+            Roughness: 0.2f,
+            Reflectance: 0.5f,
+            Model: new StandardShading(Metallic: 1)
+        );
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height);
+        try
+        {
+            RenderSquare(renderer: renderer, panel: panel, desc: metal, fov: Gpu.Fov, name: "rect-light-near-ninety");
+            float[] hdr = renderer.ReadHdr();
+            hdr.Should().OnlyContain(v => float.IsFinite(v), "no pixel may turn NaN or Inf near dot(p_i, center) = 0");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
     /// <summary>The number of pixels on the middle row or column whose red is above <paramref name="threshold"/>, in one run.</summary>
     private static int HalfMaximumRun(Capture image, bool horizontal, float threshold)
     {

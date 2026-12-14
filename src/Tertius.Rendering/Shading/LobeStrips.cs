@@ -112,7 +112,7 @@ internal static class LobeStrips
         for (int i = 0; i < corners.Length; i++)
         {
             double depth = Double3.Dot(corners[i], center);
-            if (depth <= 0)
+            if (depth <= 1e-2 * corners[i].Length)
                 return Strips.None;
             Double3 q = corners[i] / depth;
             plane[i] = new(Double3.Dot(q, lens.First), Double3.Dot(q, lens.Second));
@@ -363,12 +363,17 @@ internal static class LobeStrips
             double nearest = Math.Clamp(-Flat.Dot(SlopeAt(basePoint), direction) / speed, chord.Least, chord.Most);
             double miss = Flat.Dot(SlopeAt(Point(nearest)), direction) / speed;
             nearest = Math.Clamp(nearest - miss, chord.Least, chord.Most);
+
             Flat foot = SlopeAt(Point(nearest));
             double footAlong = Flat.Dot(foot, direction);
             double least = footAlong + (chord.Least - nearest) * speed,
                 most = footAlong + (chord.Most - nearest) * speed;
-            double aside = Math.Max(foot.LengthSquared - footAlong * footAlong, 0);
-            (double density, double moment) = OverLine(alpha: alpha, aside: aside, least: least, most: most);
+            (double density, double moment) = OverLine(
+                alpha: alpha,
+                aside: Math.Max(foot.LengthSquared - footAlong * footAlong, 0),
+                least: least,
+                most: most
+            );
             double toTau = 1 / speed,
                 offset = nearest - footAlong * toTau;
             double mean = Math.Clamp(moment / Math.Max(density, 1e-30), least, most);
