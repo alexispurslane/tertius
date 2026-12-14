@@ -47,13 +47,14 @@ public sealed class ForwardOwnLightRenderTests
 
     private static readonly Vector2 AtTheSpot = Gpu.Project(point: Spot, width: Width, height: Height);
 
-    private static VulkanRenderer Renderer() =>
+    private static VulkanRenderer Renderer(int warmUpFrames = RendererOptions.DefaultWarmUpFrames) =>
         Gpu.Headless(
             width: Width,
             height: Height,
             exposure: new FixedExposure(0),
             environmentMap: new SceneEnvironmentMap(FaceSize: 32, FacesPerFrame: 6),
-            screenProbes: true
+            screenProbes: true,
+            warmUpFrames: warmUpFrames
         );
 
     private static RenderInstance Slab(MeshId box, MaterialId material, Vector3 min, Vector3 max, uint entity) =>
@@ -397,6 +398,48 @@ public sealed class ForwardOwnLightRenderTests
                     RoomGlow * 1.04f,
                     "the pane reflects the glow of the side wall at its own place, and lets the rest of the back wall's through"
                 );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The pane of <see cref="ClearGlassInAGlowingRoomSeenFromTheDarkShowsTheRoomsGlowInFull"/> traces one of each cell's
+    /// rays per frame and keeps the others from the last frame. On its first frame in view it has no last frame, so it
+    /// traces them all and already shows the glow in full. The renderer draws no warm-up frames, so the first render is the
+    /// pane's first frame. Over the next frames it keeps the glow while it reuses the rays
+    /// that it kept.
+    /// </summary>
+    [Fact]
+    public void ClearGlassInAGlowingRoomShowsTheGlowFromItsFirstFrameAndKeepsIt()
+    {
+        VulkanRenderer renderer = Renderer(warmUpFrames: 0);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1));
+            RenderSnapshot scene = Dark();
+            AddRoom(
+                scene: scene,
+                box: box,
+                inner: BrdfTesting.Glow(renderer, new(RoomGlow)),
+                outer: Matte(renderer, 0.8f)
+            );
+            scene.Instances.Add(
+                Card(
+                    plane: plane,
+                    material: ClearGlass(renderer),
+                    rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 4) * FacingTheCamera
+                )
+            );
+            float first = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 1));
+            float later = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 9));
+            first.Should().BeInRange(RoomGlow * 0.96f, RoomGlow * 1.04f, "a pane new to the view traces all its rays");
+            later
+                .Should()
+                .BeInRange(RoomGlow * 0.96f, RoomGlow * 1.04f, "the rays that the pane keeps hold the glow");
         }
         finally
         {

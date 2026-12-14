@@ -1209,10 +1209,13 @@ internal sealed class SceneBatcher(
             turn = instance.Rotation;
         }
         EnsureCapacity(ref scene.ForwardProbes, scene.ForwardProbeCount + 1);
+        EnsureCapacity(ref scene.ForwardProbeKeys, scene.ForwardProbeCount + 1);
         int slot = scene.ForwardProbeCount++;
+        scene.ForwardProbeKeys[slot] = new ForwardProbeKey(instance.Entity, instance.Part);
         scene.ForwardProbes[slot] = new GpuForwardProbe
         {
-            Center = new(instance.Position + middle, 0),
+            Center = instance.Position + middle,
+            Previous = GpuForwardProbe.NoPrevious,
             AxisX = new(Vector3.Transform(Vector3.UnitX, turn), half.X),
             AxisY = new(Vector3.Transform(Vector3.UnitY, turn), half.Y),
             AxisZ = new(Vector3.Transform(Vector3.UnitZ, turn), half.Z),

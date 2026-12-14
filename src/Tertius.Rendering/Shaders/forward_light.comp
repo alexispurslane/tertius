@@ -1,9 +1,11 @@
 #version 460
 // The forward objects' own light (issue #261, ForwardLightPass.cs; THE OWN LIGHT in forward_light.glsl), in two steps.
-// The rays: one ray per lane, OwnGroups workgroups per instance that the transparent pass draws, then one workgroup per
-// lit puff of the frame. The rays start at the middle of the object's box, in fixed directions across each cell, and
-// each hit is lit as a screen probe's hit is lit. The harmonics: one invocation per instance adds up the shares of its
-// workgroups. Every sum runs in a fixed order, so the same frames give the same light.
+// The rays: one cell per lane, OwnGroups workgroups per instance that the transparent pass draws, then one workgroup per
+// lit puff of the frame, one ray per lane. The rays start at the middle of the object's box, in fixed directions across
+// each cell, and each hit is lit as a screen probe's hit is lit. An instance traces one of each cell's OwnRaysPerCell
+// rays per frame, in turn, and keeps the others from the last frame; on its first frame in view it traces them all. The
+// harmonics: one invocation per instance adds up the shares of its workgroups. Every sum runs in a fixed order, so the
+// same frames give the same light.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 
@@ -22,6 +24,8 @@ layout(push_constant, std430) uniform ForwardLightPush
     uint puffCount;    // the frame's puffs, which follow the instances
     uint step;         // 0 the rays, 1 the sum of each instance's harmonics
     uvec2 partials;    // each instance part's share of the harmonics, OwnGroups × 9 vec4 per instance
+    uvec2 rays;        // this frame's kept rays, OwnCellCount × OwnRaysPerCell vec4 per instance
+    uvec2 lastRays;    // the last traced frame's kept rays, by the slots of GpuForwardProbe.previous
 } forward;
 
 #define RAY_SCENE_PUSH forward
@@ -38,13 +42,16 @@ layout(local_size_x = 64) in;
 // dark room seen through such an opening took 3.5 times the light of the wall behind it (ForwardOwnLightRenderTests).
 const uint OwnSubRays = 2u;
 const uint OwnRaysPerCell = OwnSubRays * OwnSubRays;
-// The workgroups of one instance: each traces the rays of 64 / OwnRaysPerCell cells, one ray per lane.
-const uint OwnGroups = OwnCellCount * OwnRaysPerCell / 64u;
+// The workgroups of one instance: one cell per lane.
+const uint OwnGroups = OwnCellCount / 64u;
+// GpuForwardProbe.NoPrevious: an object new to the view, which keeps no rays of the last frame.
+const uint NoPrevious = 0xffffffffu;
 
 // GpuForwardProbe.
 struct ForwardProbe
 {
-    vec4 center;
+    vec3 center;
+    uint previous;
     vec4 axisX;
     vec4 axisY;
     vec4 axisZ;
@@ -118,33 +125,44 @@ void tracePuff(uint puff, uint lane)
         ProbeVectors(forward.puffLight).v[puff] = vec4(rayLight[0].rgb / float(PuffCells * PuffCells), 0.0);
 }
 
-// The rays of part `part` of an instance's map: 64 / OwnRaysPerCell cells, one ray per lane. The part writes its cells
-// and its share of the harmonics, which the step of the harmonics adds up.
+// The rays of part `part` of an instance's map: 64 cells, one per lane. Each cell has OwnRaysPerCell rays at the middles
+// of its OwnSubRays × OwnSubRays parts. The frame traces ray frameIndex % OwnRaysPerCell of each cell and takes the
+// others from the last frame's kept rays, or traces them all when the object was not in the last frame's view. It keeps
+// all of them for the next frame. The part writes its cells and its share of the harmonics, which the step of the
+// harmonics adds up. A still scene so gives the light of all the rays, and a change reaches all of them within
+// OwnRaysPerCell frames.
 void traceInstancePart(uint object, uint part, uint lane)
 {
     ForwardProbe p = ForwardProbes(forward.probes).p[object];
     vec4 axes[3] = vec4[3](p.axisX, p.axisY, p.axisZ);
-    uint cell = part * (64u / OwnRaysPerCell) + lane / OwnRaysPerCell;
-    uint sub = lane % OwnRaysPerCell;
-    vec2 inCell = (vec2(sub % OwnSubRays, sub / OwnSubRays) + 0.5) / float(OwnSubRays);
-    vec3 d = equalAreaDirection((vec2(cell % OwnCells, cell / OwnCells) + inCell) / float(OwnCells));
+    uint cell = part * 64u + lane;
+    uint traced = forward.frameIndex % OwnRaysPerCell;
+    ProbeVectors kept = ProbeVectors(forward.rays);
+    ProbeVectors lastKept = ProbeVectors(forward.lastRays);
     float solidAngle = 4.0 * PI / float(OwnCellCount * OwnRaysPerCell);
-    vec4 light = rayLightAlong(p.center.xyz, axes, p.hemisphere, d, sqrt(solidAngle));
-    float y[9];
-    harmonicsAt(d, y);
+    vec4 sum = vec4(0.0);
+    vec3 cellTerms[9];
     for (int i = 0; i < 9; i++)
-        terms[lane][i] = light.rgb * (y[i] * solidAngle);
-    rayLight[lane] = light;
-    barrier();
-    // The first lane of each cell writes the cell's mean, from its rays' lanes in order.
-    if (sub == 0u)
+        cellTerms[i] = vec3(0.0);
+    for (uint sub = 0u; sub < OwnRaysPerCell; sub++)
     {
-        vec4 sum = rayLight[lane];
-        for (uint k = 1u; k < OwnRaysPerCell; k++)
-            sum += rayLight[lane + k];
-        ProbeVectors(forward.light).v[object * OwnRecordVectors + OwnHarmonicVectors + cell] =
-            sum / float(OwnRaysPerCell);
+        vec2 inCell = (vec2(sub % OwnSubRays, sub / OwnSubRays) + 0.5) / float(OwnSubRays);
+        vec3 d = equalAreaDirection((vec2(cell % OwnCells, cell / OwnCells) + inCell) / float(OwnCells));
+        // The branch is the whole workgroup's, since a workgroup serves one object, except for the ray that it traces.
+        vec4 light = p.previous == NoPrevious || sub == traced
+            ? rayLightAlong(p.center, axes, p.hemisphere, d, sqrt(solidAngle))
+            : lastKept.v[(p.previous * OwnCellCount + cell) * OwnRaysPerCell + sub];
+        kept.v[(object * OwnCellCount + cell) * OwnRaysPerCell + sub] = light;
+        sum += light;
+        float y[9];
+        harmonicsAt(d, y);
+        for (int i = 0; i < 9; i++)
+            cellTerms[i] += light.rgb * (y[i] * solidAngle);
     }
+    ProbeVectors(forward.light).v[object * OwnRecordVectors + OwnHarmonicVectors + cell] = sum / float(OwnRaysPerCell);
+    for (int i = 0; i < 9; i++)
+        terms[lane][i] = cellTerms[i];
+    rayLight[lane] = sum;
     sumLanes(lane, true);
     if (lane == 0u)
     {

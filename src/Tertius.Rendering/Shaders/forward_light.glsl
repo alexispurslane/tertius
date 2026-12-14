@@ -7,7 +7,8 @@
 // (forward_light.comp), which start where they leave the box, so the object does not shade itself. Each hit is lit as a
 // screen probe's hit is (ray_hit.glsl), with the hash grid cache's bounces, and a ray that leaves the ray scene reads
 // the distant environment (missRadiance). The rays' directions do not change from frame to frame, so the light holds
-// still while the object and the scene hold still. An instance keeps its OwnCells × OwnCells cells, which its
+// still while the object and the scene hold still. An instance traces one of each cell's four rays per frame, in turn,
+// and keeps the other three from the last frame, so a change reaches its light within four frames. An instance keeps its OwnCells × OwnCells cells, which its
 // reflection reads, and their spherical harmonics, which its diffuse light reads. A lit puff keeps only the mean of its
 // PuffCells × PuffCells cells, the light that it scatters.
 //

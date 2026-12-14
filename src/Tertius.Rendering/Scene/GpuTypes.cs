@@ -599,8 +599,17 @@ internal struct GpuPuff
 [StructLayout(LayoutKind.Sequential, Size = 80)]
 internal struct GpuForwardProbe
 {
-    /// <summary>xyz the camera-relative center of the box, in m; w unused.</summary>
-    public Vector4 Center;
+    /// <summary>The <see cref="Previous"/> of an object new to the view, whose rays are all traced in this frame.</summary>
+    public const uint NoPrevious = uint.MaxValue;
+
+    /// <summary>The camera-relative center of the box, in m.</summary>
+    public Vector3 Center;
+
+    /// <summary>
+    /// The slot of the same object (entity and part) among the probes of the last traced frame, whose kept rays this frame
+    /// reuses, or <see cref="NoPrevious"/>. <see cref="ForwardLightPass"/> sets it.
+    /// </summary>
+    public uint Previous;
 
     /// <summary>xyz the box's first unit axis, in world axes; w its half extent along that axis, in m, 0 for a flat box.</summary>
     public Vector4 AxisX;

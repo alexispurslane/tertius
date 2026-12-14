@@ -560,6 +560,12 @@ internal sealed class PreparedScene
     /// </summary>
     public GpuForwardProbe[] ForwardProbes = new GpuForwardProbe[16];
 
+    /// <summary>
+    /// The object of each of <see cref="ForwardProbes"/>, in the same slots: its entity and render part, which name it from
+    /// frame to frame, so that <see cref="ForwardLightPass"/> finds its rays of the last frame.
+    /// </summary>
+    public ForwardProbeKey[] ForwardProbeKeys = new ForwardProbeKey[16];
+
     public int ForwardProbeCount;
 
     /// <summary>
@@ -917,3 +923,9 @@ internal interface IInstanceProcessor
 {
     void Process(PreparedScene scene);
 }
+
+/// <summary>
+/// The name of a forward object from frame to frame: the entity of an instance that the transparent pass draws, with its
+/// slot and generation, and which of its render parts it is (<see cref="PreparedScene.ForwardProbeKeys"/>).
+/// </summary>
+internal readonly record struct ForwardProbeKey(Entity Entity, ushort Part);

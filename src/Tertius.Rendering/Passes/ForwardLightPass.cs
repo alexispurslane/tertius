@@ -4,7 +4,7 @@ using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>The push constants of the forward objects' own light, as forward_light.comp reads them: 88 bytes.</summary>
+/// <summary>The push constants of the forward objects' own light, as forward_light.comp reads them: 104 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ForwardLightPush
 {
@@ -20,6 +20,8 @@ internal struct ForwardLightPush
     public uint PuffCount;
     public uint Step;
     public ulong Partials;
+    public ulong Rays;
+    public ulong LastRays;
 }
 
 /// <summary>
@@ -29,11 +31,15 @@ internal struct ForwardLightPush
 /// </summary>
 /// <remarks>
 /// <para>Two dispatches, after the screen probes, which ready the hash grid cache that the probes' hits read. The rays:
-/// one ray per lane, <see cref="Groups"/> workgroups per instance of <see cref="PreparedScene.ForwardProbes"/>, then one
-/// workgroup per puff of the frame. Each object's rays start where they leave its box, in fixed directions, so the light
-/// holds still while the scene holds still. The harmonics: one invocation per instance adds up its workgroups' shares.
-/// One workgroup per object, with each lane tracing 16 rays in a row, took 1.67 ms in the exit cabin, because too few
-/// lanes ran at once.</para>
+/// one cell per lane, <see cref="Groups"/> workgroups per instance of <see cref="PreparedScene.ForwardProbes"/>, then one
+/// workgroup per puff of the frame, one ray per lane. Each object's rays start where they leave its box, in fixed
+/// directions, so the light holds still while the scene holds still. The harmonics: one invocation per instance adds up
+/// its workgroups' shares. One workgroup per object, with each lane tracing 16 rays in a row, took 1.67 ms in the exit
+/// cabin, because too few lanes ran at once.</para>
+/// <para>An instance traces one of each cell's <see cref="RaysPerCell"/> rays per frame, in turn, and keeps the others
+/// from the last traced frame: the kept rays of the object with the same <see cref="ForwardProbeKey"/>, whose slot
+/// <see cref="GpuForwardProbe.Previous"/> gives. An object new to the view traces all its rays. Tracing all of them each
+/// frame took 0.33 ms on the deck. The kept rays live in two buffers that change roles each traced frame.</para>
 /// <para>Each frame in flight has its own buffers, so a frame's rays never write the light that an earlier frame's
 /// forward passes still read.</para>
 /// </remarks>
@@ -50,13 +56,25 @@ internal sealed unsafe class ForwardLightPass : RenderPass
     /// <summary>The rays across each cell of an instance: forward_light.comp's OwnRaysPerCell.</summary>
     internal const int RaysPerCell = 4;
 
-    /// <summary>The workgroups of 64 rays of one instance: forward_light.comp's OwnGroups.</summary>
-    internal const int Groups = Cells * Cells * RaysPerCell / 64;
+    /// <summary>The workgroups of 64 cells of one instance: forward_light.comp's OwnGroups.</summary>
+    internal const int Groups = Cells * Cells / 64;
 
     private readonly DescriptorLayouts layouts;
     private readonly ScreenProbePass probes;
     private readonly Pipeline pipeline;
     private readonly Slot[] slots;
+    private readonly DeviceAllocator allocator;
+    private readonly VulkanDevice device;
+    private readonly DeferredReleases releases;
+
+    /// <summary>The kept rays: <c>rays[traced &amp; 1]</c> takes this frame's, the other holds the last traced frame's.</summary>
+    private readonly GpuBuffer[] rays = new GpuBuffer[2];
+    private int raysCapacity = 1;
+    private long traced;
+
+    /// <summary>The slots of the last traced frame's objects, and of this frame's, which the next frame reads.</summary>
+    private Dictionary<ForwardProbeKey, int> lastSlots = [];
+    private Dictionary<ForwardProbeKey, int> slotsNow = [];
     private uint objects;
     private uint puffs;
 
@@ -67,10 +85,16 @@ internal sealed unsafe class ForwardLightPass : RenderPass
         DescriptorLayouts layouts,
         ShaderConstants constants,
         ScreenProbePass probes,
+        DeferredReleases releases,
         int framesInFlight
     )
     {
         this.layouts = layouts;
+        this.device = device;
+        this.allocator = allocator;
+        this.releases = releases;
+        for (int i = 0; i < rays.Length; i++)
+            rays[i] = RaysBuffer(device: device, allocator: allocator, count: raysCapacity, index: i);
         this.probes = probes;
         pipeline = new ComputePipelineDesc
         {
@@ -97,6 +121,8 @@ internal sealed unsafe class ForwardLightPass : RenderPass
         objects = (uint)scene.ForwardProbeCount;
         puffs = (uint)scene.PuffCount;
         slot.Ensure(objectCount: scene.ForwardProbeCount, puffCount: scene.PuffCount);
+        EnsureRays(objectCount: scene.ForwardProbeCount, frame: context.Number);
+        MatchLastSlots(scene);
         scene
             .ForwardProbes.AsSpan(0, scene.ForwardProbeCount)
             .CopyTo(new Span<GpuForwardProbe>(slot.Probes.Mapped, scene.ForwardProbeCount));
@@ -128,18 +154,24 @@ internal sealed unsafe class ForwardLightPass : RenderPass
             PuffLight = slot.PuffLight.Address,
             PuffCount = puffs,
             Partials = slot.Partials.Address,
+            Rays = rays[(int)(traced & 1)].Address,
+            LastRays = rays[(int)((traced + 1) & 1)].Address,
         };
         context.Barriers.Flush(context.Vk, context.CommandBuffer);
         context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Compute, pipeline);
         context.BindSceneSets(PipelineBindPoint.Compute, layouts.ScreenProbeLayout);
+        // The last traced frame wrote the kept rays that this frame reads, and read those that it overwrites.
+        Barrier(context: context, readers: PipelineStageFlags2.ComputeShaderBit, writes: true);
         Dispatch(context: context, push: push, groups: objects * Groups + puffs);
         if (objects > 0)
         {
-            Barrier(context, PipelineStageFlags2.ComputeShaderBit);
+            Barrier(context: context, readers: PipelineStageFlags2.ComputeShaderBit);
             Dispatch(context: context, push: push with { Step = 1 }, groups: (objects + 63) / 64);
         }
+        traced++;
+        (lastSlots, slotsNow) = (slotsNow, lastSlots);
         // The transparent pass's vertex and fragment stages read the records.
-        Barrier(context, PipelineStageFlags2.VertexShaderBit | PipelineStageFlags2.FragmentShaderBit);
+        Barrier(context: context, readers: PipelineStageFlags2.VertexShaderBit | PipelineStageFlags2.FragmentShaderBit);
     }
 
     private void Dispatch(FrameContext context, ForwardLightPush push, uint groups)
@@ -160,8 +192,11 @@ internal sealed unsafe class ForwardLightPass : RenderPass
         );
     }
 
-    /// <summary>A barrier from the compute stage's writes to the reads of <paramref name="readers"/>.</summary>
-    private static void Barrier(FrameContext context, PipelineStageFlags2 readers)
+    /// <summary>
+    /// A barrier from the compute stage's writes to the reads of <paramref name="readers"/>, and with
+    /// <paramref name="writes"/> to their writes too.
+    /// </summary>
+    private static void Barrier(FrameContext context, PipelineStageFlags2 readers, bool writes = false)
     {
         var barrier = new MemoryBarrier2
         {
@@ -169,7 +204,7 @@ internal sealed unsafe class ForwardLightPass : RenderPass
             SrcStageMask = PipelineStageFlags2.ComputeShaderBit,
             SrcAccessMask = AccessFlags2.ShaderWriteBit,
             DstStageMask = readers,
-            DstAccessMask = AccessFlags2.ShaderReadBit,
+            DstAccessMask = AccessFlags2.ShaderReadBit | (writes ? AccessFlags2.ShaderWriteBit : AccessFlags2.None),
         };
         var dependency = new DependencyInfo
         {
@@ -180,10 +215,56 @@ internal sealed unsafe class ForwardLightPass : RenderPass
         context.Vk.CmdPipelineBarrier2(context.CommandBuffer, &dependency);
     }
 
+    /// <summary>
+    /// Makes the kept rays hold <paramref name="objectCount"/> instances. New buffers hold no last frame, so every object
+    /// then traces all its rays; the old ones go once <paramref name="frame"/> is complete.
+    /// </summary>
+    private void EnsureRays(int objectCount, long frame)
+    {
+        if (objectCount <= raysCapacity)
+            return;
+        raysCapacity = Math.Max(objectCount, raysCapacity * 2);
+        for (int i = 0; i < rays.Length; i++)
+        {
+            releases.Retire(rays[i], frame);
+            rays[i] = RaysBuffer(device: device, allocator: allocator, count: raysCapacity, index: i);
+        }
+        lastSlots.Clear();
+    }
+
+    /// <summary>
+    /// Gives each of the frame's probes the slot of its object in the last traced frame, or
+    /// <see cref="GpuForwardProbe.NoPrevious"/>, and records this frame's slots for the next one.
+    /// </summary>
+    private void MatchLastSlots(PreparedScene scene)
+    {
+        slotsNow.Clear();
+        for (int i = 0; i < scene.ForwardProbeCount; i++)
+        {
+            ForwardProbeKey key = scene.ForwardProbeKeys[i];
+            scene.ForwardProbes[i].Previous = lastSlots.TryGetValue(key, out int last)
+                ? (uint)last
+                : GpuForwardProbe.NoPrevious;
+            slotsNow.TryAdd(key, i);
+        }
+    }
+
+    private static GpuBuffer RaysBuffer(VulkanDevice device, DeviceAllocator allocator, int count, int index) =>
+        GpuBuffer.Create(
+            device: device,
+            allocator: allocator,
+            size: (ulong)(count * Cells * Cells * RaysPerCell * 16),
+            usage: BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit,
+            memoryUsage: MemoryUsage.GpuOnly,
+            name: $"forward objects' kept rays {index}"
+        );
+
     public override void Dispose()
     {
         foreach (Slot slot in slots)
             slot.Dispose();
+        foreach (GpuBuffer buffer in rays)
+            buffer.Dispose();
     }
 
     /// <summary>One frame in flight's buffers: the boxes from the host, and the records that the rays write.</summary>

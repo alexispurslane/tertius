@@ -2679,6 +2679,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
                 layouts: layouts,
                 constants: ShadingConstants,
                 probes: screenProbes,
+                releases: releases,
                 framesInFlight: options.FramesInFlight
             )
         );
