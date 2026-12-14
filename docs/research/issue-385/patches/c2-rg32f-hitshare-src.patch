@@ -1,0 +1,513 @@
+diff --git a/src/Tertius.Rendering/Frame/TemporalSignal.cs b/src/Tertius.Rendering/Frame/TemporalSignal.cs
+index 7fd209af7..9a85a823d 100644
+--- a/src/Tertius.Rendering/Frame/TemporalSignal.cs
++++ b/src/Tertius.Rendering/Frame/TemporalSignal.cs
+@@ -69,7 +69,9 @@ internal sealed unsafe class TemporalSignal : IDisposable
+     /// The format of the spread box's noise history, which the temporal dispatch reprojects and writes in each frame: r the
+     /// filtered sample's standard deviation, smoothed over time; g the frames since the pixel's run of frames since motion
+     /// started, up to 255. A ray of the pixel's sample that hit a moved surface starts a run, and so does a new history. In
+-    /// the first 4 frames of a run that a hit started, g holds −1 − frames.
++    /// the first 4 frames of a run that a hit started, g holds −1 − frames. b holds the frames for which the reflected
++    /// place's hit has held at the pixel, up to accumulate_temporal.comp's TrustedHitFrames (#385). a is unused: Vulkan
++    /// requires no GPU to store images of three 32-bit channels.
+     /// </summary>
+     public const Format NoiseFormat = Format.R32G32Sfloat;
+ 
+diff --git a/src/Tertius.Rendering/Shaders/accumulate_temporal.comp b/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
+index a4971ea78..6ab29263e 100644
+--- a/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
++++ b/src/Tertius.Rendering/Shaders/accumulate_temporal.comp
+@@ -41,8 +41,9 @@ const float HitDistanceShare = 0.5;
+ // parameters.spreadSigmas is above 0. The resolve writes the spread of each sample: in r the standard deviation of its
+ // luminance, the mean of its rays, and in g 1 where one of them hit a moved surface (TemporalSignal.SampleSpread). The
+ // noise history holds in r the filtered sample's standard deviation, smoothed over time, and in g the frames since the
+-// pixel's run of frames since motion started, negated and less 1 in a hold that a moved hit started
+-// (TemporalSignal.NoiseFormat). This dispatch reprojects the last frame's and writes this frame's.
++// pixel's run of frames since motion started, negated and less 1 in a hold that a moved hit started, and in b the frames
++// for which the reflected place's hit has held at the pixel (TrustedHitFrames, TemporalSignal.NoiseFormat). This
++// dispatch reprojects the last frame's and writes this frame's.
+ layout(set = 3, binding = 13, rg32f) uniform readonly image2D sampleSpread;
+ layout(set = 3, binding = 14, rg32f) uniform readonly image2D lastNoise;
+ layout(set = 3, binding = 15, rg32f) uniform writeonly image2D noiseHistory;
+@@ -111,6 +112,14 @@ const float ClampPull = 0.5;
+ // count no longer changes the weight.
+ const float MostFramesSinceMotion = 255.0;
+ 
++// The frames for which the reflected place's hit must hold at a pixel before the reflected place takes the pixel's whole
++// history (historyPlaceOf). A hit holds in a frame where most of the reflected place's taps' weight stored a hit distance
++// that shows this frame's (sameHit). The count restarts in a frame where it does not hold.
++const float TrustedHitFrames = 4.0;
++
++// The share of the reflected place's taps' weight that must show this frame's hit for the hit to hold in this frame.
++const float HeldHitShare = 0.5;
++
+ #endif
+ 
+ // The radius in pixels of the spread box's filter at every roughness. Each sample already weighs the rays of its four
+@@ -221,32 +230,47 @@ float meanSampleLuminance(ivec2 pixel)
+ }
+ 
+ #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
++// Unpacks the lobe hit-weight share from sampleSpread.g (-1 untraced, [0, 1] unmoved, [2, 3] moved).
++float sampleHitShareOf(float encoded)
++{
++    return encoded < 0.0 ? 0.0 : (encoded >= 1.5 ? encoded - 2.0 : encoded);
++}
++
+ // The spread box's filtered sample of a pixel with a finite sample.
+ struct FilteredSample
+ {
+     vec3 light;         // the edge-stopped mean of the finite samples of the pixel's surface around it
+     float spread;       // the root mean square of the samples' spread over the filter's square, in luminance
+     vec2 gradient;      // the change of the samples' luminance per render pixel, a weighted fit over the filter's taps
++    float hitDistance;  // the mean hit distance of the samples that hit, in m, weighed by their light (filteredSampleAt)
++    float hitShare;     // the mean lobe hit-weight share over the filter's square, in [0, 1]
+ };
+ 
+ // The filtered sample over the square of FilterRadius around the pixel. Each finite sample of the pixel's surface weighs
+ // exp(−|its luminance − the centre| / (EdgeStopSpreads × (spread + the centre's spread))), where the centre is the mean
+ // sample luminance over CentreRadius. So a bright lamp's reflection keeps its edge, and the noise of a flat area
+-// averages out.
+-FilteredSample filteredSampleAt(ivec2 pixel)
++// averages out. Its hit distance is the mean of the hit distances of the samples that hit with light, each weighed by its
++// weight in the mean times its luminance, as the resolve weighs its rays' (screen_trace_resolve.comp). So the history
++// places the pixel where the light that it blends in comes from: one sample's distance jumps between the lamp and the
++// wall behind it with the few rays that hit the lamp. Where no sample hits with light, the pixel keeps `ownDistance`.
++FilteredSample filteredSampleAt(ivec2 pixel, float ownDistance)
+ {
+     SurfaceKey key = surfaceKeyAt(pixel);
+     ScaledSquares variances = noSquares();
++    float hitShareSum = 0.0;
+     float taps = 0.0;
+     for (int tap = 0; tap < filterTapCount(FilterRadius); tap++)
+     {
+         ivec2 neighbor = pixel + filterTapOf(tap, FilterRadius);
+         if (!insideImages(neighbor) || !sameSurface(key, surfaceKeyAt(neighbor)))
+             continue;
+-        addSquare(variances, imageLoad(sampleSpread, neighbor).r);
++        vec2 sp = imageLoad(sampleSpread, neighbor).rg;
++        addSquare(variances, sp.r);
++        hitShareSum += sampleHitShareOf(sp.g);
+         taps += 1.0;
+     }
+     float spread = rootMeanSquareOf(variances, taps);
++    float meanHitShare = taps > 0.0 ? hitShareSum / taps : 0.0;
+ 
+     float centre = 0.0;
+     float centreTaps = 0.0;
+@@ -273,6 +297,9 @@ FilteredSample filteredSampleAt(ivec2 pixel)
+     vec2 squaredOffsets = vec2(0.0);
+     vec2 offsetSteps = vec2(0.0);
+     float luminanceSteps = 0.0;
++    // The light that the hits bring, and its moment of the hit distance.
++    float hitLight = 0.0;
++    float hitMoment = 0.0;
+     float footprint = FootprintShare * float(FilterRadius);
+     for (int tap = 0; tap < filterTapCount(FilterRadius); tap++)
+     {
+@@ -280,7 +307,8 @@ FilteredSample filteredSampleAt(ivec2 pixel)
+         ivec2 neighbor = pixel + offset;
+         if (!insideImages(neighbor) || !sameSurface(key, surfaceKeyAt(neighbor)))
+             continue;
+-        vec3 sampled = imageLoad(sampleImage, neighbor).rgb;
++        vec4 sample4 = imageLoad(sampleImage, neighbor);
++        vec3 sampled = sample4.rgb;
+         if (!finiteSample(sampled))
+             continue;
+         float weight = exp(-abs(luminance(sampled) - centre) / (EdgeStopSpreads * (spread + centreSpread) + 1e-6)
+@@ -292,12 +320,21 @@ FilteredSample filteredSampleAt(ivec2 pixel)
+         squaredOffsets += weight * vec2(offset * offset);
+         offsetSteps += weight * vec2(offset) * step;
+         luminanceSteps += weight * step;
++        float light = weight * luminance(sampled);
++        // A miss stores 0, and the test also passes over a distance that is not a number.
++        if (sample4.a > 0.0 && light > 0.0)
++        {
++            hitLight += light;
++            hitMoment += light * sample4.a;
++        }
+     }
+     // Where the spread is 0, every sample off the centre weighs 0, and the pixel keeps its own sample.
+     FilteredSample filtered;
+     filtered.light = weights > 0.0 ? own + steps / weights : own;
+     filtered.spread = spread;
+     filtered.gradient = vec2(0.0);
++    filtered.hitDistance = hitLight > 0.0 ? hitMoment / hitLight : ownDistance;
++    filtered.hitShare = meanHitShare;
+     if (weights > 0.0)
+     {
+         vec2 spreads = squaredOffsets - offsets * offsets / weights;
+@@ -329,12 +366,14 @@ vec2 pixelReflectedPlaceOf(vec3 point, float hitDistance)
+ }
+ 
+ // The places whose histories the pixel reprojects: `first`, and at the share `secondShare` also `second`. Where only one
+-// place holds the history, secondShare is 0 and `second` is unset.
++// place holds the history, secondShare is 0 and `second` is unset. heldFrames counts the frames for which the reflected
++// place's hit has held at the pixel, up to TrustedHitFrames, under the spread box (historyPlaceOf).
+ struct HistoryPlaces
+ {
+     Reprojection first;
+     Reprojection second;
+     float secondShare;
++    float heldFrames;
+ };
+ 
+ // The places of only `r`.
+@@ -343,21 +382,78 @@ HistoryPlaces onlyPlace(Reprojection r)
+     HistoryPlaces places;
+     places.first = r;
+     places.secondShare = 0.0;
++    places.heldFrames = 0.0;
+     return places;
+ }
+ 
++#ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
++const float HeldPackScale = 16.0;
++const float HeldPackBase = 512.0;
++const float SincePackScale = 64.0;
++
++float packNoiseCounts(float sinceMotion, float heldFrames)
++{
++    float qSince = round(abs(sinceMotion) * SincePackScale);
++    float qHeld = round(clamp(heldFrames, 0.0, 31.0) * HeldPackScale);
++    float magnitude = qSince * HeldPackBase + qHeld;
++    return sinceMotion < 0.0 ? -magnitude : magnitude;
++}
++
++vec4 unpackNoise(vec2 raw)
++{
++    float a = abs(raw.g);
++    float qHeld = mod(a, HeldPackBase);
++    float since = (raw.g < 0.0 ? -1.0 : 1.0) * ((a - qHeld) / (HeldPackBase * SincePackScale));
++    return vec4(raw.r, since, qHeld / HeldPackScale, 0.0);
++}
++
++vec4 lastNoiseAt(Reprojection r)
++{
++    vec4 value = vec4(0.0);
++    for (uint tap = 0u; tap < 4u; tap++)
++        if (r.weights[tap] > 0.0)
++            value += r.weights[tap] * unpackNoise(imageLoad(lastNoise, tapTexel(r, tap)).rg);
++    return holdsHistory(r) ? value / dot(r.weights, vec4(1.0)) : vec4(0.0);
++}
++
++// The share of the weight of a reprojection's taps whose stored hit distance shows the hit at `hitDistance` (sameHit).
++float sameHitShare(Reprojection r, float hitDistance)
++{
++    float same = 0.0;
++    for (uint tap = 0u; tap < 4u; tap++)
++        if (r.weights[tap] > 0.0 && sameHit(imageLoad(lastFast, tapTexel(r, tap)).a, hitDistance))
++            same += r.weights[tap];
++    return same / max(dot(r.weights, vec4(1.0)), 1e-12);
++}
++
++// The frames for which the reflected place's hit has held at the pixel: `lastHeld`, the count at the pixel's surface
++// place, plus this frame, where at least HeldHitShare of the reflected place's weight shows this frame's hit, up to
++// TrustedHitFrames; 0 where it does not.
++float heldFramesOf(float sameShare, float lastHeld)
++{
++    return sameShare >= HeldHitShare ? min(lastHeld + 1.0, TrustedHitFrames) : 0.0;
++}
++#endif
++
+ // The places whose history the pixel reprojects: the surface place, or below reflectedPlaceBelow also the reflected
+ // point's place, where it passes. Where both pass, the narrow box takes the one whose fast history lies nearer this
+-// frame's samples, and the spread box blends both (keepsSpreadBox). There the reflected place takes the share
+-// surfaceOff / (surfaceOff + reflectedOff) of the history, where surfaceOff and reflectedOff are how far each place's
+-// slow history lies from the mean sample luminance over the filter's square (meanSampleLuminance). A choice per pixel
+-// left jagged dark shards in a lamp's glossy tail, where neighbors took different places (#268). The settled slow
++// frame's samples, and the spread box blends both (keepsSpreadBox). There the reflected place takes at least the fit
++// share surfaceOff / (surfaceOff + reflectedOff) of the history, where surfaceOff and reflectedOff are how far each
++// place's slow history lies from the mean sample luminance over the filter's square (meanSampleLuminance). A choice per
++// pixel left jagged dark shards in a lamp's glossy tail, where neighbors took different places (#268). The settled slow
+ // histories differ only where the reflection moved, so the share follows the moving edge and does not flicker with the
+ // fast histories' noise: a share capped at 1/2 at roughness 0.2 let the surface place trail the doorway's edge, and
+-// shares from the fast histories brought the shards back (#300). The spread box tests no hit distance: its blend
+-// already weighs a place by how well it fits.
++// shares from the fast histories brought the shards back (#300).
++// Where the reflected place's hit has held, the reflected place takes more of the history, up to all of it after
++// TrustedHitFrames frames: its share rises from the fit share by sameShare × trust, where sameShare is the share of its
++// taps' weight that shows this frame's hit (sameHit), and trust rises from 0 at one held frame to 1 at TrustedHitFrames.
++// One frame's noise sets the mean, so the fit share stays near 1/2 in a lamp's noisy streak: there the surface place's
++// half of the history lagged the streak and blurred the doorway's foot over the noise seeds (#290). A share from one
++// frame's agreement alone handed whole pixels to a lamp that the rays hit only now and then at roughness 0.1 (#290, #385).
++// The count lives at the pixel's surface place, so a pixel whose reflected place newly lands on a lit streak starts its
++// count from its own past, not from the streak's.
+ // A pixel without a sample has no hit distance to test, so it takes the surface place.
+-HistoryPlaces historyPlaceOf(ivec2 pixel, float roughness, bool hasSample, float hitDistance)
++HistoryPlaces historyPlaceOf(ivec2 pixel, float roughness, bool hasSample, float hitDistance, vec3 placeBand)
+ {
+     uint bits = imageLoad(surfaceTest, pixel).r;
+     vec4 motion = imageLoad(motionTarget, pixel);
+@@ -404,17 +500,42 @@ HistoryPlaces historyPlaceOf(ivec2 pixel, float roughness, bool hasSample, float
+         tracedPlace |= TracedReflectedWon;
+         tracedTexelPlace = lastTexelPlace(reflectedPlace);
+ #endif
+-        return onlyPlace(reflected);
++        HistoryPlaces places = onlyPlace(reflected);
++#ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
++        if (keepsSpreadBox())
++        {
++            float reflectedLum = luminance(lastSlowAt(reflected).rgb);
++            float bandScale = max(placeBand.y, 1e-5 * max(placeBand.x, 1.0));
++            float bandShare = clamp(2.0 - abs(reflectedLum - placeBand.x) / bandScale, 0.0, 1.0);
++            float lobeShare = smoothstep(0.05, 0.25, placeBand.z);
++            places.heldFrames = heldFramesOf(sameHitShare(reflected, hitDistance) * bandShare * lobeShare, 0.0);
++        }
++#endif
++        return places;
+     }
+     float mean = meanSampleLuminance(pixel);
+     if (keepsSpreadBox())
+     {
+-        float surfaceOff = abs(luminance(lastSlowAt(surface).rgb) - mean);
+-        float reflectedOff = abs(luminance(lastSlowAt(reflected).rgb) - mean);
++        float surfaceLum = luminance(lastSlowAt(surface).rgb);
++        float reflectedLum = luminance(lastSlowAt(reflected).rgb);
++        float targetLum = placeBand.x;
++        float surfaceOff = abs(surfaceLum - targetLum);
++        float reflectedOff = abs(reflectedLum - targetLum);
+         HistoryPlaces places;
+         places.first = surface;
+         places.second = reflected;
+         places.secondShare = surfaceOff / max(surfaceOff + reflectedOff, 1e-12);
++        places.heldFrames = 0.0;
++#ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
++        float sameShare = sameHitShare(reflected, hitDistance);
++        float bandScale = max(placeBand.y, 1e-5 * max(placeBand.x, 1.0));
++        float bandShare = clamp(2.0 - abs(reflectedLum - placeBand.x) / bandScale, 0.0, 1.0);
++        float lobeShare = smoothstep(0.05, 0.25, placeBand.z);
++        float agreement = sameShare * bandShare * lobeShare;
++        places.heldFrames = heldFramesOf(agreement, lastNoiseAt(surface).b);
++        float trust = clamp((places.heldFrames - 1.0) / (TrustedHitFrames - 1.0), 0.0, 1.0);
++        places.secondShare = mix(places.secondShare, 1.0, agreement * trust);
++#endif
+         return places;
+     }
+     float surfaceOff = abs(luminance(lastFastAt(surface).rgb) - mean);
+@@ -440,7 +561,6 @@ vec4 name(HistoryPlaces places) \
+ PLACES_READER(lastSlowOf, lastSlowAt)
+ PLACES_READER(lastFastOf, lastFastAt)
+ #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
+-HISTORY_READER(lastNoiseAt, lastNoise)
+ PLACES_READER(lastNoiseOf, lastNoiseAt)
+ #endif
+ 
+@@ -516,6 +636,10 @@ void main()
+     // The light that the slow history blends in: the sample, or under the spread box the filtered sample (keepsSpreadBox).
+     // The fast history keeps the pixel's own samples, against which the place rule measures each place.
+     vec3 slowSample = sampled;
++    // The hit distance by which the history places the pixel's light and that the fast history stores: under the spread
++    // box the filtered sample's, so that the reflected place's test compares a smoothed distance with a smoothed one.
++    float placeDistance = hitDistance;
++    vec3 placeBand = vec3(0.0);
+ #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
+     bool filters = keepsSpreadBox() && parameters.light == SpecularLight && hasSample;
+     FilteredSample filtered;
+@@ -524,14 +648,19 @@ void main()
+         // A pixel too rough for the trace has no rays, and its sample no spread: the filter would weigh only its own
+         // sample, so it reads no taps.
+         bool traced = imageLoad(sampleSpread, pixel).g >= 0.0;
+-        filtered = traced ? filteredSampleAt(pixel) : FilteredSample(sampled, 0.0, vec2(0.0));
++        filtered = traced ? filteredSampleAt(pixel, hitDistance) : FilteredSample(sampled, 0.0, vec2(0.0), hitDistance, 0.0);
+         slowSample = filtered.light;
++        float lobeShare = smoothstep(0.05, 0.25, filtered.hitShare);
++        placeDistance = (filtered.hitDistance > 0.0 && lobeShare > 1e-4) ? filtered.hitDistance / lobeShare : 0.0;
++        placeBand = vec3(luminance(filtered.light),
++            parameters.spreadSigmas * filtered.spread + abs(dot(frame.renderParams.yz, filtered.gradient)),
++            filtered.hitShare);
+     }
+ #endif
+ 
+     // Step 1: the bilinear weights of the places over the 2 × 2 texels of the last frame's images around them, times the
+     // pass bits. A failing tap and a tap outside the last image hold no weight: the surface test fails it.
+-    HistoryPlaces places = historyPlaceOf(pixel, roughness, hasSample, hitDistance);
++    HistoryPlaces places = historyPlaceOf(pixel, roughness, hasSample, placeDistance, placeBand);
+     Reprojection r = places.first;
+     vec4 slow = lastSlowOf(places);
+     vec4 lastFast4 = lastFastOf(places);
+@@ -558,7 +687,7 @@ void main()
+             tracedTaps |= 1u << tap;
+         }
+     storeTrace(pixel, 1, r.weights);
+-    storeTrace(pixel, 2, vec4(tracedTexelPlace - vec2(pixel), hitDistance, hasSample ? luminance(sampled) : 0.0));
++    storeTrace(pixel, 2, vec4(tracedTexelPlace - vec2(pixel), placeDistance, hasSample ? luminance(sampled) : 0.0));
+     storeTrace(pixel, 3, vec4(leastTapLength, mostTapLength, luminance(fast), luminance(slow.rgb)));
+     float lastAccepted = imageLoad(slowHistory, pixel).a;
+     bool tracedHasSample = hasSample;
+@@ -596,7 +725,7 @@ void main()
+         storeTrace(pixel, 7, vec4(0.0));
+ #endif
+         vec2 lastNoise2 = historyLength > 0.0 ? lastNoiseOf(places).rg : vec2(0.0);
+-        bool hitMoved = imageLoad(sampleSpread, pixel).g > 0.0;
++        bool hitMoved = imageLoad(sampleSpread, pixel).g >= 1.5;
+         // A hit's hold stores its frames since motion as -1 - frames, so that the reprojected g of a new history, 0 or
+         // more, never reads as one.
+         bool lastHitHold = lastNoise2.g < 0.0;
+@@ -710,10 +839,10 @@ void main()
+         fast = fastLength <= 1.0 ? sampled : fast + (sampled - fast) / fastLength;
+     }
+     // Glossy light stays float32. Diffuse feedback and geometric guides take the nearest half float.
+-    // The hit distance is this draw's sample, which no blend reads.
++    // The hit distance is the one by which this draw placed its history, which no blend reads.
+     imageStore(scratch, pixel, slowHistoryValue(vec4(slow.rgb, historyLength)));
+ #ifdef TERTIUS_SCENE_SPECULAR
+-    imageStore(fastHistory, pixel, vec4(fast, hitDistance));
++    imageStore(fastHistory, pixel, vec4(fast, placeDistance));
+ #else
+     imageStore(fastHistory, pixel, vec4(nearestHalf(fast), nearestHalf(deviation)));
+ #endif
+@@ -721,6 +850,6 @@ void main()
+         imageStore(reflectionGuideScratch, pixel, vec4(nearestHalf(guide), 0.0, 0.0));
+ #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
+     if (keepsSpreadBox() && parameters.light == SpecularLight)
+-        imageStore(noiseHistory, pixel, vec4(noise, 0.0, 0.0));
++        imageStore(noiseHistory, pixel, vec4(noise.r, packNoiseCounts(noise.g, places.heldFrames), 0.0, 0.0));
+ #endif
+ }
+diff --git a/src/Tertius.Rendering/Shaders/screen_trace_resolve.comp b/src/Tertius.Rendering/Shaders/screen_trace_resolve.comp
+index c23472fd7..3005058c4 100644
+--- a/src/Tertius.Rendering/Shaders/screen_trace_resolve.comp
++++ b/src/Tertius.Rendering/Shaders/screen_trace_resolve.comp
+@@ -53,9 +53,10 @@ RayRecord recordAt(ivec2 pixel, uint plan)
+ // The rays that fit a pixel, each at a weight ω and a light ℓ, whose ratio estimate Σ ω ℓ / Σ ω is the pixel's sample:
+ // the sums of the weights and of the weighted light, and the moments of the sample's spread. The sums are kept over the
+ // largest luminance of a weight so far, as ScaledSquares keeps its squares, since the ratio does not change with the
+-// weights' scale: no sum overflows. Also the youngest age code of the rays that bring light (0 where none brings an age)
+-// and whether one of them hit a moved surface. Under the diagnostic, also the fewest frames seen plus 1 of the
+-// never-changed surfaces that those rays hit (0 where none hits one).
++// weights' scale: no sum overflows. Also the sums of the light-weighted hit distance (lightHitDistanceOf), the youngest
++// age code of the rays that bring light (0 where none brings an age) and whether one of them hit a moved surface. Under
++// the diagnostic, also the fewest frames seen plus 1 of the never-changed surfaces that those rays hit (0 where none hits
++// one).
+ struct FittingRays
+ {
+     float scale;            // the largest luminance of a ray's weight so far, 0 before the first weight above 0
+@@ -65,6 +66,9 @@ struct FittingRays
+     float squaredWeights;   // Σ ω'²
+     float crossMoment;      // Σ ω' (ω' ℓ'), where ℓ' is the luminance of ℓ
+     ScaledSquares squares;  // the squares of ω' ℓ'
++    float hitWeight;        // Σ ω' over the rays that hit and bring light
++    float hitLight;         // Σ ω' ℓ' over the rays that hit and bring light
++    float hitMoment;        // Σ ω' ℓ' d over the same rays, where d is the hit's distance from the pixel's origin
+     uint ageCode;
+     bool moved;
+ #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
+@@ -72,9 +76,10 @@ struct FittingRays
+ #endif
+ };
+ 
+-// Adds one ray of `record` at the weight `weight` and the light `light`. A ray that brings no light (`brings` false),
+-// such as one below the pixel's plane or one that did not trace, adds its weight with no light.
+-void addRay(inout FittingRays rays, RayRecord record, vec3 weight, vec3 light, bool brings)
++// Adds one ray of `record` at the weight `weight` and the light `light`, whose hit lies `hitDistance` m from the pixel's
++// origin, 0 for a miss. A ray that brings no light (`brings` false), such as one below the pixel's plane or one that did
++// not trace, adds its weight with no light.
++void addRay(inout FittingRays rays, RayRecord record, vec3 weight, vec3 light, bool brings, float hitDistance)
+ {
+     float largest = luminance(weight);
+     if (largest > rays.scale)
+@@ -87,6 +92,9 @@ void addRay(inout FittingRays rays, RayRecord record, vec3 weight, vec3 light, b
+         rays.squaredWeights *= ratio * ratio;
+         rays.crossMoment *= ratio * ratio;
+         rays.squares.scale *= ratio;
++        rays.hitWeight *= ratio;
++        rays.hitLight *= ratio;
++        rays.hitMoment *= ratio;
+         rays.scale = largest;
+     }
+     if (!(largest > 0.0))
+@@ -99,9 +107,16 @@ void addRay(inout FittingRays rays, RayRecord record, vec3 weight, vec3 light, b
+     rays.luminanceWeights += omega;
+     rays.squaredWeights += omega * omega;
+     rays.crossMoment += omega * omega * luminance(light);
+-    addSquare(rays.squares, omega * luminance(light));
++    float weighted = omega * luminance(light);
++    addSquare(rays.squares, weighted);
+     if (!brings)
+         return;
++    if (hitDistance > 0.0 && weighted > 0.0)
++    {
++        rays.hitWeight += omega;
++        rays.hitLight += weighted;
++        rays.hitMoment += weighted * hitDistance;
++    }
+ #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
+     uint code = ageCodeOfRecord(record.ray);
+     if (code != 0u && (rays.ageCode == 0u || code < rays.ageCode))
+@@ -126,6 +141,9 @@ FittingRays noRays()
+     rays.squaredWeights = 0.0;
+     rays.crossMoment = 0.0;
+     rays.squares = noSquares();
++    rays.hitWeight = 0.0;
++    rays.hitLight = 0.0;
++    rays.hitMoment = 0.0;
+     rays.ageCode = 0u;
+     rays.moved = false;
+ #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
+@@ -152,10 +170,12 @@ void addSenderRay(inout CoreSplit rays, inout float nearestHit, TracingPixel p,
+     bool inCore;
+     vec3 weight = borrowedRayWeight(p, lobes, factors, s, direction, h, densityOfCode(record.ray.z), inCore);
+     bool brings = (record.ray.w & RayTraced) != 0u && dot(direction, p.s.geometricNormal) > 0.0;
++    // The hit's distance from the pixel's own origin, to the sender's rebuilt hit (#340).
++    float d = h > 0.0 ? length(rebuiltHitOf(s, direction, h) - p.origin) : 0.0;
+     if (inCore)
+-        addRay(rays.core, record, min(weight, vec3(MostRatioWeight)), record.light.rgb, brings);
++        addRay(rays.core, record, min(weight, vec3(MostRatioWeight)), record.light.rgb, brings, d);
+     else
+-        addRay(rays.outside, record, min(weight, vec3(MostRatioWeight)), record.light.rgb, brings);
++        addRay(rays.outside, record, min(weight, vec3(MostRatioWeight)), record.light.rgb, brings, d);
+     if (h > 0.0 && (nearestHit == 0.0 || h < nearestHit))
+         nearestHit = h;
+ }
+@@ -240,6 +260,16 @@ FittingRays fittingRaysOf(ivec2 pixel, TracingPixel p, SurfaceLobes lobes, Mater
+     return rays.core.scale > 0.0 ? rays.core : rays.outside;
+ }
+ 
++// The hit distance by which the history places the sample, in m: Σ ω' ℓ' d / Σ ω' ℓ' over the rays that hit and bring
++// light, so that the history's reflected place follows where the light comes from (#385). A miss, of distance 0, has no
++// place to follow and counts in neither sum. The pixel's own ray, or its block's, brought 3 to 4 % of a lamp streak's
++// light at roughness 0.2, and where it missed the lamp, the reflected place followed the dark beyond it (#290's research,
++// section 10.4). Where no ray hits with light, the sample keeps `ownDistance`, its own ray's or its block's, 0 for a miss.
++float lightHitDistanceOf(FittingRays rays, float ownDistance)
++{
++    return rays.hitLight > 0.0 ? rays.hitMoment / rays.hitLight : ownDistance;
++}
++
+ // The standard deviation of the ratio estimate's luminance m: √(Σ ω² (ℓ − m)²) / Σ ω, expanded into the sums of
+ // FittingRays and taken over the largest ω ℓ, S: Σ ω² (ℓ − m)² = S² (Σ (ω ℓ / S)² − 2 (m / S) (Σ ω (ω ℓ) / S) +
+ // (m / S)² Σ ω²). Since the largest ω is 1, m is at most 5 + FootprintBlocks times S, the most rays that a pixel
+@@ -286,8 +316,9 @@ void main()
+     // whether one of them hit a moved surface.
+     uint ageCode = 0u;
+     bool moved = false;
+-    // The standard deviation of the sample's luminance, 0 without rays.
++    // The standard deviation of the sample's luminance, 0 without rays, and the lobe hit-weight share in [0, 1].
+     float spread = 0.0;
++    float hitShare = 0.0;
+ #endif
+ #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
+     // The fewest frames seen plus 1 of the never-changed surfaces that those rays hit, 0 where none hits one.
+@@ -303,18 +334,18 @@ void main()
+         ageCode = rays.ageCode;
+         moved = rays.moved;
+         spread = spreadOf(rays, luminance(specularLight));
++        hitShare = clamp(rays.hitWeight / max(rays.luminanceWeights, 1e-30), 0.0, 1.0);
+ #endif
+ #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC
+         seenCode = rays.seenCode;
+ #endif
+-        // The history reprojects the sample by the hit distance of the pixel's own ray, or of its block's.
+-        hitDistance = recordAt(pixel, plan).light.a;
++        hitDistance = lightHitDistanceOf(rays, recordAt(pixel, plan).light.a);
+     }
+     imageStore(specularSample, pixel, vec4(specularLight, hitDistance));
+ #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
+     imageStore(specularSampleAge, pixel, uvec4(sampleAgeOf(ageCode, movesOnScreenAt(pixel) || moved)));
+-    // g: 1 where a ray hit a moved surface, 0 where none did, −1 where the pixel traces no rays.
+-    float rayHits = startsReflection(p) ? (moved ? 1.0 : 0.0) : -1.0;
++    // g: -1 untraced; [0, 1] hitShare unmoved; [2, 3] 2 + hitShare moved.
++    float rayHits = startsReflection(p) ? (moved ? 2.0 + hitShare : hitShare) : -1.0;
+     imageStore(specularSpread, pixel, vec4(spread, rayHits, 0.0, 0.0));
+ #endif
+ #ifdef TERTIUS_LIGHT_AGE_DIAGNOSTIC

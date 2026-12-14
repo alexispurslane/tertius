@@ -1,0 +1,24 @@
+GPU frame span without the capture pass, ms, per run:
+  main: median 8.650, runs 8.650, 8.703, 8.586, 8.653, 8.637, spread 0.117
+  rg32f: median 8.636, runs 8.624, 8.621, 8.665, 8.671, 8.636, spread 0.050
+  rgba32f: median 8.667, runs 8.653, 8.630, 8.670, 8.680, 8.667, spread 0.050
+
+rg32f against main: -0.014 ms (-0.2%), the runs overlap: within the noise.
+  composite: 0.172 -> 0.162 ms (-0.010)
+  screen probes: 3.838 -> 3.832 ms (-0.006)
+  screen trace resolve: 0.217 -> 0.219 ms (+0.002)
+  G-buffer: 0.477 -> 0.476 ms (-0.001)
+  contact occlusion: 0.308 -> 0.307 ms (-0.001)
+  ray scene: 0.310 -> 0.309 ms (-0.001)
+  forward light: 0.148 -> 0.148 ms (-0.001)
+  shadow maps: 0.578 -> 0.578 ms (+0.001)
+
+rgba32f against main: +0.017 ms (+0.2%), the runs overlap: within the noise.
+  accumulate indirect specular: 0.133 -> 0.153 ms (+0.021)
+  screen probes: 3.838 -> 3.841 ms (+0.003)
+  screen trace resolve: 0.217 -> 0.218 ms (+0.001)
+  FSR 3.1: 0.545 -> 0.544 ms (-0.001)
+  ray scene: 0.310 -> 0.309 ms (-0.001)
+  reflection rays: 0.277 -> 0.276 ms (-0.001)
+  direct light: 0.380 -> 0.380 ms (+0.001)
+  leaving light: 0.232 -> 0.232 ms (+0.000)

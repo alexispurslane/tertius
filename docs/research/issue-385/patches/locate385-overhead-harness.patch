@@ -1,0 +1,514 @@
+diff --git a/tests/Tertius.Rendering.Tests/GlossyFloorRenderTests.Locate385.cs b/tests/Tertius.Rendering.Tests/GlossyFloorRenderTests.Locate385.cs
+new file mode 100644
+index 000000000..3f941e1a5
+--- /dev/null
++++ b/tests/Tertius.Rendering.Tests/GlossyFloorRenderTests.Locate385.cs
+@@ -0,0 +1,491 @@
++using System.Numerics;
++using Tertius.Testing;
++using static Tertius.Rendering.Tests.ReflectionTesting;
++
++namespace Tertius.Rendering.Tests;
++
++// Research only (#385): where the walked shards and the smear lie, and dumps of the doorway walk for crops and videos.
++// Never merged. R385_LAMP_LIGHTS=1 swaps the cube lamps for bulbs that hold lights (DoorwayOverAFloor).
++public sealed partial class GlossyFloorRenderTests
++{
++    /// <summary>Whether the doorway walk's lamps hold lights (#369's bulbs) in place of the bare glowing cubes.</summary>
++    private static bool LampLightsScene => Environment.GetEnvironmentVariable("R385_LAMP_LIGHTS") == "1";
++
++    /// <summary>Whether the doorway walk's lamps are white cubes that do not glow, each lit by a narrow spot (R385_LIT_CUBES=1).</summary>
++    private static bool LitCubesScene => Environment.GetEnvironmentVariable("R385_LIT_CUBES") == "1";
++
++    /// <summary>Whether the doorway walk's lamps are white cubes lit from overhead-angled spots on all five exposed faces (R385_OVERHEAD_LIT=1).</summary>
++    private static bool OverheadLitCubesScene => Environment.GetEnvironmentVariable("R385_OVERHEAD_LIT") == "1";
++
++    /// <summary>
++    /// Replaces the two cube lamps by non-emitting white cubes of the same size and place, each lit by two opposite
++    /// steep overhead-angled narrow spots so front, back, left, right and top faces all reach ~40 radiance without
++    /// spilling a front-spot cone onto the floor behind the cubes.
++    /// </summary>
++    private static RenderSnapshot WithOverheadLitCubes(VulkanRenderer renderer, RenderSnapshot scene)
++    {
++        float power = float.Parse(Environment.GetEnvironmentVariable("R385_OVERHEAD_POWER") ?? "14.0");
++        scene.Instances.RemoveRange(scene.Instances.Count - LampSides.Length, LampSides.Length);
++        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
++        MaterialId white = renderer.CreateMaterial(MaterialDesc.Color(new(x: 0.9f, y: 0.9f, z: 0.9f, w: 1), roughness: 0.6f));
++        uint entity = 2_200_001;
++        Vector3[] offsets = [new(0.45f, 0.55f, 0.45f), new(-0.45f, 0.55f, -0.45f)];
++        foreach (float side in LampSides)
++        {
++            Vector3 center = DoorFoot + new Vector3(side, 0.075f, 0);
++            scene.Instances.Add(Block(box: box, material: white, center: center, size: new(0.15f)));
++            foreach (Vector3 offset in offsets)
++            {
++                Vector3 place = center + offset;
++                Vector3 direction = Vector3.Normalize(center - place);
++                scene.Lights.Add(
++                    new SpotRenderLight(
++                        EntityIndex: entity,
++                        EntityGeneration: 0,
++                        Position: place,
++                        PreviousPosition: place,
++                        Direction: direction,
++                        PreviousDirection: direction,
++                        Color: Vector3.One,
++                        Power: power,
++                        Radius: 0.01f,
++                        CastsShadow: true,
++                        InnerConeAngle: 7 * MathF.PI / 180,
++                        OuterConeAngle: 10 * MathF.PI / 180,
++                        ChainDepth: TestChains.CamerasFrame
++                    )
++                );
++                entity++;
++            }
++        }
++        return scene;
++    }
++
++    /// <summary>Replaces the two cube lamps by white cubes of the same size and place, each lit by a narrow spot from in front and above.</summary>
++    private static RenderSnapshot WithLitCubes(VulkanRenderer renderer, RenderSnapshot scene)
++    {
++        float power = float.Parse(Environment.GetEnvironmentVariable("R385_SPOT_POWER") ?? "12.3");
++        scene.Instances.RemoveRange(scene.Instances.Count - LampSides.Length, LampSides.Length);
++        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
++        MaterialId white = renderer.CreateMaterial(MaterialDesc.Color(new(x: 0.9f, y: 0.9f, z: 0.9f, w: 1), roughness: 0.6f));
++        uint entity = 2_100_001;
++        foreach (float side in LampSides)
++        {
++            Vector3 center = DoorFoot + new Vector3(side, 0.075f, 0);
++            scene.Instances.Add(Block(box: box, material: white, center: center, size: new(0.15f)));
++            Vector3 place = center + new Vector3(0, 0.3f, 1.0f);
++            Vector3 direction = Vector3.Normalize(center - place);
++            scene.Lights.Add(
++                new SpotRenderLight(
++                    EntityIndex: entity,
++                    EntityGeneration: 0,
++                    Position: place,
++                    PreviousPosition: place,
++                    Direction: direction,
++                    PreviousDirection: direction,
++                    Color: Vector3.One,
++                    Power: power,
++                    Radius: 0.01f,
++                    CastsShadow: true,
++                    InnerConeAngle: 6 * MathF.PI / 180,
++                    OuterConeAngle: 9 * MathF.PI / 180,
++                    ChainDepth: TestChains.CamerasFrame
++                )
++            );
++            entity++;
++        }
++        return scene;
++    }
++
++    /// <summary>Replaces the two cube lamps of <paramref name="scene"/>, its last instances, by #369's light-holding bulbs.</summary>
++    private static RenderSnapshot WithBulbs(VulkanRenderer renderer, RenderSnapshot scene)
++    {
++        scene.Instances.RemoveRange(scene.Instances.Count - LampSides.Length, LampSides.Length);
++        MeshId sphere = renderer.CreateMesh(Primitives.Sphere(BulbRadius));
++        MaterialId glow = Glow(renderer, new(BulbRadiance));
++        float power = BulbRadiance * 4 * MathF.PI * MathF.PI * BulbRadius * BulbRadius;
++        uint entity = 2_000_001;
++        foreach (float side in LampSides)
++        {
++            Vector3 center = DoorFoot + new Vector3(side, BulbRadius, 0);
++            scene.Instances.Add(
++                Gpu.Instance(
++                    mesh: sphere,
++                    material: glow,
++                    position: center,
++                    scale: Vector3.One,
++                    chainDepth: TestChains.CamerasFrame,
++                    radius: BulbRadius,
++                    entity: entity
++                )
++            );
++            scene.Lights.Add(
++                new PointRenderLight(
++                    EntityIndex: entity,
++                    EntityGeneration: 0,
++                    Position: center,
++                    PreviousPosition: center,
++                    Color: Vector3.One,
++                    Power: power,
++                    Radius: BulbRadius,
++                    CastsShadow: true,
++                    ChainDepth: TestChains.CamerasFrame
++                )
++            );
++            entity++;
++        }
++        return scene;
++    }
++
++    /// <summary>The region of floor pixel column <paramref name="x"/> at <paramref name="frame"/>: 0 a lamp window, 1 the doorway, 2 the rest.</summary>
++    private static int RegionOf(int x, int frame)
++    {
++        if (LampSides.Any(side => Math.Abs(x - LampColumn(side, frame)) <= SmearHalfWidth))
++            return 0;
++        return OnDoorway(x, frame) ? 1 : 2;
++    }
++
++    [Collection(GpuCollection.Name)]
++    public sealed class Locate385
++    {
++        private static IReadOnlyList<int> SelectedSeeds()
++        {
++            string? raw = Environment.GetEnvironmentVariable("R385_SEEDS");
++            return string.IsNullOrWhiteSpace(raw) ? NoisePhases.Seeds : [.. raw.Split(',').Select(int.Parse)];
++        }
++
++        [Fact]
++        public void Screen0()
++        {
++            int roughness255 = int.Parse(Environment.GetEnvironmentVariable("R385_SCREEN_ROUGH") ?? "51");
++            int seed = int.Parse(Environment.GetEnvironmentVariable("R385_SCREEN_SEED") ?? "0");
++            string? dumpDir = Environment.GetEnvironmentVariable("R385_DUMP");
++            (int X, int Y)[] neighbors = [(1, 0), (-1, 0), (0, 1), (0, -1)];
++            WalkFrames frames = Walk(roughness: roughness255 / 255f, readsReflection: false, seed: seed);
++            float footGrain = MeasuredFrames.Average(f => FootGrainOf(frames, f));
++            int[] counts = new int[3];
++            foreach (int frame in MeasuredFrames)
++            {
++                float[,] walked = frames.Walked[frame];
++                float[,] settled = frames.Settled[frame];
++                float brightest = Percentile([.. FloorPixels().Select(p => settled[p.Y, p.X])], 0.99f);
++                foreach ((int x, int y) in FloorPixels())
++                {
++                    if (settled[y, x] < FringeLeast * brightest || walked[y, x] >= (1 - ShardStep) * settled[y, x])
++                        continue;
++                    float local = BoxMean(image: settled, x: x, y: y, radius: 4) + 0.01f * brightest;
++                    bool steps = neighbors.Any(n =>
++                    {
++                        int u = Math.Clamp(x + n.X, 0, Width - 1);
++                        int v = Math.Clamp(y + n.Y, 0, Height - 1);
++                        return walked[v, u] - walked[y, x] > ShardStep * local
++                            && MathF.Abs(settled[v, u] - settled[y, x]) < ShardStep / 3 * local;
++                    });
++                    if (steps)
++                        counts[RegionOf(x, frame)]++;
++                }
++            }
++            VulkanRenderer renderer = Demo(seed);
++            float[,] walked79, still79;
++            float[] walkHdr, stillHdr;
++            float[]? spread79 = null;
++            try
++            {
++                RenderSnapshot scene = DoorwayOverAFloor(renderer, roughness255 / 255f);
++                Vector3 previous = EyeAt(0);
++                for (int frame = 0; frame <= SmearFrame; frame++)
++                {
++                    Place(scene, EyeAt(frame), previous);
++                    previous = EyeAt(frame);
++                    scene.Time += FrameHistoryTesting.FilmStep;
++                    renderer.Render(scene, 1f);
++                }
++                walkHdr = renderer.ReadHdr();
++                walked79 = LuminanceOf(walkHdr);
++                if (dumpDir is not null && renderer.ScreenTraceImages.Specular.SampleSpread(0) is { } spImg)
++                    spread79 = renderer.ReadImage(spImg);
++                for (int still = 0; still < SmearStillFrames; still++)
++                {
++                    Place(scene, EyeAt(SmearFrame), EyeAt(SmearFrame));
++                    scene.Time += FrameHistoryTesting.FilmStep;
++                    renderer.Render(scene, 1f);
++                }
++                stillHdr = renderer.ReadHdr();
++                still79 = LuminanceOf(stillHdr);
++            }
++            finally
++            {
++                Gpu.DisposeAndAssertClean(renderer);
++            }
++            if (dumpDir is not null)
++            {
++                Directory.CreateDirectory(dumpDir);
++                Write(Path.Combine(dumpDir, "walk.raw"), walkHdr);
++                Write(Path.Combine(dumpDir, "still.raw"), stillHdr);
++                if (spread79 is not null)
++                    Write(Path.Combine(dumpDir, "spread.raw"), spread79);
++            }
++            float inside = 0, above = 0, beside = 0, below = 0;
++            foreach (float side in LampSides)
++            {
++                int column = LampColumn(side, SmearFrame);
++                int contact = ContactRow(side);
++                List<(int X, int Y)> window = [];
++                for (int y = contact - SmearRowsAbove; y <= contact + SmearRowsBelow; y++)
++                for (int x = column - SmearHalfWidth; x <= column + SmearHalfWidth; x++)
++                    if (ShowsFloor(x, y, SmearFrame))
++                        window.Add((x, y));
++                HashSet<(int X, int Y)> lit = LitOf(window, still79);
++                int lowestLit = lit.Max(p => p.Y);
++                foreach ((int x, int y) in window)
++                {
++                    if (lit.Contains((x, y)))
++                    {
++                        inside += still79[y, x];
++                        continue;
++                    }
++                    float excess = walked79[y, x] - still79[y, x];
++                    if (y < contact)
++                        above += excess;
++                    else if (y > lowestLit)
++                        below += excess;
++                    else
++                        beside += excess;
++                }
++            }
++            float totalSmear = (above + beside + below) / inside;
++            string doorway = RegionSmear(walked79, still79, region: 1);
++            TestReport.Write(
++                $"R385 screen r{roughness255} seed {seed}: footGrain {footGrain:F4} | shards lamp {counts[0]} doorway {counts[1]} rest {counts[2]} total {counts.Sum()} | smear total {totalSmear:+0.0000;-0.0000} above {above / inside:+0.0000;-0.0000} beside {beside / inside:+0.0000;-0.0000} below {below / inside:+0.0000;-0.0000} | doorway {doorway}"
++            );
++        }
++
++        [Theory]
++        [InlineData(26)]
++        [InlineData(51)]
++        [InlineData(64)]
++        [InlineData(77)]
++        public void Shards(int roughness255)
++        {
++            (int X, int Y)[] neighbors = [(1, 0), (-1, 0), (0, 1), (0, -1)];
++            string? dumpDir = Environment.GetEnvironmentVariable("R385_SHARDDUMP");
++            List<string> shardList = [];
++            foreach (int seed in SelectedSeeds())
++            {
++                WalkFrames frames = Walk(roughness: roughness255 / 255f, readsReflection: false, seed: seed);
++                int[] counts = new int[3];
++                foreach (int frame in MeasuredFrames)
++                {
++                    float[,] walked = frames.Walked[frame];
++                    float[,] settled = frames.Settled[frame];
++                    float brightest = Percentile([.. FloorPixels().Select(p => settled[p.Y, p.X])], 0.99f);
++                    foreach ((int x, int y) in FloorPixels())
++                    {
++                        if (settled[y, x] < FringeLeast * brightest || walked[y, x] >= (1 - ShardStep) * settled[y, x])
++                            continue;
++                        float local = BoxMean(image: settled, x: x, y: y, radius: 4) + 0.01f * brightest;
++                        bool steps = neighbors.Any(n =>
++                        {
++                            int u = Math.Clamp(x + n.X, 0, Width - 1);
++                            int v = Math.Clamp(y + n.Y, 0, Height - 1);
++                            return walked[v, u] - walked[y, x] > ShardStep * local
++                                && MathF.Abs(settled[v, u] - settled[y, x]) < ShardStep / 3 * local;
++                        });
++                        if (steps)
++                        {
++                            counts[RegionOf(x, frame)]++;
++                            shardList.Add($"{seed} {frame} {x} {y} {RegionOf(x, frame)}");
++                        }
++                    }
++                    if (dumpDir is not null)
++                    {
++                        WriteImage(Path.Combine(dumpDir, $"r{roughness255}-s{seed}-f{frame}-walked.raw"), walked);
++                        WriteImage(Path.Combine(dumpDir, $"r{roughness255}-s{seed}-f{frame}-settled.raw"), settled);
++                    }
++                }
++                TestReport.Write(
++                    $"R385 shards r{roughness255} seed {seed}: lamp {counts[0]} doorway {counts[1]} rest {counts[2]} total {counts.Sum()}"
++                );
++            }
++            if (dumpDir is not null)
++                File.WriteAllLines(Path.Combine(dumpDir, $"r{roughness255}-shards.txt"), shardList);
++        }
++
++        /// <summary>
++        /// The smear of the walk at the pose of <see cref="SmearFrame"/>, by region. In each lamp's window (as
++        /// <see cref="SmearOf"/>): the light outside the still's lit region above the contact row, beside the lit region and
++        /// below it, as shares of the still's light inside. On the doorway's columns and the rest of the floor: the same
++        /// excess outside a lit region of 0.1 of that region's brightest still light, grown 2 steps, as a share of its own
++        /// light inside, and the walk's light less the still's over the whole region as a share of the still's.
++        /// </summary>
++        [Theory]
++        [InlineData(51)]
++        [InlineData(64)]
++        public void Smear(int roughness255)
++        {
++            foreach (int seed in SelectedSeeds())
++            {
++                (float[,] walked, float[,] still) = WalkedAndStill(roughness255 / 255f, seed);
++                float inside = 0,
++                    above = 0,
++                    beside = 0,
++                    below = 0;
++                foreach (float side in LampSides)
++                {
++                    int column = LampColumn(side, SmearFrame);
++                    int contact = ContactRow(side);
++                    List<(int X, int Y)> window = [];
++                    for (int y = contact - SmearRowsAbove; y <= contact + SmearRowsBelow; y++)
++                    for (int x = column - SmearHalfWidth; x <= column + SmearHalfWidth; x++)
++                        if (ShowsFloor(x, y, SmearFrame))
++                            window.Add((x, y));
++                    HashSet<(int X, int Y)> lit = LitOf(window, still);
++                    int lowestLit = lit.Max(p => p.Y);
++                    foreach ((int x, int y) in window)
++                    {
++                        if (lit.Contains((x, y)))
++                        {
++                            inside += still[y, x];
++                            continue;
++                        }
++                        float excess = walked[y, x] - still[y, x];
++                        if (y < contact)
++                            above += excess;
++                        else if (y > lowestLit)
++                            below += excess;
++                        else
++                            beside += excess;
++                    }
++                }
++                string doorway = RegionSmear(walked, still, region: 1);
++                string rest = RegionSmear(walked, still, region: 2);
++                TestReport.Write(
++                    $"R385 smear r{roughness255} seed {seed}: lamp above {above / inside:+0.0000;-0.0000} beside {beside / inside:+0.0000;-0.0000} below {below / inside:+0.0000;-0.0000} | doorway {doorway} | rest {rest}"
++                );
++            }
++        }
++
++        private static HashSet<(int X, int Y)> LitOf(List<(int X, int Y)> window, float[,] still)
++        {
++            float brightest = window.Max(p => still[p.Y, p.X]);
++            HashSet<(int X, int Y)> lit = [.. window.Where(p => still[p.Y, p.X] >= SmearLitShare * brightest)];
++            for (int step = 0; step < SmearGrowth; step++)
++                lit.UnionWith([
++                    .. lit.SelectMany(p =>
++                        new (int X, int Y)[] { (p.X + 1, p.Y), (p.X - 1, p.Y), (p.X, p.Y + 1), (p.X, p.Y - 1) }
++                    ),
++                ]);
++            return lit;
++        }
++
++        private static string RegionSmear(float[,] walked, float[,] still, int region)
++        {
++            List<(int X, int Y)> window =
++            [
++                .. FloorPixels(SmearFrame)
++                    .Where(p => ShowsFloor(p.X, p.Y, SmearFrame) && RegionOf(p.X, SmearFrame) == region),
++            ];
++            HashSet<(int X, int Y)> lit = LitOf(window, still);
++            float inside = 0,
++                outside = 0,
++                walk = 0,
++                settled = 0;
++            foreach ((int x, int y) in window)
++            {
++                walk += walked[y, x];
++                settled += still[y, x];
++                if (lit.Contains((x, y)))
++                    inside += still[y, x];
++                else
++                    outside += walked[y, x] - still[y, x];
++            }
++            return $"outside {outside / inside:+0.0000;-0.0000} whole {(walk - settled) / settled:+0.0000;-0.0000}";
++        }
++
++        /// <summary>Dumps the walk's HDR frames for videos (R385_EVERY=1) or the walk and the still at <see cref="SmearFrame"/> for crops.</summary>
++        [Fact]
++        public void Dump()
++        {
++            string? dir = Environment.GetEnvironmentVariable("R385_DUMP");
++            if (dir is null)
++                return;
++            int walkFrames = int.Parse(Environment.GetEnvironmentVariable("R385_WALK") ?? "180");
++            bool everyFrame = Environment.GetEnvironmentVariable("R385_EVERY") == "1";
++            foreach (string r in (Environment.GetEnvironmentVariable("R385_ROUGH") ?? "51").Split(','))
++            {
++                int roughness255 = int.Parse(r);
++                string outDir = Path.Combine(dir, $"r{roughness255}");
++                Directory.CreateDirectory(outDir);
++                VulkanRenderer renderer = Demo(0);
++                try
++                {
++                    RenderSnapshot scene = DoorwayOverAFloor(renderer, roughness255 / 255f);
++                    Vector3 previous = EyeAt(0);
++                    for (int frame = 0; frame < walkFrames; frame++)
++                    {
++                        Place(scene, EyeAt(frame), previous);
++                        previous = EyeAt(frame);
++                        scene.Time += FrameHistoryTesting.FilmStep;
++                        renderer.Render(scene, 1f);
++                        if (everyFrame)
++                            Write(Path.Combine(outDir, $"f{frame:D4}.raw"), renderer.ReadHdr());
++                        if (frame == SmearFrame)
++                        {
++                            Write(Path.Combine(outDir, "walk.raw"), renderer.ReadHdr());
++                            if (!everyFrame)
++                                break;
++                        }
++                    }
++                    if (!everyFrame)
++                    {
++                        int stillSeq = int.Parse(Environment.GetEnvironmentVariable("R385_STILL_SEQ") ?? "0");
++                        if (stillSeq > 0)
++                        {
++                            for (int settle = 0; settle < 60; settle++)
++                            {
++                                Place(scene, EyeAt(SmearFrame), EyeAt(SmearFrame));
++                                scene.Time += FrameHistoryTesting.FilmStep;
++                                renderer.Render(scene, 1f);
++                            }
++                            for (int s = 0; s < stillSeq; s++)
++                            {
++                                Place(scene, EyeAt(SmearFrame), EyeAt(SmearFrame));
++                                scene.Time += FrameHistoryTesting.FilmStep;
++                                renderer.Render(scene, 1f);
++                                Write(Path.Combine(outDir, $"f{s:D4}.raw"), renderer.ReadHdr());
++                            }
++                        }
++                        else
++                        {
++                            for (int still = 0; still < SmearStillFrames; still++)
++                            {
++                                Place(scene, EyeAt(SmearFrame), EyeAt(SmearFrame));
++                                scene.Time += FrameHistoryTesting.FilmStep;
++                                renderer.Render(scene, 1f);
++                            }
++                            Write(Path.Combine(outDir, "still.raw"), renderer.ReadHdr());
++                        }
++                    }
++                }
++                finally
++                {
++                    Gpu.DisposeAndAssertClean(renderer);
++                }
++            }
++        }
++
++        private static void WriteImage(string path, float[,] image)
++        {
++            float[] values = new float[image.Length];
++            Buffer.BlockCopy(src: image, srcOffset: 0, dst: values, dstOffset: 0, count: values.Length * 4);
++            Write(path, values);
++        }
++
++        private static void Write(string path, float[] values)
++        {
++            byte[] bytes = new byte[values.Length * 4];
++            Buffer.BlockCopy(src: values, srcOffset: 0, dst: bytes, dstOffset: 0, count: bytes.Length);
++            File.WriteAllBytes(path, bytes);
++        }
++    }
++}
+diff --git a/tests/Tertius.Rendering.Tests/GlossyFloorRenderTests.cs b/tests/Tertius.Rendering.Tests/GlossyFloorRenderTests.cs
+index c9a5f5749..d8b31a471 100644
+--- a/tests/Tertius.Rendering.Tests/GlossyFloorRenderTests.cs
++++ b/tests/Tertius.Rendering.Tests/GlossyFloorRenderTests.cs
+@@ -103,6 +103,12 @@ public sealed partial class GlossyFloorRenderTests
+             scene.Instances.Add(
+                 Block(box: box, material: lamp, center: DoorFoot + new Vector3(x, 0.075f, 0), size: new(0.15f))
+             );
++        if (LampLightsScene)
++            return WithBulbs(renderer, scene);
++        if (LitCubesScene)
++            return WithLitCubes(renderer, scene);
++        if (OverheadLitCubesScene)
++            return WithOverheadLitCubes(renderer, scene);
+         return scene;
+     }
+ 
