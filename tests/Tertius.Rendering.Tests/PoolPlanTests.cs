@@ -70,7 +70,14 @@ public sealed class PoolPlanTests
         SizeOf(after, DescriptorType.StorageImage)
             .Should()
             .Be(SizeOf(before, DescriptorType.StorageImage) + 2 * 3, "each of the two probe sets takes three more");
-        foreach (DescriptorType type in new[] { DescriptorType.UniformBuffer, DescriptorType.StorageBuffer, DescriptorType.SampledImage })
+        foreach (
+            DescriptorType type in new[]
+            {
+                DescriptorType.UniformBuffer,
+                DescriptorType.StorageBuffer,
+                DescriptorType.SampledImage,
+            }
+        )
             SizeOf(after, type).Should().Be(SizeOf(before, type), $"the binding adds no {type}");
         after.MaxSets.Should().Be(before.MaxSets, "a binding adds descriptors, not sets");
     }

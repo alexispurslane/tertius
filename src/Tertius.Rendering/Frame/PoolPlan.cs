@@ -28,7 +28,7 @@ internal sealed class PoolPlan
     /// <exception cref="ArgumentException">The plan has <paramref name="layout"/> already.</exception>
     public void Add(DescriptorSetLayout layout, IReadOnlyDictionary<DescriptorType, uint> descriptors, uint sets)
     {
-        if (!places.TryAdd(layout.Handle, (new(descriptors), sets)))
+        if (!places.TryAdd(layout.Handle, ([with(descriptors)], sets)))
             throw new ArgumentException($"The plan has the set layout {layout.Handle} already.", nameof(layout));
     }
 
@@ -36,7 +36,10 @@ internal sealed class PoolPlan
     public bool Holds(DescriptorSetLayout layout) => places.ContainsKey(layout.Handle);
 
     /// <summary>The most sets of <paramref name="layout"/> that the pool gives: 0 for a layout outside the plan.</summary>
-    public uint SetsOf(DescriptorSetLayout layout) => places.TryGetValue(layout.Handle, out var place) ? place.Sets : 0;
+    public uint SetsOf(DescriptorSetLayout layout) =>
+        places.TryGetValue(layout.Handle, out (Dictionary<DescriptorType, uint> Descriptors, uint Sets) place)
+            ? place.Sets
+            : 0;
 
     /// <summary>The pool's <c>maxSets</c>: the sets of every layout.</summary>
     public uint MaxSets
@@ -58,8 +61,14 @@ internal sealed class PoolPlan
     {
         Dictionary<DescriptorType, uint> sizes = [];
         foreach ((Dictionary<DescriptorType, uint> descriptors, uint sets) in places.Values)
-            foreach ((DescriptorType type, uint count) in descriptors)
-                sizes[type] = checked(sizes.GetValueOrDefault(type) + count * sets);
-        return [.. sizes.Where(size => size.Value > 0).OrderBy(size => size.Key).Select(size => new DescriptorPoolSize(size.Key, size.Value))];
+        foreach ((DescriptorType type, uint count) in descriptors)
+            sizes[type] = checked(sizes.GetValueOrDefault(type) + count * sets);
+        return
+        [
+            .. sizes
+                .Where(size => size.Value > 0)
+                .OrderBy(size => size.Key)
+                .Select(size => new DescriptorPoolSize(size.Key, size.Value)),
+        ];
     }
 }

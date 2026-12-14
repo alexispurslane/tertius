@@ -1081,7 +1081,11 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         textures.Add(TextureSet, setSizes[TextureSet.Handle], frames);
         return (
             CreatePool(plan: shared, flags: 0, name: "descriptor pool"),
-            CreatePool(plan: textures, flags: DescriptorPoolCreateFlags.UpdateAfterBindBit, name: "texture descriptor pool")
+            CreatePool(
+                plan: textures,
+                flags: DescriptorPoolCreateFlags.UpdateAfterBindBit,
+                name: "texture descriptor pool"
+            )
         );
     }
 
