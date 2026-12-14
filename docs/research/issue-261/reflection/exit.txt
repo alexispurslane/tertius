@@ -1,0 +1,4 @@
+exit window (instance 228), own light only (transmittance 0): pane 39926 px, F0 0.0052, mean F 0.0621, mirror view mean 0.3961, expected F*M 0.0261
+  main       pane own light 0.0047  ratio to F*M 0.181
+  branch     pane own light 0.0087  ratio to F*M 0.331
+  march      pane own light 0.0066  ratio to F*M 0.254

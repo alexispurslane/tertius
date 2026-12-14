@@ -40,7 +40,7 @@ public sealed class StagedLoadTests
             rgba[texel * 4 + 3] = 255;
         }
 
-        return new(Width: Side, Height: Side, Rgba: rgba);
+        return new(Width: Side, Height: Side, Texels: rgba);
     }
 
     /// <summary>

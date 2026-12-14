@@ -707,15 +707,18 @@ public sealed class EnvironmentFaceTests
     [Fact]
     public void AWallInAFaceTakesNoSunFromBehindThoughItsNormalMapFacesTheSun()
     {
-        // The normal map's texel (128, 128, 0) turns the shading normal around, as in LightUnitsRenderTests'
-        // ALampBehindTheGeometricNormalAddsNothing. The wall itself, its geometric normal, faces the eye.
+        // The normal map's texel (255, 128) tilts the shading normal by 90° to the wall's tangent, which points up, toward
+        // the sun, as in LightUnitsRenderTests' ALampBehindTheGeometricNormalAddsNothing. The wall itself, its geometric
+        // normal, faces the eye.
         static MaterialId Turned(VulkanRenderer renderer) =>
             renderer.CreateMaterial(
                 new(
                     BaseColor: Vector4.One,
                     Roughness: 1,
                     Reflectance: 0,
-                    NormalMap: renderer.CreateTexture(new(Width: 1, Height: 1, Rgba: [128, 128, 0, 255], Srgb: false))
+                    NormalMap: renderer.CreateTexture(
+                        new(Width: 1, Height: 1, Texels: [255, 128, 128, 255], Format: TextureFormat.Rgba8Unorm)
+                    )
                 )
             );
 

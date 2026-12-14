@@ -502,7 +502,9 @@ public sealed class BrdfRenderTests
         {
             MeshId square = renderer.CreateMesh(Primitives.Plane(0.3f));
             // Red is unread: glTF keeps occlusion there. Green 51 of 255 is a roughness of 0.2, and blue 0 a non-metal.
-            TextureId map = renderer.CreateTexture(new(Width: 1, Height: 1, Rgba: [255, 51, 0, 255], Srgb: false));
+            TextureId map = renderer.CreateTexture(
+                new(Width: 1, Height: 1, Texels: [255, 51, 0, 255], Format: TextureFormat.Rgba8Unorm)
+            );
             var gold = new Vector4(x: 1, y: 0.71f, z: 0.29f, w: 1);
             MaterialId mapped = renderer.CreateMaterial(
                 new(BaseColor: gold, Roughness: 1, Model: new StandardShading(Metallic: 1), MetallicRoughnessMap: map)

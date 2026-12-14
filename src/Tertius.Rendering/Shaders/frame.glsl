@@ -29,7 +29,12 @@ struct GpuInstance
     // The instance's place among the frame's placed instances, the same in every view and depth range that draws it,
     // which picks its motion row (GpuInstance.PlacedIndex).
     uint placedIndex;
-};                            // std430: 92 bytes of members, a stride of 96
+    // The slot of the instance's own light (forward_light.glsl), or NoForwardLight (GpuInstance.ForwardLight).
+    uint forwardLight;
+};                            // std430: 96 bytes of members, a stride of 96
+
+// GpuInstance.NoForwardLight: an instance without an own light.
+const uint NoForwardLight = 0xFFFFFFFFu;
 
 // The glow that a surface sends to other surfaces as their light: its emission, or none where its entity holds a light. An
 // entity sends its power once (user, 2026-10-27): one that holds a light sends it through that light, and its glow is the
@@ -207,6 +212,7 @@ layout(set = 0, binding = 0, std140) uniform FrameBlock
     GpuMapBox mapBoxes[42];
     uvec4 screenProbes;       // the screen probes (issue #223): xy the address of this frame's light per pixel, z 1 when on
     vec4 previousTurn;        // the turn from the last frame's camera frame's axes into this one's, a quaternion (xyz, w)
+    uvec4 forwardLight;       // the forward objects' own light (issue #261): xy the instances' address, zw the lit puffs', 0 when off
     uvec4 rayScene;           // the ray scene (#325): xy the address of its top level, zw of its instance table; 0 without
                               // ray shadows (RayScenePass)
 } frame;

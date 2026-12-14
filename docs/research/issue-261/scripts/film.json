@@ -1,0 +1,15 @@
+{
+  "scene": "demo-exit",
+  "window": { "width": 1920, "height": 1080 },
+  "steps": [
+    { "do": "camera", "entity": "cabin-camera" },
+    { "do": "run", "ticks": 120 },
+    { "do": "film", "name": "window", "frames": 180, "every": 1 },
+    { "do": "camera", "entity": "r261-camera-2" },
+    { "do": "run", "ticks": 120 },
+    { "do": "film", "name": "far", "frames": 180, "every": 1 },
+    { "do": "camera", "entity": "r261-camera" },
+    { "do": "run", "ticks": 120 },
+    { "do": "film", "name": "near", "frames": 180, "every": 1 }
+  ]
+}

@@ -1396,8 +1396,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             StorageBuffer(binding: 4, stages: graphicsAndCompute),
             new(binding: 5, descriptorType: DescriptorType.Sampler, descriptorCount: 1, stageFlags: graphicsAndCompute),
             StorageBuffer(binding: 6, stages: graphics),
-            // Only the puff vertex shader fetches a particle's record.
-            StorageBuffer(binding: 7, stages: ShaderStageFlags.VertexBit),
+            // The puff vertex shader fetches a particle's record, and the forward light pass a lit puff's place (issue #261).
+            StorageBuffer(binding: 7, stages: ShaderStageFlags.VertexBit | ShaderStageFlags.ComputeBit),
             // The tables sit in the frame set because the impostor capture binds only sets 0 and 1.
             Image(binding: 8, stages: shading),
             Image(binding: 9, stages: shading),

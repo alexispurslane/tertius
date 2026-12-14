@@ -146,7 +146,7 @@ internal readonly struct StepBack(Vector4 row0, Vector4 row1, Vector4 row2)
     }
 }
 
-/// <summary>One drawn instance in the instance storage buffer. 92 bytes of fields, padded to 96, the struct's alignment of 16.</summary>
+/// <summary>One drawn instance in the instance storage buffer. 96 bytes of fields, the struct's alignment of 16.</summary>
 [StructLayout(LayoutKind.Sequential, Size = 96)]
 internal struct GpuInstance
 {
@@ -186,12 +186,22 @@ internal struct GpuInstance
     /// </summary>
     public uint PlacedIndex;
 
+    /// <summary>
+    /// The slot of the instance's own light (<see cref="ForwardLightPass"/>), which glass and fringes read under the screen
+    /// probes, or <see cref="NoForwardLight"/> for an instance that the transparent pass does not draw.
+    /// </summary>
+    public uint ForwardLight;
+
+    /// <summary>The <see cref="ForwardLight"/> of an instance without an own light.</summary>
+    public const uint NoForwardLight = uint.MaxValue;
+
     /// <param name="map">The instance's map, from 0 to <see cref="EnvironmentChain.MaxMaps"/> − 1.</param>
     /// <param name="holdsLight">Whether the instance's entity holds a light.</param>
     /// <param name="placedIndex">
     /// The instance's place among the frame's placed instances, <see cref="PreparedInstance.PlacedIndex"/>. A draw that
     /// reads no motion row passes 0. Required, so that no G-buffer draw gives all its instances one place by omission.
     /// </param>
+    /// <param name="forwardLight">The slot of the instance's own light, or <see cref="NoForwardLight"/>.</param>
     /// <param name="translation">
     /// The translation of the rows, <see cref="PreparedInstance.Translation"/>, or null for <paramref name="position"/>,
     /// from which the hemisphere's center is.
@@ -205,6 +215,7 @@ internal struct GpuInstance
         bool holdsLight,
         int placedIndex,
         HemisphereUp hemisphere = default,
+        uint forwardLight = NoForwardLight,
         Vector3? translation = null
     )
     {
@@ -224,6 +235,7 @@ internal struct GpuInstance
             Map = (uint)map,
             HoldsLight = holdsLight ? 1u : 0u,
             PlacedIndex = (uint)placedIndex,
+            ForwardLight = forwardLight,
         };
     }
 
@@ -583,7 +595,39 @@ internal struct GpuPuff
     public uint Map;
 }
 
-/// <summary>The frame uniform block (std140). 3,824 bytes.</summary>
+/// <summary>
+/// One forward object whose own light <see cref="ForwardLightPass"/> traces (forward_light.comp): the box of an instance
+/// that the transparent pass draws. 80 bytes. The rays start where they leave the box, so the object does not shade itself.
+/// </summary>
+[StructLayout(LayoutKind.Sequential, Size = 80)]
+internal struct GpuForwardProbe
+{
+    /// <summary>The <see cref="Previous"/> of an object new to the view, whose rays are all traced in this frame.</summary>
+    public const uint NoPrevious = uint.MaxValue;
+
+    /// <summary>The camera-relative center of the box, in m.</summary>
+    public Vector3 Center;
+
+    /// <summary>
+    /// The slot of the same object (entity and part) among the probes of the last traced frame, whose kept rays this frame
+    /// reuses, or <see cref="NoPrevious"/>. <see cref="ForwardLightPass"/> sets it.
+    /// </summary>
+    public uint Previous;
+
+    /// <summary>xyz the box's first unit axis, in world axes; w its half extent along that axis, in m, 0 for a flat box.</summary>
+    public Vector4 AxisX;
+
+    /// <summary>The second axis, as <see cref="AxisX"/>.</summary>
+    public Vector4 AxisY;
+
+    /// <summary>The third axis, as <see cref="AxisX"/>.</summary>
+    public Vector4 AxisZ;
+
+    /// <summary>The instance's hemisphere up, as <see cref="GpuInstance.Hemisphere"/>, which a ray that misses reads without the map.</summary>
+    public Vector4 Hemisphere;
+}
+
+/// <summary>The frame uniform block (std140). 3,856 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct GpuFrameConstants
 {
@@ -690,6 +734,12 @@ internal struct GpuFrameConstants
     /// kept by it (#241).
     /// </summary>
     public Vector4 PreviousTurn;
+
+    /// <summary>
+    /// The forward objects' own light (<see cref="ForwardLightPass"/>, issue #261): X and Y the low and high words of the
+    /// address of the instances' light, Z and W those of the lit puffs' light. All 0 when the pass does not run.
+    /// </summary>
+    public UInt4 ForwardLight;
 
     /// <summary>
     /// The ray scene of this frame (#325): X and Y the low and high words of the address of its top level, Z and W those of

@@ -1,0 +1,4 @@
+The orbit pane (instance 23), luminance of scene light. F * middle = F(theta) times the view of a camera at the pane's
+middle with the mirror camera's turn, flipped as the mirror view is. Over space the clear pane shows its reflection alone.
+over space (433,564 px): F * mirror view 0.4385   F * middle 1.2139   branch's clear pane 1.2163
+over Earth (348,516 px): F * mirror view 0.4135   F * middle 0.9376

@@ -182,6 +182,9 @@ public sealed class UpscalingRenderTests
         {
             RenderSnapshot scene = BoxScene(renderer);
             Gpu.RenderAndCapture(renderer: renderer, snapshot: scene, name: "initial FSR window");
+            // The first frame's static scratch lives until its slot records again, the next frame under one frame in
+            // flight (RayScenePass), so the count starts after it.
+            renderer.Render(scene, 1);
             int allocations = renderer.Allocator.LiveAllocations;
             renderer.Resize(width, height);
             scene.Time += 1.0 / 60;
@@ -228,7 +231,7 @@ public sealed class UpscalingRenderTests
             }
             MaterialDesc material = MaterialDesc.Color(Vector4.One, roughness: 1) with
             {
-                BaseColorMap = renderer.CreateTexture(new(Width: 256, Height: 256, Rgba: pixels)),
+                BaseColorMap = renderer.CreateTexture(new(Width: 256, Height: 256, Texels: pixels)),
             };
             RenderInstance box = scene.Instances[0];
             box.Material = renderer.CreateMaterial(material);
@@ -418,6 +421,9 @@ public sealed class UpscalingRenderTests
         try
         {
             RenderSnapshot scene = BoxScene(renderer);
+            renderer.Render(scene, 1);
+            // The first frame's static scratch lives until its slot records again, the next frame under one frame in
+            // flight (RayScenePass), so the count starts after it.
             renderer.Render(scene, 1);
             int allocations = renderer.Allocator.LiveAllocations;
             // The first draws after the start are catch-up draws, whose timings move only the catch-up request, so 12
@@ -1286,7 +1292,9 @@ public sealed class UpscalingRenderTests
                 material: renderer.CreateMaterial(
                     MaterialDesc.Color(Vector4.One, roughness: 1) with
                     {
-                        BaseColorMap = renderer.CreateTexture(new(Width: 512, Height: 512, Rgba: pixels, Srgb: false)),
+                        BaseColorMap = renderer.CreateTexture(
+                            new(Width: 512, Height: 512, Texels: pixels, Format: TextureFormat.Rgba8Unorm)
+                        ),
                     }
                 ),
                 position: new(0, 0, -3),

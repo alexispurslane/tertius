@@ -468,7 +468,7 @@ public static partial class DemoScenes
             return new(
                 BaseColor: Vector4.One,
                 Roughness: 0.79f,
-                BaseColorMap: resources.CreateTexture(new(Width: size, Height: size, Rgba: rgba)),
+                BaseColorMap: resources.CreateTexture(new(Width: size, Height: size, Texels: rgba)),
                 NormalMap: resources.CreateTexture(ReliefMap(size, heights))
             );
         }

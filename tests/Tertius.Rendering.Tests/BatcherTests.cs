@@ -2196,9 +2196,10 @@ public sealed class BatcherTests
     [Fact]
     public void TheFrameConstantsMatchTheShadersFrameBlock()
     {
-        Unsafe.SizeOf<GpuFrameConstants>().Should().Be(3856, "the ray scene's addresses end the block (#325)");
+        Unsafe.SizeOf<GpuFrameConstants>().Should().Be(3872, "the ray scene's addresses end the block (#325)");
         ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.ScreenProbes))).Should().Be(3808);
         ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.PreviousTurn))).Should().Be(3824);
+        ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.ForwardLight))).Should().Be(3840);
         ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.RenderParams))).Should().Be(288);
         ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.OutputViewport))).Should().Be(304);
         ((int)Marshal.OffsetOf<GpuFrameConstants>(nameof(GpuFrameConstants.PreviousJitter))).Should().Be(320);
@@ -2230,11 +2231,24 @@ public sealed class BatcherTests
     }
 
     [Fact]
+    public void TheForwardLightStructsMatchItsShader()
+    {
+        Unsafe.SizeOf<GpuForwardProbe>().Should().Be(80);
+        ((int)Marshal.OffsetOf<GpuForwardProbe>(nameof(GpuForwardProbe.Previous)))
+            .Should()
+            .Be(12, "the uint after the vec3 center");
+        Unsafe.SizeOf<ForwardLightPush>().Should().Be(96);
+        ((int)Marshal.OffsetOf<ForwardLightPush>(nameof(ForwardLightPush.Partials))).Should().Be(72);
+        ((int)Marshal.OffsetOf<ForwardLightPush>(nameof(ForwardLightPush.LastRays))).Should().Be(88);
+    }
+
+    [Fact]
     public void GpuStructsMatchTheShaderLayouts()
     {
-        Unsafe.SizeOf<GpuInstance>().Should().Be(96, "std430 rounds 92 bytes of members up to the vec4's 16");
+        Unsafe.SizeOf<GpuInstance>().Should().Be(96, "96 bytes of members, a multiple of the vec4's 16");
         ((int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.Map))).Should().Be(80);
         ((int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.PlacedIndex))).Should().Be(88);
+        ((int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.ForwardLight))).Should().Be(92);
         Unsafe.SizeOf<GpuMaterial>().Should().Be(64, "std430 rounds a struct with a vec4 up to 16 bytes");
         ((int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.Metallic))).Should().Be(28);
         ((int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.MetallicRoughnessMap))).Should().Be(48);

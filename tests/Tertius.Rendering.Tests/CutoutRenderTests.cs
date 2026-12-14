@@ -51,7 +51,7 @@ public sealed class CutoutRenderTests
             rgba[texel * 4 + 3] = opaque ? (byte)255 : stripe;
         }
 
-        return new(Width: 12, Height: 1, Rgba: rgba);
+        return new(Width: 12, Height: 1, Texels: rgba);
     }
 
     /// <summary>A material of the striped image that emits <paramref name="radiance"/> and reflects nothing, drawn as <paramref name="alpha"/>.</summary>
