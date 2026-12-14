@@ -162,14 +162,20 @@ public sealed class ProbeDiffuseMovedHistoryRenderTests(ITestOutputHelper output
                     {
                         Joints = rest.Joints.SetItem(
                             tip,
-                            rest.Joints[tip] with { Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, bendNow) }
+                            rest.Joints[tip] with
+                            {
+                                Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, bendNow),
+                            }
                         ),
                     };
                     RigPose prevPose = rest with
                     {
                         Joints = rest.Joints.SetItem(
                             tip,
-                            rest.Joints[tip] with { Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, bendPrev) }
+                            rest.Joints[tip] with
+                            {
+                                Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, bendPrev),
+                            }
                         ),
                     };
                     scene.AddRigPose(
