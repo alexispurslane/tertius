@@ -18,16 +18,34 @@ public sealed class FrameRetryTests
     /// </summary>
     private static readonly int[] ThrowingTicks = [2, 3, 6];
 
-    /// <summary>
-    /// Regression test of #379: the first try of three frames throws after every pass recorded. Each retry starts from the
-    /// images' and buffers' states and the passes' carried state of the last submitted frame, so the validation layer
-    /// reports nothing, and the last frame matches that of the same flight with no throw.
-    /// </summary>
-    [Fact]
-    public void AFrameThatThrowsAfterEveryPassRecordedDrawsAgainFromTheStatesOfTheLastSubmittedFrame()
+    /// <summary>The same flight with no throw, which every retried flight must match.</summary>
+    private static readonly Lazy<Capture> Unthrown = new(() => Fly(stage: null, inPrepare: false, throwing: []));
+
+    /// <summary>Every stage of the frame graph, by name, with the throw in its prepare and in its record.</summary>
+    public static TheoryData<string, bool> Steps()
     {
-        Capture control = Fly(throwing: []);
-        Capture retried = Fly(throwing: ThrowingTicks);
+        var steps = new TheoryData<string, bool>();
+        foreach (string stage in Enum.GetNames<FrameGraph.Stage>())
+        {
+            steps.Add(stage, true);
+            steps.Add(stage, false);
+        }
+
+        return steps;
+    }
+
+    /// <summary>
+    /// Regression test of #379: the first try of three frames throws in one step of the frame, after the passes before it
+    /// in its stage. Each retry starts from the images' and buffers' states and the passes' carried state of the last
+    /// submitted frame, so the validation layer reports nothing, and the last frame matches that of the same flight with
+    /// no throw.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Steps))]
+    public void AFrameThatThrowsInAnyStepDrawsAgainFromTheStatesOfTheLastSubmittedFrame(string stage, bool inPrepare)
+    {
+        Capture control = Unthrown.Value;
+        Capture retried = Fly(stage: Enum.Parse<FrameGraph.Stage>(stage), inPrepare: inPrepare, throwing: ThrowingTicks);
 
         int differing = 0;
         for (int i = 0; i < control.Rgba.Length; i++)
@@ -38,10 +56,11 @@ public sealed class FrameRetryTests
 
     /// <summary>
     /// Draws <see cref="Ticks"/> ticks of the test scene with every feature that keeps state between frames on, and
-    /// returns the last frame. The first try of each tick in <paramref name="throwing"/> throws at the readback
-    /// stage, after every other pass recorded, and the tick draws again.
+    /// returns the last frame. The first try of each tick in <paramref name="throwing"/> throws in
+    /// <paramref name="stage"/>, in its prepare when <paramref name="inPrepare"/> and else in its record, after the
+    /// passes before it in that stage, and the tick draws again.
     /// </summary>
-    private static Capture Fly(int[] throwing)
+    private static Capture Fly(FrameGraph.Stage? stage, bool inPrepare, int[] throwing)
     {
         VulkanRenderer renderer = Gpu.Headless(
             width: Width,
@@ -58,8 +77,8 @@ public sealed class FrameRetryTests
         );
         try
         {
-            var thrower = new ThrowsOnce();
-            renderer.Graph.Add(FrameGraph.Stage.Readback, thrower);
+            var thrower = new ThrowsOnce(inPrepare);
+            renderer.Graph.Add(stage ?? FrameGraph.Stage.Readback, thrower);
             var scene = TestScene.Create(renderer);
             RenderSnapshot snapshot = scene.Snapshot();
             Capture? last = null;
@@ -89,14 +108,26 @@ public sealed class FrameRetryTests
         }
     }
 
-    /// <summary>A pass that throws once when armed, at its record.</summary>
-    private sealed class ThrowsOnce : RenderPass
+    /// <summary>A pass that throws once when armed, in its prepare when <paramref name="inPrepare"/> and else in its record.</summary>
+    private sealed class ThrowsOnce(bool inPrepare) : RenderPass
     {
         public bool Armed { get; set; }
 
         public override string Name => "throws once";
 
+        public override void Prepare(FrameContext context)
+        {
+            if (inPrepare)
+                ThrowIfArmed();
+        }
+
         public override void Record(FrameContext context)
+        {
+            if (!inPrepare)
+                ThrowIfArmed();
+        }
+
+        private void ThrowIfArmed()
         {
             if (!Armed)
                 return;
