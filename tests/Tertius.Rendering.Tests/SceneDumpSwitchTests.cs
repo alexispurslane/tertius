@@ -37,22 +37,4 @@ public sealed class SceneDumpSwitchTests
     [Fact]
     public void EachFrameOfEachRendererHasAFolderOfItsOwn() =>
         SceneDump.FolderOf(root: "/tmp/dump", renderer: 1, frame: 23).Should().Be("/tmp/dump/renderer-1/frame-23");
-
-    /// <summary>
-    /// A frame that a dynamic render scale drew at 3 × 2 pixels into a target of 4 × 3 pixels of two channels dumps the
-    /// 3 × 2 corner that it drew, from the top left, so the dumped image has the render size of dump.json.
-    /// </summary>
-    [Fact]
-    public void AFrameDrawnBelowItsTargetsSizeDumpsTheCornerThatItDrew()
-    {
-        float[] target = [.. Enumerable.Range(0, 4 * 3 * 2).Select(i => (float)i)];
-
-        float[] corner = VulkanRenderer.DrawnCorner(
-            values: target,
-            target: new Silk.NET.Vulkan.Extent2D(4, 3),
-            drawn: new Silk.NET.Vulkan.Extent2D(3, 2)
-        );
-
-        corner.Should().Equal(0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13);
-    }
 }

@@ -130,7 +130,7 @@ public sealed partial class VulkanRenderer
     /// The <paramref name="drawn"/> corner, from the top left, of <paramref name="values"/>: an image of
     /// <paramref name="target"/> pixels with rows from the top and any number of channels per pixel.
     /// </summary>
-    internal static float[] DrawnCorner(float[] values, Extent2D target, Extent2D drawn)
+    private static float[] DrawnCorner(float[] values, Extent2D target, Extent2D drawn)
     {
         int targetWidth = (int)target.Width,
             width = (int)drawn.Width,

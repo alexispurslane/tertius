@@ -200,6 +200,76 @@ public sealed class SceneDumpRenderTests
     }
 
     /// <summary>
+    /// A window renderer of 640 × 360 under a dynamic render scale from 0.5 to 1 is told that its draws take 100 ms, so
+    /// it draws below the size of its render targets, which hold the largest scale. The frame that it then dumps has
+    /// its images at the render size that dump.json gives, and each row of the dumped image is the start of the same row
+    /// of the HDR target.
+    /// </summary>
+    [Fact]
+    public void AFrameDrawnBelowItsTargetsSizeDumpsItsImagesAtItsRenderSize()
+    {
+        const int targetWidth = 640,
+            targetHeight = 360;
+        VulkanRenderer renderer = Gpu.CreateOffscreen(
+            options: new()
+            {
+                Width = targetWidth,
+                Height = targetHeight,
+                FramesInFlight = 1,
+                Validation = true,
+                Exposure = new FixedExposure(0),
+                Upscaling = new Fsr3Upscaling(new FrameTimeTarget(Milliseconds: 16, MinScale: 0.5f, MaxScale: 1), 0),
+                WarmUpFrames = 0,
+            },
+            createOutput: (device, allocator, extent) =>
+                new HeadlessTarget(device: device, allocator: allocator, extent: extent, bgra: false),
+            headless: false
+        );
+        string root = Directory.CreateTempSubdirectory("tertius-dump-").FullName;
+        try
+        {
+            RenderSnapshot scene = TwoBoxesAndThreeLights(renderer);
+            renderer.Render(scene, 1f);
+            for (int frame = 0; frame < 40; frame++)
+            {
+                renderer.ScaleController!.Measure(
+                    new(
+                        renderer.DrawnFrames - 1,
+                        new PassTiming[]
+                        {
+                            new("G-buffer", 100) { Stage = FrameGraph.Stage.GBuffer },
+                            new("tone map", 0) { Stage = FrameGraph.Stage.ToneMap },
+                        },
+                        100
+                    )
+                );
+                scene.Time += 1.0 / 60;
+                renderer.Render(scene, 1f);
+            }
+            renderer.SceneDump = new SceneDump(root: root, frames: [0]);
+            scene.Time += 1.0 / 60;
+            renderer.Render(scene, 1f);
+
+            var dump = SceneDumpFiles.Read(SceneDump.FolderOf(root: root, renderer: 0, frame: 0));
+            float[] target = renderer.ReadHdr();
+            target.Should().HaveCount(targetWidth * targetHeight * 4, "the HDR target holds the largest scale");
+            (dump.Width, dump.Height).Should().Be((renderer.LastScene.Camera.Width, renderer.LastScene.Camera.Height));
+            dump.Width.Should().BeLessThan(targetWidth, "the slow draws shrank the render size");
+            dump.Hdr.Should().HaveCount(dump.Width * dump.Height * 4, "the dumped image has the render size");
+            int row = dump.Height / 2;
+            dump.Hdr.AsSpan(row * dump.Width * 4, dump.Width * 4)
+                .ToArray()
+                .Should()
+                .Equal(target.AsSpan(row * targetWidth * 4, dump.Width * 4).ToArray(), "the middle row is the target's");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>
     /// The renderer draws and dumps a frame. The dump's image is the HDR image that the renderer holds after that frame,
     /// at the frame's size, and the camera's axes are the camera's: right and up scaled by the tangents of half the field
     /// of view across and up, and forward.
