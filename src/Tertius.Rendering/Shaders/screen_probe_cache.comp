@@ -83,8 +83,9 @@ void main()
         lobes[k] = guiding ? cells.cells[at].guide[k] : vec4(0.0);
     Guide guide = guideOf(lobes);
     // The first point of the R2 sequence for this update. A cell updates every other frame, except in a warm-up, so
-    // frameIndex / 2 counts its updates, and each update takes the next CacheRays points.
-    uint first = cacheWarmUp ? probe.frameIndex * CacheRays : (probe.frameIndex >> 1u) * CacheRays;
+    // frameIndex / 2 counts its updates, and each update takes the next CacheRays points. The noise seed moves the
+    // sequence's start (probeNoiseIndex).
+    uint first = cacheWarmUp ? probeNoiseIndex() * CacheRays : ((probe.frameIndex >> 1u) + probe.noiseSeed) * CacheRays;
     for (uint k = 0u; k < CacheRays; k++)
     {
         uint index = first + k;
