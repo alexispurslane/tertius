@@ -132,7 +132,9 @@ public sealed partial class VulkanRenderer
     /// </summary>
     internal static float[] DrawnCorner(float[] values, Extent2D target, Extent2D drawn)
     {
-        int targetWidth = (int)target.Width, width = (int)drawn.Width, height = (int)drawn.Height;
+        int targetWidth = (int)target.Width,
+            width = (int)drawn.Width,
+            height = (int)drawn.Height;
         int channels = values.Length / (targetWidth * (int)target.Height);
         if (width == targetWidth && height == (int)target.Height)
             return values;

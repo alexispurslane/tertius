@@ -46,7 +46,9 @@ internal sealed record SceneDumpFiles(
         uint[] materials = Words("materials.f32");
         uint[] lights = Words("lights.f32");
         float[] instances = Floats("instances.f32");
-        int[] textures = MemoryMarshal.Cast<byte, int>(File.ReadAllBytes(Path.Combine(folder, "textures.i32"))).ToArray();
+        int[] textures = MemoryMarshal
+            .Cast<byte, int>(File.ReadAllBytes(Path.Combine(folder, "textures.i32")))
+            .ToArray();
         Vector4[] camera = MemoryMarshal.Cast<float, Vector4>(Floats("camera.f32")).ToArray();
         // The camera's fourth row holds the render size's reciprocals in zw.
         int width = (int)MathF.Round(1 / camera[3].Z),
