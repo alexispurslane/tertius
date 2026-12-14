@@ -3,6 +3,8 @@
 #include "frame.glsl"
 #include "draw.glsl"
 #include "gbuffer_inputs.glsl"
+#include "exposure.glsl"
+#include "reactive.glsl"
 #include "main_view_point.glsl"
 
 // Puffs in the transparent pass, added to the HDR image: color × (1 − ρ²)² × fade, where ρ is the distance of the
@@ -34,6 +36,7 @@ void main()
         : 1.0;
     float eyeFade = min(distanceToEye, inRadius) / inRadius;
 
-    // Additive blending keeps the target's alpha, so the alpha written here is not used.
-    outColor = vec4(inRadiance * (profile * surfaceFade * eyeFade), 0.0);
+    // Additive blending takes the max of alpha into Hdr.a to carry the reactive weight into fsr_input.comp (#401).
+    vec3 added = inRadiance * (profile * surfaceFade * eyeFade);
+    outColor = vec4(added, puffReactive(added));
 }

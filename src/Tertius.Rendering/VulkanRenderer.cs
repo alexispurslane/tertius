@@ -3211,7 +3211,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
                 shaders: shaders,
                 layouts: layouts,
                 constants: ShadingConstants,
-                sunRays: rayShadows
+                sunRays: rayShadows,
+                kept: keptPositions
             )
         );
         if (options.Exposure is AutoExposure auto)
