@@ -19,6 +19,7 @@
 #include "own_rays.glsl"
 #include "motion.glsl"
 #include "sample_age.glsl"
+#include "ray_origin.glsl"
 #include "meter.glsl"
 
 layout(set = 3, binding = 2, rgba32f) uniform readonly image2D directDiffuseLight;   // actual scene radiance
@@ -290,25 +291,12 @@ struct TracingPixel
     vec3 normal;            // the normal of the rays' lobes: the shading normal, a hair pixel's fiber normal
     vec3 V;                 // toward the eye
     vec3 point;             // the surface point, camera-relative
-    vec3 origin;            // the point from which the resolve rebuilds a ray's hit: the surface point off the geometric
-                            // surface by originOffset. The ray itself starts at originOffsetAt (ray_hit.glsl), and #340
-                            // makes the two one origin.
+    vec3 origin;            // the rays' start: the surface point off the geometric surface by originOffsetAt
+                            // (ray_origin.glsl), as every ray of the ray scene starts. The resolve rebuilds a borrowed
+                            // ray's hit from it (rebuiltHitOf), so the rebuilt hit lies where the ray hit (#340).
     float viewDepth;
     float alpha;            // the floored roughness squared
 };
-
-// How far TracingPixel.origin lies off a surface at viewDepth, in pixel footprints and as the most share of the view
-// depth.
-const float OriginOffsetPixels = 2.0;
-const float MostOriginOffsetShare = 0.5;
-
-// How far the origin lies off a surface at viewDepth: two pixel footprints, and at most half the view depth, so that the
-// origin of a surface that faces the eye stays at least half as deep as the surface. In a window a few pixels tall, or
-// at a field of view near a half turn, two footprints pass the view depth.
-float originOffset(float viewDepth)
-{
-    return min(OriginOffsetPixels * frame.params.z, MostOriginOffsetShare) * viewDepth;
-}
 
 // Whether the pixel holds a lit surface whose rays the tracer traces: not sky and not an impostor, whose light the atlas
 // holds.
@@ -329,7 +317,7 @@ TracingPixel tracingPixelAt(ivec2 pixel)
     p.normal = p.s.model == ShadingHair ? fiberNormal(p.s.strand, p.V, p.s.normal) : p.s.normal;
     p.viewDepth = distanceToEye / length(ray);
     p.point = p.s.position;
-    p.origin = p.point + p.s.geometricNormal * originOffset(p.viewDepth);
+    p.origin = p.point + p.s.geometricNormal * originOffsetAt(p.point);
     float roughness = flooredRoughness(p.s.roughness);
     p.alpha = roughness * roughness;
     return p;
@@ -556,7 +544,7 @@ vec3 openSpaceLightOf(TracingPixel p, ivec2 pixel, vec3 direction)
 // ray's cone, which picks a lit hit's texture level, is the lobe's width, alpha rad.
 TracedRay traceThroughTheRayScene(ivec2 pixel, TracingPixel p, TracedRay result)
 {
-    vec3 origin = p.point + p.s.geometricNormal * originOffsetAt(p.point);
+    vec3 origin = p.origin;
     RayHit h = traceRay(origin, result.direction, MissDistance);
     if (!h.hit)
     {
@@ -621,23 +609,31 @@ vec3 specularWeightOf(TracingPixel p, SurfaceLobes lobes, MaterialFactors factor
     return response / (density * max(factors.specular, vec3(LeastFactor)));
 }
 
+// The point that a reflection ray of `sender` hit, rebuilt from the ray's record: the origin that the ray started at
+// (TracingPixel.origin) plus `direction` times `hitDistance`, the hit's distance from that origin in m (#340).
+vec3 rebuiltHitOf(TracingPixel sender, vec3 direction, float hitDistance)
+{
+    return sender.origin + direction * hitDistance;
+}
+
 // The weight of a reflection ray's light at a receiving pixel that takes the rays of several senders, one ray from each
 // (#284): the receiver's specularWeightOf toward the ray's hit, over `density`, the density with which the ray's own
 // sender drew it, for the ratio estimate Σ w L / Σ w. The receiver and the senders can be any tracing pixels, the
 // receiver itself among them for its own ray. The direction toward the hit runs from the receiver's own origin to the
-// sender's origin plus `direction` times `hitDistance`. A miss, of hit distance 0, keeps `direction`. A ray of density 0
-// weighs 0. `inCore` tells whether the direction toward the hit lies in the receiver's own core (reflection_core.glsl):
-// the rays estimate the core's light, L_rays(core), and the probes carry the rest of the lobe (#281), so the resolve
-// takes the rays outside the core only where no ray in it weighs above 0 (FittingRays). A ray that the receiver's lobe
-// would rarely draw counts little against the rays that its lobe favors, however near its sender lies.
+// sender's rebuilt hit (rebuiltHitOf). A miss, of hit distance 0, keeps `direction`. A ray of density 0 weighs 0.
+// `inCore` tells whether the direction toward the hit lies in the receiver's own core (reflection_core.glsl): the rays
+// estimate the core's light, L_rays(core), and the probes carry the rest of the lobe (#281), so the resolve takes the
+// rays outside the core only where no ray in it weighs above 0 (FittingRays). A ray that the receiver's lobe would
+// rarely draw counts little against the rays that its lobe favors, however near its sender lies.
 // The ratio's variance is lower than that of the sum Σ w L over every sender's density, and the sum widened a smooth
 // floor's lamp halos to 265 pixels, against the path trace's 201. But the ratio's normalization loses light where a few
 // rays bring much of it: the lamps' halos held 27.7 % less light than the path trace's at roughness 0.1 and 25.5 % less
 // at 0.2, where the pixels' own rays alone held 9.5 % and 7.3 % less (#284).
-vec3 borrowedRayWeight(TracingPixel receiver, SurfaceLobes lobes, MaterialFactors factors, vec3 senderOrigin,
+vec3 borrowedRayWeight(TracingPixel receiver, SurfaceLobes lobes, MaterialFactors factors, TracingPixel sender,
     vec3 direction, float hitDistance, float density, out bool inCore)
 {
-    vec3 toward = hitDistance > 0.0 ? normalize(senderOrigin + direction * hitDistance - receiver.origin) : direction;
+    vec3 toward = hitDistance > 0.0 ? normalize(rebuiltHitOf(sender, direction, hitDistance) - receiver.origin)
+                                    : direction;
     inCore = reflectionDensity(receiver, toward) > 0.0;
     return density > 0.0 ? specularWeightOf(receiver, lobes, factors, toward, density) : vec3(0.0);
 }
