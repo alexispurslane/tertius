@@ -142,9 +142,11 @@ public sealed class SphereLightLtcTests
     /// A lamp of radius 7.5 cm stands on a white metal floor of roughness 0.1, 8 m ahead of an eye 1.5 m above the floor,
     /// as in the doorway walk. At each floor point from the bulb's mirror image back toward the eye, and beside that line,
     /// the shine per unit irradiance matches the GGX lobe integrated over the sphere within <see cref="CoreError"/> at
-    /// the bright core, up to <see cref="CoreEnd"/> m along, and lies between <see cref="LeastTailShare"/> and
-    /// <see cref="MostTailShare"/> of it along the tail (#329). Karis's representative point narrowed the lobe by the
-    /// sphere's normalization, and showed the tail from 1 m on at about a tenth of it.
+    /// the bright core, up to <see cref="CoreEnd"/> m along. From <see cref="CrossSectionEnd"/> m on it lies between
+    /// <see cref="LeastTailShare"/> and <see cref="MostTailShare"/> of the lobe (#328): the LTC alone gave 1.16 to 1.35
+    /// there. Between the two the lamp spans the lobe's whole cross-section, and the shine misses the lobe no more than
+    /// the LTC alone did, 1.25 to 1.61 times it (#328). Karis's representative point narrowed the lobe by the sphere's
+    /// normalization, and showed the tail from 1 m on at about a tenth of it.
     /// </summary>
     [Fact]
     public void AGlossyFloorShowsASmallLampsTailAsTheLobeIntegratedOverTheLampDoes()
@@ -169,11 +171,12 @@ public sealed class SphereLightLtcTests
                     lightSine: sine
                 )
                 .Specular.X;
-            double lobe = LobeOverTheSphere(material: floor, toView: toView, toLight: toLight, sine: sine);
+            double lobe = SphereLobeOracle.OverTheSphere(material: floor, toView: toView, toLight: toLight, sine: sine);
             double share = shine / lobe;
             TestReport.Write($"{along} m along, {beside} m beside: the shine is {share:F3} of the lobe over the lamp");
-            bool held =
-                along <= CoreEnd ? Math.Abs(share - 1) <= CoreError : share is >= LeastTailShare and <= MostTailShare;
+            double ltcShare =
+                SphereLobeOracle.LtcShine(material: floor, toView: toView, toLight: toLight, sine: sine) / lobe;
+            bool held = TailHeld(along: along, share: share, ltcShare: ltcShare);
             if (!held)
                 misses.Add($"{along} m along, {beside} m beside: shine {shine:G4}, lobe over the sphere {lobe:G4}");
         }
@@ -188,45 +191,29 @@ public sealed class SphereLightLtcTests
         CoreError = 0.01;
 
     /// <summary>
-    /// The shares of the lobe integrated over the sphere between which a sphere light's shine must lie along the tail:
-    /// the reach of the LTC table's fit, whose tail runs heavier than the lobe, 1.16 to 1.37 times it on the line
-    /// through the lamp and up to 1.61 times 5 cm beside it.
+    /// The distance along, in m, from which the lamp no longer spans the lobe's whole cross-section: from there on the
+    /// lobe changes little across the lamp.
     /// </summary>
-    private const double LeastTailShare = 0.75,
-        MostTailShare = 1.7;
+    private const double CrossSectionEnd = 4;
 
     /// <summary>
-    /// The GGX lobe of <paramref name="material"/> integrated over the sphere of angular radius sin⁻¹
-    /// <paramref name="sine"/> along <paramref name="toLight"/>, per unit irradiance: its face radiance is 1 / (π sin² ϕ)
-    /// per unit irradiance, and each direction of its disk shines as a point light. Rings crowd toward the edge, where
-    /// the cone's area grows.
+    /// The shares of the lobe integrated over the sphere between which a sphere light's shine must lie along the tail
+    /// (#328).
     /// </summary>
-    private static double LobeOverTheSphere(MaterialSample material, Double3 toView, Double3 toLight, double sine)
+    private const double LeastTailShare = 0.6,
+        MostTailShare = 1.1;
+
+    /// <summary>
+    /// Whether the shine of <paramref name="share"/> of the lobe over the lamp holds <paramref name="along"/> m along,
+    /// where the LTC alone gave <paramref name="ltcShare"/> of it: see
+    /// <see cref="AGlossyFloorShowsASmallLampsTailAsTheLobeIntegratedOverTheLampDoes"/>.
+    /// </summary>
+    private static bool TailHeld(double along, double share, double ltcShare)
     {
-        const int rings = 400,
-            spokes = 400;
-        (Double3 across, Double3 up) = RectView.Basis(toLight);
-        double radius = Math.Asin(sine);
-        double sum = 0;
-        for (int ring = 0; ring < rings; ring++)
-        {
-            double theta = radius * (ring + 0.5) / rings;
-            double ringArea = Math.Sin(theta) * (radius / rings) * (2 * Math.PI / spokes);
-            for (int spoke = 0; spoke < spokes; spoke++)
-            {
-                double phi = 2 * Math.PI * (spoke + 0.5) / spokes;
-                Double3 direction =
-                    Math.Cos(theta) * toLight + Math.Sin(theta) * (Math.Cos(phi) * across + Math.Sin(phi) * up);
-                DirectTerms terms = material.ReflectedTerms(
-                    normal: Double3.UnitZ,
-                    toView: toView,
-                    toLight: direction,
-                    tables: BrdfTables.Shared,
-                    lightSine: 0
-                );
-                sum += terms.Specular.X * ringArea;
-            }
-        }
-        return sum / (Math.PI * sine * sine);
+        if (along <= CoreEnd)
+            return Math.Abs(share - 1) <= CoreError;
+        if (along < CrossSectionEnd)
+            return Math.Abs(Math.Log(share)) <= Math.Abs(Math.Log(ltcShare)) + CoreError;
+        return share is >= LeastTailShare and <= MostTailShare;
     }
 }

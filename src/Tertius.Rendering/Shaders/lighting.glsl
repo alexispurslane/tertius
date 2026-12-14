@@ -297,13 +297,90 @@ float sphereLtcShare(vec3 N, vec3 V, vec3 L, float lightSine, vec4 inverse)
     return uncut ? form.x * form.y : cutSphere(form.x, form.y);
 }
 
-// MaterialSample's shine of a sphere light per unit irradiance: W times sphereLtcShare over π sin² ϕ, as the sphere's
-// face radiance is its irradiance over π sin² ϕ.
+// SphereView.HalfWayError: the point lobe's error at which the shine is half the LTC's and half the disk lobe's.
+const float SphereHalfWayError = 0.3;
+// SphereView.WeightCut: below it the shine is the LTC's alone, above 1 minus it the disk lobe's alone.
+const float SphereWeightCut = 1e-3;
+
+// SphereView.PointLobeError: ε, how far the point lobe at the sphere's center misses the lobe integrated over the disk of
+// the sine `sine`, relative to it. Over a disk of angular radius r the miss is r² / 8 times the mean of D's second
+// derivatives over D along the disk's axes. A step of the light within the plane of V and L moves the half vector half as
+// far, and a step across that plane 1 / (2 V·H) as far. With c = cos θ_h, s = sin θ_h and q = α² c² + s², ln D falls by
+// g′ = 4 (1 − α²) c s / q along θ_h, its second derivative there over D is g″ + g′², and across θ_h it is g′ c / s.
+float spherePointLobeError(vec3 N, vec3 V, vec3 L, float sine, float alpha)
+{
+    vec3 H = halfVectorOf(L, V, N);
+    float c = clamp(dot(N, H), 0.0, 1.0);
+    float s2 = max(1.0 - c * c, 1e-12);
+    float viewHalf = max(dot(V, H), 1e-4);
+    float a2 = alpha * alpha;
+    float spread = 1.0 - a2;
+    float q = a2 * c * c + s2;
+    float slope = -4.0 * spread * c * sqrt(s2) / q;
+    float bend = -4.0 * spread * ((c * c - s2) * q - 2.0 * spread * c * c * s2) / (q * q);
+    float along = abs(bend + slope * slope);
+    float around = abs(4.0 * spread * c * c / q);
+    // β turns the plane's axis from θ_h's direction: cos² β of `along` lies in the plane, sin² β across it.
+    vec3 meridian = N - c * H;
+    vec3 inPlane = V - dot(V, H) * H;
+    float cos2 = 1.0;
+    if (dot(inPlane, inPlane) > 1e-18 && dot(meridian, meridian) > 1e-18)
+    {
+        float projection = dot(normalize(inPlane), normalize(meridian));
+        cos2 = projection * projection;
+    }
+    float across = 1.0 / (viewHalf * viewHalf);
+    float alongShare = cos2 + (1.0 - cos2) * across;
+    float aroundShare = (1.0 - cos2) + cos2 * across;
+    return sine * sine / 32.0 * (alongShare * along + aroundShare * around);
+}
+
+// SphereView.DiskWeight: the weight of the disk lobe against the LTC, 1 / (1 + (ε / SphereHalfWayError)⁶), stretched so
+// that it reaches 0 and 1 exactly within SphereWeightCut.
+float sphereDiskWeight(vec3 N, vec3 V, vec3 L, float sine, float alpha)
+{
+    float ratio = spherePointLobeError(N, V, L, sine, alpha) / SphereHalfWayError;
+    float ratio3 = ratio * ratio * ratio;
+    float weight = 1.0 / (1.0 + ratio3 * ratio3);
+    return clamp((weight - SphereWeightCut) / (1.0 - 2.0 * SphereWeightCut), 0.0, 1.0);
+}
+
+// MaterialSample.DiskSpecular: the point lobe, compensated, times N·l, averaged over SphereView.DiskDirections, the 4
+// directions ϕ / √2 from L along the surface and across it. The rule integrates any cubic over the disk exactly, and a
+// direction below the horizon adds nothing (specularResponse).
+vec3 sphereDiskSpecular(SurfaceLobes lobes, vec3 N, vec3 V, vec3 L, float sine)
+{
+    vec3 side = cross(L, N);
+    if (dot(side, side) <= 1e-12)
+        side = cross(abs(L.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), L);
+    vec3 across = normalize(side);
+    vec3 up = cross(across, L);
+    float angle = asin(sine) / sqrt(2.0);
+    vec3 center = cos(angle) * L;
+    vec3 sideStep = sin(angle) * across;
+    vec3 upStep = sin(angle) * up;
+    vec3 sum = specularResponse(lobes, N, V, center + sideStep) + specularResponse(lobes, N, V, center - sideStep)
+             + specularResponse(lobes, N, V, center + upStep) + specularResponse(lobes, N, V, center - upStep);
+    return sum * 0.25;
+}
+
+// MaterialSample's shine of a sphere light per unit irradiance (ARCHITECTURE.md, "Sized lights"). Where the sphere is
+// wide next to the lobe, it is W times sphereLtcShare over π sin² ϕ, as the sphere's face radiance is its irradiance over
+// π sin² ϕ. Where the lobe changes little across the sphere, it is sphereDiskSpecular, which tends to the point lobe times
+// the solid angle as the sphere shrinks. sphereDiskWeight blends the two, and most pixels run one model alone (#328).
 vec3 sphereSpecular(ShadingInput s, SurfaceLobes lobes, vec3 V, vec3 L, float lightSine)
 {
     float sine = min(lightSine, SphereMaxSine);
-    float share = sphereLtcShare(s.normal, V, L, sine, ltcAt(lobes.NdotV, flooredRoughness(s.roughness)));
-    return specularWeight(lobes) * (share / (PI * sine * sine));
+    float weight = sphereDiskWeight(s.normal, V, L, sine, lobes.alpha);
+    vec3 result = vec3(0.0);
+    if (weight < 1.0)
+    {
+        float share = sphereLtcShare(s.normal, V, L, sine, ltcAt(lobes.NdotV, flooredRoughness(s.roughness)));
+        result += specularWeight(lobes) * (share / (PI * sine * sine)) * (1.0 - weight);
+    }
+    if (weight > 0.0)
+        result += sphereDiskSpecular(lobes, s.normal, V, L, sine) * weight;
+    return result;
 }
 
 // MaterialSample.ReflectedTerms: f · max(N·L, 0) in its two parts, c_diff / π · (N·L) toward the light's center, and the
