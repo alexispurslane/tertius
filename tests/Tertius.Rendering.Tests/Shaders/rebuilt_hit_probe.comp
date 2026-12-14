@@ -1,6 +1,6 @@
 #version 460
-// Each 2 × 2 block's recorded reflection ray of this frame, rebuilt as the resolve's borrowedRayWeight rebuilds a
-// borrowed ray's hit: the chosen pixel's TracingPixel.origin plus the ray's direction times its recorded hit distance.
+// Each 2 × 2 block's recorded reflection ray of this frame, rebuilt by rebuiltHitOf, the function with which the
+// resolve's borrowedRayWeight rebuilds a borrowed ray's hit, from the block's chosen pixel as the sender.
 // r holds the rebuilt hit's height in camera-relative m, g 1 where the block's ray hit something, b the hit distance in
 // m. The values go to the specular sample at the block's position.
 #extension GL_GOOGLE_include_directive : require
@@ -20,7 +20,7 @@ void main()
     float hitDistance = imageLoad(blockLight, block).a;
     if (chosenPixelOf(block, chosen, p) && (ray.w & RayTraced) != 0u && hitDistance > 0.0)
     {
-        vec3 hit = p.origin + directionOfCode(ray.xy) * hitDistance;
+        vec3 hit = rebuiltHitOf(p, directionOfCode(ray.xy), hitDistance);
         result = vec4(hit.y, 1.0, hitDistance, 1.0);
     }
     imageStore(specularSample, block, result);

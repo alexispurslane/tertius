@@ -301,7 +301,7 @@ struct TracingPixel
     vec3 point;             // the surface point, camera-relative
     vec3 origin;            // the rays' start: the surface point off the geometric surface by originOffsetAt
                             // (ray_origin.glsl), as every ray of the ray scene starts. The resolve rebuilds a borrowed
-                            // ray's hit from it (borrowedRayWeight), so the rebuilt hit lies where the ray hit (#340).
+                            // ray's hit from it (rebuiltHitOf), so the rebuilt hit lies where the ray hit (#340).
     float viewDepth;
     float alpha;            // the floored roughness squared
 };
@@ -617,23 +617,31 @@ vec3 specularWeightOf(TracingPixel p, SurfaceLobes lobes, MaterialFactors factor
     return response / (density * max(factors.specular, vec3(LeastFactor)));
 }
 
+// The point that a reflection ray of `sender` hit, rebuilt from the ray's record: the origin that the ray started at
+// (TracingPixel.origin) plus `direction` times `hitDistance`, the hit's distance from that origin in m (#340).
+vec3 rebuiltHitOf(TracingPixel sender, vec3 direction, float hitDistance)
+{
+    return sender.origin + direction * hitDistance;
+}
+
 // The weight of a reflection ray's light at a receiving pixel that takes the rays of several senders, one ray from each
 // (#284): the receiver's specularWeightOf toward the ray's hit, over `density`, the density with which the ray's own
 // sender drew it, for the ratio estimate Σ w L / Σ w. The receiver and the senders can be any tracing pixels, the
 // receiver itself among them for its own ray. The direction toward the hit runs from the receiver's own origin to the
-// sender's origin plus `direction` times `hitDistance`. A miss, of hit distance 0, keeps `direction`. A ray of density 0
-// weighs 0. `inCore` tells whether the direction toward the hit lies in the receiver's own core (reflection_core.glsl):
-// the rays estimate the core's light, L_rays(core), and the probes carry the rest of the lobe (#281), so the resolve
-// takes the rays outside the core only where no ray in it weighs above 0 (FittingRays). A ray that the receiver's lobe
-// would rarely draw counts little against the rays that its lobe favors, however near its sender lies.
+// sender's rebuilt hit (rebuiltHitOf). A miss, of hit distance 0, keeps `direction`. A ray of density 0 weighs 0.
+// `inCore` tells whether the direction toward the hit lies in the receiver's own core (reflection_core.glsl): the rays
+// estimate the core's light, L_rays(core), and the probes carry the rest of the lobe (#281), so the resolve takes the
+// rays outside the core only where no ray in it weighs above 0 (FittingRays). A ray that the receiver's lobe would
+// rarely draw counts little against the rays that its lobe favors, however near its sender lies.
 // The ratio's variance is lower than that of the sum Σ w L over every sender's density, and the sum widened a smooth
 // floor's lamp halos to 265 pixels, against the path trace's 201. But the ratio's normalization loses light where a few
 // rays bring much of it: the lamps' halos held 27.7 % less light than the path trace's at roughness 0.1 and 25.5 % less
 // at 0.2, where the pixels' own rays alone held 9.5 % and 7.3 % less (#284).
-vec3 borrowedRayWeight(TracingPixel receiver, SurfaceLobes lobes, MaterialFactors factors, vec3 senderOrigin,
+vec3 borrowedRayWeight(TracingPixel receiver, SurfaceLobes lobes, MaterialFactors factors, TracingPixel sender,
     vec3 direction, float hitDistance, float density, out bool inCore)
 {
-    vec3 toward = hitDistance > 0.0 ? normalize(senderOrigin + direction * hitDistance - receiver.origin) : direction;
+    vec3 toward = hitDistance > 0.0 ? normalize(rebuiltHitOf(sender, direction, hitDistance) - receiver.origin)
+                                    : direction;
     inCore = reflectionDensity(receiver, toward) > 0.0;
     return density > 0.0 ? specularWeightOf(receiver, lobes, factors, toward, density) : vec3(0.0);
 }

@@ -97,19 +97,12 @@ public sealed class ResolveSharedReflectionTests
         bright.Should().Equal(dim, "no floor pixel takes the light of a ray whose chosen pixel lies on the wall");
     }
 
-    /// <summary>
-    /// The rays estimate the light of the pixel's own 7.2° core, L_rays(core) of reflection_core.glsl, and the probes carry
-    /// the rest of the lobe (#281). So a ray toward a hit outside the pixel's core counts at no weight, however much of
-    /// the pixel's lobe lies along it. Every block's ray of no light turns 40° from the mirror direction, and each floor
-    /// pixel's sample is its own ray's light of 1. At roughness 0.38, where the lobe is wider than the core, a pixel that
-    /// weighed those rays by its whole lobe took a share of their dark into its sample.
-    /// </summary>
     /// <summary>The height of the ceiling's underside over the eye, in m: 2.5 m above the floor.</summary>
     private const float CeilingHeight = 1f;
 
     /// <summary>
     /// How far a rebuilt hit may lie from the ceiling, in m: the float rounding of a hit 50 m away, about 10^-5 m, with
-    /// room. Two origins that differ by their offset rules put the rebuilt hits millimetres to centimetres off.
+    /// room. Two origins that differ by their offset rules put the rebuilt hits millimetres to decimetres off.
     /// </summary>
     private const float RebuiltHitTolerance = 5e-4f;
 
@@ -166,6 +159,13 @@ public sealed class ResolveSharedReflectionTests
             );
     }
 
+    /// <summary>
+    /// The rays estimate the light of the pixel's own 7.2° core, L_rays(core) of reflection_core.glsl, and the probes carry
+    /// the rest of the lobe (#281). So a ray toward a hit outside the pixel's core counts at no weight, however much of
+    /// the pixel's lobe lies along it. Every block's ray of no light turns 40° from the mirror direction, and each floor
+    /// pixel's sample is its own ray's light of 1. At roughness 0.38, where the lobe is wider than the core, a pixel that
+    /// weighed those rays by its whole lobe took a share of their dark into its sample.
+    /// </summary>
     [Fact]
     public void APixelGivesARayOutsideItsCoreNoWeight()
     {

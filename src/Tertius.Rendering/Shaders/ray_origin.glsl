@@ -5,8 +5,8 @@
 #ifndef TERTIUS_RAY_ORIGIN_GLSL
 #define TERTIUS_RAY_ORIGIN_GLSL
 
-// The share of a ray's distance by which a shadow ray stops short of a light's center, and the offset of every
-// secondary ray's origin from its surface: a fixed part and a part that grows with the distance from the eye, in m.
+// The offset of every secondary ray's origin from its surface: a fixed part, in m, and a part that grows with the
+// distance from the eye, in m per m. A shadow ray also stops this offset short of its light (shadowRay in ray_hit.glsl).
 const float RayOriginOffset = 0.01;
 const float RayOriginOffsetPerMeter = 0.001;
 
