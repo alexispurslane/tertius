@@ -126,7 +126,7 @@ public sealed class ProbeYoungHistoryNoiseRenderTests
         for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++)
         {
-            int at = 4 * ((top + y) * SceneWidth + (left + x));
+            int at = 4 * ((top + y) * SceneWidth + left + x);
             luma[y * w + x] = 0.2126f * rgba[at] + 0.7152f * rgba[at + 1] + 0.0722f * rgba[at + 2];
         }
         return luma;
