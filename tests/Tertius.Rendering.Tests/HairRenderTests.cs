@@ -1374,7 +1374,10 @@ public sealed class HairRenderTests
     [InlineData(40, true)]
     [InlineData(69, false)]
     [InlineData(69, true)]
-    public void UnderTheProbesAHairCardTurnedAboutItsStrandShinesAsTheCardThatFacesTheEye(int turnDegrees, bool screenTrace)
+    public void UnderTheProbesAHairCardTurnedAboutItsStrandShinesAsTheCardThatFacesTheEye(
+        int turnDegrees,
+        bool screenTrace
+    )
     {
         float turn = turnDegrees * MathF.PI / 180;
         Vector3 facing = UnderTheProbes(FacingTheCamera, screenTrace);
