@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using StbImageSharp;
 
 namespace Tertius.Assets;
 
@@ -11,8 +10,8 @@ internal sealed class GlbException(string message) : Exception(message);
 
 /// <summary>
 /// Reads a glTF binary (glTF 2.0, "GLB File Format Specification") into a <see cref="CookedModel"/>. It takes what the
-/// asset converter writes: float attributes, triangle lists, embedded PNG or JPEG images, and the materials of
-/// <see cref="CookedMaterial"/>. Anything else is a <see cref="GlbException"/> with the reason.
+/// asset converter writes: float attributes, triangle lists, embedded PNG or JPEG images with the DDS images of the
+/// texture cook, and the materials of <see cref="CookedMaterial"/>. Anything else is a <see cref="GlbException"/> with the reason.
 /// </summary>
 internal static class GlbReader
 {
@@ -68,7 +67,7 @@ internal static class GlbReader
 
         private readonly Dictionary<int, SkinBinding> skins = [];
         private readonly List<TextureData> textures = [];
-        private readonly Dictionary<(int Image, bool Srgb), int> textureIndices = [];
+        private readonly Dictionary<(int Image, MapRole Role), int> textureIndices = [];
         private readonly List<CookedPiece> pieces = [];
 
         public CookedModel Model()
@@ -390,9 +389,9 @@ internal static class GlbReader
                     "BLEND" => new GlassAlpha(),
                     _ => new OpaqueAlpha(),
                 },
-                BaseColorMap = Texture(pbr.BaseColorTexture, srgb: true),
-                MetallicRoughnessMap = Texture(pbr.MetallicRoughnessTexture, srgb: false),
-                NormalMap = Texture(material.NormalTexture, srgb: false),
+                BaseColorMap = Texture(pbr.BaseColorTexture, MapRole.BaseColor),
+                MetallicRoughnessMap = Texture(pbr.MetallicRoughnessTexture, MapRole.MetallicRoughness),
+                NormalMap = Texture(material.NormalTexture, MapRole.Normal),
             };
         }
 
@@ -403,38 +402,46 @@ internal static class GlbReader
             return extension.TryGetProperty("emissiveStrength", out JsonElement value) ? value.GetSingle() : 1;
         }
 
-        /// <summary>The index in the model's textures of a material's map, decoding its image on its first use.</summary>
-        private int? Texture(GltfTextureRef? reference, bool srgb)
+        /// <summary>
+        /// The index in the model's textures of a material's map of <paramref name="role"/>, read on its first use: the
+        /// DDS image that the texture cook added through MSFT_texture_dds, or else the source image.
+        /// </summary>
+        private int? Texture(GltfTextureRef? reference, MapRole role)
         {
             if (reference is null)
                 return null;
             GltfTexture texture = At(gltf.Textures, reference.Index, "texture");
-            int image = texture.Source ?? throw new GlbException($"texture {reference.Index} has no image");
-            if (textureIndices.TryGetValue((image, srgb), out int known))
+            int? cooked = CookedImage(texture, reference.Index);
+            int image = cooked ?? texture.Source ?? throw new GlbException($"texture {reference.Index} has no image");
+            if (textureIndices.TryGetValue((image, role), out int known))
                 return known;
-            textures.Add(Decode(image, srgb));
-            textureIndices[(image, srgb)] = textures.Count - 1;
+            textures.Add(Decode(index: image, role: role, cooked: cooked is not null));
+            textureIndices[(image, role)] = textures.Count - 1;
             return textures.Count - 1;
         }
 
-        private TextureData Decode(int index, bool srgb)
+        /// <summary>The image of MSFT_texture_dds of <paramref name="texture"/>, or null when it has none.</summary>
+        private static int? CookedImage(GltfTexture texture, int index)
+        {
+            if (
+                texture.Extensions is null
+                || !texture.Extensions.TryGetValue(CookedTexture.Extension, out JsonElement extension)
+            )
+                return null;
+            return extension.TryGetProperty("source", out JsonElement source) && source.TryGetInt32(out int image)
+                ? image
+                : throw new GlbException($"texture {index} names no image in {CookedTexture.Extension}");
+        }
+
+        private TextureData Decode(int index, MapRole role, bool cooked)
         {
             GltfImage image = At(gltf.Images, index, "image");
             int view = image.BufferView ?? throw new GlbException($"image {index} is not embedded in the file");
             byte[] bytes = View(view).ToArray();
-            ImageResult result;
-            try
-            {
-                result = ImageResult.FromMemory(bytes, ColorComponents.RedGreenBlueAlpha);
-            }
-#pragma warning disable CA1031 // StbImageSharp throws the base Exception for every file that it cannot decode.
-            catch (Exception ex)
-#pragma warning restore CA1031
-            {
-                throw new GlbException($"image {index} does not decode: {ex.Message}");
-            }
-
-            return new(Width: result.Width, Height: result.Height, Rgba: result.Data, Srgb: srgb);
+            Result<TextureData, string> read = cooked
+                ? CookedTexture.FromDds(bytes, role)
+                : CookedTexture.FromImage(bytes, role);
+            return read.Ok ?? throw new GlbException($"image {index} does not decode: {read.Problem}");
         }
 
         private float[] Floats(int index, int components)

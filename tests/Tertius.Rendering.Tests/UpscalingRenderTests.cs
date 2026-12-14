@@ -231,7 +231,7 @@ public sealed class UpscalingRenderTests
             }
             MaterialDesc material = MaterialDesc.Color(Vector4.One, roughness: 1) with
             {
-                BaseColorMap = renderer.CreateTexture(new(Width: 256, Height: 256, Rgba: pixels)),
+                BaseColorMap = renderer.CreateTexture(new(Width: 256, Height: 256, Texels: pixels)),
             };
             RenderInstance box = scene.Instances[0];
             box.Material = renderer.CreateMaterial(material);
@@ -1290,7 +1290,9 @@ public sealed class UpscalingRenderTests
                 material: renderer.CreateMaterial(
                     MaterialDesc.Color(Vector4.One, roughness: 1) with
                     {
-                        BaseColorMap = renderer.CreateTexture(new(Width: 512, Height: 512, Rgba: pixels, Srgb: false)),
+                        BaseColorMap = renderer.CreateTexture(
+                            new(Width: 512, Height: 512, Texels: pixels, Format: TextureFormat.Rgba8Unorm)
+                        ),
                     }
                 ),
                 position: new(0, 0, -3),
