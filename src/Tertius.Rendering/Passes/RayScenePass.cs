@@ -398,7 +398,12 @@ internal sealed unsafe class RayScenePass : RenderPass
         // (ARCHITECTURE.md, "Screen probes").
         int statics = pendingStatics.Count;
         Span<ulong> scratches = stackalloc ulong[builds];
-        PlaceScratch(slot: slot, oneFrame: true, sizes: scratchSizes.AsSpan(0, statics), addresses: scratches[..statics]);
+        PlaceScratch(
+            slot: slot,
+            oneFrame: true,
+            sizes: scratchSizes.AsSpan(0, statics),
+            addresses: scratches[..statics]
+        );
         PlaceScratch(slot: slot, oneFrame: false, sizes: scratchSizes.AsSpan(statics), addresses: scratches[statics..]);
         fixed (AccelerationStructureGeometryKHR* geometryPointer = geometries)
         fixed (AccelerationStructureBuildGeometryInfoKHR* infoPointer = infos)
