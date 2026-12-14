@@ -30,17 +30,18 @@ public sealed class ProbeCacheLightRenderTests
 
     /// <summary>
     /// The bound of the nose wall's drift in the closed cabin, as a percentage of its light, on the mean of the five
-    /// seeds of <see cref="NoisePhases"/>: 90% of main's mean. Main 6b1535c2c, with one update ray for each cell every
-    /// other frame, drifted 0.22, 0.19, 0.29, 0.27 and 0.22 (mean 0.240), and main's drift of the orbit hallway's far
-    /// walls was judged visible (issue #345).
+    /// seeds of <see cref="NoisePhases"/>: 90% of main's mean. Main 742637d2c, with one update ray for each cell every
+    /// other frame, drifted 0.358, 0.285, 0.290, 0.260 and 0.230 (mean 0.284), and main's drift of the orbit hallway's
+    /// far walls was judged visible (issue #345).
     /// </summary>
-    private const float ClosedDriftBound = 0.9f * 0.240f;
+    private const float ClosedDriftBound = 0.9f * 0.284f;
 
     /// <summary>
     /// The bound of the nose wall's drift when a window looks onto a far glowing wall, as
-    /// <see cref="ClosedDriftBound"/>: 90% of main's mean. Main drifted 0.40, 0.57, 0.63, 0.65 and 0.47 (mean 0.542).
+    /// <see cref="ClosedDriftBound"/>: 90% of main's mean. Main 742637d2c drifted 0.414, 0.515, 0.588, 0.888 and 0.756
+    /// (mean 0.632).
     /// </summary>
-    private const float WindowDriftBound = 0.9f * 0.542f;
+    private const float WindowDriftBound = 0.9f * 0.632f;
 
     /// <summary>The frames before the walk, while the cache settles around the still eye.</summary>
     private const int WalkSettling = 60;
@@ -66,28 +67,49 @@ public sealed class ProbeCacheLightRenderTests
     /// <summary>The entity of the first lamp panel. The walls' entities lie below it.</summary>
     private const uint FirstLamp = 100;
 
+    /// <summary>The frames before the far switch, while the cache settles.</summary>
+    private const int FarSwitchSettling = 120;
+
+    /// <summary>The frames from the far switch to the next one.</summary>
+    private const int FarSwitchSpacing = 360;
+
+    /// <summary>How far from the eye the lamps that the far switch turns lie, at the least, in m.</summary>
+    private const float FarLampDistance = 20;
+
     private static readonly Vector3 Luma = new(0.2126f, 0.7152f, 0.0722f);
 
     /// <summary>
     /// The least mean luminance of the near floor on the walk (<see cref="NearLevelOnWalk"/>): main's least over the
-    /// five seeds less one deviation. Main 6b1535c2c read 0.6514, 0.6519, 0.6575, 0.6482 and 0.6506.
+    /// five seeds less one deviation. Main 742637d2c read 0.6562, 0.6597, 0.6439, 0.6501 and 0.6568.
     /// </summary>
     private static readonly float NearWalkLeast = NoisePhases.LowerBoundFromMain(
         locked: float.MaxValue,
-        mainAtSeeds: [0.6514f, 0.6519f, 0.6575f, 0.6482f, 0.6506f]
+        mainAtSeeds: [0.6562f, 0.6597f, 0.6439f, 0.6501f, 0.6568f]
     );
 
     /// <summary>
     /// The most frames that the near floor may take to settle after the lamps go off (<see cref="SwitchSettles"/>):
-    /// <see cref="SlowerThanMain"/> times main's worst over the five seeds plus one deviation. Main 6b1535c2c read 122,
-    /// 123, 123, 123 and 124.
+    /// <see cref="SlowerThanMain"/> times main's worst over the five seeds plus one deviation. Main 742637d2c read 123,
+    /// 123, 123, 123 and 123.
     /// </summary>
     private static readonly float OffSettleMost =
-        SlowerThanMain * NoisePhases.BoundFromMain(locked: 0, mainAtSeeds: [122, 123, 123, 123, 124]);
+        SlowerThanMain * NoisePhases.BoundFromMain(locked: 0, mainAtSeeds: [123, 123, 123, 123, 123]);
 
-    /// <summary>The same bound after the lamps go on again. Main read 158, 157, 158, 159 and 154.</summary>
+    /// <summary>The same bound after the lamps go on again. Main 742637d2c read 158, 155, 157, 156 and 157.</summary>
     private static readonly float OnSettleMost =
-        SlowerThanMain * NoisePhases.BoundFromMain(locked: 0, mainAtSeeds: [158, 157, 158, 159, 154]);
+        SlowerThanMain * NoisePhases.BoundFromMain(locked: 0, mainAtSeeds: [158, 155, 157, 156, 157]);
+
+    /// <summary>
+    /// The most frames that the nose wall may take to settle after the far lamps go off
+    /// (<see cref="FarSwitchSettles"/>): <see cref="SlowerThanMain"/> times main's worst over the five seeds plus one
+    /// deviation. Main 742637d2c read 87, 89, 87, 90 and 87.
+    /// </summary>
+    private static readonly float FarOffSettleMost =
+        SlowerThanMain * NoisePhases.BoundFromMain(locked: 0, mainAtSeeds: [87, 89, 87, 90, 87]);
+
+    /// <summary>The same bound after the far lamps go on again. Main 742637d2c read 132, 134, 134, 135 and 134.</summary>
+    private static readonly float FarOnSettleMost =
+        SlowerThanMain * NoisePhases.BoundFromMain(locked: 0, mainAtSeeds: [132, 134, 134, 135, 134]);
 
     /// <summary>
     /// Under a still eye in a closed cabin lit by five lamps, the nose wall 57.5 m away drifts by at most
@@ -167,6 +189,28 @@ public sealed class ProbeCacheLightRenderTests
                 ((float)s.Value.On)
                     .Should()
                     .BeLessThanOrEqualTo(OnSettleMost, $"the near cells keep their updates (seed {s.Seed}, on)");
+            });
+    }
+
+    /// <summary>
+    /// When the lamps of a closed cabin 20 m and more from a still eye go off and on again, the nose wall's light
+    /// reaches 90% of each change within a tenth of main's settle time.
+    /// </summary>
+    [Fact]
+    public void TheFarEndFollowsAFarLampSwitchAboutAsFastAsOnMain()
+    {
+        IReadOnlyList<(int Seed, (int Off, int On) Value)> settles = NoisePhases.Read(FarSwitchSettles);
+
+        settles
+            .Should()
+            .AllSatisfy(s =>
+            {
+                ((float)s.Value.Off)
+                    .Should()
+                    .BeLessThanOrEqualTo(FarOffSettleMost, $"the far cells follow the change (seed {s.Seed}, off)");
+                ((float)s.Value.On)
+                    .Should()
+                    .BeLessThanOrEqualTo(FarOnSettleMost, $"the far cells follow the change (seed {s.Seed}, on)");
             });
     }
 
@@ -261,6 +305,135 @@ public sealed class ProbeCacheLightRenderTests
             Gpu.DisposeAndAssertClean(renderer);
         }
     }
+
+    /// <summary>
+    /// The frames that the nose wall's light in <see cref="Cabin"/> takes to reach <see cref="SettledShare"/> of its
+    /// change after the lamps <see cref="FarLampDistance"/> m and more from the eye go off, and after they go on again,
+    /// at noise seed <paramref name="seed"/>. The switch off runs to the settled dark level; the switch on runs back to
+    /// the lit level before the switch off.
+    /// </summary>
+    private static (int Off, int On) FarSwitchSettles(int seed)
+    {
+        float darkLevel = FarSwitchDarkLevel(seed);
+        VulkanRenderer renderer = Headless(seed);
+        try
+        {
+            FarSwitch cabin = FarSwitchCabin(renderer);
+            Film(renderer: renderer, scene: cabin.Scene, frames: FarSwitchSettling);
+            float[] series = new float[3 * FarSwitchSpacing];
+            for (int frame = 0; frame < series.Length; frame++)
+            {
+                cabin.Turn(on: frame / FarSwitchSpacing != 1);
+                Film(renderer: renderer, scene: cabin.Scene, frames: 1);
+                series[frame] = NoseWall(renderer.ReadHdr());
+            }
+            float litLevel = series[(FarSwitchSpacing - 16)..FarSwitchSpacing].Average();
+            float lastDark = series[(2 * FarSwitchSpacing - 16)..(2 * FarSwitchSpacing)].Average();
+            return (
+                Off: SettleTo(series: series, at: FarSwitchSpacing, before: litLevel, after: darkLevel),
+                On: SettleTo(series: series, at: 2 * FarSwitchSpacing, before: lastDark, after: litLevel)
+            );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The nose wall's settled light in <see cref="Cabin"/> with the far lamps off from the first frame, at noise seed
+    /// <paramref name="seed"/>: the mean of the last 32 of <see cref="FarSwitchSettling"/> frames.
+    /// </summary>
+    private static float FarSwitchDarkLevel(int seed)
+    {
+        VulkanRenderer renderer = Headless(seed);
+        try
+        {
+            FarSwitch cabin = FarSwitchCabin(renderer);
+            cabin.Turn(on: false);
+            Film(renderer: renderer, scene: cabin.Scene, frames: FarSwitchSettling - 32);
+            float sum = 0;
+            for (int frame = 0; frame < 32; frame++)
+            {
+                Film(renderer: renderer, scene: cabin.Scene, frames: 1);
+                sum += NoseWall(renderer.ReadHdr());
+            }
+            return sum / 32;
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The closed <see cref="Cabin"/> and the switch of its lamps <see cref="FarLampDistance"/> m and more from the eye:
+    /// off, a lamp shines with power 0 and its panel is black.
+    /// </summary>
+    private sealed class FarSwitch(
+        RenderSnapshot scene,
+        RenderLight[] lit,
+        RenderLight[] dark,
+        RenderInstance[] litPanels,
+        RenderInstance[] darkPanels
+    )
+    {
+        public RenderSnapshot Scene { get; } = scene;
+
+        /// <summary>Turns the far lamps on or off for the next frames.</summary>
+        public void Turn(bool on)
+        {
+            Scene.Instances.Clear();
+            Scene.Instances.AddRange(on ? litPanels : darkPanels);
+            Scene.Lights.Clear();
+            Scene.Lights.AddRange(on ? lit : dark);
+        }
+    }
+
+    private static FarSwitch FarSwitchCabin(VulkanRenderer renderer)
+    {
+        RenderSnapshot scene = Cabin(renderer: renderer, window: false);
+        RectRenderLight[] lamps = [.. scene.Lights.Select(Lamp)];
+        HashSet<uint> far =
+        [
+            .. lamps.Where(l => CabinEye.Z - l.Position.Z >= FarLampDistance).Select(l => l.EntityIndex),
+        ];
+        MaterialId black = renderer.CreateMaterial(
+            new(BaseColor: new(x: 0, y: 0, z: 0, w: 1), Roughness: 1, Reflectance: 0, Emissive: Vector3.Zero)
+        );
+        return new FarSwitch(
+            scene: scene,
+            lit: [.. lamps.Select(l => (RenderLight)l)],
+            dark: [.. lamps.Select(l => (RenderLight)(far.Contains(l.EntityIndex) ? l with { Power = 0 } : l))],
+            litPanels: [.. scene.Instances],
+            darkPanels: [.. scene.Instances.Select(i => far.Contains(i.EntityIndex) ? i with { Material = black } : i)]
+        );
+    }
+
+    /// <summary>The mean luminance of the nose wall of <see cref="Cabin"/>, 3 pixels in from its edges.</summary>
+    private static float NoseWall(float[] hdr)
+    {
+        Vector2 low = Gpu.Project(point: CabinNose(-1, -1) - CabinEye, width: Width, height: Height);
+        Vector2 high = Gpu.Project(point: CabinNose(1, 1) - CabinEye, width: Width, height: Height);
+        return Patch(hdr, rows: ((int)high.Y + 3, (int)low.Y - 3), columns: [((int)low.X + 3, (int)high.X - 3)]);
+    }
+
+    /// <summary>
+    /// The frames from the switch at <paramref name="at"/> to the first that lies within 10% of the change from
+    /// <paramref name="before"/> to <paramref name="after"/>, or <see cref="FarSwitchSpacing"/> if none does before the
+    /// next switch.
+    /// </summary>
+    private static int SettleTo(float[] series, int at, float before, float after)
+    {
+        for (int frame = at; frame < at + FarSwitchSpacing; frame++)
+            if (MathF.Abs(series[frame] - after) <= (1 - SettledShare) * MathF.Abs(after - before))
+                return frame - at;
+        return FarSwitchSpacing;
+    }
+
+    /// <summary>A light of <see cref="Cabin"/>, all of which are rectangle lights.</summary>
+    private static RectRenderLight Lamp(RenderLight light) =>
+        light.TryGetValue(out RectRenderLight lamp) ? lamp : throw new InvalidOperationException("not a lamp");
 
     /// <summary>
     /// The frames from the switch at <paramref name="at"/> to the first that lies within 10% of the change of its
