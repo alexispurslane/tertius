@@ -415,22 +415,30 @@ class ValidityOfARun(unittest.TestCase):
 
 
 class TheLoadOfARun(unittest.TestCase):
-    """test_threads and stryker_command: a run keeps its test threads within MAX_TEST_THREADS and runs at the lowest
-    priority, so that the builders and GPU captures of other agents go first."""
+    """test_threads and stryker_command: a run keeps its test threads within a quarter of the machine's cores and runs
+    at the lowest priority, so that the builders and GPU captures of other agents go first."""
 
-    def test_the_test_hosts_of_a_run_together_use_at_most_four_threads_at_any_concurrency(self):
-        for concurrency in range(1, 5):
-            self.assertLessEqual(concurrency * config.test_threads(concurrency), 4, concurrency)
+    def test_the_test_hosts_of_a_run_together_use_at_most_a_quarter_of_the_cores_at_any_concurrency(self):
+        for cores in (4, 10, 16, 32, 64):
+            for concurrency in range(1, cores // 4 + 1):
+                self.assertLessEqual(concurrency * config.test_threads(concurrency, cores), cores // 4,
+                                     (cores, concurrency))
 
-    def test_every_test_host_keeps_at_least_one_thread(self):
-        self.assertEqual(config.test_threads(4), 1)
+    def test_every_test_host_keeps_at_least_one_thread_also_on_a_machine_of_fewer_than_four_cores(self):
+        self.assertEqual(config.test_threads(1, cores=2), 1)
+        self.assertEqual(config.test_threads(8, cores=32), 1)
 
-    def test_a_concurrency_above_four_is_refused_because_its_hosts_would_pass_the_bound(self):
+    def test_a_concurrency_above_the_thread_bound_is_refused_because_its_hosts_would_pass_the_bound(self):
         with self.assertRaises(ValueError):
-            config.test_threads(5)
+            config.test_threads(9, cores=32)
 
-    def test_the_one_test_host_of_the_official_run_gets_all_four_threads(self):
-        self.assertEqual(config.test_threads(config.CONCURRENCY), 4)
+    def test_the_one_test_host_of_the_official_run_gets_a_quarter_of_the_cores(self):
+        self.assertEqual(config.test_threads(config.CONCURRENCY, cores=32), 8)
+        self.assertEqual(config.test_threads(config.CONCURRENCY, cores=10), 2)
+
+    def test_the_thread_bound_comes_from_the_cores_of_the_machine_that_runs(self):
+        with mock.patch.object(config.os, "cpu_count", return_value=24):
+            self.assertEqual(config.test_threads(config.CONCURRENCY), 6)
 
     def test_the_official_run_has_one_test_host_because_stryker_5_under_reports_kills_above_one(self):
         self.assertEqual(config.CONCURRENCY, 1)
@@ -445,7 +453,7 @@ class TheLoadOfARun(unittest.TestCase):
         self.assertEqual(written["coverage-analysis"], "perTest")
 
     def test_stryker_starts_at_nice_20_with_the_processor_count_that_bounds_the_xunit_threads_of_its_configuration(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(config.os, "cpu_count", return_value=16):
             config.write_config(folder, ["**/A.cs"], ["Core"], concurrency=2)
             command = run.stryker_command(Path(folder))
         self.assertEqual(command[:5], ["nice", "-n", "20", "env", "DOTNET_PROCESSOR_COUNT=2"])
@@ -549,6 +557,194 @@ class ComparingRuns(unittest.TestCase):
         self.assertEqual(len(compare.differences(self._rows("killed"), other)), 2)
 
 
+class LinesThatHoldCode(unittest.TestCase):
+    """code_lines: the changed lines that hold code. A change of only comments or blank lines gives a module no span,
+    so its run skips the initial test run and the coverage capture (issue #115: a Core part of doc comments took 33
+    minutes and tested no mutant)."""
+
+    SOURCE = ["/// <summary>A doc comment.</summary>", "// A comment.", "", "   ", "int x = 1; // and a comment",
+              "* factor;", "}"]
+
+    def test_comments_and_blank_lines_hold_no_code(self):
+        self.assertEqual(config.code_lines(self.SOURCE, [1, 2, 3, 4]), [])
+
+    def test_code_before_a_comment_a_wrapped_operand_and_a_brace_hold_code(self):
+        self.assertEqual(config.code_lines(self.SOURCE, [1, 5, 6, 7]), [5, 6, 7])
+
+    def test_a_line_number_past_the_end_of_the_file_holds_no_code(self):
+        self.assertEqual(config.code_lines(self.SOURCE, [8]), [])
+
+
+class StagesOfAModule(unittest.TestCase):
+    """stages: a module's run tests its mutants first against its own test project, the near tests, and then only the
+    mutants that the near tests did not catch against the other test projects, the far tests. Stryker.NET 5.0.0 runs
+    every covering test of every test project for each mutant, so a mutant that a near test kills cost minutes of far
+    tests (issue #115)."""
+
+    def test_the_near_stage_runs_the_modules_own_test_project_and_the_far_stage_the_others(self):
+        self.assertEqual(changed.stages("Simulation", ["Core", "Physics", "Simulation"]),
+                         [("near", ["Simulation"]), ("far", ["Core", "Physics"])])
+
+    def test_a_module_whose_only_test_project_is_its_own_has_no_far_stage(self):
+        self.assertEqual(changed.stages("Physics", ["Physics"]), [("near", ["Physics"])])
+
+    def test_a_module_without_a_test_project_of_its_own_runs_all_its_tests_in_one_stage(self):
+        self.assertEqual(changed.stages("Core", ["Physics", "Simulation"]), [("near", ["Physics", "Simulation"])])
+
+
+def _mutant(n, line, status, column=10):
+    return {"id": str(n), "mutatorName": "Arithmetic mutation", "replacement": f"{line} - 1", "status": status,
+            "location": {"start": {"line": line, "column": column}, "end": {"line": line, "column": column + 5}},
+            "coveredBy": ["t1"], "killedBy": ["t1"] if status == "Killed" else []}
+
+
+def _two_stage_report(root, mutants):
+    source = "".join(f"int v{n} = {n} + 1;\n" for n in range(1, 11))
+    return {"files": {f"{root}/src/Tertius.Core/R.cs": {"source": source, "mutants": mutants}},
+            "testFiles": {"T.cs": {"tests": [{"id": "t1", "name": "Tertius.Core.Tests.RTests.One"}]}}}
+
+
+class CarryingMutantsToTheFarStage(unittest.TestCase):
+    """carried and far_patterns: the mutants that the near stage did not catch, and the mutate patterns of the far
+    stage, which hold each such mutant's whole lines."""
+
+    ROOT = "/repo"
+    # Lines 1 to 10 of R.cs are 'int vN = N + 1;\n' (16 characters each up to line 9).
+    SPANS = {"R.cs": [(0, 160)]}
+
+    def test_a_survivor_and_a_mutant_without_coverage_are_carried(self):
+        report = _two_stage_report(self.ROOT, [_mutant(0, 2, "Survived"), _mutant(1, 3, "NoCoverage")])
+        self.assertEqual([m["id"] for _, _, m in changed.carried(report, self.SPANS)], ["0", "1"])
+
+    def test_a_mutant_that_the_near_tests_caught_is_not_carried(self):
+        report = _two_stage_report(self.ROOT, [_mutant(0, 2, "Killed"), _mutant(1, 3, "Timeout"),
+                                               _mutant(2, 4, "RuntimeError"), _mutant(3, 5, "CompileError"),
+                                               _mutant(4, 6, "Ignored")])
+        self.assertEqual(changed.carried(report, self.SPANS), [])
+
+    def test_a_mutant_outside_the_spans_is_not_carried(self):
+        report = _two_stage_report(self.ROOT, [_mutant(0, 2, "Survived")])
+        self.assertEqual(changed.carried(report, {"R.cs": [(32, 64)]}), [])
+
+    def test_the_far_patterns_hold_the_whole_lines_of_each_carried_mutant_once(self):
+        report = _two_stage_report(self.ROOT, [_mutant(0, 2, "Survived"), _mutant(1, 2, "Survived", column=3),
+                                               _mutant(2, 4, "NoCoverage")])
+        patterns = changed.far_patterns(changed.carried(report, self.SPANS), f"{self.ROOT}/src/Tertius.Core")
+        self.assertEqual(patterns, ["**/R.cs{16..32}", "**/R.cs{48..64}"])
+
+
+class RowsOfTwoStages(unittest.TestCase):
+    """staged_rows: the rows of a module's run. A mutant that the near tests caught keeps its near result. A carried
+    mutant takes the result that the far tests gave it."""
+
+    ROOT = "/repo"
+    SPANS = {"R.cs": [(0, 160)]}
+
+    def _rows(self, near, far):
+        near_report = _two_stage_report(self.ROOT, near)
+        far_report = None if far is None else _two_stage_report(self.ROOT, far)
+        return changed.staged_rows(near_report, far_report, self.SPANS, "Core", self.ROOT)
+
+    def test_a_mutant_that_a_near_test_kills_keeps_its_near_result(self):
+        rows = self._rows([_mutant(0, 2, "Killed")], None)
+        self.assertEqual([(r["id"], r["result"]) for r in rows], [("Core-0", "killed")])
+
+    def test_a_near_survivor_that_a_far_test_kills_is_killed(self):
+        rows = self._rows([_mutant(0, 2, "Killed"), _mutant(1, 3, "Survived")], [_mutant(7, 3, "Killed")])
+        self.assertEqual([(r["id"], r["line"], r["result"]) for r in rows],
+                         [("Core-0", 2, "killed"), ("Core-far-7", 3, "killed")])
+
+    def test_a_mutant_that_survives_both_stages_is_a_survivor(self):
+        rows = self._rows([_mutant(1, 3, "Survived")], [_mutant(7, 3, "Survived")])
+        self.assertEqual([(r["id"], r["result"]) for r in rows], [("Core-far-7", "survived")])
+
+    def test_a_far_mutant_that_the_near_stage_did_not_carry_gives_no_row(self):
+        # The far patterns hold whole lines, so the far run also tests the other mutants of a carried mutant's line.
+        rows = self._rows([_mutant(0, 3, "Killed", column=3), _mutant(1, 3, "Survived")],
+                          [_mutant(6, 3, "Survived", column=3), _mutant(7, 3, "Killed")])
+        self.assertEqual([(r["id"], r["result"]) for r in rows], [("Core-0", "killed"), ("Core-far-7", "killed")])
+
+    def test_a_carried_mutant_that_the_far_run_did_not_test_keeps_its_near_result(self):
+        rows = self._rows([_mutant(1, 3, "NoCoverage")], [_mutant(7, 3, "CompileError")])
+        self.assertEqual([(r["id"], r["result"]) for r in rows], [("Core-1", "no-coverage")])
+
+    def test_a_near_survivor_that_no_far_test_reaches_stays_a_survivor(self):
+        # The near tests ran it and passed. That no far test reaches it does not make it uncovered.
+        rows = self._rows([_mutant(1, 3, "Survived")], [_mutant(7, 3, "NoCoverage")])
+        self.assertEqual([(r["id"], r["result"]) for r in rows], [("Core-1", "survived")])
+
+
+class ValidityOfTwoStages(unittest.TestCase):
+    """staged_problems: the timeout share and the load judge the module's rows, the rows of its table. The Dubious tests
+    count in each stage's log."""
+
+    EVIDENCE = {"dubious": 0, "initial_runs": 1, "scopes": {}, "tests": 100}
+
+    def test_one_hang_among_few_far_mutants_counts_against_the_whole_module(self):
+        rows = [{"id": f"Core-{n}", "result": "killed"} for n in range(19)]
+        rows.append({"id": "Core-far-7", "result": "timeout"})
+        found = {"Core": self.EVIDENCE, "Core-far": self.EVIDENCE}
+        self.assertEqual(changed.staged_problems("Core", found, rows), [], "1 of 20 is under the share of 25%")
+
+    def test_the_timeouts_of_the_module_past_the_share_name_the_module(self):
+        rows = [{"id": "Core-0", "result": "killed"}, {"id": "Core-far-7", "result": "timeout"}]
+        problems = changed.staged_problems("Core", {"Core": self.EVIDENCE}, rows)
+        self.assertEqual(len(problems), 1)
+        self.assertTrue(problems[0].startswith("Core: 1 of 2 mutants ended in a timeout"))
+
+    def test_a_dubious_test_of_the_far_stage_names_the_far_stage(self):
+        found = {"Core": self.EVIDENCE, "Core-far": {**self.EVIDENCE, "dubious": 2}}
+        problems = changed.staged_problems("Core", found, [{"id": "Core-0", "result": "killed"}])
+        self.assertEqual(len(problems), 1)
+        self.assertTrue(problems[0].startswith("Core-far: Stryker marked 2 tests Dubious"))
+
+
+class StoppingAtTheFirstFailure(unittest.TestCase):
+    """stop_on_fail: while Stryker runs, each test project's output folder holds an xunit.runner.json with stopOnFail,
+    so that a test host ends a mutant's run at its first failing test. Afterwards the folder holds what it held."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        # Each output folder lies at <project>/bin/Checked/<framework>, as run.py's _output_folders finds it.
+        self.projects = [Path(self.dir.name) / name for name in ("a", "b")]
+        self.folders = [project / "bin" / "Checked" / "net11.0" for project in self.projects]
+        for folder in self.folders:
+            folder.mkdir(parents=True)
+
+    def test_every_output_folder_stops_on_the_first_failure_during_the_run(self):
+        with run.stop_on_fail(self.folders):
+            for folder in self.folders:
+                self.assertEqual(json.loads((folder / "xunit.runner.json").read_text()), {"stopOnFail": True})
+
+    def test_a_folder_without_a_configuration_has_none_after_the_run(self):
+        with run.stop_on_fail(self.folders):
+            pass
+        self.assertFalse(any((folder / "xunit.runner.json").exists() for folder in self.folders))
+
+    def test_a_configuration_of_the_project_keeps_its_settings_during_the_run_and_comes_back_unchanged(self):
+        own = '{"parallelizeTestCollections": false}\n'
+        (self.projects[0] / "xunit.runner.json").write_text(own)
+        (self.folders[0] / "xunit.runner.json").write_text(own)
+        with run.stop_on_fail(self.folders):
+            self.assertEqual(json.loads((self.folders[0] / "xunit.runner.json").read_text()),
+                             {"parallelizeTestCollections": False, "stopOnFail": True})
+        self.assertEqual((self.folders[0] / "xunit.runner.json").read_text(), own)
+
+    def test_a_stop_on_fail_that_a_killed_run_left_behind_is_gone_after_the_next_run(self):
+        # A SIGKILL skips the restore. The next run must not keep the leftover as the project's own settings, or every
+        # later test run of the folder stops at its first failure.
+        (self.folders[0] / "xunit.runner.json").write_text('{"stopOnFail": true}\n')
+        with run.stop_on_fail(self.folders):
+            pass
+        self.assertFalse((self.folders[0] / "xunit.runner.json").exists())
+
+    def test_the_folders_come_back_also_when_the_run_fails(self):
+        with self.assertRaises(RuntimeError), run.stop_on_fail(self.folders):
+            raise RuntimeError("Stryker failed")
+        self.assertFalse(any((folder / "xunit.runner.json").exists() for folder in self.folders))
+
+
 # Each lock test gets a fresh folder under /private/tmp, never the real lock /tmp/tertius-stryker.lock.
 SCRATCH = "/private/tmp" if os.path.isdir("/private/tmp") else None
 # The time that a test gives a run to stop on a lock that it must wait for.
@@ -613,6 +809,40 @@ class TheLock(unittest.TestCase):
         self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(self.path)], check=False))
         thread.start()
         return outcome
+
+    def test_a_lock_that_changes_while_the_run_judges_a_dead_takers_claim_is_not_reported(self):
+        # A dead run's claim is next to a lock without a record. While the waiting run judges the claim, a live run
+        # ends its take and its record comes into the lock, or the lock goes (issue #127).
+        holder = self.sleeper()
+        changes = {"a record comes": lambda: (self.path / "holder").write_text(
+                       f"pid={holder.pid}\nstart={start_time(holder.pid)}\ntoken=T\nlabel=a live run\n"),
+                   "the lock goes": lambda: self.path.rmdir()}
+        for change, act in changes.items():
+            with self.subTest(change=change):
+                self.path.mkdir()
+                dead = self.dead_pid()
+                claim = self.path.with_name(f"{self.path.name}.take.0000000000000000-{dead}")
+                claim.write_text(f"pid={dead}\nstart=Thu Jan 1 00:00:00 1970\ntoken=T\nlabel=a dead run\n")
+                judge = run.writer_gone
+                changed = []
+
+                def changing(path):
+                    verdict = judge(path)
+                    if not changed:
+                        act()
+                        changed.append(True)
+                    return verdict
+
+                with mock.patch.object(run, "writer_gone", changing):
+                    outcome = self.waiting_run()
+                    time.sleep(SETTLE)
+                self.assertNotIn("rm -r", " ".join(outcome))
+                if change == "a record comes":
+                    self.assertEqual(outcome, [])
+                    (self.path / "holder").unlink()
+                    self.path.rmdir()
+                self.assertTrue(wait_for(lambda: outcome == ["took"]))
+                claim.unlink(missing_ok=True)
 
     def test_inside_the_block_the_lock_folder_holds_the_record_of_this_process_and_after_it_the_folder_is_gone(self):
         with run.Lock(self.path, poll=0.01):
