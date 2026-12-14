@@ -908,13 +908,15 @@ A capture is a one-shot request. `IRenderer.CaptureNextFrame(sink)` takes an `IC
 
 #### A frame that throws
 
+The rule: a frame's state commits at its submission, and a throw before the submission puts it back.
+
 A frame that throws before its submission keeps its frame number, and the next call of `Render` draws it again in the same slot. The command pool is reset at the retry, so the GPU never runs what the failed try recorded. So every state that a frame changes on the CPU and that a later frame reads either waits for the frame's submission or goes back when the frame throws (#379):
 
 - The state of each image and buffer (`GpuImage.State`, `GpuBuffer.State`), which `BarrierBatch` and a few passes set when they record a barrier. The device's `ResourceStateJournal` notes the first state before the frame of each image and buffer that the frame changes. `DrawFrame` opens the journal before it records the frame, commits it just before the submission, and rolls it back when the frame throws. The upload-only submissions and `SubmitAndWait` use it in the same way. A state set while the journal is closed is final at once.
-- The state that a pass carries from frame to frame. A pass works on a copy of the state of the last submitted frame, and `RenderPass.Drew` keeps the copy after the submission (`FrameGraph.Drew` in `CommitDrawnFrame`). The screen probe pass carries its frame index, whether it cleared its buffers and its cache, and the cache's fixed point. The upscale pass carries FSR's constants and its count of frames, which picks the descriptor sets that the frame writes.
+- The state that a pass carries from frame to frame. A pass works on a copy of the state of the last submitted frame, and `RenderPass.Drew` keeps the copy after the submission (`FrameGraph.Drew` in `CommitDrawnFrame`). The screen probe pass carries its frame index, whether it cleared its buffers and its cache, and the cache's fixed point. The upscale pass carries FSR's constants and its count of frames, which picks the descriptor sets that the frame writes. The forward light pass carries its count of traced frames, which picks the one ray of four that a frame traces and the buffer of kept rays that it writes. It also carries the slot of each forward probe (`ForwardProbeKey`) in the last traced frame, by which a probe finds its kept rays.
 - The other owners of such state commit in `CommitDrawnFrame`, after the submission: the environment map's drawn chain, the kept positions, the geometry store's rebase copies, the shadow tiles' records, the cascades, the exposure's steps, the render scale and the frame history.
 
-`FrameRetryTests` makes three frames throw in one step of the frame, for each stage of the frame graph, in the stage's prepare or in its record, with every feature that keeps state between frames on. Each retry draws with no validation message, the journal is closed after each throw, and the last frame matches a flight with no throw.
+`FrameRetryTests` makes three frames throw in one step of the frame, for each stage of the frame graph, in the stage's prepare or in its record, with every feature that keeps state between frames on: 22 stages, 44 cases. The camera moves in each frame, so a retry that reads a stale history draws a different picture. Each retry draws with no validation message, the journal is closed after each throw, and the last frame matches a flight with no throw.
 
 The rule does not yet hold for the records of what the GPU holds, which a frame sets when it records the work that fills them:
 
