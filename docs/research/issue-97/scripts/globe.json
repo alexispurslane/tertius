@@ -1,0 +1,10 @@
+{
+  "scene": "demo-surface",
+  "window": { "width": 1280, "height": 720 },
+  "steps": [
+    { "do": "run", "ticks": 30 },
+    { "do": "camera", "entity": "globe-camera" },
+    { "do": "run", "ticks": 29 },
+    { "do": "film", "name": "globe", "frames": 210, "every": 1 }
+  ]
+}

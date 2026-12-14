@@ -104,7 +104,7 @@ internal sealed unsafe class TextureStore : IDisposable
 
         foreach ((TextureId id, TextureData data) in pending)
         {
-            // The upload queue hands out dense ids under one lock and drains them in order, so each id names the next
+            // The upload queue hands out dense ids under one lock and hands them over in order, so each id names the next
             // slot. If that broke, a material would sample another texture.
             Contract.Assert(Slot(id) == images.Count);
             Add(

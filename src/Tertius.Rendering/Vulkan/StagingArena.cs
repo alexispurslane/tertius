@@ -4,13 +4,17 @@ using Silk.NET.Vulkan;
 namespace Tertius.Rendering;
 
 /// <summary>
-/// Linear allocator over host-visible buffers for one frame in flight's uploads. It is reset only after that frame's
-/// fence has signaled, so the copies that read it are done. A frame that needs more space adds a buffer. The reset
-/// sizes the room for the next frame (ARCHITECTURE.md, "GPU memory").
+/// Linear allocator over host-visible buffers for the uploads of one frame slot. It is reset only after the slot's
+/// submission has signaled its fence, so the copies that read it are done: a drawn frame, or a submission of uploads
+/// alone before one (issue #359). A submission that needs more space adds a buffer. The reset sizes the room for the next
+/// submission (ARCHITECTURE.md, "GPU memory").
 /// </summary>
 internal sealed unsafe class StagingArena(VulkanDevice device, DeviceAllocator allocator, string name) : IDisposable
 {
     private const ulong MinimumSize = 4ul << 20;
+
+    /// <summary>The alignment of a slice unless its caller asks for another. Every upload of the renderer takes it.</summary>
+    internal const ulong SliceAlignment = 16;
 
     /// <summary>The most room that a reset keeps: the largest buffer that shares a block of the allocator.</summary>
     private const ulong LargestKept = DeviceAllocator.BlockSize / 2;
@@ -41,11 +45,21 @@ internal sealed unsafe class StagingArena(VulkanDevice device, DeviceAllocator a
     public ulong Needed { get; private set; }
 
     /// <summary>Reserves <paramref name="size"/> bytes. Write them through <see cref="StagingSlice.Pointer"/> before submitting.</summary>
-    public StagingSlice Allocate(ulong size, ulong alignment = 16)
+    public StagingSlice Allocate(ulong size, ulong alignment = SliceAlignment)
     {
         ArgumentOutOfRangeException.ThrowIfZero(size);
         GpuBuffer? current = buffers.Count > 0 ? buffers[^1] : null;
         ulong aligned = (offset + alignment - 1) & ~(alignment - 1);
+        if (current != null && aligned + size > current.Size && Needed == 0)
+        {
+            // Nothing staged since the reset, so no recorded copy reads the buffer, and the slot's fence has signaled. A
+            // first slice larger than the kept buffer replaces it, and the two never stand side by side (issue #359).
+            foreach (GpuBuffer buffer in buffers)
+                buffer.Dispose();
+            buffers.Clear();
+            current = null;
+        }
+
         if (current == null || aligned + size > current.Size)
         {
             ulong capacity = Math.Max(MinimumSize, Math.Max(size, current == null ? 0 : current.Size * 2));
@@ -96,21 +110,24 @@ internal sealed unsafe class StagingArena(VulkanDevice device, DeviceAllocator a
     }
 
     /// <summary>
-    /// Starts over after <paramref name="frame"/>, which must be complete, and keeps one buffer of the room that the
-    /// frame needed, from 4 to 32 MiB (ARCHITECTURE.md, "GPU memory"). A second reset after the same frame changes
-    /// nothing.
+    /// Starts over after the slot's submission number <paramref name="submission"/>, which must be complete, and keeps one
+    /// buffer of the room that the submission needed, from 4 to 32 MiB (ARCHITECTURE.md, "GPU memory"). A second reset
+    /// after the same submission changes nothing.
     /// </summary>
-    public void Reset(long frame)
+    public void Reset(long submission)
     {
         // The renderer collects a slot again after a capture or a skipped frame. The arena then already holds the room
-        // for the next frame, and a second reset would size it for a frame that staged nothing.
-        if (frame == lastReset)
+        // for the next submission, and a second reset would size it for a submission that staged nothing.
+        if (submission == lastReset)
             return;
-        lastReset = frame;
+        lastReset = submission;
         ulong room = Math.Clamp(BitOperations.RoundUpToPowerOf2(Needed), MinimumSize, LargestKept);
         bool holdsRoom = buffers is [{ Size: var size }] && size >= room;
         bool atMostFourRooms = buffers is [{ Size: var only }] && only / 4 <= room;
-        bool keep = buffers is [] || (holdsRoom && atMostFourRooms);
+        // A single buffer larger than the kept room comes from one slice larger than it, such as a large texture of a
+        // staged load (issue #359). It goes, as the buffers of a load of many slices do.
+        bool sharesABlock = buffers is [{ Size: <= LargestKept }];
+        bool keep = buffers is [] || (holdsRoom && atMostFourRooms && sharesABlock);
         if (!keep)
         {
             foreach (GpuBuffer buffer in buffers)

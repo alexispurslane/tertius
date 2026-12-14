@@ -1,0 +1,48 @@
+diff --git a/src/Tertius.Demo/DemoScenes.DemoSurface.cs b/src/Tertius.Demo/DemoScenes.DemoSurface.cs
+index 3db8154a5..e1ec02d2d 100644
+--- a/src/Tertius.Demo/DemoScenes.DemoSurface.cs
++++ b/src/Tertius.Demo/DemoScenes.DemoSurface.cs
+@@ -610,6 +610,7 @@ public static partial class DemoScenes
+             Entity overview = SpawnGroundCameras(world: world, scene: scene, surface: surface, cabin: cabin);
+             SpawnCabinCameras(world: world, scene: scene, cabin: cabin);
+             scene.Add("sky-camera", world.Spawn(ViewIn(surface, SkyCamera(world))));
++            SpawnRiseCamera(world: world, scene: scene, surface: surface);
+ 
+             foreach (string view in Views)
+                 scene.AddView(view);
+@@ -990,5 +991,35 @@ public static partial class DemoScenes
+                 world.Spawn(ViewIn(cabin, LookingAt(new(3.04, 0.51, -15.43), Shuttle.SeatStand + Eye)))
+             );
+         }
++
++        // Research camera of #97: it rises 5 mm a tick from tick 60 to tick 260, 1 m in all, 8 m off the slab's +Z
++        // side, and looks at the side, where the globe meets the slab.
++        private static void SpawnRiseCamera(World world, SceneInstance scene, FrameHandle surface)
++        {
++            Double3 target = new(-30, EarthRadius - 0.5, 50);
++            DPose RiseAt(long tick) =>
++                LookingAt(new(-30, EarthRadius + 1.0 + 0.005 * Math.Clamp(tick - 60, 0, 200), 58), target);
++            scene.Add(
++                "rise-camera",
++                world.Spawn(
++                    new SpawnDesc
++                    {
++                        Frame = surface,
++                        Pose = RiseAt(0),
++                        Render = new RenderData(),
++                        Components = [new RiseEachTick(self => self.SetTransform(RiseAt(self.Tick)))],
++                    }
++                )
++            );
++        }
++    }
++
++    private sealed class RiseEachTick(Action<Self> act) : IComponent
++    {
++        public int Priority => 0;
++
++        public EventMask Wants => EventMask.Of<Tick>();
++
++        public void Handle(Self self, scoped ref EventList events, scoped ref Outbox outbox) => act(self);
+     }
+ }

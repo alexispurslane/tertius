@@ -484,6 +484,99 @@ public sealed class SceneDumpRenderTests
         }
     }
 
+    /// <summary>The roughness of the sunlit metal floor, whose highlight spreads over the lower half of the image.</summary>
+    private const float SunlitFloorRoughness = 0.5f;
+
+    /// <summary>
+    /// A white metal floor of roughness 0.5 lies under the Sun, 30° above the view's direction, with no sky light. The
+    /// tracer's camera image of the dumped frame shows the floor at the Sun's GGX reflection within 2 %: the Sun's
+    /// irradiance times D · V · (n · l) at each pixel, in the tracer's model, with F0 = 1. The tracer once lit only
+    /// diffuse surfaces with the Sun, and its reflection rays read the sky, so a sunlit metal showed no highlight.
+    /// </summary>
+    [Fact]
+    public void TheTraceOfASunlitMetalFloorShowsTheSunsReflection()
+    {
+        var toSun = Vector3.Normalize(new(0, 0.5f, -MathF.Sqrt(3) / 2));
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height, exposure: new FixedExposure(0));
+        string root = Directory.CreateTempSubdirectory("tertius-dump-").FullName;
+        try
+        {
+            renderer.SceneDump = new SceneDump(root: root, frames: [0]);
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId metal = renderer.CreateMaterial(
+                new(
+                    BaseColor: Vector4.One,
+                    Roughness: SunlitFloorRoughness,
+                    Reflectance: 0.5f,
+                    Model: new StandardShading(Metallic: 1)
+                )
+            );
+            RenderSnapshot scene = Gpu.Snapshot(toSun, starIrradiance: 1);
+            scene.Ambient.Intensity = 0;
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: box,
+                    material: metal,
+                    position: new(0, -1.05f, 0),
+                    scale: new(80, 0.1f, 80),
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+            Quaternion look = Gpu.PitchDown(MathF.PI / 6);
+            scene.Camera.Rotation = look;
+            scene.Camera.PreviousRotation = look;
+            renderer.Render(scene, 1f);
+            string folder = SceneDump.FolderOf(root: root, renderer: 0, frame: 0);
+            float[] trace = PathTracer.RunCamera(
+                dump: folder,
+                samples: 256,
+                window: $"0,{Height / 2},{Width},{Height}"
+            );
+            (double traced, double expected) = SunReflectionSums(dump: SceneDumpFiles.Read(folder), trace: trace);
+            traced.Should().BeApproximately(expected, 0.02 * expected, "the floor reflects the Sun by its GGX lobe");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// The traced luminance of the lower half of <paramref name="trace"/>, and the Sun's GGX reflection there: the Sun's
+    /// irradiance times D · V · (n · l) for a floor of normal +Y 1 m below the eye, with F0 = 1.
+    /// </summary>
+    private static (double Traced, double Expected) SunReflectionSums(SceneDumpFiles dump, float[] trace)
+    {
+        DumpedLight sun = dump.Lights.MaxBy(light => light.Reach);
+        var toSun = Vector3.Normalize(sun.Position);
+        double irradiance = Luminance(sun.Intensity) / sun.Position.LengthSquared();
+        Vector3 right = Xyz(dump.Camera[0]),
+            up = Xyz(dump.Camera[1]),
+            forward = Xyz(dump.Camera[2]);
+        double alpha = Math.Pow(Math.Max(SunlitFloorRoughness, 0.045), 2);
+        GgxLobe lobe = new(Math.Sqrt(alpha));
+        double traced = 0,
+            expected = 0;
+        for (int y = Height / 2; y < Height; y++)
+        for (int x = 0; x < Width; x++)
+        {
+            int at = 4 * (y * Width + x);
+            traced += Luminance(new(trace[at], trace[at + 1], trace[at + 2]));
+            float nx = (x + 0.5f) * 2f / Width - 1,
+                ny = (y + 0.5f) * 2f / Height - 1;
+            Vector3 toView = -Vector3.Normalize(forward + right * nx - up * ny);
+            var half = Vector3.Normalize(toView + toSun);
+            double nDotL = toSun.Y;
+            expected += irradiance * lobe.Distribution(half.Y) * lobe.Visibility(nDotL: nDotL, nDotV: toView.Y) * nDotL;
+        }
+        return (traced, expected);
+    }
+
+    private static Vector3 Xyz(Vector4 v) => new(v.X, v.Y, v.Z);
+
+    private static double Luminance(Vector3 c) => 0.2126 * c.X + 0.7152 * c.Y + 0.0722 * c.Z;
+
     private static readonly Vector3 LampPlace = new(0, 3, 0),
         SpotPlace = new(2, 4, -1),
         RectPlace = new(-1, 2.5f, -2);

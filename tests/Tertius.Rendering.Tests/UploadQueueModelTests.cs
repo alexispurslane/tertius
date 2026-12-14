@@ -28,31 +28,31 @@ public sealed class UploadQueueModelTests
     }
 
     [Fact]
-    public void ADrainHandsOverEachModelWithItsDescription()
+    public void ATakeHandsOverEachModelWithItsDescription()
     {
         UploadQueue queue = NewQueue();
         MeshId mesh = queue.AddMesh(Primitives.Box(Vector3.One));
         ModelDesc desc = ModelOf(PartOf(mesh, default));
         ModelId model = queue.AddModel(desc);
 
-        UploadQueue.Pending batch = queue.Drain();
+        UploadQueue.Pending batch = queue.Take(long.MaxValue);
 
         batch.Models.Should().Equal((model, desc));
     }
 
     [Fact]
-    public void EachDrainHandsOverOnlyTheModelsMadeSinceTheLastOne()
+    public void EachTakeHandsOverOnlyTheModelsMadeSinceTheLastOne()
     {
         UploadQueue queue = NewQueue();
         MeshId mesh = queue.AddMesh(Primitives.Box(Vector3.One));
         ModelDesc desc = ModelOf(PartOf(mesh, default));
 
-        // The queue swaps two batches, so the third drain reuses the first batch.
+        // The queue swaps two batches, so the third take reuses the first batch.
         int[] counts = new int[3];
-        for (int drain = 0; drain < counts.Length; drain++)
+        for (int take = 0; take < counts.Length; take++)
         {
             queue.AddModel(desc);
-            counts[drain] = queue.Drain().Models.Count;
+            counts[take] = queue.Take(long.MaxValue).Models.Count;
         }
 
         counts.Should().Equal(1, 1, 1);
@@ -63,11 +63,11 @@ public sealed class UploadQueueModelTests
     {
         UploadQueue queue = NewQueue();
         MeshId mesh = queue.AddMesh(Primitives.Box(Vector3.One));
-        queue.Drain();
+        queue.Take(long.MaxValue);
 
         queue.AddModel(ModelOf(PartOf(mesh, default)));
 
-        queue.Drain().IsEmpty.Should().BeFalse();
+        queue.Take(long.MaxValue).IsEmpty.Should().BeFalse();
     }
 
     [Fact]

@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace Tertius.Rendering.Tests;
 
-/// <summary>The upload queue on its own: id assignment, argument checks and draining. No GPU needed.</summary>
+/// <summary>The upload queue on its own: id assignment, argument checks and takes. No GPU needed.</summary>
 public sealed class UploadQueueTests
 {
     private const int MaxTextureSize = 64;
@@ -34,27 +34,27 @@ public sealed class UploadQueueTests
     }
 
     [Fact]
-    public void ADrainHandsOverEachResourceOnceInIdOrder()
+    public void ATakeHandsOverEachResourceOnceInIdOrder()
     {
         var queue = new UploadQueue(maxTextureSize: MaxTextureSize, deformBytesLimit: 1L << 27);
         TextureId first = queue.AddTexture(Pixels(1, 1));
         MeshId mesh = queue.AddMesh(Primitives.Box(Vector3.One));
         MaterialId material = queue.AddMaterial(new(BaseColor: Vector4.One, Roughness: 0.38f, BaseColorMap: first));
-        UploadQueue.Pending batch = queue.Drain();
+        UploadQueue.Pending batch = queue.Take(long.MaxValue);
         batch.Textures.Select(t => t.Id).Should().Equal(first);
         batch.Meshes.Select(m => m.Id).Should().Equal(mesh);
         batch.Materials.Select(m => m.Id).Should().Equal(material);
 
-        // Resources created after a drain come in the next batch, without those of the batch before: the stores
+        // Resources created after a take come in the next batch, without those of the batch before: the stores
         // append each batch to what they hold, so a repeated resource would land in the wrong slot.
         TextureId second = queue.AddTexture(Pixels(1, 1));
-        batch = queue.Drain();
+        batch = queue.Take(long.MaxValue);
         batch.Textures.Select(t => t.Id).Should().Equal(second);
         batch.Meshes.Should().BeEmpty();
         batch.Materials.Should().BeEmpty();
         batch.IsEmpty.Should().BeFalse();
 
-        queue.Drain().IsEmpty.Should().BeTrue("nothing was created since the last drain");
+        queue.Take(long.MaxValue).IsEmpty.Should().BeTrue("nothing was created since the last take");
     }
 
     [Fact]
@@ -147,7 +147,7 @@ public sealed class UploadQueueTests
         queue.AddMesh(Primitives.Box(Vector3.One)).Value.Should().Be(0);
         queue.AddTexture(Pixels(1, 1)).Value.Should().Be(0);
         queue.AddMaterial(new(BaseColor: Vector4.One, Roughness: 0.38f)).Value.Should().Be(0);
-        queue.Drain().Meshes.Should().ContainSingle("rejected meshes are not queued");
+        queue.Take(long.MaxValue).Meshes.Should().ContainSingle("rejected meshes are not queued");
     }
 
     [Fact]

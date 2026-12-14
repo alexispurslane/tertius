@@ -1137,7 +1137,7 @@ bash tools/pathtrace/build.sh /tmp/pt          # about 5 s
 /tmp/pt/pt <frame folder> <mode> <input or window> <output> <samples>
 ```
 
-The header of `tools/pathtrace/pt.cpp` documents the modes and their outputs: `irr` (E/π at the first surface of each input ray, split by path length, with standard errors), `img`, `hit`, `spec` (#247's GGX reflection) and `cam` (#268's camera image with the renderer's GGX model). An input ray is 6 doubles, an origin and a direction. `cam` takes a window `x0,y0,x1,y1` or `-` and writes the frame's size of RGBA floats: radiance, and the standard error of the luminance in alpha. `pt` uses every core.
+The header of `tools/pathtrace/pt.cpp` documents the modes and their outputs: `irr` (E/π at the first surface of each input ray, split by path length, with standard errors), `img`, `hit`, `spec` (#247's GGX reflection) and `cam` (#268's camera image with the renderer's GGX model, and the sun's reflection sampled over its disc, #328). An input ray is 6 doubles, an origin and a direction. `cam` takes a window `x0,y0,x1,y1` or `-` and writes the frame's size of RGBA floats: radiance, and the standard error of the luminance in alpha. `pt` uses every core.
 
 A path that meets nothing reads the engine's sky (`missRadiance` in `ray_hit.glsl`): the painted sky while the environment map is on, and otherwise the hemisphere's sky or ground by the up of the surface that it leaves. `NOSKY=1` restores #242's black sky. `NOSUN`, `NOPLANET`, `NOSLOT`, `NODIFFUSE` and `NOSPEC` are in the header. #242's volume modes `cells`, `lobes`, `split` and `rad` read the retired light volume's box, so the tool leaves them out.
 
