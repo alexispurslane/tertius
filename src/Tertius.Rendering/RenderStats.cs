@@ -119,6 +119,13 @@ public readonly record struct RenderStats
     /// </summary>
     public int UndeformedPosedInstances { get; init; }
 
+    /// <summary>
+    /// The frames of the screen probes that the frame ran: 0 with the probes off, 1 for the frame's own, and 1 + 32
+    /// when the probes' cache held no light for the view and the frame warmed it first with 32 frames of the cache
+    /// (ARCHITECTURE.md, "The screen probes' cache").
+    /// </summary>
+    public int ScreenProbeFrames { get; init; }
+
     /// <summary>False when the frame was skipped, for example because the swapchain was out of date.</summary>
     public bool Rendered { get; init; }
 

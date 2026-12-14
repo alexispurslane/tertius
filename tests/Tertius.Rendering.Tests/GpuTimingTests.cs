@@ -197,6 +197,7 @@ public sealed class GpuTimingTests
         "harmonics",
         "filter",
         "integration",
+        "lag",
     ];
 
     [Fact]
