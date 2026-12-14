@@ -281,6 +281,13 @@ internal abstract class RenderPass : IDisposable
     /// <summary>Records this pass into <see cref="FrameContext.CommandBuffer"/>.</summary>
     public abstract void Record(FrameContext context);
 
+    /// <summary>
+    /// The frame that the pass recorded last is submitted: the pass keeps the state that it carries to the next frame.
+    /// A frame that throws before its submission does not reach here, so its retry starts from the state of the last
+    /// submitted frame (#379). Optional.
+    /// </summary>
+    public virtual void Drew() { }
+
     public virtual void Dispose() { }
 }
 
@@ -404,6 +411,13 @@ internal sealed class FrameGraph : IDisposable
     }
 
     /// <exception cref="InvalidOperationException">The graph already holds <see cref="GpuTimer.MaxPasses"/> passes.</exception>
+    /// <summary>The frame that the passes recorded is submitted: each pass keeps its carried state (<see cref="RenderPass.Drew"/>).</summary>
+    public void Drew()
+    {
+        foreach ((_, _, RenderPass pass) in passes)
+            pass.Drew();
+    }
+
     public void Add(Stage stage, RenderPass pass)
     {
         if (passes.Count == GpuTimer.MaxPasses)

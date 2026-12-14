@@ -206,17 +206,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private readonly Pipeline cacheUpdate;
     private readonly Pipeline cacheWarmUpdate;
     private GpuBuffer claims;
-    private bool cacheCleared;
 
-    // THE CACHE'S FIXED POINT (MoveCacheOrigin): a point in the coordinates of the camera's physics home, the cache's axes
-    // (a turn from the home's axes into the cache's), the home's id and the count of its origin's shifts, whether a frame
-    // placed it yet, and the eye of the last frame in those coordinates.
-    private Double3 cacheOrigin;
-    private DQuaternion cacheAxes = DQuaternion.Identity;
-    private Double3 cacheEye;
-    private long cacheHome;
-    private long cacheShifts;
-    private bool cacheOriginSet;
+    // The state that the pass carries from frame to frame (#379). The frame being recorded works on `frame`, a copy of
+    // `drawn`, and Drew keeps it once the frame is submitted. So a frame that throws before its submission leaves the
+    // state of the last submitted frame, and its retry records what the frame would have recorded with no throw.
+    private Carried frame;
+    private Carried drawn = new() { CacheAxes = DQuaternion.Identity };
     private readonly GpuBuffer[] records = new GpuBuffer[2];
     private readonly GpuBuffer[] radiance = new GpuBuffer[2];
     private readonly GpuBuffer[] histories = new GpuBuffer[2];
@@ -239,8 +234,6 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private GpuImage keptShares;
     private RenderTargets targets;
     private SurfaceHistory surfaces;
-    private uint frameIndex;
-    private bool cleared;
 
     public ScreenProbePass(
         VulkanDevice device,
@@ -365,7 +358,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         barriers.Flush(context.Vk, context.CommandBuffer);
         // A frame that resets every history starts the probes from nothing, as the first frame does: the cells of the last
         // frame, which steer this frame's rays, show the view before a camera cut.
-        if (!cleared || context.History.Reset)
+        if (!frame.Cleared || context.History.Reset)
             Clear(context);
         cacheCold = context.History.Reset;
         if (UsesCache)
@@ -386,6 +379,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     public override void Record(FrameContext context)
     {
+        frame = drawn;
         int parity = context.History.Parity;
         placedParity = parity;
         Extent2D extent = context.Extent;
@@ -393,7 +387,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         (uint probesX, uint probesY) = ProbesOf(extent);
         Begin(context);
 
-        frameIndex++;
+        frame.FrameIndex++;
         ScreenProbePush push = PushOf(
             parity: parity,
             probesX: probesX,
@@ -455,7 +449,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             LastHolds = holds[1 - parity].Address,
             ProbesX = probesX,
             ProbesY = probesY,
-            FrameIndex = frameIndex,
+            FrameIndex = frame.FrameIndex,
             Cache = UsesCache ? CacheTable.Address : 0,
             Flags = (Steering ? FlagSteering : 0) | (Guiding ? FlagGuiding : 0) | (CacheBounces ? FlagBounces : 0),
             Claims = claims.Address,
@@ -480,8 +474,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             Dispatch(context: context, pipeline: cacheSweep, push: ref push, x: CacheCells / 64, y: 1);
             DispatchIndirect(context: context, pipeline: cacheWarmUpdate, push: ref push);
             EmptyCacheList(context);
-            frameIndex++;
-            push.FrameIndex = frameIndex;
+            frame.FrameIndex++;
+            push.FrameIndex = frame.FrameIndex;
         }
     }
 
@@ -564,7 +558,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             TopLevel: scene.TopLevel,
             Instances: scene.Instances,
             Cache: CacheBounces ? CacheTable.Address : 0,
-            FrameIndex: frameIndex
+            FrameIndex: frame.FrameIndex
         );
 
     /// <summary>
@@ -611,7 +605,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                 DstAccessMask = AccessFlags2.ShaderReadBit | AccessFlags2.ShaderWriteBit,
             }
         );
-        cleared = true;
+        frame.Cleared = true;
     }
 
     private static void Barrier(FrameContext context, MemoryBarrier2 barrier)
@@ -637,8 +631,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         TransferBarrier(context);
         CarryCacheFrame(eye: eye, home: home, previous: context.Scene.PreviousView, reset: context.History.Reset);
         bool startsOver = MoveCacheOrigin(eye: eye, home: home);
-        cacheEye = eye;
-        if (startsOver || !cacheCleared)
+        frame.CacheEye = eye;
+        if (startsOver || !frame.CacheCleared)
         {
             context.Vk.CmdFillBuffer(
                 commandBuffer: context.CommandBuffer,
@@ -648,13 +642,13 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                 data: 0
             );
             TransferBarrier(context);
-            cacheCleared = true;
+            frame.CacheCleared = true;
             cacheCold = true;
         }
 
         // The eye's place in the cache, and the cache's axes, as the shaders read them (probe_cache.glsl's CacheHeader).
-        Double3 offset = cacheAxes.Rotate(eye - cacheOrigin);
-        var axes = cacheAxes.ToQuaternion();
+        Double3 offset = frame.CacheAxes.Rotate(eye - frame.CacheOrigin);
+        var axes = frame.CacheAxes.ToQuaternion();
         uint* header = stackalloc uint[16];
         header[0] = 0;
         header[1] = 1;
@@ -687,21 +681,21 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     // cache's axes, so that a place in the cache keeps a float step of a few µm. Returns whether it started over.
     private bool MoveCacheOrigin(Double3 eye, in RenderHome home)
     {
-        Double3 off = cacheAxes.Rotate(eye - cacheOrigin);
+        Double3 off = frame.CacheAxes.Rotate(eye - frame.CacheOrigin);
         bool stays =
-            cacheOriginSet
-            && home.Id == cacheHome
-            && home.Shifts == cacheShifts
+            frame.CacheOriginSet
+            && home.Id == frame.CacheHome
+            && home.Shifts == frame.CacheShifts
             && Math.Abs(off.X) <= CacheReach
             && Math.Abs(off.Y) <= CacheReach
             && Math.Abs(off.Z) <= CacheReach;
         if (stays)
             return false;
-        cacheOrigin = new(Math.Round(eye.X), Math.Round(eye.Y), Math.Round(eye.Z));
-        cacheAxes = DQuaternion.Identity;
-        cacheHome = home.Id;
-        cacheShifts = home.Shifts;
-        cacheOriginSet = true;
+        frame.CacheOrigin = new(Math.Round(eye.X), Math.Round(eye.Y), Math.Round(eye.Z));
+        frame.CacheAxes = DQuaternion.Identity;
+        frame.CacheHome = home.Id;
+        frame.CacheShifts = home.Shifts;
+        frame.CacheOriginSet = true;
         return true;
     }
 
@@ -713,19 +707,19 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     // the camera's frame continues without a reset.
     private void CarryCacheFrame(Double3 eye, in RenderHome home, in PreviousView previous, bool reset)
     {
-        bool changed = home.Id != cacheHome || home.Shifts != cacheShifts || previous.Turn != Quaternion.Identity;
-        if (!cacheOriginSet || !changed || reset)
+        bool changed = home.Id != frame.CacheHome || home.Shifts != frame.CacheShifts || previous.Turn != Quaternion.Identity;
+        if (!frame.CacheOriginSet || !changed || reset)
             return;
-        cacheOrigin = CarriedCacheOrigin(
-            origin: cacheOrigin,
-            lastEye: cacheEye,
+        frame.CacheOrigin = CarriedCacheOrigin(
+            origin: frame.CacheOrigin,
+            lastEye: frame.CacheEye,
             eye: eye,
             lastEyeFromEye: previous.Eye,
             turn: previous.Turn
         );
-        cacheAxes = CarriedCacheAxes(axes: cacheAxes, turn: previous.Turn);
-        cacheHome = home.Id;
-        cacheShifts = home.Shifts;
+        frame.CacheAxes = CarriedCacheAxes(axes: frame.CacheAxes, turn: previous.Turn);
+        frame.CacheHome = home.Id;
+        frame.CacheShifts = home.Shifts;
     }
 
     /// <summary>
@@ -852,7 +846,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     public void Resize(RenderTargets resized, SurfaceHistory resizedSurfaces)
     {
         DestroyBuffers();
-        cleared = false;
+        drawn.Cleared = false;
         targets = resized;
         surfaces = resizedSurfaces;
         Create();
@@ -962,6 +956,32 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         keptShares.Dispose();
         pixelLight.Dispose();
         claims.Dispose();
+    }
+
+    public override void Drew() => drawn = frame;
+
+    /// <summary>The state that the pass carries from frame to frame: see <see cref="frame"/> and <see cref="drawn"/>.</summary>
+    private struct Carried
+    {
+        // The count of the frames of the cache, which the shaders read as the frame index: one per frame, and one per
+        // frame of a cut's warm-up.
+        public uint FrameIndex;
+
+        // Whether a frame cleared the probe records, pixel histories and cells since the buffers were made.
+        public bool Cleared;
+
+        // Whether a frame cleared the hash grid cache since it was made.
+        public bool CacheCleared;
+
+        // THE CACHE'S FIXED POINT (MoveCacheOrigin): a point in the coordinates of the camera's physics home, the cache's
+        // axes (a turn from the home's axes into the cache's), the eye of the last frame in those coordinates, the home's
+        // id and the count of its origin's shifts, and whether a frame placed it yet.
+        public Double3 CacheOrigin;
+        public DQuaternion CacheAxes;
+        public Double3 CacheEye;
+        public long CacheHome;
+        public long CacheShifts;
+        public bool CacheOriginSet;
     }
 
     public override void Dispose()

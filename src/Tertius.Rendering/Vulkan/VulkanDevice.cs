@@ -96,6 +96,9 @@ internal sealed unsafe class VulkanDevice : IDisposable
     /// <summary>The device's immutable objects, made once per description and destroyed with the device.</summary>
     public DeviceObjects Objects { get; }
 
+    /// <summary>The resource states that the frame being recorded changed, which wait for its submission (#379).</summary>
+    public ResourceStateJournal States { get; } = new();
+
     public bool Validation { get; }
     public string DeviceName { get; }
 

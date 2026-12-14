@@ -756,19 +756,32 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         // After the output gave the frame an image, so a skipped frame leaves the map's frame as it is, and before
         // batching, which prepares the faces' views.
         EnvironmentDraw environment = EnvironmentDrawFor(snapshot: snapshot, pending: pending);
-        RecordFrame(
-            frame: frame,
-            snapshot: snapshot,
-            alpha: alpha,
-            pending: pending,
-            environment: environment,
-            image: image,
-            capture: capture,
-            uploadBatch: uploadBatch
-        );
+        // The states of the images and buffers that the frame records wait for its submission (#379).
+        device.States.Open();
+        try
+        {
+            RecordFrame(
+                frame: frame,
+                snapshot: snapshot,
+                alpha: alpha,
+                pending: pending,
+                environment: environment,
+                image: image,
+                capture: capture,
+                uploadBatch: uploadBatch
+            );
 
-        // Reset only now: if anything above threw, the fence stays signaled and the next frame does not hang.
-        device.Vk.ResetFences(device.Device, 1, &fence).Check("vkResetFences");
+            // Reset only now: if anything above threw, the fence stays signaled and the next frame does not hang.
+            device.Vk.ResetFences(device.Device, 1, &fence).Check("vkResetFences");
+        }
+        catch
+        {
+            device.States.Rollback();
+            throw;
+        }
+
+        // The frame's commands go to the queue now. A submission that fails loses the device, so no retry reads the states.
+        device.States.Commit();
         output.SubmitAndPresent(frame);
         frame.Submissions++;
         CommitDrawnFrame(frame: frame, snapshot: snapshot, pending: pending);
@@ -850,11 +863,22 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     private void SubmitUploads(FrameResources frame, UploadQueue.Pending batch)
     {
         CommandBuffer commandBuffer = BeginCommands(frame);
-        Upload(frame: frame, commandBuffer: commandBuffer, batch: batch);
-        barriers.Flush(device.Vk, commandBuffer);
-        device.Vk.EndCommandBuffer(commandBuffer).Check("vkEndCommandBuffer");
         Fence fence = frame.Fence;
-        device.Vk.ResetFences(device.Device, 1, &fence).Check("vkResetFences");
+        device.States.Open();
+        try
+        {
+            Upload(frame: frame, commandBuffer: commandBuffer, batch: batch);
+            barriers.Flush(device.Vk, commandBuffer);
+            device.Vk.EndCommandBuffer(commandBuffer).Check("vkEndCommandBuffer");
+            device.Vk.ResetFences(device.Device, 1, &fence).Check("vkResetFences");
+        }
+        catch
+        {
+            device.States.Rollback();
+            throw;
+        }
+
+        device.States.Commit();
         QueueSubmission.SubmitAlone(device: device, frame: frame);
         frame.Submissions++;
         FinishSlot(frame);
@@ -900,7 +924,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     /// <summary>
     /// Commits the frame that <paramref name="frame"/>'s slot just submitted to each owner of state that describes the last
     /// drawn frame. Only after the submission, so that a frame that threw before it leaves the maps' drawn chain, the frame
-    /// history, the slot's readback, the tiles' records and the exposure's steps as they were.
+    /// history, the slot's readback, the passes' carried state, the tiles' records and the exposure's steps as they were.
     /// </summary>
     private void CommitDrawnFrame(FrameResources frame, RenderSnapshot snapshot, FrameHistory.PendingFrame pending)
     {
@@ -908,6 +932,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         environmentMap?.Drew(served: Served(snapshot), slot: frame.Index, frame: number);
         keptPositions?.Drew(releases: releases, frame: number);
         geometry.Drew();
+        Graph.Drew();
         localShadows?.Tiles.Drew();
         Batcher.Cascades.Drew(LastScene);
         Exposure.Drew(frame: number, step: pending.ExposureStep);
@@ -2262,8 +2287,19 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
                 Flags = CommandBufferUsageFlags.OneTimeSubmitBit,
             };
             vk.BeginCommandBuffer(commandBuffer, &begin).Check("vkBeginCommandBuffer");
-            record(commandBuffer);
-            vk.EndCommandBuffer(commandBuffer).Check("vkEndCommandBuffer");
+            device.States.Open();
+            try
+            {
+                record(commandBuffer);
+                vk.EndCommandBuffer(commandBuffer).Check("vkEndCommandBuffer");
+            }
+            catch
+            {
+                device.States.Rollback();
+                throw;
+            }
+
+            device.States.Commit();
             var submitBuffer = new CommandBufferSubmitInfo
             {
                 SType = StructureType.CommandBufferSubmitInfo,

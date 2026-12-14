@@ -433,6 +433,8 @@ public sealed class Fsr3UpscalerTests
         bench.Submit(commandBuffer =>
         {
             bench.Upscaler.Record(commandBuffer, bench.Barriers, bench.Inputs(index: 0, reset: true));
+            // Both frames go to the queue in this submission, so the first counts as drawn before the second records.
+            bench.Upscaler.Drew();
             bench.Upscaler.Record(commandBuffer, bench.Barriers, bench.Inputs(index: 1, reset: false));
         });
 
@@ -1120,8 +1122,11 @@ public sealed class Fsr3UpscalerTests
                     query: (uint)frame
                 );
                 int draw = firstDraw + frame;
-                if (frame < batchSize)
-                    Upscaler.Record(commandBuffer, Barriers, Inputs(draw, reset: draw == 0));
+                if (frame >= batchSize)
+                    continue;
+                // The batch submits its frames together, so each frame counts as drawn once it is recorded.
+                Upscaler.Record(commandBuffer, Barriers, Inputs(draw, reset: draw == 0));
+                Upscaler.Drew();
             }
         }
 
@@ -1270,6 +1275,8 @@ public sealed class Fsr3UpscalerTests
             };
             vk.QueueSubmit(queue: Device.Queue, submitCount: 1, pSubmits: &submit, fence: signal)
                 .Check("vkQueueSubmit");
+            // The upscaler keeps the state of a frame once it is submitted, as the renderer tells it (RenderPass.Drew).
+            Upscaler.Drew();
             return commandBuffer;
         }
 
