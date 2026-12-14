@@ -56,10 +56,13 @@ by default.
 | Build | Runs | Result |
 |---|---|---|
 | The stat as a stub that gives 0 (RED) | 1 | 3 rows fail: the first draw gives 0 |
-| The fix | 1 | 3 rows pass |
-| The fix, beside a second load | 20 | 60 rows pass |
-| The fix with the mutant | 1 | 3 rows fail: the change's draw runs 33 frames, against 1 |
-| The fix with the mutant, beside a second load | 1 | 3 rows fail: 33 against 1 |
+| The fix at d54d7f147 | 1 | 3 rows pass |
+| The fix at d54d7f147, beside a second load (load average 25 to 33) | 20 | 60 rows pass |
+| The fix at d54d7f147 with the mutant | 1 | 3 rows fail: the change's draw runs 33 frames, against 1 |
+| The fix at d54d7f147 with the mutant, beside a second load | 1 | 3 rows fail: 33 against 1 |
+
+The first commit of the fix, which checked the change's draw alone, gave the same results: 60 of 60 rows beside a
+second load, and 33 against 1 with the mutant.
 
 ## Other bounds on one frame's time
 
@@ -91,6 +94,6 @@ The whole Checked Rendering suite on aleph:
 | Tree | Total | Passed | Failed | Skipped |
 |---|---|---|---|---|
 | main c18ae14e2 | 4056 | 4045 | 0 | 11 |
-| This branch | 4056 | 4045 | 0 | 11 |
+| This branch, d54d7f147 | 4056 | 4045 | 0 | 11 |
 
 The counted test replaces the timed test with the same three rows, so the counts are equal.
