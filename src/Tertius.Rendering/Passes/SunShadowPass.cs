@@ -36,7 +36,13 @@ internal sealed class SunShadowPass : RenderPass
     /// <summary>The format of <see cref="Shares"/>: the share of the light's disc that the surface sees, 0 to 1.</summary>
     private const Format SharesFormat = Format.R8Unorm;
 
-    /// <summary>The width and the height of a workgroup: the shaders' local size.</summary>
+    /// <summary>
+    /// The format of <see cref="Tiles"/>: per workgroup, TileLit (1) where one of its surfaces reaches the light and
+    /// TileShadowed (2) where a caster hides it from one (Shaders/sun_shadow.glsl).
+    /// </summary>
+    private const Format TilesFormat = Format.R32Uint;
+
+    /// <summary>The width and the height of a workgroup, the shaders' local size, and of a tile of <see cref="Tiles"/>.</summary>
     private const uint GroupSize = 8;
 
     /// <summary>The suffix of a shader's variant that traces hard rays toward the cascaded lights (Tertius.Rendering.csproj).</summary>
@@ -93,6 +99,12 @@ internal sealed class SunShadowPass : RenderPass
     public GpuImage Shares { get; private set; }
 
     /// <summary>
+    /// What each workgroup's tile of 8 × 8 pixels holds per cascaded light, which the trace writes. Where the tiles
+    /// around a workgroup hold only lit or only shadowed surfaces, the filter keeps each pixel's hard result.
+    /// </summary>
+    public GpuImage Tiles { get; private set; }
+
+    /// <summary>
     /// The file name of <paramref name="shader"/>'s variant under ray shadows, such as transparent_rays.frag, or
     /// <paramref name="shader"/> itself when <paramref name="rays"/> is false.
     /// </summary>
@@ -116,6 +128,7 @@ internal sealed class SunShadowPass : RenderPass
         // reader reads beyond it.
         barriers.Image(Hits, ImageUse.StorageCompute, discard: true);
         barriers.Image(Shares, ImageUse.StorageCompute, discard: true);
+        barriers.Image(Tiles, ImageUse.StorageCompute, discard: true);
         context.BeginComputePass(pipeline: trace, layout: layouts.SunShadowLayout, passSet: set);
         Dispatch(context);
         context.TimeStep("trace");
@@ -123,6 +136,7 @@ internal sealed class SunShadowPass : RenderPass
         // pipelines share the layout, so the sets stay bound.
         barriers.Image(Hits, ImageUse.StorageCompute);
         barriers.Image(Shares, ImageUse.StorageCompute);
+        barriers.Image(Tiles, ImageUse.StorageCompute);
         barriers.Flush(context.Vk, context.CommandBuffer);
         context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Compute, filter);
         Dispatch(context);
@@ -154,25 +168,41 @@ internal sealed class SunShadowPass : RenderPass
         Create();
     }
 
-    [MemberNotNull(nameof(Hits), nameof(Shares))]
+    [MemberNotNull(nameof(Hits), nameof(Shares), nameof(Tiles))]
     private void Create()
     {
-        Hits = CreateImage(HitsFormat, ImageUsageFlags.StorageBit, "sun shadow hits");
+        Hits = CreateImage(
+            format: HitsFormat,
+            usage: ImageUsageFlags.StorageBit,
+            extent: targets.Extent,
+            name: "sun shadow hits"
+        );
         Shares = CreateImage(
-            SharesFormat,
-            ImageUsageFlags.StorageBit | ImageUsageFlags.SampledBit,
-            "sun shadow shares"
+            format: SharesFormat,
+            usage: ImageUsageFlags.StorageBit | ImageUsageFlags.SampledBit,
+            extent: targets.Extent,
+            name: "sun shadow shares"
+        );
+        Tiles = CreateImage(
+            format: TilesFormat,
+            usage: ImageUsageFlags.StorageBit,
+            extent: new Extent2D(
+                (targets.Extent.Width + GroupSize - 1) / GroupSize,
+                (targets.Extent.Height + GroupSize - 1) / GroupSize
+            ),
+            name: "sun shadow tiles"
         );
         layouts.WriteStorageImage(set: set, binding: 0, image: Hits);
         layouts.WriteStorageImage(set: set, binding: 1, image: Shares);
+        layouts.WriteStorageImage(set: set, binding: 2, image: Tiles);
         layouts.WriteImage(set: targets.GBufferSet, binding: SharesBinding, arrayElement: 0, image: Shares);
     }
 
-    private GpuImage CreateImage(Format format, ImageUsageFlags usage, string name) =>
+    private GpuImage CreateImage(Format format, ImageUsageFlags usage, Extent2D extent, string name) =>
         GpuImage.Create(
             device: device,
             allocator: allocator,
-            extent: targets.Extent,
+            extent: extent,
             format: format,
             // Transfer source for the renderer's test hooks.
             usage: usage | ImageUsageFlags.TransferSrcBit,
@@ -187,6 +217,7 @@ internal sealed class SunShadowPass : RenderPass
     {
         Hits.Dispose();
         Shares.Dispose();
+        Tiles.Dispose();
     }
 
     // The pool of the layouts frees the set.

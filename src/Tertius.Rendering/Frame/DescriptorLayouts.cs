@@ -94,10 +94,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     private const uint ContactOcclusionSets = 2;
 
     /// <summary>
-    /// The storage images of the sun shadow set (#325, <see cref="SunShadowPass"/>): each pixel's hard result and its
-    /// filtered share. There is one set.
+    /// The storage images of the sun shadow set (#325, <see cref="SunShadowPass"/>): each pixel's hard result, its
+    /// filtered share and the workgroups' tiles. There is one set.
     /// </summary>
-    private const uint SunShadowStorageImages = 2;
+    private const uint SunShadowStorageImages = 3;
 
     /// <summary>The screen probe sets (issue #223): one, whose images do not alternate (<see cref="ScreenProbePass"/>).</summary>
     private const uint ScreenProbeSets = 1;
@@ -541,7 +541,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>
     /// Set 3 of <see cref="SunShadowLayout"/> (#325): as storage images for the compute stage, each pixel's hard result
-    /// (binding 0) and its filtered share (binding 1), one layer per cascaded light (Shaders/sun_shadow.glsl).
+    /// (binding 0), its filtered share (binding 1) and what each workgroup's tile holds (binding 2), one layer per
+    /// cascaded light (Shaders/sun_shadow.glsl).
     /// </summary>
     public DescriptorSetLayout SunShadowSet { get; }
 
