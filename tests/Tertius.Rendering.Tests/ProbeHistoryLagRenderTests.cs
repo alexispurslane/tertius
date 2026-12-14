@@ -76,9 +76,10 @@ public sealed class ProbeHistoryLagRenderTests
 
     /// <summary>
     /// The size of a step under a steady light that counts as no seam, as a share of the level: the locked part of
-    /// the bound from main (<see cref="NoisePhases.BoundFromMain"/>).
+    /// the two bounds from main (<see cref="NoisePhases.BoundFromMain"/>,
+    /// <see cref="NoisePhases.LowerBoundFromMain"/>).
     /// </summary>
-    private const float SteadyStepBound = 0.02f;
+    private const float SteadyStepBound = 0.01f;
 
     private static readonly Dictionary<(int Seed, Stage Stage, float Rise), (float Young, float Late)> Steps = [];
 
@@ -294,38 +295,43 @@ public sealed class ProbeHistoryLagRenderTests
     }
 
     /// <summary>
-    /// The sizes of main c4a9c32fd's steps under a steady light at the five seeds of <see cref="NoisePhases.Seeds"/>,
-    /// young and late.
+    /// Main c4a9c32fd's steps under a steady light at the five seeds of <see cref="NoisePhases.Seeds"/>, young and
+    /// late, each with its sign.
     /// </summary>
     private static readonly Dictionary<Stage, (float[] Young, float[] Late)> MainSteadySteps = new()
     {
-        [Stage.Glow] = ([0.0189f, 0.0177f, 0.0112f, 0.0260f, 0.0104f], [0.0088f, 0.0037f, 0.0020f, 0.0155f, 0.0059f]),
+        [Stage.Glow] = (
+            [-0.0189f, -0.0177f, -0.0112f, -0.0260f, -0.0104f],
+            [-0.0088f, -0.0037f, -0.0020f, -0.0155f, -0.0059f]
+        ),
         [Stage.GlowAndSparkles] = (
-            [0.0118f, 0.0179f, 0.0092f, 0.0387f, 0.0312f],
-            [0.0087f, 0.0232f, 0.0040f, 0.0218f, 0.0193f]
+            [-0.0118f, 0.0179f, -0.0092f, -0.0387f, 0.0312f],
+            [-0.0087f, 0.0232f, 0.0040f, -0.0218f, 0.0193f]
         ),
         [Stage.LampsAlone] = (
-            [0.2246f, 0.4114f, 0.7058f, 0.1068f, 0.6029f],
-            [0.1840f, 0.0812f, 0.4917f, 0.1295f, 0.3554f]
+            [0.2246f, 0.4114f, -0.7058f, -0.1068f, 0.6029f],
+            [0.1840f, 0.0812f, -0.4917f, -0.1295f, 0.3554f]
         ),
         [Stage.MetalFloor] = (
-            [0.0106f, 0.0090f, 0.0079f, 0.0032f, 0.0111f],
-            [0.0088f, 0.0047f, 0.0020f, 0.0002f, 0.0003f]
+            [-0.0106f, -0.0090f, 0.0079f, -0.0032f, 0.0111f],
+            [-0.0088f, -0.0047f, 0.0020f, -0.0002f, -0.0003f]
         ),
     };
 
     /// <summary>
-    /// The light is steady, so no history trails it, and the eye turns. The revealed floor then shows no larger step
-    /// beside the kept floor than main shows: a new history takes a steady light as it comes, whether a broad glow
-    /// brings it or sparkles do, on a matte floor and on a metal one. Under the lamps alone main's step is 0.11 to 0.71,
-    /// because a few sparkles bring all of the floor's light.
+    /// The light is steady, so no history trails it, and the eye turns. The revealed floor then stands beside the kept
+    /// floor as it does on main, to either side: a new history takes a steady light as it comes, whether a broad glow
+    /// brings it or sparkles do, on a matte floor and on a metal one. The two bounds keep the step's sign. Under the
+    /// steady glow main's step is negative at every seed, so a gain that lifts every new history by 2 % of its light
+    /// fails there. Under the lamps alone main's step is -0.71 to +0.60, because a few sparkles bring all of the
+    /// floor's light.
     /// </summary>
     [Theory]
     [InlineData(Stage.Glow)]
     [InlineData(Stage.GlowAndSparkles)]
     [InlineData(Stage.LampsAlone)]
     [InlineData(Stage.MetalFloor)]
-    public void ATurnUnderASteadyLightDrawsNoLargerStepAtTheRevealLineThanOnMain(Stage stage)
+    public void ATurnUnderASteadyLightDrawsAStepAtTheRevealLineWithinMainsRange(Stage stage)
     {
         IReadOnlyList<(int Seed, (float Young, float Late) Value)> readings = NoisePhases.Read(seed =>
             StepsAtTheRevealLine(seed: seed, stage: stage, rise: 0)
@@ -333,22 +339,18 @@ public sealed class ProbeHistoryLagRenderTests
         (float[] young, float[] late) = MainSteadySteps[stage];
         foreach ((int seed, (float Young, float Late) steps) in readings)
         {
-            MathF
-                .Abs(steps.Young)
-                .Should()
-                .BeLessThanOrEqualTo(
-                    NoisePhases.BoundFromMain(locked: SteadyStepBound, mainAtSeeds: young),
-                    $"a steady light gives a new history no lag to match (seed {seed})"
-                );
-            MathF
-                .Abs(steps.Late)
-                .Should()
-                .BeLessThanOrEqualTo(
-                    NoisePhases.BoundFromMain(locked: SteadyStepBound, mainAtSeeds: late),
-                    $"a steady light gives a new history no lag to match (seed {seed})"
-                );
+            ShouldLieInMainsRange(step: steps.Young, main: young, seed: seed);
+            ShouldLieInMainsRange(step: steps.Late, main: late, seed: seed);
         }
     }
+
+    private static void ShouldLieInMainsRange(float step, float[] main, int seed) =>
+        step.Should()
+            .BeInRange(
+                NoisePhases.LowerBoundFromMain(locked: -SteadyStepBound, mainAtSeeds: main),
+                NoisePhases.BoundFromMain(locked: SteadyStepBound, mainAtSeeds: main),
+                $"a steady light gives a new history no lag to match (seed {seed})"
+            );
 
     /// <summary>
     /// The most size of a step where a steady panel lights the revealed floor and the rising glow lights the kept

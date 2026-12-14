@@ -248,7 +248,21 @@ The 99th percentile is the same on main and on the fix at each seed, 3.36 to 3.6
 | Steady glow on a metal floor | −0.011 to +0.011 | −0.007 to +0.016 |
 | Two small lamps alone (sparkles bring all the light) | −0.71 to +0.60 | −0.71 to +0.57 |
 
-A steady light draws a step on main too. It comes from the second part of the cause, and the fix does not change it.
+A steady light draws a step on main too, and the fix changes it by less than 1 % of the level. Under the steady glow main's step is negative at every seed, −1.0 % to −2.6 %. So new histories stand a little darker than old ones there, on main and on the fix. The cause was not traced (#377).
+
+### The mutants
+
+`tools/mutate.py` ran 28 hand-chosen mutants of the lag match against `ProbeHistoryLagRenderTests`: 17 in the temporal filter, 9 in the lag pass, the constant `MostLag` and 1 in `ScreenProbePass.cs`. At seed 0 alone the class kills 17 of them. At the five seeds it kills 18 of 28, which is 64 %. Each of the 10 survivors is a judgment call, for these reasons:
+
+| Mutants | The change | Why no test kills it |
+|---|---|---|
+| 5 mutants | One light takes the other light's sample, pool or field | In every film both lights change at the same rate, so the two pools hold the same lag. One film to separate them was tried: a metal floor that reflects the steady doorway, under a rising panel of radiance 40 behind the eye. Under the steady panel its step is already +0.02 to +0.11 at the five seeds, so it measures noise. It was dropped without tuning. |
+| 2 mutants | The old histories near a pixel count as 48 frames old, or as one frame younger | The rule acts only while the old histories near a pixel are younger than 48 frames: after a reset, and deep inside a wide revealed part. The films' bands lie beside old histories. |
+| 1 mutant | A history's first frame takes no gain | It moves the mean of a history of n frames by the lag over n: 2.5 % of the level in frames 5 to 9, and 1.3 % over frames 5 to 29. The tests' bound is 2 % and the size of the steady step, because the noise of a new history's few frames is that large (#377). |
+| 1 mutant | The lag without the factor 48 / 44 | The lag becomes 8 % smaller. This moves the young step by about 1 % of the level, under the same bound. |
+| 1 mutant | A region sums one tile and not all of its tiles | The pool's mean stays, and only its noise grows. |
+
+The first row is a real gap: no test holds that the reflection takes its own lag and not the diffuse light's.
 
 ### The deck cost
 
@@ -273,9 +287,9 @@ The runs of the two trees overlap: main's five spans spread over 0.070 ms and th
 
 ## What comes next
 
-1. The noise of a new history's few frames (limit 1) is the largest part that remains at the line: an edge step of up to 1.5 levels at seed 0. The noise of the light of one frame is slow across the screen, so the old histories just beside the line see nearly the same noise as the new ones. Their long histories over their short ones say how far the last frames stand off the settled level at that place. A field as fine as that noise, about 30 to 60 columns and not 2 regions of 64 columns, could carry this to the new histories. It needs its own diagnosis first: a pool of few histories swings more (limit 3), and the rounding of limit 5 decides a small pool sooner.
-2. The revealed part still fills in blotches. The noise of the light of one frame is slow across the screen and lasts for tens of frames: over the revealed part, the light of the frame of two controls differs by 2.6 to 3.5 levels rms in frames 5 to 29, with no history at all. A new history shows this noise until it holds enough frames, and most of the revealed part has no old history near it to borrow from. So the second line of the bar cannot be met at seeds 0 and 503 by a change of the histories. The work is on the light before the filter, for example more rays or a wider filter over the probes where the histories are young.
-3. The reflection's long history does not follow its light closer than about 7 % where the noise is low (limit 5). This holds on main too.
+1. The noise of a new history's few frames (limit 1) is the largest part that remains at the line: an edge step of up to 1.5 levels at seed 0. The noise of the light of one frame is slow across the screen, so the old histories just beside the line see nearly the same noise as the new ones. Their long histories over their short ones say how far the last frames stand off the settled level at that place. A field as fine as that noise, about 30 to 60 columns and not 2 regions of 64 columns, could carry this to the new histories. It needs its own diagnosis first: a pool of few histories swings more (limit 3), and the rounding of limit 5 decides a small pool sooner. #377 holds this work.
+2. The revealed part still fills in blotches. The noise of the light of one frame is slow across the screen and lasts for tens of frames: over the revealed part, the light of the frame of two controls differs by 2.6 to 3.5 levels rms in frames 5 to 29, with no history at all. A new history shows this noise until it holds enough frames, and most of the revealed part has no old history near it to borrow from. So the second line of the bar cannot be met at seeds 0 and 503 by a change of the histories. The work is on the light before the filter, for example more rays or a wider filter over the probes where the histories are young. #377 holds this work too.
+3. The reflection's long history does not follow its light closer than about 7 % where the noise is low (limit 5). This holds on main too, and #378 holds it.
 4. The limit on a short history's rise makes the short histories read up to 1 % low (limit 2). A second short history without the limit would remove it, at the cost of state per pixel. A screen region's running mean of the limited share was considered and not built. A region is fixed to the screen, so its mean is stale after a turn, and a turn is when the gain acts.
 
 ## The files
