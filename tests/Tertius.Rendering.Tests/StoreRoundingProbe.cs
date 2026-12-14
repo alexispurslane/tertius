@@ -3,10 +3,12 @@ using Silk.NET.Vulkan;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// A test pass after the composite that writes the cases of Shaders/store_rounding.glsl into two 16-bit float color
-/// attachments, for <see cref="StoreRoundingTests"/>. The first image takes each case's value from a draw without a
-/// blend. The second takes each case's base from a draw without a blend, then its step from an additive blend, so that
-/// the blend's sum is the value. Pixel p holds case p.x mod 36 in its red channel.
+/// A test pass after the composite that writes the cases of Shaders/store_rounding.glsl into two color attachments of
+/// <see cref="CalibrationBench.StoreRoundingFormat"/>, for <see cref="StoreRoundingTests"/>. The attachments have their
+/// own format, so that a change of an engine target's format cannot turn the measurement off (issue #132). The first
+/// image takes each case's value from a draw without a blend. The second takes each case's base from a draw without a
+/// blend, then its step from an additive blend, so that the blend's sum is the value. Pixel p holds case p.x mod 36 in
+/// its red channel.
 /// </summary>
 internal sealed class StoreRoundingProbe : RenderPass
 {
@@ -88,7 +90,7 @@ internal sealed class StoreRoundingProbe : RenderPass
             VertexShader = "lighting.vert",
             FragmentShader = fragmentShader,
             Layout = context.Layouts.CompositeLayout,
-            ColorFormats = [RenderTargets.HdrFormat],
+            ColorFormats = [CalibrationBench.StoreRoundingFormat],
             CullMode = CullModeFlags.None,
             Blend = blend,
             Constants = renderer.ShadingConstants,
@@ -99,7 +101,7 @@ internal sealed class StoreRoundingProbe : RenderPass
             device: context.Device,
             allocator: renderer.Allocator,
             extent: context.Extent,
-            format: RenderTargets.HdrFormat,
+            format: CalibrationBench.StoreRoundingFormat,
             usage: ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.TransferSrcBit,
             mipLevels: 1,
             name: name
