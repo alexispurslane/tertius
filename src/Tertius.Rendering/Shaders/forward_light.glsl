@@ -117,32 +117,46 @@ uint ownCellBeside(ivec2 base, ivec2 offset)
     return uint(c.y) * OwnCells + uint(c.x);
 }
 
-// The light of the probe in `slot` around the unit direction d: its 3 × 3 cells around d's cell, each by a Gaussian of
-// its angle to d, as the screen probes' reflection reads its cells (cellsAround in screen_probe_integrate.comp). rgb the
-// light, a the share of it that comes from beyond the ray scene.
-vec4 ownCellsAround(uint slot, vec3 d)
+// The 3 × 3 cells of the own map around the unit direction d's cell, each with the Gaussian of its angle to d, as the
+// screen probes' reflection weighs its cells (cellsAround in screen_probe_integrate.comp). A cell that the fold at the
+// map's border names twice counts once: its second entry has a weight of 0. One kernel serves every probe that a
+// fragment reads along d.
+struct OwnKernel
+{
+    uint cells[9];
+    float weights[9];
+};
+
+OwnKernel ownKernel(vec3 d)
+{
+    OwnKernel k;
+    ivec2 base = min(ivec2(equalAreaSquare(d) * float(OwnCells)), ivec2(OwnCells - 1u));
+    float total = 0.0;
+    for (int i = 0; i < 9; i++)
+    {
+        k.cells[i] = ownCellBeside(base, ivec2(i % 3 - 1, i / 3 - 1));
+        bool counted = false;
+        for (int j = 0; j < i; j++)
+            counted = counted || k.cells[j] == k.cells[i];
+        ivec2 c = ivec2(k.cells[i] % OwnCells, k.cells[i] / OwnCells);
+        vec3 middle = equalAreaDirection((vec2(c) + 0.5) / float(OwnCells));
+        k.weights[i] = counted ? 0.0 : exp((dot(middle, d) - 1.0) / (OwnCellKernelWidth * OwnCellKernelWidth));
+        total += k.weights[i];
+    }
+    for (int i = 0; i < 9; i++)
+        k.weights[i] /= total;
+    return k;
+}
+
+// The light of the probe in `slot` by kernel k: rgb the light, a the share of it that comes from beyond the ray scene.
+vec4 ownCellsBy(uint slot, OwnKernel k)
 {
     ProbeVectors h = ProbeVectors(frame.forwardLight.xy);
     uint at = slot * OwnRecordVectors + OwnHarmonicVectors;
-    ivec2 base = min(ivec2(equalAreaSquare(d) * float(OwnCells)), ivec2(OwnCells - 1u));
-    uint cells[9];
     vec4 sum = vec4(0.0);
-    float total = 0.0;
-    for (int k = 0; k < 9; k++)
-    {
-        cells[k] = ownCellBeside(base, ivec2(k % 3 - 1, k / 3 - 1));
-        bool counted = false;
-        for (int j = 0; j < k; j++)
-            counted = counted || cells[j] == cells[k];
-        if (counted)
-            continue;
-        ivec2 c = ivec2(cells[k] % OwnCells, cells[k] / OwnCells);
-        vec3 middle = equalAreaDirection((vec2(c) + 0.5) / float(OwnCells));
-        float weight = exp((dot(middle, d) - 1.0) / (OwnCellKernelWidth * OwnCellKernelWidth));
-        sum += weight * h.v[at + cells[k]];
-        total += weight;
-    }
-    return sum / total;
+    for (int i = 0; i < 9; i++)
+        sum += k.weights[i] * h.v[at + k.cells[i]];
+    return sum;
 }
 
 // How much the probe in `slot` counts in its lattice's blend: 1 in the open, and 0 inside a mesh, by the share of its rays
@@ -159,8 +173,9 @@ float ownValidity(uint slot)
 vec4 ownLatticeCells(ForwardObject o, vec3 position, vec3 d)
 {
     uvec3 n = o.lattice.xyz;
+    OwnKernel kernel = ownKernel(d);
     if (n == uvec3(1u))
-        return ownCellsAround(o.middleProbe, d);
+        return ownCellsBy(o.middleProbe, kernel);
     vec3 offset = position - o.middle;
     vec3 halfExtent = vec3(o.axisX.w, o.axisY.w, o.axisZ.w);
     vec3 along = vec3(dot(offset, o.axisX.xyz), dot(offset, o.axisY.xyz), dot(offset, o.axisZ.xyz));
@@ -181,7 +196,7 @@ vec4 ownLatticeCells(ForwardObject o, vec3 position, vec3 d)
             continue;
         uvec3 i = mix(low, high, up);
         uint probe = o.lattice.w + i.x + n.x * (i.y + n.y * i.z);
-        vec4 cells = ownCellsAround(probe, d);
+        vec4 cells = ownCellsBy(probe, kernel);
         float valid = weight * ownValidity(probe);
         weighted += valid * cells;
         total += valid;

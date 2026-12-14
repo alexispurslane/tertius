@@ -763,4 +763,93 @@ public sealed class ForwardOwnLightRenderTests
             Gpu.DisposeAndAssertClean(renderer);
         }
     }
+
+    /// <summary>
+    /// A pane slanted 40° from the view reflects a glowing box 0.6 m before its middle, which the box in the axes of a
+    /// mesh that holds the slant would hold: the shuttle's panes are such meshes (#383). The pane reflects the glow
+    /// whether its instance or its mesh holds the slant.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASlantedPaneReflectsWhatLiesBeforeItWhetherItsMeshOrItsInstanceHoldsTheSlant(bool meshHoldsTheSlant)
+    {
+        const float glow = 4;
+        Vector3 middle = new(0, 0, -1.5f);
+        Quaternion slant = Quaternion.Concatenate(FacingTheCamera, Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.7f));
+        Vector3 normal = Vector3.Transform(Vector3.UnitY, slant);
+        Vector3 toMiddle = Vector3.Normalize(middle);
+        Vector3 reflected = toMiddle - 2 * Vector3.Dot(toMiddle, normal) * normal;
+        Vector3 glowing = middle + 0.6f * reflected;
+        float cos = -Vector3.Dot(toMiddle, normal);
+        float fresnel = 0.16f + 0.84f * MathF.Pow(1 - cos, 5);
+        var scale = new Vector3(0.6f, 1, 0.6f);
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshData plane = Primitives.Plane(1);
+            MeshId pane = renderer.CreateMesh(
+                meshHoldsTheSlant
+                    ? plane with
+                    {
+                        Vertices =
+                        [
+                            .. plane.Vertices.Select(v =>
+                                v with
+                                {
+                                    Position = Vector3.Transform(v.Position * scale, slant),
+                                    Normal = Vector3.Transform(v.Normal, slant),
+                                    Tangent = new(Vector3.Transform(new Vector3(v.Tangent.X, v.Tangent.Y, v.Tangent.Z), slant), v.Tangent.W),
+                                }
+                            ),
+                        ],
+                    }
+                    : plane
+            );
+            RenderSnapshot scene = Dark();
+            scene.Instances.Add(
+                Slab(
+                    box: box,
+                    material: BrdfTesting.Glow(renderer, new(glow)),
+                    min: glowing - new Vector3(0.25f, 0.5f, 0.25f),
+                    max: glowing + new Vector3(0.25f, 0.5f, 0.25f),
+                    entity: 3
+                )
+            );
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: pane,
+                    material: ClearGlass(renderer),
+                    position: middle,
+                    scale: meshHoldsTheSlant ? Vector3.One : scale,
+                    rotation: meshHoldsTheSlant ? Quaternion.Identity : slant,
+                    radius: 1,
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 4
+                )
+            );
+            for (int frame = 0; frame < 4; frame++)
+            {
+                scene.Time += FrameHistoryTesting.FilmStep;
+                renderer.Render(scene, 1f);
+            }
+            float[] hdr = renderer.ReadHdr();
+            Vector2 pixel = Gpu.Project(point: middle, width: Width, height: Height);
+            int i = ((int)pixel.Y * Width + (int)pixel.X) * 4;
+            float atMiddle = Luminance(new(hdr[i], hdr[i + 1], hdr[i + 2]));
+
+            atMiddle
+                .Should()
+                .BeApproximately(
+                    fresnel * glow,
+                    0.2f * fresnel * glow,
+                    "the pane's middle reflects the glowing box before it, which its reflected ray meets after 0.35 m"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
 }
