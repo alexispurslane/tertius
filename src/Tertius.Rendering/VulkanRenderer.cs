@@ -797,6 +797,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
         long number = FrameNumber;
         environmentMap?.Drew(served: Served(snapshot), slot: frame.Index, frame: number);
         keptPositions?.Drew(releases: releases, frame: number);
+        geometry.Drew();
         localShadows?.Tiles.Drew();
         Batcher.Cascades.Drew(LastScene);
         Exposure.Drew(frame: number, step: pending.ExposureStep);

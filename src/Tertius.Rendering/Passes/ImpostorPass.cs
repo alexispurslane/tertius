@@ -124,7 +124,8 @@ internal sealed unsafe class ImpostorPass : RenderPass, IRangeDrawer
                     holdsLight: false,
                     // A capture writes no card code (Shaders/impostor_capture.frag).
                     placedIndex: 0,
-                    hemisphere: capture.Hemisphere
+                    hemisphere: capture.Hemisphere,
+                    translation: capture.Translation
                 )
             );
             int command = scene.AppendCommand(

@@ -35,8 +35,9 @@ internal sealed unsafe partial class GeometryStore
 
     /// <summary>
     /// The eye's distance from the mesh, in m, up to which the eye may go <see cref="NearReach"/> from the anchor. Past it,
-    /// the reach grows in step with the distance, because a pixel then covers that much more of the mesh: the rounding of
-    /// the anchor's place stays below a ten-thousandth of a pixel's footprint, 0.1 mm at 10 m.
+    /// the reach grows in step with the distance, because a pixel then covers that much more of the mesh. So the rounding
+    /// of the anchor's place stays a fixed share of a pixel's footprint: at 10 m, half a float step at 2,048 m is 0.12 mm,
+    /// about a fiftieth of the 6 mm footprint of a pixel of a 1920-pixel image with a field of view of 60 degrees.
     /// </summary>
     private const double NearHeight = 10;
 
@@ -53,10 +54,7 @@ internal sealed unsafe partial class GeometryStore
         public TriangleTree Tree { get; } = Tree;
         public int[] Ranges { get; } = Ranges;
 
-        /// <summary>Which of <see cref="Ranges"/> the mesh's info names now.</summary>
-        public int Current { get; set; }
-
-        /// <summary>The frame of the last rebase, which wrote <see cref="Current"/>.</summary>
+        /// <summary>The frame of the last rebase.</summary>
         public long LastRebase { get; set; } = long.MinValue / 2;
     }
 
@@ -157,16 +155,18 @@ internal sealed unsafe partial class GeometryStore
     /// </summary>
     private void Rebase(int mesh, AnchoredMesh state, Double3 anchor, long frame)
     {
-        state.Current = 1 - state.Current;
+        // The other range than the one that the mesh's info names now.
+        int range = meshes[mesh].VertexOffset == state.Ranges[0] ? state.Ranges[1] : state.Ranges[0];
         state.LastRebase = frame;
-        meshes[mesh] = meshes[mesh] with { VertexOffset = state.Ranges[state.Current], Anchor = anchor };
+        meshes[mesh] = meshes[mesh] with { VertexOffset = range, Anchor = anchor };
         pendingRebases.Add(mesh);
         Rebases++;
     }
 
     /// <summary>
     /// Records the copies of the rebased meshes' vertices, less their new anchors, into their new ranges, before any pass
-    /// reads them. It writes the shifted vertices straight into the staging memory.
+    /// reads them. It writes the shifted vertices straight into the staging memory. The rebases stay pending until
+    /// <see cref="Drew"/>, so a frame that throws before its submission records them again when it is retried.
     /// </summary>
     public void RecordRebases(CommandBuffer commandBuffer, StagingArena staging, BarrierBatch barriers)
     {
@@ -196,6 +196,10 @@ internal sealed unsafe partial class GeometryStore
                 pRegions: &copy
             );
         }
-        pendingRebases.Clear();
     }
+
+    /// <summary>
+    /// Marks the rebases that <see cref="RecordRebases"/> recorded as done, after the renderer submitted their frame.
+    /// </summary>
+    public void Drew() => pendingRebases.Clear();
 }
