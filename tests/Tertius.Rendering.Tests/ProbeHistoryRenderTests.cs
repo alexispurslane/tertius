@@ -859,7 +859,8 @@ public sealed class ProbeHistoryRenderTests
                 $"long reflection history off the fresh light by {error:P2} after a dim of {DimShare:P0}, seed {seed}"
             );
         foreach ((int seed, float error) in errors)
-            MathF.Abs(error)
+            MathF
+                .Abs(error)
                 .Should()
                 .BeLessThanOrEqualTo(
                     DimmedHistoryBound,
@@ -947,7 +948,6 @@ public sealed class ProbeHistoryRenderTests
 
     /// <summary>The most that the long history may be off the fresh light, on average over the floor and the frames.</summary>
     private const float DimmedHistoryBound = 0.005f;
-
 
     /// <summary>
     /// The most boil of a still view, as a share of the mean light. A history of 12 frames, main's before #258, boiled at

@@ -44,7 +44,13 @@ public sealed class ReflectionHistoryStoreTests
         }
 
         using var bench = new CalibrationBench(validation: true);
-        CalibrationProbe probe = bench.LongHistoryStore(cases: cases, warm: Warm, measured: Measured, cap: Cap, check: Wrong);
+        CalibrationProbe probe = bench.LongHistoryStore(
+            cases: cases,
+            warm: Warm,
+            measured: Measured,
+            cap: Cap,
+            check: Wrong
+        );
 
         bench.Run(probe);
 
@@ -67,7 +73,9 @@ public sealed class ReflectionHistoryStoreTests
                     wrong.Add($"case {i}: light {light}, noise {cases[i].Noise:P1}, history off by {worst:P2}");
             }
 
-            return wrong.Count == 0 ? null : $"{wrong.Count} of {means.Length} cases:\n{string.Join("\n", wrong.Take(12))}";
+            return wrong.Count == 0
+                ? null
+                : $"{wrong.Count} of {means.Length} cases:\n{string.Join("\n", wrong.Take(12))}";
         }
     }
 }
