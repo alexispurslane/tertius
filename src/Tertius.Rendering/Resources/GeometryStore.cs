@@ -13,7 +13,9 @@ namespace Tertius.Rendering;
 /// <remarks>
 /// The vertex buffer holds the static capacity, then the deform region, which the deform pass writes in every frame
 /// (https://github.com/alexispurslane/tertius/wiki/skinning-and-morphs, "Buffers and the region"). A growth of either part makes a new buffer and copies
-/// only the static vertices.
+/// only the static vertices. The meshes' places and the growths stand once a submission carries them
+/// (<see cref="Submitted"/>), and a recording that throws drops them (<see cref="Threw"/>), so that its retry places its
+/// meshes again (ARCHITECTURE.md, "A frame that throws").
 /// </remarks>
 internal sealed unsafe partial class GeometryStore : IDisposable
 {
@@ -35,9 +37,14 @@ internal sealed unsafe partial class GeometryStore : IDisposable
 
     /// <summary>The device's maxStorageBufferRange, in bytes, within which the region keeps the deform pass's buffers.</summary>
     private readonly uint maxStorageBufferRange;
+    private readonly GrowingBuffer vertexBuffer;
+    private readonly GrowingBuffer indexBuffer;
     private ulong vertexCapacity;
     private ulong indexCapacity;
     private int regionCapacity;
+
+    /// <summary>What the last submission left: the store's places, counts and capacities.</summary>
+    private Places submitted;
 
     public GeometryStore(VulkanDevice device, DeviceAllocator allocator)
     {
@@ -47,12 +54,13 @@ internal sealed unsafe partial class GeometryStore : IDisposable
         indexCapacity = InitialIndices;
         maxStorageBufferRange = device.Properties.Limits.MaxStorageBufferRange;
         maxRegion = MaxRegion(maxStorageBufferRange);
-        VertexBuffer = CreateVertexBuffer(vertexCapacity);
-        IndexBuffer = CreateIndexBuffer(indexCapacity);
+        vertexBuffer = new(device, CreateVertexBuffer(vertexCapacity));
+        indexBuffer = new(device, CreateIndexBuffer(indexCapacity));
+        submitted = PlacesNow;
     }
 
-    public GpuBuffer VertexBuffer { get; private set; }
-    public GpuBuffer IndexBuffer { get; private set; }
+    public GpuBuffer VertexBuffer => vertexBuffer.Current;
+    public GpuBuffer IndexBuffer => indexBuffer.Current;
 
     /// <summary>Meshes on the GPU, indexed by <see cref="MeshId.Value"/>. <see cref="MeshId.None"/> has no entry.</summary>
     public ReadOnlySpan<MeshInfo> Meshes => CollectionsMarshal.AsSpan(meshes);
@@ -287,11 +295,10 @@ internal sealed unsafe partial class GeometryStore : IDisposable
             ulong capacity = vertexCapacity;
             while (capacity < vertices)
                 capacity *= 2;
-            VertexBuffer = Replace(
-                commandBuffer: commandBuffer,
-                old: VertexBuffer,
+            vertexBuffer.Grow(
                 replacement: CreateVertexBuffer(capacity + (ulong)regionCapacity),
                 usedBytes: VertexCount * (ulong)Unsafe.SizeOf<GpuVertex>(),
+                commandBuffer: commandBuffer,
                 barriers: barriers,
                 releases: releases,
                 frame: frame
@@ -304,11 +311,10 @@ internal sealed unsafe partial class GeometryStore : IDisposable
             ulong capacity = indexCapacity;
             while (capacity < indices)
                 capacity *= 2;
-            IndexBuffer = Replace(
-                commandBuffer: commandBuffer,
-                old: IndexBuffer,
+            indexBuffer.Grow(
                 replacement: CreateIndexBuffer(capacity),
                 usedBytes: IndexCount * sizeof(uint),
+                commandBuffer: commandBuffer,
                 barriers: barriers,
                 releases: releases,
                 frame: frame
@@ -335,11 +341,10 @@ internal sealed unsafe partial class GeometryStore : IDisposable
         int capacity = vertices > regionCapacity ? RegionCapacityFor(vertices, maxRegion) : regionCapacity;
         if (capacity > regionCapacity)
         {
-            VertexBuffer = Replace(
-                commandBuffer: commandBuffer,
-                old: VertexBuffer,
+            vertexBuffer.Grow(
                 replacement: CreateVertexBuffer(vertexCapacity + (ulong)capacity),
                 usedBytes: VertexCount * (ulong)Unsafe.SizeOf<GpuVertex>(),
+                commandBuffer: commandBuffer,
                 barriers: barriers,
                 releases: releases,
                 frame: frame
@@ -358,33 +363,45 @@ internal sealed unsafe partial class GeometryStore : IDisposable
         );
     }
 
-    private GpuBuffer Replace(
-        CommandBuffer commandBuffer,
-        GpuBuffer old,
-        GpuBuffer replacement,
-        ulong usedBytes,
-        BarrierBatch barriers,
-        DeferredReleases releases,
-        long frame
-    )
-    {
-        if (usedBytes > 0)
-        {
-            barriers.Buffer(old, BufferUse.TransferSource);
-            barriers.Buffer(replacement, BufferUse.TransferDestination);
-            barriers.Flush(device.Vk, commandBuffer);
-            var copy = new BufferCopy(0, 0, usedBytes);
-            device.Vk.CmdCopyBuffer(
-                commandBuffer: commandBuffer,
-                srcBuffer: old.Handle,
-                dstBuffer: replacement.Handle,
-                regionCount: 1,
-                pRegions: &copy
-            );
-        }
+    /// <summary>The store's places, counts and capacities as they are now.</summary>
+    private Places PlacesNow =>
+        new(
+            Meshes: meshes.Count,
+            Vertices: VertexCount,
+            Indices: IndexCount,
+            VertexCapacity: vertexCapacity,
+            IndexCapacity: indexCapacity,
+            RegionCapacity: regionCapacity
+        );
 
-        releases.Retire(old, frame);
-        return replacement;
+    /// <summary>
+    /// Commits the meshes' places and the growths that the submission of <paramref name="frame"/> carried. The rebases wait
+    /// for <see cref="Drew"/>, because only a drawn frame records them.
+    /// </summary>
+    public void Submitted(DeferredReleases releases, long frame)
+    {
+        submitted = PlacesNow;
+        vertexBuffer.Submitted(releases, frame);
+        indexBuffer.Submitted(releases, frame);
+    }
+
+    /// <summary>
+    /// Drops the meshes' places and the growths of a recording that threw before its submission, so the store holds what
+    /// the last submission left. Replacement buffers retire after <paramref name="frame"/>. The rebases of the meshes that
+    /// stay wait for the retry.
+    /// </summary>
+    public void Threw(DeferredReleases releases, long frame)
+    {
+        int kept = submitted.Meshes;
+        meshes.RemoveRange(kept, meshes.Count - kept);
+        DropAnchorsFrom(kept);
+        VertexCount = submitted.Vertices;
+        IndexCount = submitted.Indices;
+        vertexCapacity = submitted.VertexCapacity;
+        indexCapacity = submitted.IndexCapacity;
+        regionCapacity = submitted.RegionCapacity;
+        vertexBuffer.Threw(releases, frame);
+        indexBuffer.Threw(releases, frame);
     }
 
     /// <summary>
@@ -428,9 +445,19 @@ internal sealed unsafe partial class GeometryStore : IDisposable
 
     public void Dispose()
     {
-        VertexBuffer.Dispose();
-        IndexBuffer.Dispose();
+        vertexBuffer.Dispose();
+        indexBuffer.Dispose();
     }
+
+    /// <summary>What a submission left: the meshes, the vertices and the indices placed, and the buffers' capacities.</summary>
+    private readonly record struct Places(
+        int Meshes,
+        ulong Vertices,
+        ulong Indices,
+        ulong VertexCapacity,
+        ulong IndexCapacity,
+        int RegionCapacity
+    );
 
     /// <summary>
     /// <paramref name="vertex"/> as the GPU gets it: its normal and the direction of its tangent at unit length, or zero

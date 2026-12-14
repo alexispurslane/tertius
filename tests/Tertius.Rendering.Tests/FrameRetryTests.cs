@@ -54,15 +54,14 @@ public sealed class FrameRetryTests
     public void AFrameThatThrowsInAnyStepDrawsAgainFromTheStatesOfTheLastSubmittedFrame(string stage, bool inPrepare)
     {
         Flight control = Unthrown.Value;
-        Flight retried = Fly(
-            stage: Enum.Parse<FrameGraph.Stage>(stage),
-            inPrepare: inPrepare,
-            throwing: ThrowingTicks
-        );
+        Flight retried = Fly(stage: Enum.Parse<FrameGraph.Stage>(stage), inPrepare: inPrepare, throwing: ThrowingTicks);
 
         retried
             .Impostors.Should()
-            .Equal(control.Impostors, "a retried frame counts and captures the impostors as the frame does with no throw");
+            .Equal(
+                control.Impostors,
+                "a retried frame counts and captures the impostors as the frame does with no throw"
+            );
         int differing = 0;
         for (int i = 0; i < control.Last.Rgba.Length; i++)
             if (control.Last.Rgba[i] != retried.Last.Rgba[i])
@@ -149,11 +148,12 @@ public sealed class FrameRetryTests
 
     /// <summary>
     /// Makes a mesh, a texture and a material that no frame has uploaded yet, and adds a small sphere of them in front of
-    /// the camera to <paramref name="snapshot"/>, where the rays see it and it draws as an impostor.
+    /// the camera to <paramref name="snapshot"/>, where the rays see it and it draws as an impostor. The sphere has more
+    /// vertices and indices than the geometry buffers hold at first, so its upload grows both.
     /// </summary>
     private static void AddNewTexturedMesh(VulkanRenderer renderer, RenderSnapshot snapshot)
     {
-        MeshId mesh = renderer.CreateMesh(Primitives.Sphere(1f, 20, 10));
+        MeshId mesh = renderer.CreateMesh(Primitives.Sphere(1f, segments: 384, rings: 192));
         TextureId texture = renderer.CreateTexture(
             TestTextures.Checker(size: 64, tiles: 4, a: (240, 240, 240), b: (200, 40, 160))
         );

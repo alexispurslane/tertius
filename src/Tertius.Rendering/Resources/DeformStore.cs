@@ -8,7 +8,9 @@ namespace Tertius.Rendering;
 /// </summary>
 /// <remarks>
 /// <see cref="Add"/> places a mesh after the meshes before it, and <see cref="Upload"/> records the copy of every mesh
-/// added since the upload before. The upload queue keeps each buffer within the device's maxStorageBufferRange.
+/// added since the upload before. The upload queue keeps each buffer within the device's maxStorageBufferRange. The places
+/// and the growths stand once a submission carries them (<see cref="Submitted"/>), and a recording that throws drops
+/// them (<see cref="Threw"/>), so that its retry places its meshes again (ARCHITECTURE.md, "A frame that throws").
 /// </remarks>
 /// <param name="maxBytes">The most bytes of each buffer: the device's maxStorageBufferRange.</param>
 internal sealed class DeformStore(VulkanDevice device, DeviceAllocator allocator, long maxBytes) : IDisposable
@@ -20,6 +22,10 @@ internal sealed class DeformStore(VulkanDevice device, DeviceAllocator allocator
     private readonly List<GpuMorphDelta[]> pendingDeltas = [];
     private int placedVertices;
     private int placedDeltas;
+
+    // The places that the last submission left: the deform vertices and the deltas of the meshes that it carried.
+    private int submittedVertices;
+    private int submittedDeltas;
 
     public DeviceArray<GpuDeformVertex> Vertices { get; } =
         new(
@@ -84,6 +90,29 @@ internal sealed class DeformStore(VulkanDevice device, DeviceAllocator allocator
         pendingDeltas.Clear();
     }
 
+    /// <summary>Commits the places and the growths that the submission of <paramref name="frame"/> carried.</summary>
+    public void Submitted(DeferredReleases releases, long frame)
+    {
+        submittedVertices = placedVertices;
+        submittedDeltas = placedDeltas;
+        Vertices.Submitted(releases, frame);
+        Deltas.Submitted(releases, frame);
+    }
+
+    /// <summary>
+    /// Drops the places and the growths of a recording that threw before its submission, so the store holds what the last
+    /// submission left. A replacement buffer retires after <paramref name="frame"/>.
+    /// </summary>
+    public void Threw(DeferredReleases releases, long frame)
+    {
+        placedVertices = submittedVertices;
+        placedDeltas = submittedDeltas;
+        pendingVertices.Clear();
+        pendingDeltas.Clear();
+        Vertices.Threw(releases, frame);
+        Deltas.Threw(releases, frame);
+    }
+
     public void Dispose()
     {
         Deltas.Dispose();
@@ -93,8 +122,9 @@ internal sealed class DeformStore(VulkanDevice device, DeviceAllocator allocator
 
 /// <summary>
 /// A device-local storage array of <typeparamref name="T"/> that only grows: appends go after <see cref="Count"/>, and a
-/// growth doubles the capacity up to a cap, copies the old elements on the GPU and retires the old buffer until the
-/// frames that use it finish.
+/// growth doubles the capacity up to a cap and copies the old elements on the GPU (<see cref="GrowingBuffer"/>). The
+/// appends and the growths stand once a submission carries them (<see cref="Submitted"/>), and a recording that throws
+/// drops them (<see cref="Threw"/>).
 /// </summary>
 internal sealed unsafe class DeviceArray<T> : IDisposable
     where T : unmanaged
@@ -103,7 +133,12 @@ internal sealed unsafe class DeviceArray<T> : IDisposable
     private readonly DeviceAllocator allocator;
     private readonly string name;
     private readonly int maxCapacity;
+    private readonly GrowingBuffer buffer;
     private int capacity;
+
+    // The elements and the capacity that the last submission left.
+    private int submittedCount;
+    private int submittedCapacity;
 
     /// <param name="maxBytes">The most bytes of the buffer, which caps the capacity.</param>
     public DeviceArray(VulkanDevice device, DeviceAllocator allocator, string name, int initialCapacity, long maxBytes)
@@ -113,12 +148,13 @@ internal sealed unsafe class DeviceArray<T> : IDisposable
         this.name = name;
         maxCapacity = (int)Math.Min(int.MaxValue, maxBytes / sizeof(T));
         capacity = Math.Min(initialCapacity, maxCapacity);
-        Buffer = Create(capacity);
+        submittedCapacity = capacity;
+        buffer = new(device, Create(capacity));
     }
 
-    public GpuBuffer Buffer { get; private set; }
+    public GpuBuffer Buffer => buffer.Current;
 
-    /// <summary>The elements on the GPU.</summary>
+    /// <summary>The elements on the GPU once the recordings so far are submitted.</summary>
     public int Count { get; private set; }
 
     /// <summary>Counts the replacements of <see cref="Buffer"/>.</summary>
@@ -169,6 +205,26 @@ internal sealed unsafe class DeviceArray<T> : IDisposable
         Count += added;
     }
 
+    /// <summary>Commits the appends and the growths that the submission of <paramref name="frame"/> carried.</summary>
+    public void Submitted(DeferredReleases releases, long frame)
+    {
+        submittedCount = Count;
+        submittedCapacity = capacity;
+        buffer.Submitted(releases, frame);
+    }
+
+    /// <summary>
+    /// Drops the appends and the growths of a recording that threw before its submission. A replacement buffer retires
+    /// after <paramref name="frame"/>, and <see cref="Version"/> moves on, so that a set that names it follows.
+    /// </summary>
+    public void Threw(DeferredReleases releases, long frame)
+    {
+        Count = submittedCount;
+        capacity = submittedCapacity;
+        if (buffer.Threw(releases, frame))
+            Version++;
+    }
+
     /// <summary>Grows the buffer to hold <paramref name="count"/> elements, which the upload queue keeps within the cap.</summary>
     private void Reserve(
         CommandBuffer commandBuffer,
@@ -185,24 +241,14 @@ internal sealed unsafe class DeviceArray<T> : IDisposable
         while (grown < count)
             grown *= 2;
         int next = (int)Math.Min(grown, maxCapacity);
-        GpuBuffer replacement = Create(next);
-        if (Count > 0)
-        {
-            barriers.Buffer(Buffer, BufferUse.TransferSource);
-            barriers.Buffer(replacement, BufferUse.TransferDestination);
-            barriers.Flush(device.Vk, commandBuffer);
-            var copy = new BufferCopy(0, 0, (ulong)Count * (ulong)sizeof(T));
-            device.Vk.CmdCopyBuffer(
-                commandBuffer: commandBuffer,
-                srcBuffer: Buffer.Handle,
-                dstBuffer: replacement.Handle,
-                regionCount: 1,
-                pRegions: &copy
-            );
-        }
-
-        releases.Retire(Buffer, frame);
-        Buffer = replacement;
+        buffer.Grow(
+            replacement: Create(next),
+            usedBytes: (ulong)Count * (ulong)sizeof(T),
+            commandBuffer: commandBuffer,
+            barriers: barriers,
+            releases: releases,
+            frame: frame
+        );
         capacity = next;
         Version++;
     }
@@ -219,5 +265,5 @@ internal sealed unsafe class DeviceArray<T> : IDisposable
             name: name
         );
 
-    public void Dispose() => Buffer.Dispose();
+    public void Dispose() => buffer.Dispose();
 }

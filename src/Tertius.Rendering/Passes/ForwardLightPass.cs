@@ -72,6 +72,12 @@ internal sealed unsafe class ForwardLightPass : RenderPass
     private int raysCapacity = 1;
     private long traced;
 
+    /// <summary>
+    /// Whether the frame being recorded traces the kept rays. Only <see cref="Drew"/> counts its trace and swaps the slots,
+    /// so a frame that throws before its submission leaves them to its retry (ARCHITECTURE.md, "A frame that throws").
+    /// </summary>
+    private bool tracing;
+
     /// <summary>The slots of the last traced frame's objects, and of this frame's, which the next frame reads.</summary>
     private Dictionary<ForwardProbeKey, int> lastSlots = [];
     private Dictionary<ForwardProbeKey, int> slotsNow = [];
@@ -118,6 +124,7 @@ internal sealed unsafe class ForwardLightPass : RenderPass
     {
         PreparedScene scene = context.Scene;
         Slot slot = slots[context.Frame.Index];
+        tracing = false;
         objects = (uint)scene.ForwardProbeCount;
         puffs = (uint)scene.PuffCount;
         slot.Ensure(objectCount: scene.ForwardProbeCount, puffCount: scene.PuffCount);
@@ -173,10 +180,19 @@ internal sealed unsafe class ForwardLightPass : RenderPass
             Barrier(context: context, readers: PipelineStageFlags2.ComputeShaderBit);
             Dispatch(context: context, push: push with { Step = 1 }, groups: (objects + 63) / 64);
         }
-        traced++;
-        (lastSlots, slotsNow) = (slotsNow, lastSlots);
+        tracing = true;
         // The transparent pass's vertex and fragment stages read the records.
         Barrier(context: context, readers: PipelineStageFlags2.VertexShaderBit | PipelineStageFlags2.FragmentShaderBit);
+    }
+
+    /// <summary>The frame that traced is submitted: its kept rays and its objects' slots become the last traced frame's.</summary>
+    public override void Drew()
+    {
+        if (!tracing)
+            return;
+        tracing = false;
+        traced++;
+        (lastSlots, slotsNow) = (slotsNow, lastSlots);
     }
 
     private void Dispatch(FrameContext context, ForwardLightPush push, uint groups)
