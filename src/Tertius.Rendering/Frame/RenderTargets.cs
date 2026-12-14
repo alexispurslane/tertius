@@ -146,6 +146,9 @@ internal sealed class RenderTargets : IDisposable
         GlowSources = glowLevels == 0 ? [] : new DescriptorSet[glowLevels + 1];
         for (int i = 0; i < GlowSources.Length; i++)
             GlowSources[i] = layouts.AllocateGlowSourceSet();
+        bool glowHistory = glowLevels > 0 && Upscale is not null;
+        GlowHistory = glowHistory ? new GpuImage[2] : [];
+        GlowHistorySets = glowHistory ? [layouts.AllocateGlowHistorySet(), layouts.AllocateGlowHistorySet()] : [];
         Create(extent);
         if (depthPyramid)
             Pyramid = new(
@@ -221,6 +224,19 @@ internal sealed class RenderTargets : IDisposable
     /// without bloom.
     /// </summary>
     public DescriptorSet[] GlowSources { get; }
+
+    /// <summary>
+    /// The bloom source history under temporal upscaling, by the parity of the drawn frames: the prefilter of a draw
+    /// of parity p writes image p, level 0 before the up chain, and reads image 1 - p, the last draw's. Empty without
+    /// bloom or without temporal upscaling (ARCHITECTURE.md, "Bloom").
+    /// </summary>
+    public GpuImage[] GlowHistory { get; }
+
+    /// <summary>
+    /// The sets that the prefilter of a draw of parity p reads, by p: the last draw's history, image 1 - p of
+    /// <see cref="GlowHistory"/>, and the motion target.
+    /// </summary>
+    public DescriptorSet[] GlowHistorySets { get; }
 
     /// <summary>Recreates every target at a new size. The device must be idle.</summary>
     /// <exception cref="ArgumentOutOfRangeException">
@@ -387,6 +403,23 @@ internal sealed class RenderTargets : IDisposable
         }
 
         layouts.WriteImage(set: PostSet, binding: 1, arrayElement: 0, image: Glow[0]);
+        for (int parity = 0; parity < GlowHistory.Length; parity++)
+            GlowHistory[parity] = ColorTarget(
+                extent: Glow[0].Extent,
+                format: GlowFormat,
+                name: $"bloom source history {parity}",
+                readable: true
+            );
+        for (int parity = 0; parity < GlowHistorySets.Length; parity++)
+        {
+            layouts.WriteImage(
+                set: GlowHistorySets[parity],
+                binding: 0,
+                arrayElement: 0,
+                image: GlowHistory[1 - parity]
+            );
+            layouts.WriteImage(set: GlowHistorySets[parity], binding: 1, arrayElement: 0, image: Motion);
+        }
     }
 
     /// <summary>
@@ -524,6 +557,8 @@ internal sealed class RenderTargets : IDisposable
         Diffuse?.Dispose();
         foreach (GpuImage? level in Glow)
             level?.Dispose();
+        foreach (GpuImage? history in GlowHistory)
+            history?.Dispose();
         GBuffer = [];
     }
 

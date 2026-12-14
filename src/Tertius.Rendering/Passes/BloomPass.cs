@@ -12,6 +12,9 @@ internal sealed unsafe class BloomPass : RenderPass
     private readonly DescriptorLayouts layouts;
     private readonly Bloom bloom;
     private readonly Pipeline prefilter;
+
+    /// <summary>The prefilter under temporal upscaling, which also writes the source history.</summary>
+    private readonly Pipeline historyPrefilter;
     private readonly Pipeline down;
     private readonly Pipeline up;
 
@@ -21,6 +24,16 @@ internal sealed unsafe class BloomPass : RenderPass
         this.layouts = layouts;
         this.bloom = bloom;
         prefilter = Fullscreen(shaders, "bloom_prefilter.frag", BlendMode.None);
+        historyPrefilter = new GraphicsPipelineDesc
+        {
+            Name = "bloom_prefilter_history.frag",
+            VertexShader = "fullscreen.vert",
+            FragmentShader = "bloom_prefilter_history.frag",
+            Layout = layouts.BloomHistoryLayout,
+            ColorFormats = [RenderTargets.GlowFormat, RenderTargets.GlowFormat],
+            Blend = BlendMode.None,
+            CullMode = CullModeFlags.None,
+        }.Get(device, shaders);
         down = Fullscreen(shaders, "bloom_down.frag", BlendMode.None);
         up = Fullscreen(shaders, "bloom_up.frag", BlendMode.Additive);
     }
@@ -31,6 +44,8 @@ internal sealed unsafe class BloomPass : RenderPass
     {
         RenderTargets targets = context.Targets;
         GpuImage[] levels = targets.Glow;
+        // Under temporal upscaling the history spans one jitter cycle: each phase weighs as much as the others.
+        int phases = Fsr3Upscaler.JitterPhaseCount(context.Extent.Width, targets.OutputExtent.Width);
         // The prefilter exposes original scene texels before applying this display threshold.
         var push = new BloomPushConstants
         {
@@ -43,7 +58,11 @@ internal sealed unsafe class BloomPass : RenderPass
             ScaleY = context.Extent.Height / (float)targets.OutputExtent.Height,
             JitterX = context.Scene.Constants.RenderParams.Y,
             JitterY = context.Scene.Constants.RenderParams.Z,
+            HistoryWeight = 1f / phases,
+            KeepHistory = context.History.Reset ? 0u : 1u,
+            DarkLimit = phases / 2,
         };
+        // Both layouts have the same push constant range, so the constants serve every draw of the pass.
         context.Vk.CmdPushConstants(
             commandBuffer: context.CommandBuffer,
             layout: layouts.BloomLayout,
@@ -53,21 +72,34 @@ internal sealed unsafe class BloomPass : RenderPass
             pValues: &push
         );
 
-        Draw(
-            context: context,
-            pipeline: prefilter,
-            source: targets.Hdr,
-            sourceSet: targets.GlowSources[0],
-            target: levels[0],
-            add: false
-        );
+        if (targets.GlowHistory.Length == 0)
+            Draw(
+                context: context,
+                pipeline: prefilter,
+                sources: [targets.Hdr],
+                sets: [targets.GlowSources[0]],
+                outputs: [levels[0]],
+                add: false
+            );
+        else
+        {
+            int parity = context.History.Parity;
+            Draw(
+                context: context,
+                pipeline: historyPrefilter,
+                sources: [targets.Hdr, targets.GlowHistory[1 - parity], targets.Motion],
+                sets: [targets.GlowSources[0], targets.GlowHistorySets[parity]],
+                outputs: [levels[0], targets.GlowHistory[parity]],
+                add: false
+            );
+        }
         for (int i = 1; i < levels.Length; i++)
             Draw(
                 context: context,
                 pipeline: down,
-                source: levels[i - 1],
-                sourceSet: targets.GlowSources[i],
-                target: levels[i],
+                sources: [levels[i - 1]],
+                sets: [targets.GlowSources[i]],
+                outputs: [levels[i]],
                 add: false
             );
         // From the smallest level up, so that each level adds a level that already holds every smaller one.
@@ -75,74 +107,74 @@ internal sealed unsafe class BloomPass : RenderPass
             Draw(
                 context: context,
                 pipeline: up,
-                source: levels[i + 1],
-                sourceSet: targets.GlowSources[i + 2],
-                target: levels[i],
+                sources: [levels[i + 1]],
+                sets: [targets.GlowSources[i + 2]],
+                outputs: [levels[i]],
                 add: true
             );
     }
 
     /// <summary>
-    /// One fullscreen draw into <paramref name="target"/> that reads <paramref name="source"/> through
-    /// <paramref name="sourceSet"/>. With <paramref name="add"/>, the draw blends into what the target holds; otherwise it
-    /// replaces every pixel.
+    /// One fullscreen draw into <paramref name="outputs"/>, color attachments 0 on, that reads
+    /// <paramref name="sources"/> through <paramref name="sets"/>, sets 1 on. With <paramref name="add"/>, the draw
+    /// blends into what the outputs hold; otherwise it replaces every pixel. Every output has the size of the first.
     /// </summary>
     private void Draw(
         FrameContext context,
         Pipeline pipeline,
-        GpuImage source,
-        DescriptorSet sourceSet,
-        GpuImage target,
+        ReadOnlySpan<GpuImage> sources,
+        ReadOnlySpan<DescriptorSet> sets,
+        ReadOnlySpan<GpuImage> outputs,
         bool add
     )
     {
         Vk vk = context.Vk;
         CommandBuffer commandBuffer = context.CommandBuffer;
         context.Barriers.Buffer(context.Exposure.Buffer, BufferUse.ShaderRead);
-        context.Barriers.Image(source, ImageUse.SampledFragment);
-        context.Barriers.Image(target, ImageUse.ColorAttachment, discard: !add);
+        foreach (GpuImage source in sources)
+            context.Barriers.Image(source, ImageUse.SampledFragment);
+        foreach (GpuImage output in outputs)
+            context.Barriers.Image(output, ImageUse.ColorAttachment, discard: !add);
         context.Barriers.Flush(vk, commandBuffer);
 
-        var color = new RenderingAttachmentInfo
-        {
-            SType = StructureType.RenderingAttachmentInfo,
-            ImageView = target.View,
-            ImageLayout = ImageLayout.ColorAttachmentOptimal,
-            LoadOp = add ? AttachmentLoadOp.Load : AttachmentLoadOp.DontCare,
-            StoreOp = AttachmentStoreOp.Store,
-        };
+        RenderingAttachmentInfo* colors = stackalloc RenderingAttachmentInfo[outputs.Length];
+        for (int i = 0; i < outputs.Length; i++)
+            colors[i] = new RenderingAttachmentInfo
+            {
+                SType = StructureType.RenderingAttachmentInfo,
+                ImageView = outputs[i].View,
+                ImageLayout = ImageLayout.ColorAttachmentOptimal,
+                LoadOp = add ? AttachmentLoadOp.Load : AttachmentLoadOp.DontCare,
+                StoreOp = AttachmentStoreOp.Store,
+            };
+        Extent2D extent = outputs[0].Extent;
         var rendering = new RenderingInfo
         {
             SType = StructureType.RenderingInfo,
-            RenderArea = new(new Offset2D(0, 0), target.Extent),
+            RenderArea = new(new Offset2D(0, 0), extent),
             LayerCount = 1,
-            ColorAttachmentCount = 1,
-            PColorAttachments = &color,
+            ColorAttachmentCount = (uint)outputs.Length,
+            PColorAttachments = colors,
         };
 
         vk.CmdBeginRendering(commandBuffer, &rendering);
         vk.CmdBindPipeline(commandBuffer, PipelineBindPoint.Graphics, pipeline);
-        DescriptorSet* sets = stackalloc[] { context.Frame.FrameSet, sourceSet };
+        DescriptorSet* bound = stackalloc DescriptorSet[sets.Length + 1];
+        bound[0] = context.Frame.FrameSet;
+        sets.CopyTo(new Span<DescriptorSet>(bound + 1, sets.Length));
         vk.CmdBindDescriptorSets(
             commandBuffer: commandBuffer,
             pipelineBindPoint: PipelineBindPoint.Graphics,
-            layout: layouts.BloomLayout,
+            layout: sets.Length > 1 ? layouts.BloomHistoryLayout : layouts.BloomLayout,
             firstSet: 0,
-            descriptorSetCount: 2,
-            pDescriptorSets: sets,
+            descriptorSetCount: (uint)sets.Length + 1,
+            pDescriptorSets: bound,
             dynamicOffsetCount: 0,
             pDynamicOffsets: null
         );
 
-        var viewport = new Viewport(
-            x: 0,
-            y: 0,
-            width: target.Extent.Width,
-            height: target.Extent.Height,
-            minDepth: 0,
-            maxDepth: 1
-        );
-        var scissor = new Rect2D(new Offset2D(0, 0), target.Extent);
+        var viewport = new Viewport(x: 0, y: 0, width: extent.Width, height: extent.Height, minDepth: 0, maxDepth: 1);
+        var scissor = new Rect2D(new Offset2D(0, 0), extent);
         vk.CmdSetViewport(commandBuffer: commandBuffer, firstViewport: 0, viewportCount: 1, pViewports: &viewport);
         vk.CmdSetScissor(commandBuffer: commandBuffer, firstScissor: 0, scissorCount: 1, pScissors: &scissor);
 

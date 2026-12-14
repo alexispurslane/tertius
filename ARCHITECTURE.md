@@ -946,6 +946,7 @@ The stores of the renderer that outlive a draw and depend on the eye's place, an
 | The impostors' captures (`ImpostorManager`, `ImpostorAtlas`) | A capture is a view from the eye | Its own error test in every draw. A capture that turned stale and was drawn in the last frame stays drawn until its recapture, so after a cut it can show the old view for a few draws (t10-ogon) |
 | The exposure (`ExposureResources`) | It meters what the eye sees | The first view and every camera discontinuity meter raw scene radiance before that frame is displayed, in films and windows too. Ordinary frames adapt at their configured rate after display. The cut keeps the producing exposure of its indirect histories until the next scene draw finishes (#4) |
 | The local shadow tiles and their records (`ShadowTiles`, `ShadowAtlas`) | A tile lies in the light's space. The tier that chooses its size depends on the main view | No need: `Update` derives the tiers again in every draw, and a tile whose aim changes is drawn again |
+| The bloom source history (`RenderTargets.GlowHistory`) | It holds bloom's level 0 of the last draws, in output coordinates | `Reset`: `KeepHistory` 0, so the prefilter reads none (#6) |
 | The cascades (`ShadowCascades`, `HeldCascades`) | They follow the view. A held far cascade holds the depth of the last submitted frame | A frame that resets every history holds no far cascade, so it draws all four, also at a cut that leaves the eye in place. Otherwise a frame holds a far cascade only while this view's slice stays inside the held box with the filter's clearance, in the same reference frame and for the same light |
 
 The render scale's cost models depend on the cost of a kind of draw, not on the eye's place. Image-history resets do not reset them (see "Temporal upscaling and render size").
@@ -1027,7 +1028,7 @@ Bloom adds glow from light above the display threshold after exposure. Its sourc
 
 The prefilter applies the existing quadratic soft knee to each original source texel before interpolation. It applies display exposure with `displayExposed`, whose finite operand bound is downstream of source storage and metering. A subnormal knee width is skipped before division: its soft response is below float32 range and cannot survive the half-float bloom store, which precedes multiplication by even the largest permitted Strength.
 
-Ordinary excess brightness through 128 retains its amplitude. The extreme response in `bloom_prefilter.frag` is:
+Ordinary excess brightness through 128 retains its amplitude. The extreme response in `bloom_threshold.glsl`, which both prefilters include, is:
 
 ```glsl
     if (excess > 128.0)
@@ -1046,17 +1047,54 @@ The response is continuous with a continuous first derivative at 128 and approac
 
 `BloomPass` records one timed pass, `bloom`, after transparent shading and before tone mapping. `RenderTargets.Glow` holds RGBA16F images in output coordinates. The pass uses one sampler and one descriptor set per source image.
 
-1. The prefilter writes level 0. At native size without jitter, its 36 weighted source texels implement Jimenez's 13 bilinear taps. Under temporal upscaling, each of the 13 taps maps output coordinates into the active source rectangle and subtracts render jitter. Each mapped tap interpolates four already thresholded source texels. Fetches clamp to the active rectangle, including odd dimensions. Thresholded light has no separate stored image.
+1. The prefilter writes level 0. At native size without jitter, its 36 weighted source texels implement Jimenez's 13 bilinear taps. Under temporal upscaling, each of the 13 taps maps output coordinates into the active source rectangle and subtracts render jitter. Each mapped tap interpolates four already thresholded source texels. Fetches clamp to the active rectangle, including odd dimensions. Thresholded light has no separate stored image. Under temporal upscaling the prefilter also blends level 0 with the source history (see "The source history" below).
 2. Each downsample applies the same normalized 13-tap filter to the preceding level.
 3. From the smallest level upward, a normalized 3 × 3 tent filter adds each level into the preceding level. Level 0 finishes with every level's contribution.
 
 The prefilter divides by Levels before the additive chain. Each thresholded channel is at most 256. Positive normalized weights preserve the bound. At most 14 levels, with conservative half-float rounding headroom, stay below 267 per channel. No half-float blend relies on saturation at 65,504. The native weighted sum is at most 32,768 in float32 before division. The mapped path costs at most 52 source fetches, compared with 36 on the native path; matched Linux GPU measurements determine its cost.
 
+#### The source history
+
+Under temporal upscaling each draw point-samples the scene at its jittered places. A source smaller than a render pixel, or a bulb seen between cage bars thinner than one, is seen only in some phases of the jitter cycle: in the test scene of issue #6, no sample sees the caged bulb in 7 of the 18 phases at render scale 2/3. Bloom reads one draw, so without a history the halo follows the cycle, and the rim terminal's caged lamp pulsed every 18 frames. FSR's own history does not hold such a source: its rectification drops light that the current neighbourhood does not hold, so FSR's output keeps 0.01 % of the bulb. So bloom keeps its own history of level 0.
+
+`RenderTargets.GlowHistory` holds two RGBA16F images of level 0's size, by the parity of the drawn frames. They exist only with bloom under temporal upscaling. The prefilter of a draw of parity p, `bloom_prefilter_history.frag`, reads image 1 - p and the motion target and writes level 0 and image p in one draw with two color attachments:
+
+```glsl
+        if (sameMotion && dark <= bloom.darkLimit)
+            result = mix(last, light, bloom.historyWeight);
+        else
+            dark = 0.0;
+    }
+    outColor = vec4(result, 1.0);
+    outHistory = vec4(result, dark + DarkCodes * round(speed * SpeedSteps));
+```
+
+where
+
+- `light` is this draw's level-0 texel: the 13 mapped taps of thresholded light, divided by Levels, in exposed linear radiance.
+- `last` is the history at the texel's place in the last draw, read bilinearly. The place is the texel's place plus the motion of the brightest source texel among the taps, or of the center's texel where no tap holds light. So the light moves with the source, not with the surface behind it.
+- `bloom.historyWeight` is 1 over the jitter cycle's phase count, `Fsr3Upscaler.JitterPhaseCount`: 1/18 at render scale 2/3. So each phase weighs as much as the others.
+- `speed` is that motion's length in output pixels per draw, at most 15.75. `sameMotion` holds when it differs from the speed stored with `last` by at most 1 px plus a quarter of the larger speed. Where a moving source left a place, the light that stays there keeps the source's speed, so a still surface's draw drops it.
+- `dark` counts the draws in a row whose light is below 1/16 of `last`'s. `bloom.darkLimit` is half the phase count. A still source under a render pixel is unseen for a few phases in a row at most, and a lamp that switches off is unseen in every draw: its halo goes after `darkLimit` draws, 9 at render scale 2/3 (0.15 s at 60 Hz).
+- `DarkCodes` (32) and `SpeedSteps` (4) pack the count and the speed in quarter pixels into the alpha channel. Half floats hold every integer to 2,048, and the largest code is 31 + 32 × 63 = 2,047.
+
+A draw that resets every history (`FrameHistory`'s `Reset`, see "The frame history") pushes `KeepHistory` 0, and the prefilter writes this draw's light alone. An output resize recreates the images and resets. A change of render scale keeps the history: it is in output coordinates, and the mapped taps already follow the active rectangle. A restart at each change of the dynamic scale would show the pulse again for a cycle each time.
+
+What it does not do:
+
+- A lamp that switches on reaches its full halo over about one cycle, 18 draws, as the weight sets.
+- The history holds exposed light, so it lags a change of exposure by about one cycle. The auto exposure adapts over seconds, so the lag is small.
+- A lamp that leaves the screen while the camera turns leaves a fading glow along the screen's edge for about 3 frames: the history keeps light that no draw can see any more until the dark rule or the reprojection drops it.
+- The worst cases of `SubpixelSourceUnderJitterTests`, sources of radiance 1,000 seen in 4 to 11 of 18 phases, still step by 3 to 5 levels of 255 between frames, against the bound of 1.4 that the user did not see. A weight of 1/72 brings them to 0.7 to 1.0 levels, at a switch-on of about 1.2 s. Those rows are skipped with that reason.
+
+On the rim terminal take (`wheel-terminal-camera`, 1920 × 1080, render scale 2/3, +4.61 stops), the lamp's pixel flicker fell from 5.0 to 1.1 levels and the bulb's from 6.6 to 0.8. A plain wall of the same take flickers 1.1 levels with or without the history. The halo energy's step between frames fell from 4.5 % to 0.2 % and from 7.0 % to 0.4 %.
+
+
 The tone map samples level 0 through the tent filter, multiplies by Strength, adds it to the exposed base image, then applies the tone curve. With `NoBloom`, no bloom images, descriptor sets or pass exist. The tone map then reads only the exposed base image.
 
 [The optical research](docs/research/bloom-optical-reference/README.md) supplies absolute angular human-eye reference equations and finite-square integration. At the measured resolution, the selected normal response approximates part of their radial falloff but has a different amplitude and finite tail. It has no selected observer age, optical acceptance tolerance or claim of resolution-independent angular scaling. [The candidate measurements](docs/research/bloom-optical-reference/candidate-2026-11-27.md) keep normal energy, extreme compression and scene evidence separate. Historical Mac timings do not establish current renderer performance; performance decisions use matched Linux GPU runs.
 
-`BloomTests` covers soft thresholds, energy, filter levels, transparency, resizing and finite extreme output. `BloomSourceLightTests` covers original source preservation for emission and both reflected components on both direct-light paths, exposure endpoints, distinct extreme halos and stable halo energy during subpixel motion with temporal upscaling. Tests normally disable bloom unless they exercise it.
+`BloomTests` covers soft thresholds, energy, filter levels, transparency, resizing and finite extreme output. `BloomSourceLightTests` covers original source preservation for emission and both reflected components on both direct-light paths, exposure endpoints, distinct extreme halos and stable halo energy during subpixel motion with temporal upscaling. `SubpixelSourceUnderJitterTests` covers the source history: the steps and flicker of a halo at rest, a moving lamp's trail, a camera cut and a lamp that switches off. Tests normally disable bloom unless they exercise it.
 
 ### Temporal upscaling and render size
 

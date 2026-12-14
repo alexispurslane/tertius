@@ -37,12 +37,37 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
     private const int FlickerBox = 15;
 
     /// <summary>
-    /// Why the rows under FSR are skipped: they measure issue #6, whose fix turns them green. Bloom reads one jittered
-    /// draw and keeps no history, so the halo carries each draw's share of the source.
+    /// The largest step of a smooth region between frames that nobody sees, in levels of 255: the root-mean-square
+    /// change of a 5 × 5 box's mean from one frame to the next. The calibration is #125's settled reflector film
+    /// (2026-12-01): the user did not see floor steps of 1.4 to 1.8 levels that came back every 3 frames, so the
+    /// smaller of the two is the bound. A step on screen is the unit that the tests measure, so no conversion from
+    /// linear light enters the bound: the capture is the tone-mapped, display-encoded 8-bit picture that the user sees.
     /// </summary>
-    private const string PulseUnderJitter =
-        "Issue #6: the halo of a still source smaller than a render pixel follows FSR's jitter cycle. The fix that "
-        + "integrates bloom's source over the cycle turns these rows green.";
+    private const double VisibleStep = 1.4;
+
+    /// <summary>
+    /// The ring of output pixels whose steps count as the halo's: from 5 to 30 px from the source's center. Inside 5 px
+    /// lies the source's own image, which FSR draws (the flicker test covers it); beyond 30 px the halo is too faint to
+    /// step by a level.
+    /// </summary>
+    private const int RingInner = 5,
+        RingOuter = 30;
+
+    /// <summary>
+    /// The draws after a lamp switches off in place until its halo on screen is within <see cref="VisibleStep"/> of the
+    /// dark scene's: measured 2026-12-13 as 9, 0.15 s at 60 Hz. The bloom's history keeps a source that no sample
+    /// sees for up to half a jitter cycle, 9 draws at render scale 2/3, so a lamp that goes out keeps a fading halo for
+    /// that long, as a filament that cools.
+    /// </summary>
+    private const int SwitchOffDraws = 9;
+
+    /// <summary>
+    /// The rows that the history of weight 1 over the phase count does not bring under the bound (issue #6).
+    /// </summary>
+    private const string WorstCaseUnderHistory =
+        "Issue #6: bloom's source history of weight 1/18 cuts this worst-case halo's steps from 62 to 153 levels "
+        + "to 2.9 to 4.9 (bound 1.4) and its flicker from 31 and 78 levels to 2.1 and 3.5 (bound 2). A weight of 1/72 "
+        + "brings the steps to 0.7 to 1.0 levels. The weight is the lead's choice.";
 
     /// <summary>The kinds of small bright source.</summary>
     public enum Shape
@@ -64,38 +89,45 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(Shape.CagedBulb, false)]
-    [InlineData(Shape.CagedBulb, true, Skip = PulseUnderJitter)]
+    [InlineData(Shape.CagedBulb, true, Skip = WorstCaseUnderHistory)]
     [InlineData(Shape.TinyEmitter, false)]
-    [InlineData(Shape.TinyEmitter, true, Skip = PulseUnderJitter)]
+    [InlineData(Shape.TinyEmitter, true, Skip = WorstCaseUnderHistory)]
     [InlineData(Shape.ThinStrip, false)]
-    [InlineData(Shape.ThinStrip, true, Skip = PulseUnderJitter)]
-    public void ASmallSourceFarBrighterThanWhiteKeepsItsHaloEnergyAtRestUnderJitter(Shape shape, bool temporal)
+    [InlineData(Shape.ThinStrip, true, Skip = WorstCaseUnderHistory)]
+    public void ASmallSourceFarBrighterThanWhiteKeepsItsHaloStillOnScreenAtRestUnderJitter(Shape shape, bool temporal)
     {
         VulkanRenderer renderer = Headless(temporal);
         try
         {
             var stage = new Stage(renderer);
+            var frames = new List<Capture>();
             var energies = new List<double>();
             for (int draw = 0; draw < WarmUpDraws + MeasuredDraws; draw++)
             {
-                Gpu.RenderAndCapture(renderer: renderer, snapshot: stage.Scene(shape, draw), name: "subpixel-halo");
-                if (draw >= WarmUpDraws)
-                    energies.Add(HaloEnergy(renderer.ReadGlowLevel(0)));
+                Capture image = Gpu.RenderAndCapture(
+                    renderer: renderer,
+                    snapshot: stage.Scene(shape: shape, draw: draw),
+                    name: "subpixel-halo"
+                );
+                if (draw < WarmUpDraws)
+                    continue;
+                frames.Add(image);
+                energies.Add(HaloEnergy(renderer.ReadGlowLevel(0)));
             }
 
+            double step = LargestHaloStep(frames);
             double mean = energies.Average();
-            double range = (energies.Max() - energies.Min()) / mean;
+            double energyStep = energies.Zip(energies.Skip(1), (a, b) => Math.Abs(b - a)).Average() / mean;
             output.WriteLine(
-                $"{shape}, temporal {temporal}: halo energy {mean:G4}, range {range:P2} of the mean, by draw "
+                $"{shape}, temporal {temporal}: largest halo step {step:F2} levels; halo energy {mean:G4}, mean step "
+                    + $"{energyStep:P2}, by draw "
                     + string.Join(" ", energies.Select(energy => (energy / mean).ToString("F2")))
             );
             mean.Should().BePositive("the source glows");
-            // The native control measured no change at all (2026-12-13). The issue's bar is 1 % of the mean.
-            range
-                .Should()
+            step.Should()
                 .BeLessThan(
-                    0.01,
-                    "the source and the eye are at rest, so the light that the halo spreads does not change"
+                    VisibleStep,
+                    "the source and the eye are at rest, so the halo on screen must not step visibly between frames"
                 );
         }
         finally
@@ -106,11 +138,11 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(Shape.CagedBulb, false)]
-    [InlineData(Shape.CagedBulb, true, Skip = PulseUnderJitter)]
+    [InlineData(Shape.CagedBulb, true)]
     [InlineData(Shape.TinyEmitter, false)]
-    [InlineData(Shape.TinyEmitter, true, Skip = PulseUnderJitter)]
+    [InlineData(Shape.TinyEmitter, true, Skip = WorstCaseUnderHistory)]
     [InlineData(Shape.ThinStrip, false)]
-    [InlineData(Shape.ThinStrip, true, Skip = PulseUnderJitter)]
+    [InlineData(Shape.ThinStrip, true, Skip = WorstCaseUnderHistory)]
     public void ASmallSourceFarBrighterThanWhiteDoesNotFlickerOnScreenAtRestUnderJitter(Shape shape, bool temporal)
     {
         VulkanRenderer renderer = Headless(temporal);
@@ -122,7 +154,7 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
             {
                 Capture image = Gpu.RenderAndCapture(
                     renderer: renderer,
-                    snapshot: stage.Scene(shape, draw),
+                    snapshot: stage.Scene(shape: shape, draw: draw),
                     name: "subpixel-flicker"
                 );
                 if (draw >= WarmUpDraws)
@@ -199,12 +231,12 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
             for (int draw = 0; draw < WarmUpDraws; draw++)
                 Gpu.RenderAndCapture(
                     renderer: renderer,
-                    snapshot: stage.Scene(Shape.OpenLamp, draw),
+                    snapshot: stage.Scene(shape: Shape.OpenLamp, draw: draw),
                     name: "before-cut"
                 );
             double before = HaloEnergy(renderer.ReadGlowLevel(0));
 
-            RenderSnapshot cut = stage.Scene(Shape.OpenLamp, WarmUpDraws, offsetPixels: Width);
+            RenderSnapshot cut = stage.Scene(shape: Shape.OpenLamp, draw: WarmUpDraws, offsetPixels: Width);
             cut.CameraCuts++;
             Gpu.RenderAndCapture(renderer: renderer, snapshot: cut, name: "after-cut");
             double after = HaloEnergy(renderer.ReadGlowLevel(0));
@@ -215,6 +247,113 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
         finally
         {
             Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void ALampSwitchedOffInPlaceLosesItsHaloWithinAFewDraws()
+    {
+        VulkanRenderer renderer = Headless(temporal: true);
+        try
+        {
+            var stage = new Stage(renderer);
+            for (int draw = 0; draw < WarmUpDraws; draw++)
+                Gpu.RenderAndCapture(
+                    renderer: renderer,
+                    snapshot: stage.Scene(shape: Shape.CagedBulb, draw: draw),
+                    name: "lit"
+                );
+            var dark = new List<Capture>();
+            for (int draw = WarmUpDraws; draw < WarmUpDraws + 2 * MeasuredDraws; draw++)
+                dark.Add(
+                    Gpu.RenderAndCapture(
+                        renderer: renderer,
+                        snapshot: stage.Scene(shape: Shape.CagedBulb, draw: draw, lit: false),
+                        name: "switched-off"
+                    )
+                );
+
+            // Each draw is compared with the draw of the same jitter phase two whole cycles later, which stands for the
+            // dark scene: FSR draws the dark cage a little differently in each phase.
+            double[] differences =
+            [
+                .. Enumerable
+                    .Range(0, MeasuredDraws)
+                    .Select(draw => LargestRingDifference(dark[draw], dark[draw + MeasuredDraws])),
+            ];
+            int within = differences.Length - differences.Reverse().TakeWhile(d => d < VisibleStep).Count() + 1;
+            output.WriteLine(
+                "Largest difference from the dark scene by draw after the switch: "
+                    + string.Join(" ", differences.Select(d => d.ToString("F1")))
+                    + $"; within {VisibleStep} levels from draw {within} on"
+            );
+            within
+                .Should()
+                .BeLessThanOrEqualTo(
+                    SwitchOffDraws,
+                    "the halo of a lamp that goes out fades within about 0.3 s, as a filament that cools"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The largest root-mean-square step between consecutive <paramref name="frames"/> of the mean of a 5 × 5 box
+    /// around a pixel of the halo's ring (<see cref="BoxLuma"/>), in levels of 255.
+    /// </summary>
+    private static double LargestHaloStep(List<Capture> frames)
+    {
+        double largest = 0;
+        foreach ((int x, int y) in Ring())
+        {
+            double sum = 0;
+            for (int i = 1; i < frames.Count; i++)
+            {
+                double step = 255.0 * (BoxLuma(frames[i], x, y) - BoxLuma(frames[i - 1], x, y));
+                sum += step * step;
+            }
+
+            largest = Math.Max(largest, Math.Sqrt(sum / (frames.Count - 1)));
+        }
+
+        return largest;
+    }
+
+    /// <summary>
+    /// The largest difference between two pictures of the mean of a 5 × 5 box around a pixel of the halo's ring
+    /// (<see cref="BoxLuma"/>), in levels of 255.
+    /// </summary>
+    private static double LargestRingDifference(Capture frame, Capture reference) =>
+        Ring().Max(pixel => 255.0 * Math.Abs(BoxLuma(frame, pixel.X, pixel.Y) - BoxLuma(reference, pixel.X, pixel.Y)));
+
+    /// <summary>
+    /// The mean luma of the 5 × 5 box around a pixel. The halo is smooth over the box, and the box averages out the
+    /// output's dither, which moves each pixel by up to one level up or down in each draw.
+    /// </summary>
+    private static double BoxLuma(Capture frame, int x, int y)
+    {
+        double sum = 0;
+        for (int dy = -2; dy <= 2; dy++)
+        for (int dx = -2; dx <= 2; dx++)
+            sum += frame.Luma(x + dx, y + dy);
+        return sum / 25;
+    }
+
+    /// <summary>
+    /// The output pixels from <see cref="RingInner"/> to <see cref="RingOuter"/> px from the image's center.
+    /// </summary>
+    private static IEnumerable<(int X, int Y)> Ring()
+    {
+        for (int y = Height / 2 - RingOuter; y <= Height / 2 + RingOuter; y++)
+        for (int x = Width / 2 - RingOuter; x <= Width / 2 + RingOuter; x++)
+        {
+            int dx = x - Width / 2,
+                dy = y - Height / 2;
+            if (dx * dx + dy * dy is >= RingInner * RingInner and <= RingOuter * RingOuter)
+                yield return (x, y);
         }
     }
 
@@ -278,10 +417,11 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
         /// <summary>
         /// The scene of <paramref name="shape"/> for draw <paramref name="draw"/>, at 60 draws a second: a dark
         /// backdrop and the source a little off the image's center, moved right by <paramref name="offsetPixels"/>
-        /// output pixels.
+        /// output pixels. An unlit source is as black as the cage.
         /// </summary>
-        public RenderSnapshot Scene(Shape shape, int draw, float offsetPixels = 0)
+        public RenderSnapshot Scene(Shape shape, int draw, float offsetPixels = 0, bool lit = true)
         {
+            MaterialId source = lit ? bulb : bar;
             float tanY = MathF.Tan(Gpu.Fov / 2);
             float outputPixel = 2 * tanY * Width / Height * Depth / Width;
             float renderPixel = 1.5f * outputPixel;
@@ -294,7 +434,7 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
             switch (shape)
             {
                 case Shape.CagedBulb:
-                    Add(snapshot: snapshot, material: bulb, place: center, size: new(1.5f * renderPixel), entity: 2);
+                    Add(snapshot: snapshot, material: source, place: center, size: new(1.5f * renderPixel), entity: 2);
                     Vector3 cage = center + new Vector3(0, 0, 0.05f);
                     Vector2 upright = new(0.3f * renderPixel, 4 * renderPixel);
                     Add(
@@ -320,19 +460,19 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
                     );
                     break;
                 case Shape.TinyEmitter:
-                    Add(snapshot: snapshot, material: bulb, place: center, size: new(0.5f * renderPixel), entity: 2);
+                    Add(snapshot: snapshot, material: source, place: center, size: new(0.5f * renderPixel), entity: 2);
                     break;
                 case Shape.ThinStrip:
                     Add(
                         snapshot: snapshot,
-                        material: bulb,
+                        material: source,
                         place: center,
                         size: new(0.3f * renderPixel, 6 * renderPixel),
                         entity: 2
                     );
                     break;
                 case Shape.OpenLamp:
-                    Add(snapshot: snapshot, material: bulb, place: center, size: new(3 * renderPixel), entity: 2);
+                    Add(snapshot: snapshot, material: source, place: center, size: new(3 * renderPixel), entity: 2);
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(shape));

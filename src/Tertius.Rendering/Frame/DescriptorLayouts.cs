@@ -97,6 +97,11 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     private const uint ContactOcclusionSets = 2;
 
     /// <summary>
+    /// The bloom source history sets: one per parity of the drawn frames (<see cref="RenderTargets.GlowHistory"/>).
+    /// </summary>
+    private const uint GlowHistorySets = 2;
+
+    /// <summary>
     /// The storage images of a contact occlusion set: the surface test image, the motion target, the last and this frame's
     /// histories, the composite's open share, the fresh shares and the blockers' albedo. Binding 0, the depth pyramid's
     /// finest level, is sampled.
@@ -317,6 +322,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         GBufferSet = CreateGBufferSetLayout(ShadowSampler);
         PostSet = CreatePostSetLayout(LinearClampSampler);
         GlowSourceSet = CreateImagesLayout(images: 1, sampler: LinearClampSampler, name: "glow source set");
+        GlowHistorySet = CreateImagesLayout(images: 2, sampler: LinearClampSampler, name: "glow history set");
         AtlasSampler = CreateTrilinearClampSampler("impostor atlas sampler");
         AtlasSet = CreateImagesLayout(images: 2, sampler: AtlasSampler, name: "impostor atlas set");
         FaceSurfaceSet = CreateFaceSurfaceSetLayout();
@@ -338,6 +344,11 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
         (SceneLayout, ImpostorLayout, CompositeLayout, OverlayLayout, PostLayout, BloomLayout) =
             CreateGraphicsLayouts();
+        BloomHistoryLayout = CreatePipelineLayout(
+            sets: [FrameSet, GlowSourceSet, GlowHistorySet],
+            push: new(ShaderStageFlags.FragmentBit, 0, (uint)Unsafe.SizeOf<BloomPushConstants>()),
+            name: "bloom history layout"
+        );
         FaceLightLayout = CreateFaceLightLayout();
         (
             ExposureLayout,
@@ -401,6 +412,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>The one image that a draw of the bloom pass reads, with the linear clamp sampler.</summary>
     public DescriptorSetLayout GlowSourceSet { get; }
+
+    /// <summary>
+    /// The bloom source history of the last draw and the motion target, which the prefilter under temporal upscaling
+    /// reads, with the linear clamp sampler.
+    /// </summary>
+    public DescriptorSetLayout GlowHistorySet { get; }
 
     /// <summary>Set 0 of <see cref="ExposureLayout"/>: the HDR image and the G-buffer distance, for the compute stage.</summary>
     public DescriptorSetLayout MeterSet { get; }
@@ -485,6 +502,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
 
     /// <summary>The glow source set plus <see cref="BloomPushConstants"/>.</summary>
     public PipelineLayout BloomLayout { get; }
+
+    /// <summary>
+    /// The glow source set and the glow history set plus <see cref="BloomPushConstants"/>, for the prefilter under
+    /// temporal upscaling.
+    /// </summary>
+    public PipelineLayout BloomHistoryLayout { get; }
 
     /// <summary>The meter set and the exposure set plus <see cref="ExposureAdaptPushConstants"/>, for both compute pipelines.</summary>
     public PipelineLayout ExposureLayout { get; }
@@ -623,6 +646,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public DescriptorSet AllocatePostSet() => Allocate(pool, PostSet, null);
 
     public DescriptorSet AllocateGlowSourceSet() => Allocate(pool, GlowSourceSet, null);
+
+    public DescriptorSet AllocateGlowHistorySet() => Allocate(pool, GlowHistorySet, null);
 
     public DescriptorSet AllocateAtlasSet() => Allocate(pool, AtlasSet, null);
 
@@ -1071,13 +1096,15 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                     + 2 * EnvironmentPrefilterSets
             ),
             // Three per frame set (the material sampler and the immutable linear clamp and environment samplers), the
-            // immutable samplers of the G-buffer, atlas, post and prefilter sets, and one per glow source set.
-            new(DescriptorType.Sampler, 3 * frames + 3 + EnvironmentPrefilterSets + glowSourceSets),
-            // 21 for the G-buffer, post and atlas sets, six per frame set for the three tables, the blue-noise mask, the
-            // specular map and the irradiance cube, one per glow source set, two for the meter set, one per pyramid level
-            // set, one for each pyramid's tail set, two for each prefilter set (the radiance map and the eye-independent
-            // light cube), one for the shadow bounds set, two for each surface test set, two for each signal set, two for
-            // each screen tracer set, one for the face surface set and four for the key fill tiles set.
+            // immutable samplers of the G-buffer, atlas, post and prefilter sets, and one per glow source set and glow
+            // history set.
+            new(DescriptorType.Sampler, 3 * frames + 3 + EnvironmentPrefilterSets + glowSourceSets + GlowHistorySets),
+            // 21 for the G-buffer, post and atlas sets, six per frame set for the three tables, the blue-noise mask,
+            // the specular map and the irradiance cube, one per glow source set, two per glow history set, two for the
+            // meter set, one per pyramid level set, one for each pyramid's tail set, two for each prefilter set (the
+            // radiance map and the eye-independent light cube), one for the shadow bounds set, two for each surface
+            // test set, two for each signal set, two for each screen tracer set, one for the face surface set and four
+            // for the key fill tiles set.
             new(
                 DescriptorType.SampledImage,
                 21
@@ -1085,6 +1112,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                     + 4
                     + 6 * frames
                     + glowSourceSets
+                    + 2 * GlowHistorySets
                     + 2
                     + PyramidLevelSets
                     + Pyramids
@@ -1134,6 +1162,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                 + EnvironmentPrefilterSets
                 + Pyramids
                 + glowSourceSets
+                + GlowHistorySets
                 + PyramidLevelSets
                 + EnvironmentLevelsSets
                 + SurfaceTestSets
