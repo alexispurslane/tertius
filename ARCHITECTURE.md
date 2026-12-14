@@ -2714,7 +2714,6 @@ The ray scene does not hold everything that the screen shows, and a lit hit lack
 | Gap | How it looks in a reflection |
 |---|---|
 | Impostors: the screen draws a billboard, the ray scene holds the object's whole mesh | The billboard's pixel fails the plane test, so the hit is lit. The object has its true shape, and its light lacks its specular part. |
-| Levels of detail: the ray scene holds level 0 of each mesh | A coarser level on the screen can fail the plane test near its edges. The hit is then lit, with the same differences. |
 | A lit hit has no specular light, no skin scatter, no hair model and no contact occlusion | A shiny object off the screen reflects flat, as it does in the probes' light. A metal object off the screen is black, apart from its glow. |
 | Glass, fringes and puffs | Neither the screen nor the ray scene holds them (the transparent pass draws them after the G-buffer), so no reflection shows them, as before. |
 
