@@ -1755,7 +1755,11 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         System.Numerics.Vector3 offset = new(header[4], header[5], header[6]);
         float[] cells =
         [
-            .. ReadBufferWords(pass.CacheTable, offset: ScreenProbePass.CacheCellsOffset)
+            .. ReadBufferWords(
+                    pass.CacheTable,
+                    offset: ScreenProbePass.CacheCellsOffset,
+                    bytes: ScreenProbePass.CacheCellsBytes
+                )
                 .Select(BitConverter.UInt32BitsToSingle),
         ];
         const int Words = ScreenProbePass.CacheCellWords;

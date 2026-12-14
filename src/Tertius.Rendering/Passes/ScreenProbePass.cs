@@ -129,16 +129,29 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// <summary>The cells of the hash grid cache's table: 48 MB of cells, as probe_cache.glsl's CacheCells.</summary>
     public const int CacheCells = 262144;
 
-    // The bytes of the cache's header, of its keys or its list of active cells, and of one cell (probe_cache.glsl).
-    private const ulong CacheHeaderBytes = 64;
+    // The bytes of the cache's header (128 bytes so each 16-key bucket stays 64-byte aligned), of its keys or its list
+    // of active cells, of one cell, and of the flat update ray list (probe_cache.glsl).
+    private const ulong CacheHeaderBytes = 128;
     private const ulong CacheWordsBytes = 4 * (ulong)CacheCells;
     private const ulong CacheCellBytes = 64 + (32 * (ulong)GuideLobes);
+    private const ulong CacheMaxPlannedRays = 2 * (ulong)CacheCells;
+    private const ulong CacheUpdateListBytes = 8 * (ulong)CacheCells;
+    private const ulong CacheRayJobsBytes = 4 * CacheMaxPlannedRays;
+    private const ulong CacheRayLightsBytes = 16 * CacheMaxPlannedRays;
+
+    // Offsets into CacheHeader for demand and the flat update's indirect dispatches (probe_cache.glsl).
+    private const ulong CacheDemandOffset = 48;
+    private const ulong CacheRayDispatchOffset = 64;
+    private const ulong CacheReduceDispatchOffset = 80;
 
     /// <summary>The lobes of a cache cell's guide (probe_cache.glsl's GuideLobes).</summary>
     internal const int GuideLobes = 4;
 
     /// <summary>Where the cells start in the cache's table, in bytes (probe_cache.glsl's cacheCells).</summary>
     internal const ulong CacheCellsOffset = CacheHeaderBytes + 2 * CacheWordsBytes;
+
+    /// <summary>The bytes of the cells array in the cache's table (probe_cache.glsl's cacheCells).</summary>
+    internal const ulong CacheCellsBytes = CacheCellBytes * CacheCells;
 
     /// <summary>The 32-bit words of one cache cell (probe_cache.glsl's CacheCell).</summary>
     internal const int CacheCellWords = (int)(CacheCellBytes / 4);
@@ -218,7 +231,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private readonly Pipeline temporal;
     private readonly Pipeline lag;
     private readonly Pipeline cacheSweep;
+    private readonly Pipeline cachePlan;
     private readonly Pipeline cacheUpdate;
+    private readonly Pipeline cacheReduce;
     private readonly Pipeline cacheWarmUpdate;
     private GpuBuffer claims;
 
@@ -308,13 +323,15 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         lag = Kernel("probe history lag", "screen_probe_lag.comp");
 
         cacheSweep = Kernel("probe cache sweep", "screen_probe_cache_sweep.comp");
+        cachePlan = Kernel("probe cache plan", "screen_probe_cache_plan.comp");
         cacheUpdate = Kernel("probe cache update", "screen_probe_cache.comp");
+        cacheReduce = Kernel("probe cache reduce", "screen_probe_cache_reduce.comp");
         cacheWarmUpdate = Kernel("probe cache warm-up update", "screen_probe_cache.comp", cacheWarmUp: true);
 
         CacheTable = GpuBuffer.Create(
             device: device,
             allocator: allocator,
-            size: CacheHeaderBytes + 2 * CacheWordsBytes + CacheCellBytes * CacheCells,
+            size: CacheCellsOffset + CacheCellsBytes + CacheUpdateListBytes + CacheRayJobsBytes + CacheRayLightsBytes,
             usage: BufferUsageFlags.StorageBufferBit
                 | BufferUsageFlags.ShaderDeviceAddressBit
                 | BufferUsageFlags.TransferDstBit
@@ -522,17 +539,21 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             if (warm <= CutWarmUpTraces)
                 Dispatch(context: context, pipeline: trace, push: ref push, x: probesX, y: probesY);
             Dispatch(context: context, pipeline: cacheSweep, push: ref push, x: CacheCells / 64, y: 1);
-            DispatchIndirect(context: context, pipeline: cacheWarmUpdate, push: ref push);
+            DispatchIndirect(context: context, pipeline: cacheWarmUpdate, push: ref push, offset: 0);
             EmptyCacheList(context);
             frame.FrameIndex++;
             push.FrameIndex = frame.FrameIndex;
         }
     }
 
-    /// <summary>Writes an empty list of active cells into the cache's header, for the next sweep.</summary>
+    /// <summary>
+    /// Writes an empty list of active cells into the cache's header, and a sum of 0 of their demand, for the next
+    /// sweep.
+    /// </summary>
     private void EmptyCacheList(FrameContext context)
     {
         uint* dispatch = stackalloc uint[4] { 0, 1, 1, 0 };
+        uint demand = 0;
         TransferBarrier(context);
         context.Vk.CmdUpdateBuffer(
             commandBuffer: context.CommandBuffer,
@@ -540,6 +561,13 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             dstOffset: 0,
             dataSize: 4 * sizeof(uint),
             pData: dispatch
+        );
+        context.Vk.CmdUpdateBuffer(
+            commandBuffer: context.CommandBuffer,
+            dstBuffer: CacheTable.Handle,
+            dstOffset: CacheDemandOffset,
+            dataSize: sizeof(uint),
+            pData: &demand
         );
         TransferBarrier(context);
     }
@@ -549,7 +577,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     {
         Dispatch(context: context, pipeline: cacheSweep, push: ref push, x: CacheCells / 64, y: 1);
         context.TimeStep("cache sweep");
-        DispatchIndirect(context: context, pipeline: cacheUpdate, push: ref push);
+        DispatchIndirect(context: context, pipeline: cachePlan, push: ref push, offset: 0);
+        DispatchIndirect(context: context, pipeline: cacheUpdate, push: ref push, offset: CacheRayDispatchOffset);
+        DispatchIndirect(context: context, pipeline: cacheReduce, push: ref push, offset: CacheReduceDispatchOffset);
         context.TimeStep("cache update");
     }
 
@@ -732,7 +762,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         // The eye's place in the cache, and the cache's axes, as the shaders read them (probe_cache.glsl's CacheHeader).
         Double3 offset = frame.CacheAxes.Rotate(eye - frame.CacheOrigin);
         var axes = frame.CacheAxes.ToQuaternion();
-        uint* header = stackalloc uint[16];
+        uint* header = stackalloc uint[32];
         header[0] = 0;
         header[1] = 1;
         header[2] = 1;
@@ -745,7 +775,19 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         ((float*)header)[9] = axes.Y;
         ((float*)header)[10] = axes.Z;
         ((float*)header)[11] = axes.W;
+        // Word 12 is the sum of the active cells' demand, which the sweep adds up from 0.
         header[12] = header[13] = header[14] = header[15] = 0;
+        // Words 16..19 are rayDispatch and words 20..23 are reduceDispatch, which cachePlan fills from 0.
+        header[16] = 0;
+        header[17] = 1;
+        header[18] = 1;
+        header[19] = 0;
+        header[20] = 0;
+        header[21] = 1;
+        header[22] = 1;
+        header[23] = 0;
+        for (int pad = 24; pad < 32; pad++)
+            header[pad] = 0;
         context.Vk.CmdUpdateBuffer(
             commandBuffer: context.CommandBuffer,
             dstBuffer: CacheTable.Handle,
@@ -864,7 +906,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// Records the cache's update by the indirect dispatch whose arguments the sweep counted in the cache's header, after a
     /// barrier that makes the sweep's writes visible to the dispatch's command, then a barrier before the next reads.
     /// </summary>
-    private void DispatchIndirect(FrameContext context, Pipeline pipeline, ref ScreenProbePush push)
+    private void DispatchIndirect(FrameContext context, Pipeline pipeline, ref ScreenProbePush push, ulong offset)
     {
         var barrier = new MemoryBarrier2
         {
@@ -892,7 +934,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                 size: (uint)sizeof(ScreenProbePush),
                 pValues: p
             );
-        context.Vk.CmdDispatchIndirect(commandBuffer: context.CommandBuffer, buffer: CacheTable.Handle, offset: 0);
+        context.Vk.CmdDispatchIndirect(commandBuffer: context.CommandBuffer, buffer: CacheTable.Handle, offset: offset);
         MemoryBarrier(context, PipelineStageFlags2.ComputeShaderBit);
     }
 
