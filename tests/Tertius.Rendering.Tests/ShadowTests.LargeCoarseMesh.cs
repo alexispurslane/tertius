@@ -18,11 +18,13 @@ public sealed partial class ShadowTests
     /// <summary>
     /// A globe with nothing else in the scene lies under a sun 10 degrees over its pole's horizon, and the camera rises
     /// 5 mm per frame, 2 m over the globe's surface and 65 m from its pole, as demo-surface's rise camera does. The
-    /// camera keeps looking at one point of the globe 8 m ahead. Nothing but the globe can shade the globe, and its
-    /// surface there faces the sun, so no pixel of it is in shadow, and no pixel's direct light changes from one frame
-    /// to the next. Before #365 the G-buffer interpolated each pixel's position across a triangle whose far vertices
-    /// lay 156 km away, which put the rebuilt point up to meters off its triangle. Whole triangles fell into their own
-    /// shadow, and a different set in each frame.
+    /// camera keeps looking at one point of the globe 8 m ahead, so its view turns by about 0.035 degrees per frame.
+    /// The globe's float place, 6371 km from the eye, rounds to 0.5 m, so on the GPU the rise itself is lost and the
+    /// turn is what changes. Nothing but the globe can shade the globe, and its surface there faces the sun, so no
+    /// pixel of it is in shadow, and no pixel's direct light changes from one frame to the next. Before #365 the
+    /// G-buffer interpolated each pixel's position across a triangle whose far vertices lay 156 km away, which put the
+    /// rebuilt point up to meters off its triangle. Whole triangles fell into their own shadow, and a different set in
+    /// each frame.
     /// </summary>
     [Fact]
     public void TheSunsLightOnALargeCoarseMeshStaysStillWhileTheCameraRisesSlowly()
@@ -99,7 +101,7 @@ public sealed partial class ShadowTests
             shadowed
                 .Should()
                 .OnlyContain(share => share < 0.5, "nothing but the globe can shade the globe, which faces the sun");
-            changed.Should().OnlyContain(share => share < 0.5, "a camera that rises 5 mm moves no shadow");
+            changed.Should().OnlyContain(share => share < 0.5, "a camera that turns by 0.035 degrees moves no shadow");
         }
         finally
         {

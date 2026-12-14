@@ -8,9 +8,9 @@
 #include "exposure.glsl"
 #include "environment.glsl"
 #include "motion.glsl"
-#include "screen.glsl"
+#include "main_view_point.glsl"
 
-layout(location = 0) in vec3 inPosition;  // not read: main() takes the point from the rasterizer's depth
+layout(location = 0) in vec3 inPosition;  // not read: main() takes the point from mainViewPoint()
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec4 inTangent;
 layout(location = 3) in vec2 inTexCoord;
@@ -47,12 +47,9 @@ uvec4 unorm8Codes(vec4 values)
 
 void main()
 {
-    // The pixel's point: the view ray through the pixel's sample times the view depth, 1 / gl_FragCoord.w. Only the main
-    // view draws with this shader, so the eye is at the origin. The interpolated inPosition is not precise enough on a
-    // large triangle: its float vertices lie far from the eye, and across a 156 km face of a globe its error reached
-    // meters, which put points beyond the surface into the surface's own shadow and changed them as the camera moved
-    // (issue #365). The rasterizer's 1/w is affine on the screen for a flat face, so its error grows with the depth only.
-    vec3 position = viewRayThrough(gl_FragCoord.xy) / gl_FragCoord.w;
+    // The pixel's point from the rasterizer's depth, not from the interpolated inPosition, which is off by meters on a
+    // large triangle (main_view_point.glsl). Only the main view draws with this shader.
+    vec3 position = mainViewPoint();
     // A surface at the eye has no direction toward it, and one whose vertex normal has no direction faces the eye.
     vec3 V = towardEye(position);
     SurfaceSample s = sampleMaterial(inInstanceWords.x, inTexCoord, inNormal, inTangent, V);
