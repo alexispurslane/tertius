@@ -1,0 +1,81 @@
+#version 460
+// THE LAG (#327). One workgroup per frame, between the integration and the temporal filter. It writes the lag field
+// that the temporal filter's young histories read (THE MATCH in screen_probe_temporal.comp): for each of LagRegions
+// screen regions and each of the two lights, the share by which the old histories near the region trail their light
+// over LongCap frames, and those histories' age.
+//
+// The last frame's temporal filter left a sample at one pixel per probe tile, for each light: the luminance of the
+// pixel's short history, S, and of its long history, D, and its age (THE AGE). A sample counts by the square of its age
+// before that frame, so the oldest histories decide and a history that starts counts nothing. A region sums its tiles'
+// samples. Its pool then sums every region's sums by a Gaussian of LagReach regions plus LagFar, so a region that holds
+// no old history, as the part of the view that a turn reveals, takes the lag of the nearest regions that do.
+//
+// The pool's lag is 1 - D / S, bounded by MostLag, times LongCap / (LongCap - ShortCap). Under a light that changes by
+// the same step each frame, a long history trails the light by LongCap - 1 frames of that step and a short one by
+// ShortCap - 1, so D trails S by LongCap - ShortCap frames. THE MATCH needs the change over LongCap frames.
+//
+// The short histories serve as the light because they hold 4 frames of it and their noise is low over a pool. A pool
+// that compared the long histories with the light that they take in one frame needed a running mean of 16 frames, and
+// that mean trailed too: it left a third of the step at the line (+0.75 display levels of +2.2, against +0.1 here).
+// The pool's width does not matter: reaches of 0.6, 1 and 2 regions gave the same films.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+#include "screen_probe.glsl"
+
+layout(local_size_x = 128) in;
+
+// Each region's sums of its tiles' samples: for the diffuse light, then for the reflection.
+shared vec4 sums[2u * LagRegionCount];
+
+// The lag and the age of a pool whose sums are `s`: x the sum of w S, y of w D, z of w times the age, and w of w.
+vec2 lagOf(vec4 s)
+{
+    if (s.x <= 0.0 || s.w <= 0.0)
+        return vec2(0.0);
+    return vec2(clamp(1.0 - s.y / s.x, -MostLag, MostLag) * LongCap / (LongCap - ShortCap), s.z / s.w);
+}
+
+ivec2 regionOf(uint index)
+{
+    return ivec2(index % uint(LagRegions.x), index / uint(LagRegions.x));
+}
+
+void main()
+{
+    uint thread = gl_LocalInvocationIndex;
+    // The samples lie in the rows of the last frame's probe grid, which wrote them.
+    ivec2 tiles = (ivec2(frame.previousViewport.xy) + int(ProbeTile) - 1) / int(ProbeTile);
+    ProbeVectors lag = ProbeVectors(probe.lag);
+    for (uint region = thread; region < LagRegionCount; region += gl_WorkGroupSize.x)
+    {
+        ivec2 r = regionOf(region);
+        ivec2 from = r * tiles / LagRegions;
+        ivec2 to = (r + 1) * tiles / LagRegions;
+        vec4 light = vec4(0.0);
+        vec4 reflection = vec4(0.0);
+        for (int y = from.y; y < to.y; y++)
+            for (int x = from.x; x < to.x; x++)
+            {
+                uint at = LagSamples + 2u * uint(y * tiles.x + x);
+                light += lag.v[at];
+                reflection += lag.v[at + 1u];
+            }
+        sums[2u * region] = light;
+        sums[2u * region + 1u] = reflection;
+    }
+    barrier();
+    for (uint region = thread; region < LagRegionCount; region += gl_WorkGroupSize.x)
+    {
+        ivec2 r = regionOf(region);
+        vec4 light = vec4(0.0);
+        vec4 reflection = vec4(0.0);
+        for (uint other = 0u; other < LagRegionCount; other++)
+        {
+            vec2 d = vec2(regionOf(other) - r);
+            float k = exp(-dot(d, d) / (2.0 * LagReach * LagReach)) + LagFar;
+            light += k * sums[2u * other];
+            reflection += k * sums[2u * other + 1u];
+        }
+        lag.v[region] = vec4(lagOf(light), lagOf(reflection));
+    }
+}

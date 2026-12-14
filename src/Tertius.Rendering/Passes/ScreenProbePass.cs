@@ -4,7 +4,7 @@ using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 180 bytes, which the struct pads to 184.</summary>
+/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 192 bytes, with 4 free before the last address.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ScreenProbePush
 {
@@ -34,6 +34,7 @@ internal struct ScreenProbePush
     public ulong Holds;
     public ulong Coverage;
     public uint NoiseSeed;
+    public ulong Lag;
 }
 
 /// <summary>
@@ -70,7 +71,8 @@ internal readonly record struct RaySceneReads(ulong TopLevel, ulong Instances, u
 /// only the next frame's share of the rays reads;</item>
 /// <item>the integration per pixel (screen_probe_integrate.comp);</item>
 /// <item>the temporal filter per pixel (screen_probe_temporal.comp), whose history the composite reads through
-/// <see cref="GpuFrameConstants.ScreenProbes"/>.</item>
+/// <see cref="GpuFrameConstants.ScreenProbes"/>. One workgroup runs before it inside the same step: the lag field of
+/// the old histories (screen_probe_lag.comp, #327), which the filter's young histories read.</item>
 /// </list>
 /// <para>
 /// Under <see cref="CacheBounces"/>, the rays' hits also read the hash grid cache of issue #227 (probe_cache.glsl,
@@ -162,6 +164,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private const uint FlagGuiding = 2;
     private const uint FlagBounces = 4;
 
+    /// <summary>The regions of the lag field (screen_probe.glsl's LagRegionCount).</summary>
+    private const uint LagRegions = 240;
+
     /// <summary>
     /// The frames of the cache that a cold frame runs inside itself before its own probes' rays (THE CUT'S WARM-UP in
     /// <see cref="WarmCache"/>). Each adds one bounce, and the light of a closed room of albedo 0.8 has 0.8^33 of it left
@@ -202,6 +207,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private readonly Pipeline harmonics;
     private readonly Pipeline integrate;
     private readonly Pipeline temporal;
+    private readonly Pipeline lag;
     private readonly Pipeline cacheSweep;
     private readonly Pipeline cacheUpdate;
     private readonly Pipeline cacheWarmUpdate;
@@ -233,6 +239,10 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     // screen_probe.glsl): 5 uints per probe, which the trace writes and the integration reads.
     private GpuBuffer movedCells;
     private GpuBuffer pixelLight;
+
+    // The lag field of the old histories, and after it the samples of the last frame's histories that feed it, 2 per
+    // probe (THE LAG in screen_probe_lag.comp).
+    private GpuBuffer lagBuffer;
 
     // Each probe's kept share under contact occlusion, which the placement writes and the integration mixes bilinearly
     // after its probe loops (probesKept in screen_probe_integrate.comp): a texel per probe's tile.
@@ -289,6 +299,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         harmonics = Kernel("probe harmonics", "screen_probe_harmonics.comp");
         integrate = Kernel("probe integration", "screen_probe_integrate.comp");
         temporal = Kernel("probe temporal", "screen_probe_temporal.comp");
+        lag = Kernel("probe history lag", "screen_probe_lag.comp");
         cacheSweep = Kernel("probe cache sweep", "screen_probe_cache_sweep.comp");
         cacheUpdate = Kernel("probe cache update", "screen_probe_cache.comp");
         cacheWarmUpdate = Kernel("probe cache warm-up update", "screen_probe_cache.comp", cacheWarmUp: true);
@@ -460,6 +471,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             Flags = (Steering ? FlagSteering : 0) | (Guiding ? FlagGuiding : 0) | (CacheBounces ? FlagBounces : 0),
             Claims = claims.Address,
             NoiseSeed = noiseSeed,
+            Lag = lagBuffer.Address,
         };
 
     // THE CUT'S WARM-UP (issue #234, docs/research/issue-234/README.md). A cache that starts over, or a camera that cuts to
@@ -509,7 +521,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         context.TimeStep("cache update");
     }
 
-    /// <summary>The steps per pixel: the integration and the temporal filter, whose history the composite reads.</summary>
+    /// <summary>The steps per pixel: the integration, then the lag field and the temporal filter, whose history the composite reads.</summary>
     private void RecordPixels(FrameContext context, ref ScreenProbePush push, Extent2D extent)
     {
         Dispatch(
@@ -521,6 +533,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         );
         context.TimeStep("integration");
 
+        // The lag field of the last frame's histories, which this frame's young histories read (THE LAG).
+        Dispatch(context: context, pipeline: lag, push: ref push, x: 1, y: 1);
         Dispatch(
             context: context,
             pipeline: temporal,
@@ -592,7 +606,14 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                 DstAccessMask = AccessFlags2.TransferWriteBit,
             }
         );
-        foreach (GpuBuffer buffer in records.Concat(histories).Concat(counts).Concat(holds).Concat(radiance))
+        foreach (
+            GpuBuffer buffer in records
+                .Concat(histories)
+                .Concat(counts)
+                .Concat(holds)
+                .Concat(radiance)
+                .Append(lagBuffer)
+        )
             context.Vk.CmdFillBuffer(
                 commandBuffer: context.CommandBuffer,
                 dstBuffer: buffer.Handle,
@@ -864,6 +885,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         nameof(coverage),
         nameof(movedCells),
         nameof(pixelLight),
+        nameof(lagBuffer),
         nameof(keptShares),
         nameof(claims),
         nameof(boundShare),
@@ -900,6 +922,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         // A claim per probe ray, then one per probe for the cell of its guide (probe_guide.glsl's guideCell).
         claims = Buffer(probes * (Cells + 1) * 16, "probe cache claims");
         pixelLight = Buffer(pixels * 16, "probe light per pixel");
+        lagBuffer = Buffer((LagRegions + 2 * probes) * 16, "probe history lag");
 
         BindImages();
         Contract.Ensures(BindsOpenShare());
@@ -961,6 +984,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         movedCells.Dispose();
         keptShares.Dispose();
         pixelLight.Dispose();
+        lagBuffer.Dispose();
         claims.Dispose();
     }
 
