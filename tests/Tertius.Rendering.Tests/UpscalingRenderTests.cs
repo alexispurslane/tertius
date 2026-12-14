@@ -618,7 +618,10 @@ public sealed class UpscalingRenderTests
             renderer
                 .ReadReactiveMask()
                 .Should()
-                .OnlyContain(value => value == 0, "haze writes 0 alpha so BlendOp.Max never marks opaque geometry reactive");
+                .OnlyContain(
+                    value => value == 0,
+                    "haze writes 0 alpha so BlendOp.Max never marks opaque geometry reactive"
+                );
         }
         finally
         {
