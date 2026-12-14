@@ -1,0 +1,2 @@
+exit window (instance 228), own light only (transmittance 0): pane 39926 px, F0 0.0052, mean F 0.0621, view from the middle mean 0.1155, F * middle 0.0071
+  branch     pane own light 0.0087  ratio to F*M 1.212

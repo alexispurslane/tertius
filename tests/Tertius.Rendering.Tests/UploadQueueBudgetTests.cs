@@ -17,7 +17,7 @@ public sealed class UploadQueueBudgetTests
     private static UploadQueue NewQueue() => new(maxTextureSize: 256, deformBytesLimit: 1L << 27);
 
     private static TextureId AddTexture(UploadQueue queue, int side = Side) =>
-        queue.AddTexture(new(Width: side, Height: side, Rgba: new byte[side * side * 4]));
+        queue.AddTexture(new(Width: side, Height: side, Texels: new byte[side * side * 4]));
 
     [Fact]
     public void ATakeHandsOverTheOldestResourcesThatFitAndTheNextTakeGoesOnFromThere()

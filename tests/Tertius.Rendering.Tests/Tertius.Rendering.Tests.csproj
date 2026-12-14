@@ -6,6 +6,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Tertius.Rendering/Tertius.Rendering.csproj" />
+    <!-- BlockCompressedTextureTests reads the cooked maps with the reader of the asset pipeline. -->
+    <ProjectReference Include="../../src/Tertius.Assets/Tertius.Assets.csproj" />
     <ProjectReference Include="../../tools/Tertius.ReflectionReference/Tertius.ReflectionReference.csproj" />
     <ProjectReference Include="../../tools/Tertius.LtcFit/Tertius.LtcFit.csproj" />
     <ProjectReference Include="../Tertius.Testing/Tertius.Testing.csproj" />
@@ -16,6 +18,10 @@
   <!-- The golden values of FSR 3.1.4's host calculations, which tools/fsr3-golden/build.sh writes from AMD's code. -->
   <ItemGroup>
     <EmbeddedResource Include="Fsr3Golden.json" LogicalName="Tertius.Rendering.Tests.Fsr3Golden.json" WithCulture="false" />
+  </ItemGroup>
+  <!-- The cooked maps of BlockCompressedTextureTests and their sources. -->
+  <ItemGroup>
+    <EmbeddedResource Include="CookedTextures/*" LogicalName="Tertius.Rendering.Tests.CookedTextures.%(Filename)%(Extension)" WithCulture="false" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

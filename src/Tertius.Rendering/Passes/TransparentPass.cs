@@ -30,7 +30,7 @@ internal sealed unsafe class TransparentPass : RenderPass
         var glass = new GraphicsPipelineDesc
         {
             Name = "transparent",
-            VertexShader = "mesh_nomotion.vert",
+            VertexShader = "mesh_forward.vert",
             FragmentShader = "transparent.frag",
             Layout = layouts.SceneLayout,
             ColorFormats = [RenderTargets.HdrFormat],

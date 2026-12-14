@@ -1,0 +1,312 @@
+diff --git a/src/Tertius.Rendering/Passes/ForwardLightPass.cs b/src/Tertius.Rendering/Passes/ForwardLightPass.cs
+index 19a475cad..01bc77fc8 100644
+--- a/src/Tertius.Rendering/Passes/ForwardLightPass.cs
++++ b/src/Tertius.Rendering/Passes/ForwardLightPass.cs
+@@ -49,9 +49,10 @@ internal sealed unsafe class ForwardLightPass : RenderPass
+     internal const int Cells = 16;
+ 
+     /// <summary>
+-    /// The vec4 of an instance's record: its 9 rgb harmonics in 7, then its cells. forward_light.glsl's OwnRecordVectors.
++    /// The vec4 of an instance's record: its 9 rgb harmonics in 7, the middle of its box in 1, its cells, then its cells'
++    /// distances, 4 to a vec4. forward_light.glsl's OwnRecordVectors.
+     /// </summary>
+-    internal const int RecordVectors = 7 + Cells * Cells;
++    internal const int RecordVectors = 7 + 1 + Cells * Cells + Cells * Cells / 4;
+ 
+     /// <summary>The rays across each cell of an instance: forward_light.comp's OwnRaysPerCell.</summary>
+     internal const int RaysPerCell = 4;
+diff --git a/src/Tertius.Rendering/Shaders/forward_light.comp b/src/Tertius.Rendering/Shaders/forward_light.comp
+index 6b49625fa..7c0ccc515 100644
+--- a/src/Tertius.Rendering/Shaders/forward_light.comp
++++ b/src/Tertius.Rendering/Shaders/forward_light.comp
+@@ -79,7 +79,7 @@ float exitDistance(vec4 axes[3], vec3 d)
+ }
+ 
+ // The light along the unit direction d from the middle of a box: its hit lit as a probe's hit, or the distant
+-// environment past the ray scene. a is 1 where the ray left the ray scene.
++// environment past the ray scene. a is the hit's distance from the middle, in m, or -1 where the ray left the ray scene.
+ vec4 rayLightAlong(vec3 center, vec4 axes[3], vec4 hemisphere, vec3 d, float spread)
+ {
+     float start = exitDistance(axes, d) + originOffsetAt(center);
+@@ -87,7 +87,7 @@ vec4 rayLightAlong(vec3 center, vec4 axes[3], vec4 hemisphere, vec3 d, float spr
+     vec3 light = h.hit
+         ? hitRadiance(h, center, d, spread, CacheNone)
+         : missRadiance(d, hemisphere, center + d * start);
+-    return vec4(min(light, vec3(MaxRadiance)), h.hit ? 0.0 : 1.0);
++    return vec4(min(light, vec3(MaxRadiance)), h.hit ? h.t : -1.0);
+ }
+ 
+ // Sums rayLight and terms over the workgroup's lanes into lane 0's entries, in a fixed tree, so that the same rays give
+@@ -141,6 +141,8 @@ void traceInstancePart(uint object, uint part, uint lane)
+     ProbeVectors lastKept = ProbeVectors(forward.lastRays);
+     float solidAngle = 4.0 * PI / float(OwnCellCount * OwnRaysPerCell);
+     vec4 sum = vec4(0.0);
++    float hits = 0.0;
++    float hitDistance = 0.0;
+     vec3 cellTerms[9];
+     for (int i = 0; i < 9; i++)
+         cellTerms[i] = vec3(0.0);
+@@ -153,13 +155,22 @@ void traceInstancePart(uint object, uint part, uint lane)
+             ? rayLightAlong(p.center, axes, p.hemisphere, d, sqrt(solidAngle))
+             : lastKept.v[(p.previous * OwnCellCount + cell) * OwnRaysPerCell + sub];
+         kept.v[(object * OwnCellCount + cell) * OwnRaysPerCell + sub] = light;
+-        sum += light;
++        sum.rgb += light.rgb;
++        if (light.a >= 0.0)
++        {
++            hits += 1.0;
++            hitDistance += light.a;
++        }
+         float y[9];
+         harmonicsAt(d, y);
+         for (int i = 0; i < 9; i++)
+             cellTerms[i] += light.rgb * (y[i] * solidAngle);
+     }
+-    ProbeVectors(forward.light).v[object * OwnRecordVectors + OwnHarmonicVectors + cell] = sum / float(OwnRaysPerCell);
++    ProbeVectors records = ProbeVectors(forward.light);
++    float rays = float(OwnRaysPerCell);
++    records.v[object * OwnRecordVectors + OwnCellsAt + cell] = vec4(sum.rgb / rays, (rays - hits) / rays);
++    records.v[object * OwnRecordVectors + OwnDistancesAt + cell / 4u][cell % 4u] =
++        hits > 0.0 ? hitDistance / hits : OwnNoHit;
+     for (int i = 0; i < 9; i++)
+         terms[lane][i] = cellTerms[i];
+     rayLight[lane] = sum;
+@@ -195,6 +206,7 @@ void sumHarmonics(uint object)
+     records.v[at + 4u] = vec4(c[5].yz, c[6].xy);
+     records.v[at + 5u] = vec4(c[6].z, c[7]);
+     records.v[at + 6u] = vec4(c[8], 0.0);
++    records.v[at + OwnMiddleVector] = vec4(ForwardProbes(forward.probes).p[object].center, 0.0);
+ }
+ 
+ void main()
+diff --git a/src/Tertius.Rendering/Shaders/forward_light.glsl b/src/Tertius.Rendering/Shaders/forward_light.glsl
+index 01d71b1fe..e9d4e854a 100644
+--- a/src/Tertius.Rendering/Shaders/forward_light.glsl
++++ b/src/Tertius.Rendering/Shaders/forward_light.glsl
+@@ -12,10 +12,20 @@
+ // reflection reads, and their spherical harmonics, which its diffuse light reads. A lit puff keeps only the mean of its
+ // PuffCells × PuffCells cells, the light that it scatters.
+ //
++// THE PARALLAX. The rays start at the middle of the box, but each point of the object reflects what lies before that
++// point. A pane is wide, and the eye can stand closer to it than its half width: at a pane's edge, the reflected ray
++// meets what stands beside the edge, while the middle's ray along the same direction passes it. So each cell also keeps
++// the mean distance of its rays' hits, and the reflection marches its ray from the shaded point against those distances
++// (ownParallaxDirection): the first place where the ray passes beyond the surface that the middle saw is its hit, and
++// the cell toward that place from the middle holds its light. The exit cabin's window and the orbit's pane, seen from
++// 0.3 m and 0.56 m, showed 0.33 and 2.8 times the light that the eye's mirror image sees without it. The diffuse light
++// keeps the middle's harmonics: it averages over the whole hemisphere, where the parallax mostly cancels.
++//
+ // An instance's record, at OwnRecordVectors vec4 per slot from the address frame.forwardLight.xy: the harmonics in 7
+-// vec4, as screen_probe.glsl packs them, then the cells, each the mean light of its rays in rgb and in a the share of
+-// its rays that left the ray scene. A puff's record, one vec4 per puff from frame.forwardLight.zw, in the order of the puffs: the mean light
+-// in rgb.
++// vec4, as screen_probe.glsl packs them, the middle of the box in xyz of one vec4, then the cells, each the mean light
++// of its rays in rgb and in a the share of its rays that left the ray scene, then the cells' distances, 4 to a vec4: the
++// mean distance from the middle of the cell's rays that hit, in m, or OwnNoHit. A puff's record, one vec4 per puff from
++// frame.forwardLight.zw, in the order of the puffs: the mean light in rgb.
+ #ifndef TERTIUS_FORWARD_LIGHT_GLSL
+ #define TERTIUS_FORWARD_LIGHT_GLSL
+ 
+@@ -30,8 +40,17 @@ const uint OwnCellCount = OwnCells * OwnCells;
+ // The cells across a puff's map, one ray each. A puff keeps only their mean.
+ const uint PuffCells = 8u;
+ const uint OwnHarmonicVectors = 7u;
++// The vec4 of a record that holds the middle of the box, after the harmonics.
++const uint OwnMiddleVector = OwnHarmonicVectors;
++// The first vec4 of a record's cells, and of their distances.
++const uint OwnCellsAt = OwnMiddleVector + 1u;
++const uint OwnDistancesAt = OwnCellsAt + OwnCellCount;
+ // ForwardLightPass.RecordVectors.
+-const uint OwnRecordVectors = OwnHarmonicVectors + OwnCellCount;
++const uint OwnRecordVectors = OwnDistancesAt + OwnCellCount / 4u;
++// The distance of a cell none of whose rays hit, in m: past every step of the parallax march.
++const float OwnNoHit = 1.0e9;
++// The steps of the parallax march along a reflected ray.
++const uint OwnParallaxSteps = 12u;
+ // The width of the Gaussian over the angle between a reflection's direction and a cell's middle, in rad: half of the
+ // screen probes' 0.2 rad (screen_probe_integrate.comp), as the cells lie half as far apart.
+ const float OwnCellKernelWidth = 0.1;
+@@ -89,7 +108,7 @@ uint ownCellBeside(ivec2 base, ivec2 offset)
+ vec4 ownCellsAround(uint slot, vec3 d)
+ {
+     ProbeVectors h = ProbeVectors(frame.forwardLight.xy);
+-    uint at = slot * OwnRecordVectors + OwnHarmonicVectors;
++    uint at = slot * OwnRecordVectors + OwnCellsAt;
+     ivec2 base = min(ivec2(equalAreaSquare(d) * float(OwnCells)), ivec2(OwnCells - 1u));
+     uint cells[9];
+     vec4 sum = vec4(0.0);
+@@ -111,6 +130,54 @@ vec4 ownCellsAround(uint slot, vec3 d)
+     return sum / total;
+ }
+ 
++// The middle of the box of the instance in `slot`, camera-relative, in m: where its rays start.
++vec3 ownMiddle(uint slot)
++{
++    return ProbeVectors(frame.forwardLight.xy).v[slot * OwnRecordVectors + OwnMiddleVector].xyz;
++}
++
++// The distance from the middle of the instance in `slot` to what its rays in the cell of the unit direction d hit, in m,
++// or OwnNoHit.
++float ownDistance(uint slot, vec3 d)
++{
++    uvec2 c = min(uvec2(equalAreaSquare(d) * float(OwnCells)), uvec2(OwnCells - 1u));
++    uint cell = c.y * OwnCells + c.x;
++    return ProbeVectors(frame.forwardLight.xy).v[slot * OwnRecordVectors + OwnDistancesAt + cell / 4u][cell % 4u];
++}
++
++// The direction from the middle of the instance in `slot` toward what the ray from the shaded point along the unit
++// direction d hits (THE PARALLAX): `offset` is the point relative to the middle, in m. The march samples the ray at
++// t = |offset| · u / (1 − u) for u in equal steps, which spreads the samples evenly over the directions in which the middle
++// sees the ray, and stops at the first sample beyond the distance of its cell; the secant between that sample and the
++// last one places the hit. A ray that passes no surface within OwnParallaxSteps × |offset| keeps d: so far out, the
++// middle sees it within about 1 / OwnParallaxSteps rad of d. A point beyond the surface that the middle sees toward it,
++// which only a surface inside the box can cause, keeps d as well.
++vec3 ownParallaxDirection(uint slot, vec3 offset, vec3 d)
++{
++    float reach = length(offset);
++    if (reach < 1.0e-4)
++        return d;
++    float lastU = 0.0;
++    float lastGap = reach - ownDistance(slot, offset / reach);
++    if (lastGap >= 0.0)
++        return d;
++    for (uint k = 1u; k <= OwnParallaxSteps; k++)
++    {
++        float u = float(k) / float(OwnParallaxSteps + 1u);
++        vec3 x = offset + d * (reach * u / (1.0 - u));
++        float far = length(x);
++        float gap = far - ownDistance(slot, x / far);
++        if (gap >= 0.0)
++        {
++            float hitU = mix(lastU, u, lastGap / (lastGap - gap));
++            return normalize(offset + d * (reach * hitU / (1.0 - hitU)));
++        }
++        lastU = u;
++        lastGap = gap;
++    }
++    return d;
++}
++
+ // The light that the instance in `slot` reflects along the lobe of GGX α `alpha` around the unit dominant direction d,
+ // before the specular weight: the cells around d for a lobe about as narrow as a cell, the harmonics' irradiance over π
+ // around d for the widest lobe, and between them a mix by α, as the screen probes' reflection mixes (#253). rgb the
+diff --git a/src/Tertius.Rendering/Shaders/lighting.glsl b/src/Tertius.Rendering/Shaders/lighting.glsl
+index e6943296c..c63f75713 100644
+--- a/src/Tertius.Rendering/Shaders/lighting.glsl
++++ b/src/Tertius.Rendering/Shaders/lighting.glsl
+@@ -591,7 +591,8 @@ AmbientTerms environmentAmbient(ShadingInput s, SurfaceLobes lobes, vec3 V)
+ }
+ 
+ // A forward surface's own light as the ambient source (forward_light.glsl, issue #261): the diffuse term from the
+-// harmonics' irradiance at the normal, the specular term from the cells around d. With the map, the cells hold the
++// harmonics' irradiance at the normal, the specular term from the cells around the direction in which the box's middle
++// sees what the reflected ray d hits (THE PARALLAX in forward_light.glsl). With the map, the cells hold the
+ // stars' mean where their rays left the ray scene (missRadiance), so the reflection swaps in the stars that its lobe
+ // resolves at the pixel's footprint, as the map's reflection adds them. Without the map, a miss holds no stars.
+ AmbientTerms ownLightAmbient(ShadingInput s, SurfaceLobes lobes, vec3 V)
+@@ -601,7 +602,8 @@ AmbientTerms ownLightAmbient(ShadingInput s, SurfaceLobes lobes, vec3 V)
+     AmbientTerms terms;
+     terms.diffuse = lobes.diffuseColor * harmonicIrradiance(c, s.normal);
+     vec3 d = ambientSpecularDirection(s, V);
+-    vec4 reflection = ownReflection(s.ownLight, c, d, lobes.alpha);
++    vec3 seen = ownParallaxDirection(s.ownLight, s.position - ownMiddle(s.ownLight), d);
++    vec4 reflection = ownReflection(s.ownLight, c, seen, lobes.alpha);
+     vec3 stars = environmentMapOn
+         ? reflectedStars(d, starWidth(s.reflectionFootprint, lobes.alpha)) - starMeanRadiance(d)
+         : vec3(0.0);
+diff --git a/tests/Tertius.Rendering.Tests/ForwardOwnLightRenderTests.cs b/tests/Tertius.Rendering.Tests/ForwardOwnLightRenderTests.cs
+index 090b227bc..014cc76a9 100644
+--- a/tests/Tertius.Rendering.Tests/ForwardOwnLightRenderTests.cs
++++ b/tests/Tertius.Rendering.Tests/ForwardOwnLightRenderTests.cs
+@@ -190,7 +190,11 @@ public sealed class ForwardOwnLightRenderTests
+     }
+ 
+     /// <summary>Renders <paramref name="scene"/> for <paramref name="frames"/> frames and gives the HDR pixel at the spot.</summary>
+-    private static Vector3 AtSpot(VulkanRenderer renderer, RenderSnapshot scene, int frames = 4)
++    private static Vector3 AtSpot(VulkanRenderer renderer, RenderSnapshot scene, int frames = 4) =>
++        AtPixel(renderer: renderer, scene: scene, pixel: AtTheSpot, frames: frames);
++
++    /// <summary>Renders <paramref name="scene"/> for <paramref name="frames"/> frames and gives the HDR pixel at <paramref name="pixel"/>.</summary>
++    private static Vector3 AtPixel(VulkanRenderer renderer, RenderSnapshot scene, Vector2 pixel, int frames = 4)
+     {
+         for (int frame = 0; frame < frames; frame++)
+         {
+@@ -198,7 +202,7 @@ public sealed class ForwardOwnLightRenderTests
+             renderer.Render(scene, 1f);
+         }
+         float[] hdr = renderer.ReadHdr();
+-        int i = ((int)AtTheSpot.Y * Width + (int)AtTheSpot.X) * 4;
++        int i = ((int)pixel.Y * Width + (int)pixel.X) * 4;
+         return new(hdr[i], hdr[i + 1], hdr[i + 2]);
+     }
+ 
+@@ -618,6 +622,69 @@ public sealed class ForwardOwnLightRenderTests
+         }
+     }
+ 
++    /// <summary>
++    /// A wide pane reflects, at each of its points, what lies before that point, not what lies before its middle, where
++    /// its own light's rays start. A pane 3 m wide stands 3 m before the eye in the dark, and a glowing block stands 1 m
++    /// from the pane's point 1 m right of the middle, along the eye's reflected ray there. Along that same direction, the
++    /// rays from the pane's middle pass 1 m left of the block and see only the dark. The exit cabin's window and the
++    /// orbit's pane, seen from 0.3 m and 0.56 m, showed this fault: their reflections were 0.33 and 2.8 times the light that
++    /// the eye's mirror image sees.
++    /// </summary>
++    [Fact]
++    public void AWidePaneReflectsAtItsEdgeTheGlowThatStandsBeforeItsEdge()
++    {
++        VulkanRenderer renderer = Renderer();
++        try
++        {
++            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
++            MeshId plane = renderer.CreateMesh(Primitives.Plane(1));
++            RenderSnapshot scene = Dark();
++            Vector3 middle = new(0, 0, -3);
++            Vector3 edge = new(1, 0, -3);
++            Vector3 reflected = Vector3.Reflect(Vector3.Normalize(edge), Vector3.UnitZ);
++            Vector3 block = edge + reflected;
++            scene.Instances.Add(
++                Gpu.Instance(
++                    mesh: plane,
++                    material: ClearGlass(renderer),
++                    position: middle,
++                    scale: new(1.5f),
++                    rotation: FacingTheCamera,
++                    radius: 2.2f,
++                    chainDepth: TestChains.CamerasFrame
++                )
++            );
++            scene.Instances.Add(
++                Slab(
++                    box: box,
++                    material: BrdfTesting.Glow(renderer, new(RoomGlow)),
++                    min: block - new Vector3(0.25f),
++                    max: block + new Vector3(0.25f),
++                    entity: 3
++                )
++            );
++            float fresnel = 0.16f;
++            float shown = Luminance(
++                AtPixel(
++                    renderer: renderer,
++                    scene: scene,
++                    pixel: Gpu.Project(point: edge, width: Width, height: Height)
++                )
++            );
++            shown
++                .Should()
++                .BeInRange(
++                    fresnel * RoomGlow * 0.6f,
++                    fresnel * RoomGlow * 1.1f,
++                    "the pane's point 1 m right of its middle reflects the glowing block that stands before that point"
++                );
++        }
++        finally
++        {
++            Gpu.DisposeAndAssertClean(renderer);
++        }
++    }
++
+     /// <summary>
+     /// Under the screen probes, nothing reads nearby geometry from the environment map, so the map draws only the sky:
+     /// a white wall that the sun lights in front of the eye does not show in the map's face toward it, and every texel of

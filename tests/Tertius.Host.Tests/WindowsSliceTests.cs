@@ -39,8 +39,8 @@ public sealed class WindowsSliceTests(WindowsRun run) : IClassFixture<WindowsRun
     {
         // The person looks out along the ship's +X and 25 degrees down from 0.3 m inside the wall, so the window fills the
         // top of the image and Earth its middle: its horizon is 19.8 degrees below level. The pane lets most of Earth's
-        // light through. The lamp light that it reflects is less than a thousandth of Earth's, so it adds nothing that
-        // shows, and the pane only filters: through it Earth is darker than through the bare hole, at the same pixel,
+        // light through. The cabin light that it reflects and scatters, lamp light and Earth's light that the cabin
+        // sends back, is far dimmer than Earth, so it adds little, and the pane mostly filters: through it Earth is darker than through the bare hole, at the same pixel,
         // 3 ticks later, and the blue tint keeps the most of Earth's blue. Both captures settle at about the same
         // exposure, which Earth sets.
         Dump("pane-gone")
@@ -66,17 +66,26 @@ public sealed class WindowsSliceTests(WindowsRun run) : IClassFixture<WindowsRun
     }
 
     [Fact]
-    public void AgainstBlackSpaceThePaneShowsNoLampLightBesideEarth()
+    public void AgainstBlackSpaceThePaneShowsNoMoreLightThanTheEarthLitWallBelowIt()
     {
-        // Above Earth's horizon, the bare hole shows black space. The pane there shows only its own lamp-lit color, at its
-        // low opacity. In SI units the lamps send less than a thousandth of Earth's light, so at the exposure that Earth
-        // below sets the pane shows as black as the bare hole. (Before the scenes moved to SI units, the lamps sent 10 times the
-        // sunlight, and the pane showed a dark blue gray.)
+        // Above Earth's horizon, the bare hole shows black space. The pane there shows only the light of its own place,
+        // which it reflects and scatters at its low opacity: the cabin's light, mostly Earth's light that the cabin sends
+        // back (#261). The wall below the window faces the cabin as the pane does, and takes the same light, so the pane
+        // shows no more than the wall. Both are far darker than Earth. (Before #261 the pane reflected the environment map
+        // at the eye, which held no light of Earth's in the cabin, so the pane showed black.)
         (int r, int g, int b) glass = run.Capture("earth-through-pane").Average(640, 200);
         (int r, int g, int b) space = run.Capture("earth-through-hole").Average(640, 200);
+        (int r, int g, int b) wall = run.Capture("earth-through-pane").Average(640, 600);
+        (int r, int g, int b) earth = run.Capture("earth-through-pane").Average(640, 400);
 
         (space.r + space.g + space.b).Should().BeLessThan(10, $"black space shows through the bare hole, not {space}");
-        (glass.r + glass.g + glass.b).Should().BeLessThan(10, $"the lamp-lit pane is black beside Earth, not {glass}");
+        (glass.r + glass.g + glass.b)
+            .Should()
+            .BeLessThanOrEqualTo(
+                wall.r + wall.g + wall.b,
+                $"the pane takes the light of its own place, as the wall {wall} below it does, not {glass}"
+            );
+        glass.b.Should().BeLessThan(earth.b / 2, $"the pane {glass} is far darker than Earth {earth} through it");
     }
 
     [Fact]

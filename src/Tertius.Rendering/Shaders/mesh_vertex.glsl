@@ -25,6 +25,11 @@ layout(location = 5) flat out vec4 outHemisphere;
 // G-buffer's pipelines write them, and a last w of 0 marks an instance without history.
 layout(location = 6) out vec3 outMotionNow;
 layout(location = 7) out vec3 outMotionLast;
+#ifdef TERTIUS_FORWARD_LIGHT
+// The slot of the instance's own light (GpuInstance.ForwardLight), which the transparent pass's glass and fringes read
+// (mesh_forward.vert). No other pass's fragment stage reads it.
+layout(location = 8) flat out uint outForwardLight;
+#endif
 
 #ifdef TERTIUS_MOTION
 // The vertex's position in mesh space as the last frame drew it: its place in the last frame's deformed copy in the kept
@@ -54,6 +59,9 @@ void main()
     outTexCoord = inTexCoord;
     outInstanceWords = uvec3(instance.material, instance.map, instance.holdsLight);
     outHemisphere = instance.hemisphere;
+#ifdef TERTIUS_FORWARD_LIGHT
+    outForwardLight = instance.forwardLight;
+#endif
     gl_Position = draw.viewProj * vec4(world, 1.0);
     outMotionNow = vec3(0.0);
     outMotionLast = vec3(0.0);
