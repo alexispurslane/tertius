@@ -168,7 +168,9 @@ internal sealed unsafe partial class GeometryStore : IDisposable
             commandBuffer: commandBuffer,
             vertices: VertexCount + newVertices + (ulong)waiting.VertexSlots,
             indices: IndexCount + newIndices + (ulong)waiting.Indices,
-            regionVertices: reserveDeformCopies ? UploadedDeformVertices() + newDeformVertices + waiting.DeformVertices : 0,
+            regionVertices: reserveDeformCopies
+                ? UploadedDeformVertices() + newDeformVertices + waiting.DeformVertices
+                : 0,
             barriers: barriers,
             releases: releases,
             frame: frame
