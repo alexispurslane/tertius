@@ -94,6 +94,7 @@ internal sealed unsafe class BloomPass : RenderPass
                     targets.Motion,
                     targets.GlowHistorySource[1 - parity],
                     targets.Distance,
+                    targets.Emissive,
                 ],
                 sets: [targets.GlowSources[0], targets.GlowHistorySets[parity]],
                 outputs: [levels[0], targets.GlowHistory[parity], targets.GlowHistorySource[parity]],

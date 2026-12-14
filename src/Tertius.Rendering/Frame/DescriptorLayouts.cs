@@ -298,7 +298,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         GBufferSet = CreateGBufferSetLayout(ShadowSampler);
         PostSet = CreatePostSetLayout(LinearClampSampler);
         GlowSourceSet = CreateImagesLayout(images: 1, sampler: LinearClampSampler, name: "glow source set");
-        GlowHistorySet = CreateImagesLayout(images: 4, sampler: LinearClampSampler, name: "glow history set");
+        GlowHistorySet = CreateImagesLayout(images: 5, sampler: LinearClampSampler, name: "glow history set");
         AtlasSampler = CreateTrilinearClampSampler("impostor atlas sampler");
         AtlasSet = CreateImagesLayout(images: 2, sampler: AtlasSampler, name: "impostor atlas set");
         FaceSurfaceSet = CreateFaceSurfaceSetLayout();

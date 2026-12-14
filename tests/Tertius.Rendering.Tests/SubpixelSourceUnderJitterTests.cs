@@ -171,7 +171,21 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
 
         /// <summary>An open lamp 3 render pixels square, which every draw samples.</summary>
         OpenLamp,
+
+        /// <summary>
+        /// The rim terminal's sconce as its take draws it at render scale 2/3 (scene dump of frame 100, 2026-12-14):
+        /// a lamp face 4 render pixels wide and 6 tall, whose middle 2 by 4 holds 2/3 of the rim's radiance, in front of
+        /// a housing 8 by 10 that glows at <see cref="HousingRadiance"/>.
+        /// </summary>
+        HousedLamp,
     }
+
+    /// <summary>
+    /// The radiance of the housing of <see cref="Shape.HousedLamp"/>, against the lamp face's <see cref="BulbRadiance"/>.
+    /// The take's sconce has a face of 33 to 50 and a housing of 0.1 to 0.5 in the HDR image, at +4.61 stops: 1,215
+    /// and up to 12 after exposure, so the housing passes the bloom's threshold of 1 but holds about 1/150 of the face.
+    /// </summary>
+    private const float HousingRadiance = 8;
 
     [Theory]
     [InlineData(Shape.CagedBulb)]
@@ -241,6 +255,20 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
             Gpu.DisposeAndAssertClean(renderer);
         }
     }
+
+    [Fact]
+    public void ASmallLampInALitHousingKeepsItsHaloAsStillAsABareCagedBulb() =>
+        NoisePhases.Read(seed =>
+        {
+            HaloAtRest(
+                shape: Shape.HousedLamp,
+                temporal: true,
+                step: CagedBulbResidualStep,
+                energy: CagedBulbResidualEnergy,
+                seed: seed
+            );
+            return PixelFlickerAtRest(shape: Shape.HousedLamp, temporal: true, bound: VisibleFlicker, seed: seed);
+        });
 
     [Theory]
     [InlineData(Shape.CagedBulb, false)]
@@ -1000,6 +1028,8 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
         private readonly MaterialId backdrop = Glow(renderer, new Vector3(0.05f));
         private readonly MaterialId bulb = Glow(renderer, new Vector3(BulbRadiance));
         private readonly MaterialId bar = Glow(renderer, Vector3.Zero);
+        private readonly MaterialId faceMiddle = Glow(renderer, new Vector3(BulbRadiance * 2 / 3));
+        private readonly MaterialId housing = Glow(renderer, new Vector3(HousingRadiance));
 
         /// <summary>
         /// The scene of <paramref name="shape"/> for draw <paramref name="draw"/>, at 60 draws a second: a dark
@@ -1089,6 +1119,30 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
                     break;
                 case Shape.OpenLamp:
                     Add(snapshot: snapshot, material: source, place: center, size: new(3 * renderPixel), entity: 2);
+                    break;
+                case Shape.HousedLamp:
+                    // Each part stands 1 cm nearer than the one behind it, on the line from the eye through the face.
+                    Add(
+                        snapshot: snapshot,
+                        material: housing,
+                        place: center * (Depth + 0.02f) / Depth,
+                        size: new(8 * renderPixel, 10 * renderPixel),
+                        entity: 3
+                    );
+                    Add(
+                        snapshot: snapshot,
+                        material: source,
+                        place: center * (Depth + 0.01f) / Depth,
+                        size: new(4 * renderPixel, 6 * renderPixel),
+                        entity: 2
+                    );
+                    Add(
+                        snapshot: snapshot,
+                        material: lit ? faceMiddle : bar,
+                        place: center,
+                        size: new(2 * renderPixel, 4 * renderPixel),
+                        entity: 4
+                    );
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(shape));

@@ -247,8 +247,8 @@ internal sealed class RenderTargets : IDisposable
 
     /// <summary>
     /// The sets that the prefilter of a draw of parity p reads, by p: the last draw's history, image 1 - p of
-    /// <see cref="GlowHistory"/>, the motion target, image 1 - p of <see cref="GlowHistorySource"/> and the G-buffer
-    /// distance.
+    /// <see cref="GlowHistory"/>, the motion target, image 1 - p of <see cref="GlowHistorySource"/>, the G-buffer
+    /// distance and the G-buffer emission.
     /// </summary>
     public DescriptorSet[] GlowHistorySets { get; }
 
@@ -454,6 +454,7 @@ internal sealed class RenderTargets : IDisposable
                 image: GlowHistorySource[1 - parity]
             );
             layouts.WriteImage(set: GlowHistorySets[parity], binding: 3, arrayElement: 0, image: Distance);
+            layouts.WriteImage(set: GlowHistorySets[parity], binding: 4, arrayElement: 0, image: Emissive);
         }
     }
 
