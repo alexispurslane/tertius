@@ -123,12 +123,37 @@ public sealed class UploadQueueBudgetModelTests
             _ => long.MaxValue,
         };
 
+    /// <summary>
+    /// Adds an RGBA8 texture of one level or a block-compressed texture of one to its full chain of levels (issue #360).
+    /// A take counts the texels that the texture stages, so a compressed texture counts its blocks, not RGBA8's bytes.
+    /// </summary>
     private static void AddTexture(UploadQueue queue, Model model, Random random)
     {
         int width = 1 << random.Next(0, 8);
         int height = 1 << random.Next(0, 8);
-        TextureId id = queue.AddTexture(new(Width: width, Height: height, Rgba: new byte[width * height * 4]));
-        model.Added.Add(new(Kind: Kind.Texture, Id: id.Value, Bytes: (long)width * height * 4 + SlicePadding));
+        if (random.Next(2) == 0)
+        {
+            TextureId plain = queue.AddTexture(new(Width: width, Height: height, Texels: new byte[width * height * 4]));
+            model.Added.Add(new(Kind: Kind.Texture, Id: plain.Value, Bytes: (long)width * height * 4 + SlicePadding));
+            return;
+        }
+
+        TextureFormat format = random.Next(2) == 0 ? TextureFormat.Bc7Srgb : TextureFormat.Bc5Unorm;
+        int fullChain = 1 + (int)Math.Log2(Math.Max(width, height));
+        int levels = random.Next(1, fullChain + 1);
+        // Each level is rows of 4 × 4 blocks of 16 bytes, and the edge blocks reach past a side that 4 does not divide.
+        long bytes = 0;
+        for (int level = 0; level < levels; level++)
+        {
+            int levelWidth = Math.Max(1, width >> level);
+            int levelHeight = Math.Max(1, height >> level);
+            bytes += 16L * ((levelWidth + 3) / 4) * ((levelHeight + 3) / 4);
+        }
+
+        TextureId id = queue.AddTexture(
+            new(Width: width, Height: height, Texels: new byte[bytes], Format: format, Levels: levels)
+        );
+        model.Added.Add(new(Kind: Kind.Texture, Id: id.Value, Bytes: bytes + SlicePadding));
     }
 
     private static void AddMesh(UploadQueue queue, Model model, Random random)

@@ -1,0 +1,83 @@
+using System.Numerics;
+using Tertius.Testing;
+
+namespace Tertius.Rendering.Tests;
+
+/// <summary>
+/// Research code (#365): under the upscaler's jitter at 2/3 scale, a camera walks past the casters of the shadow kit.
+/// Per frame it writes the share of pixels whose surface test passed at the pixel place (the motion target's w) and the
+/// share with each pass bit, into the file that TERTIUS_I365_SURFACE names. It does nothing without it.
+/// </summary>
+public sealed partial class ShadowTests
+{
+    [Fact]
+    public void ResearchSurfaceTestDump()
+    {
+        if (Environment.GetEnvironmentVariable("TERTIUS_I365_SURFACE") is not { Length: > 0 } output)
+            return;
+        VulkanRenderer renderer = Gpu.Headless(
+            width: 1920,
+            height: 1080,
+            upscaling: new Fsr3Upscaling(new FixedRenderScale(2f / 3f), 0)
+        );
+        try
+        {
+            var kit = Kit.Create(renderer);
+            Quaternion camera = Gpu.PitchDown(0.35f);
+            const float ground = -2f;
+            var sun = Vector3.Normalize(new Vector3(0.5f, 0.6f, 0.4f));
+            using var file = new StreamWriter(output);
+            for (int frame = 0; frame < 24; frame++)
+            {
+                RenderSnapshot snapshot = Gpu.Snapshot(sun);
+                snapshot.Time = frame * FrameStep;
+                snapshot.Camera.Rotation = camera;
+                snapshot.Camera.PreviousRotation = camera;
+                // The world moves 2 cm per frame past the camera, as a walk does.
+                var shift = new Vector3(0.02f * frame, 0, 0);
+                snapshot.Camera.PreviousPosition = frame == 0 ? Vector3.Zero : new(0.02f, 0, 0);
+                void Add(MeshId mesh, Vector3 position, Vector3 scale, Quaternion? rotation = null) =>
+                    snapshot.Instances.Add(
+                        Gpu.Instance(
+                            mesh: mesh,
+                            material: mesh == kit.Plane ? kit.Ground : kit.White,
+                            position: position - shift,
+                            scale: scale,
+                            rotation: rotation,
+                            flags: Caster,
+                            chainDepth: TestChains.CamerasFrame
+                        )
+                    );
+                Add(mesh: kit.Plane, position: new(0, ground, -15), scale: new(40, 1, 40));
+                Add(mesh: kit.Sphere, position: new(-2.5f, ground + 1, -8), scale: new(1));
+                Add(
+                    mesh: kit.Box,
+                    position: new(1.5f, ground + 0.75f, -9),
+                    scale: new(1.5f),
+                    rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.6f)
+                );
+                Add(mesh: kit.Box, position: new(4.5f, ground + 0.3f, -7), scale: new(2, 0.02f, 1.5f));
+                renderer.Render(snapshot, 1f);
+                float[] motion = renderer.ReadMotion();
+                byte[] tests = renderer.ReadSurfaceTest();
+                int pixels = tests.Length;
+                int pixelPlace = 0;
+                for (int i = 0; i < pixels; i++)
+                    if (motion[i * 4 + 3] != 0)
+                        pixelPlace++;
+                var bits = new int[8];
+                foreach (byte test in tests)
+                    for (int bit = 0; bit < 8; bit++)
+                        if ((test & (1 << bit)) != 0)
+                            bits[bit]++;
+                file.WriteLine(
+                    $"frame {frame}: pixel place {100.0 * pixelPlace / pixels:F3} %, bits {string.Join(" ", bits.Select(count => $"{100.0 * count / pixels:F3}"))}"
+                );
+            }
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+}

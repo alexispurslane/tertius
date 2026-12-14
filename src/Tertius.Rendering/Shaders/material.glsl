@@ -46,12 +46,16 @@ vec3 frameTangent(vec3 n, vec4 vertexTangent)
 }
 
 // Tangent space follows the vertex convention: tangent along +u, bitangent = cross(normal, tangent) × w.
-// Normal maps store the tangent-space normal as RGB = xyz × 0.5 + 0.5, glTF's encoding. `n` is the unit vertex normal.
+// A normal map stores the unit tangent-space normal's x and y as RG = xy × 0.5 + 0.5, glTF's encoding, and z is rebuilt
+// as the root that makes the normal unit, at least 0: a BC5 map has no third channel (ARCHITECTURE.md, "Material
+// textures"). Filtering shortens xy between texels of different directions, which only raises z. `n` is the unit
+// vertex normal.
 vec3 normalMapped(uint normalMap, vec2 uv, vec3 n, vec4 vertexTangent)
 {
     vec3 t = frameTangent(n, vertexTangent);
     vec3 b = cross(n, t) * (vertexTangent.w < 0.0 ? -1.0 : 1.0);
-    vec3 tangentNormal = sampleTexture(normalMap, uv).xyz * 2.0 - 1.0;
+    vec2 xy = sampleTexture(normalMap, uv).xy * 2.0 - 1.0;
+    vec3 tangentNormal = vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
     vec3 mapped = t * tangentNormal.x + b * tangentNormal.y + n * tangentNormal.z;
     float mappedLengthSq = dot(mapped, mapped);
     return mappedLengthSq > 1e-12 ? mapped * inversesqrt(mappedLengthSq) : n;

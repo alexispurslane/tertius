@@ -3,6 +3,8 @@
 #ifndef TERTIUS_BACK_FACE_GLSL
 #define TERTIUS_BACK_FACE_GLSL
 
+#include "main_view_point.glsl"
+
 // ShaderConstants.BothFacesId: true in the pipelines of the runs whose both faces the pass draws, false in those of the
 // closed one-sided runs.
 layout(constant_id = 7) const bool bothFaces = false;
@@ -24,12 +26,13 @@ float backShareOf(float distance, float front, bool bothFaces)
     return bothFaces && ownSurface ? 1.0 : -1.0;
 }
 
-// Writes the back share of the fragment at camera-relative `position` over the pixel's front surface, or discards a
-// fragment that does not count.
-void writeBackShare(vec3 position)
+// Writes the back share of this fragment over the pixel's front surface, or discards a fragment that does not count.
+// The fragment's distance comes from mainViewPoint, as the G-buffer's does, so that a face's own front fragment lies
+// within OwnSurfaceShare of the front's distance on a large triangle too.
+void writeBackShare()
 {
     float front = texelFetch(gbufferDistance, ivec2(gl_FragCoord.xy), 0).r;
-    float share = backShareOf(length(position - draw.eye.xyz), front, bothFaces);
+    float share = backShareOf(length(mainViewPoint()), front, bothFaces);
     if (share < 0.0)
         discard;
     outShare = share;

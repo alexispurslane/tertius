@@ -1,0 +1,6 @@
+window main   | whole: mean 1.243 p99 8.35 | aft end: mean 1.720 p99 14.94 | glass: mean 1.112 p99 4.88
+window branch | whole: mean 1.239 p99 8.31 | aft end: mean 1.569 p99 12.66 | glass: mean 1.110 p99 4.89
+far    main   | whole: mean 1.788 p99 11.52 | puff and fringe: mean 2.682 p99 17.88
+far    branch | whole: mean 1.837 p99 11.67 | puff and fringe: mean 2.701 p99 17.84
+near   main   | whole: mean 2.968 p99 19.88 | fringe: mean 2.522 p99 19.31
+near   branch | whole: mean 2.985 p99 20.87 | fringe: mean 2.506 p99 19.87

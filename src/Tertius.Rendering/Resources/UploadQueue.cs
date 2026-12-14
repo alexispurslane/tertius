@@ -205,22 +205,7 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
     public TextureId AddTexture(TextureData texture)
     {
         ArgumentNullException.ThrowIfNull(texture);
-        ArgumentNullException.ThrowIfNull(texture.Rgba);
-        if (
-            texture.Width <= 0
-            || texture.Height <= 0
-            || texture.Width > maxTextureSize
-            || texture.Height > maxTextureSize
-        )
-            throw new ArgumentOutOfRangeException(
-                nameof(texture),
-                $"Texture size must be 1 to {maxTextureSize} pixels per side."
-            );
-        if (texture.Rgba.Length != texture.Width * texture.Height * 4)
-            throw new ArgumentException(
-                $"Expected {texture.Width * texture.Height * 4} bytes of RGBA8, got {texture.Rgba.Length}.",
-                nameof(texture)
-            );
+        CheckTexels(texture, maxTextureSize);
         lock (gate)
         {
             if (textureCount >= TextureStore.UserCapacity)
@@ -229,9 +214,34 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
                 );
             var id = new TextureId(Next(ref textureCount, "textures"));
             textures.Enqueue((id, texture));
-            order.Enqueue((UploadKind.Texture, texture.Rgba.Length + SlicePadding));
+            order.Enqueue((UploadKind.Texture, texture.Texels.Length + SlicePadding));
             return id;
         }
+    }
+
+    /// <summary>
+    /// Throws unless <paramref name="texture"/> has a size of 1 to <paramref name="maxSize"/> texels per side, 1 to its
+    /// full chain of levels, and exactly the texels of its levels.
+    /// </summary>
+    private static void CheckTexels(TextureData texture, int maxSize)
+    {
+        ArgumentNullException.ThrowIfNull(texture.Texels);
+        if (texture.Width <= 0 || texture.Height <= 0 || texture.Width > maxSize || texture.Height > maxSize)
+            throw new ArgumentOutOfRangeException(
+                nameof(texture),
+                $"Texture size must be 1 to {maxSize} pixels per side."
+            );
+        int chain = TextureData.FullChain(texture.Width, texture.Height);
+        if (texture.Levels < 1 || texture.Levels > chain)
+            throw new ArgumentException(
+                $"A {texture.Width} × {texture.Height} texture has 1 to {chain} levels, not {texture.Levels}.",
+                nameof(texture)
+            );
+        if (texture.Texels.Length != texture.ExpectedBytes())
+            throw new ArgumentException(
+                $"Expected {texture.ExpectedBytes()} bytes of {texture.Format} in {texture.Levels} levels, got {texture.Texels.Length}.",
+                nameof(texture)
+            );
     }
 
     public MaterialId AddMaterial(MaterialDesc material)
