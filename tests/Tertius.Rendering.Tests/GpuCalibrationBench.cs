@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Numerics;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
 
@@ -391,6 +392,59 @@ internal sealed unsafe class CalibrationBench : IDisposable
                     }
 
                     return differences.Count == 0 ? null : string.Join("\n", differences);
+                },
+            }
+        );
+    }
+
+    /// <summary>
+    /// The probe of a long history stored in shared-exponent words (long_history_store_probe.comp, #378): each case blends
+    /// its light, with its noise, into a history of <paramref name="cap"/> frames for <paramref name="warm"/> frames and
+    /// then <paramref name="measured"/> frames. <paramref name="check"/> takes the means over the measured frames, of the
+    /// stored history and of the light, per case, and returns the cases that it finds wrong, or null.
+    /// </summary>
+    public CalibrationProbe LongHistoryStore(
+        IReadOnlyList<(Vector3 Light, float Noise, Vector3 Start)> cases,
+        uint warm,
+        uint measured,
+        float cap,
+        Func<(Vector3 History, Vector3 Light)[], string?> check
+    )
+    {
+        GpuBuffer results = CreateResults(cases.Count * 8);
+        uint[] words = new uint[cases.Count * 8];
+        for (int i = 0; i < cases.Count; i++)
+        {
+            (Vector3 light, float noise, Vector3 start) = cases[i];
+            float[] values = [light.X, light.Y, light.Z, noise, start.X, start.Y, start.Z];
+            for (int k = 0; k < values.Length; k++)
+                words[i * 8 + k] = BitConverter.SingleToUInt32Bits(values[k]);
+            words[i * 8 + 7] = (uint)i * 2654435761u;
+        }
+
+        GpuBuffer source = CreateSource(words);
+        return Add(
+            new CalibrationProbe
+            {
+                Name = "long history store",
+                Work = cases.Count,
+                Unit = "case",
+                Pipeline = CreatePipeline("long_history_store_probe.comp"),
+                Set = CreateSet(results: results, source: source, image: null, stored: null),
+                Push = Words((uint)cases.Count, warm, measured, BitConverter.SingleToUInt32Bits(cap)),
+                Groups = ((uint)(cases.Count + 63) / 64, 1),
+                Results = results,
+                Source = source,
+                Check = () =>
+                {
+                    Span<float> means = results.AsSpan<float>(cases.Count * 8);
+                    var pairs = new (Vector3 History, Vector3 Light)[cases.Count];
+                    for (int i = 0; i < cases.Count; i++)
+                        pairs[i] = (
+                            new(means[i * 8], means[i * 8 + 1], means[i * 8 + 2]),
+                            new(means[i * 8 + 4], means[i * 8 + 5], means[i * 8 + 6])
+                        );
+                    return check(pairs);
                 },
             }
         );

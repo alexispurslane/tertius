@@ -1572,6 +1572,26 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         (rayScene ?? throw new InvalidOperationException("The ray scene is off.")).ScratchBytes;
 
     /// <summary>
+    /// The screen probes' reflection per render pixel of the last frame, as two shared-exponent words each
+    /// (shared_exponent.glsl): the frame's light before the temporal filter and the long history
+    /// (screen_probe_temporal.comp). Both hold the light times the exposure scale of the frame that wrote it (THE
+    /// STORED UNIT in screen_probe.glsl). Rows run from the top at the last frame's render width. A test hook: it waits for
+    /// the device to be idle and submits its own copies.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+    internal (uint[] Fresh, uint[] Long) ReadScreenProbeReflectionWords()
+    {
+        ScreenProbePass pass = screenProbes ?? throw new InvalidOperationException("The screen probes are off.");
+        ulong bytes = 16ul * pass.WrittenSize.Width * pass.WrittenSize.Height;
+        return (
+            Lane(ReadBufferWords(pass.FreshLight, offset: 0, bytes: bytes), 3),
+            Lane(ReadBufferWords(pass.WrittenHistory, offset: 0, bytes: bytes), 3)
+        );
+
+        static uint[] Lane(uint[] words, int lane) => [.. words.Where((_, i) => i % 4 == lane)];
+    }
+
+    /// <summary>
     /// The count of the hash grid cache's active cells that the last frame's sweep listed (issue #227). A test hook: it
     /// waits for the device to be idle and submits its own copy.
     /// </summary>
