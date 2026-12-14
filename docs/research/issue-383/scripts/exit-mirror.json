@@ -1,0 +1,205 @@
+{
+ "scene": "demo-exit",
+ "window": {
+  "width": 1920,
+  "height": 1080
+ },
+ "steps": [
+  {
+   "do": "camera",
+   "entity": "cabin-camera"
+  },
+  {
+   "do": "run",
+   "ticks": 120
+  },
+  {
+   "do": "capture",
+   "name": "cabin"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-nose"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-cockpit-port-fore"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-cockpit-starboard-fore"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-cockpit-port-aft"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-cockpit-starboard-aft"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-port-1"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-port-2"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-port-3"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-port-4"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-port-5"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-port-6"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-port-7"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-port-8"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-starboard-1"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-starboard-2"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-starboard-3"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-starboard-4"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-starboard-5"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-starboard-6"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-starboard-7"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "pane-starboard-8"
+   },
+   "event": "Destroy"
+  },
+  {
+   "do": "run",
+   "ticks": 3
+  },
+  {
+   "do": "camera",
+   "entity": "r261-view"
+  },
+  {
+   "do": "run",
+   "ticks": 30
+  },
+  {
+   "do": "capture",
+   "name": "mirror"
+  }
+ ]
+}

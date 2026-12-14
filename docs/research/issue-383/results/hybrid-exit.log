@@ -1,0 +1,8 @@
+glass instances by pixels seen (step 3): [(228, 9979), (229, 5616), (230, 937), (246, 0), (245, 0), (244, 0), (243, 0), (242, 0)]
+pane instance 228: 9979 pixels, reflectance 0.180, F0 0.0052
+pane middle [ 0.5   -0.255 -0.205], half extents 1.604 x 0.342 m, eye distance to plane 0.309 m
+  middle           pane 0.0041 / 0.0199 = 0.208
+  hybrid 1x1       pane 0.0028 / 0.0199 = 0.139
+  hybrid 2x1       pane 0.0146 / 0.0199 = 0.734
+  hybrid 3x2       pane 0.0061 / 0.0199 = 0.306
+  hybrid 4x3       pane 0.0159 / 0.0199 = 0.800
