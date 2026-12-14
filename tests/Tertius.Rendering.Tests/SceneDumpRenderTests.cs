@@ -260,7 +260,10 @@ public sealed class SceneDumpRenderTests
             dump.Hdr.AsSpan(row * dump.Width * 4, dump.Width * 4)
                 .ToArray()
                 .Should()
-                .Equal(target.AsSpan(row * targetWidth * 4, dump.Width * 4).ToArray(), "the middle row is the target's");
+                .Equal(
+                    target.AsSpan(row * targetWidth * 4, dump.Width * 4).ToArray(),
+                    "the middle row is the target's"
+                );
         }
         finally
         {
