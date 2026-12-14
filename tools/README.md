@@ -1141,6 +1141,10 @@ The header of `tools/pathtrace/pt.cpp` documents the modes and their outputs: `i
 
 A path that meets nothing reads the engine's sky (`missRadiance` in `ray_hit.glsl`): the painted sky while the environment map is on, and otherwise the hemisphere's sky or ground by the up of the surface that it leaves. `NOSKY=1` restores #242's black sky. `NOSUN`, `NOPLANET`, `NOSLOT`, `NODIFFUSE` and `NOSPEC` are in the header. #242's volume modes `cells`, `lobes`, `split` and `rad` read the retired light volume's box, so the tool leaves them out.
 
+A path meets at most 64 surfaces, and Russian roulette ends almost every path before that. #242's tracer stopped at 8 surfaces, which lost 13 % of the orbit cabin's ceiling light (#248).
+
+Every surface reads the nearest texel of the dump's texture, which is the light that the scene holds. A screen probe's ray reads its hit's textures at the level of the ray's cone instead, which averages them over hundreds of km on the Earth. `CONE=0.443` makes a path's first surface read the same way, and `CONE_LATER=0.8` makes the later surfaces read as the cache's rays do. A cone's read counts its level from the texels that it has, so the texture must be at its full size: `TEXTURE_FILE=<slot>:<file>:<width>:<height>` puts a raw RGBA8 copy of it in its slot. `irr` also gives, in field 13, the first bounce weighed by the cosine's bands 0 to 2, the light that the probes' harmonics can show. #248 compares the probes with the trace in that mode, so that the cone's and the band limit's effects drop out (`docs/research/issue-248/README.md`).
+
 The model's limits: glass is left out, cutout and fringed instances are traced as solid (`pt` does not test the alpha cutoff), paths bounce diffusely after the first surface, tube lights stop the program, the stars are left out, and a light that the main view drops still lights the trace. As in the engine, a shadow ray sees only the instances that cast shadows, and every other ray sees only the visible instances.
 
 ### Reproduce #284's comparison at roughness 0.1
