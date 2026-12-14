@@ -166,7 +166,7 @@ public sealed class RendererOptions
 
     /// <summary>
     /// Whether posed instances draw their meshes deformed by their rig poses, in every pass. Off, each draws as uploaded.
-    /// On by default. Each deformed instance takes 52 bytes of device memory per vertex (https://github.com/alexispurslane/tertius/wiki/skinning-and-morphs,
+    /// On by default. Each deformed instance takes 48 bytes of device memory per vertex (https://github.com/alexispurslane/tertius/wiki/skinning-and-morphs,
     /// "Memory and cost").
     /// </summary>
     public bool Deformation { get; set; } = true;

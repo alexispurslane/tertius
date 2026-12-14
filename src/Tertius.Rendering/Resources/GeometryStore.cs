@@ -21,7 +21,7 @@ internal sealed unsafe partial class GeometryStore : IDisposable
     private const ulong InitialIndices = 256 * 1024;
 
     /// <summary>
-    /// The region's base and capacity are multiples of this many vertices: 3,328 bytes of 52-byte vertices, a multiple of
+    /// The region's base and capacity are multiples of this many vertices: 3,072 bytes of 48-byte vertices, a multiple of
     /// the 256 bytes of the spec's largest minStorageBufferOffsetAlignment.
     /// </summary>
     private const int RegionAlignment = 64;

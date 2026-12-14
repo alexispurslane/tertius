@@ -882,8 +882,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             // The lit puffs sample the tiles in the vertex stage, as they do the cascades. The compute shaders that include
             // the lighting declare the atlas but never use it.
             Image(binding: ShadowAtlas.AtlasBinding, stages: shadows),
-            // The screen tracer reads each pixel's surface, its model and its light mark included, and a hair receiver's
-            // own card, which its rays pass through.
+            // The screen tracer reads each pixel's surface, its model and its light mark included.
             Image(binding: RenderTargets.ShadingBinding, stages: shading),
             // Every stage that samples the tiles reads their bounds first.
             Image(binding: ShadowAtlas.BoundsBinding, stages: shadows),
