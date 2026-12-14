@@ -38,7 +38,7 @@ The first runs found one fault in the tests. The two films of the contact tests 
 | S05 | `contact_occlusion.comp:55` | history of 64 draws | survived | killed | AContactShadowFadesWithinTwentyFourDrawsAfterItsBlockerMovesAway |
 | S06 | `contact_occlusion.comp:55` | no history | survived | killed | AStillContactShadowChangesLittleFromOneDrawToTheNext, TheFootOfABoxDarkensAlikeWhenTheViewRollsEitherWay |
 | S07 | `contact_occlusion.comp:90` | no fallback to the center ray | survived | survived | Judgment: the fallback guards a division by a near-zero dot product, a texel plane along the ray. Without it the slab's depth lands far off the sphere and the step reads no blocker, nearly what the fallback gives; no test scene has such a texel. |
-| S08 | `contact_occlusion.comp:95` | slabs without a back | survived | survived | Judgment: the falloff gives a slab whose front lies outside the radius almost no weight, because the line from the point enters it at the radius, so the back changes the share only through the tolerance's sink. |
+| S08 | `contact_occlusion.comp:95` | slabs without a back | survived | killed | AThinPoleInFrontOfAFarWallLeavesNoDarkHaloOnTheWall, since #84 (see "The blocker behind its front (#84)") |
 | S09 | `contact_occlusion.comp:103` | slab front ignored | killed | killed | AFloorPointAtTheFootOfABoxReceivesLessDiffuseIndirectLight, AnOpenFlatWallHasAnOpenShareOfOne |
 | S10 | `contact_occlusion.comp:111` | tolerance not a plane | survived | survived | Judgment: as S04, issue #81. |
 | S11 | `contact_occlusion.comp:113` | blockers do not sink | survived | survived | Judgment: as S04, issue #81. |
@@ -70,3 +70,31 @@ The first runs found one fault in the tests. The two films of the contact tests 
 | C09 | `ContactOcclusionPass.cs:157` | one image for both histories | killed | killed | AResizedRendererDrawsTheSameContactsAsAFreshOneOfItsSize |
 | C10 | `CompositePass.cs:137` | composite binds the empty share | killed | killed | AResizedRendererDrawsTheSameContactsAsAFreshOneOfItsSize, AnOpenFlatWallHasAnOpenShareOfOne, EmittedLightIsUnchangedAtTheFootOfABox |
 | H01 | `ScriptCommand.Options.cs:125` | --contact-occlusion off ignored | killed | killed | TheContactOcclusionOptionTurnsTheHeadlessRenderersContactOcclusionOffAndOnKeepsIt |
+
+## The blocker behind its front (#84)
+
+Each slab counted at the near end of its part within the radius. Where its visible front lay outside the radius, that end lay on the radius, where the falloff gives no weight. Since #84 the slab counts at its first point within 0.8 × the radius, or at its point nearest the surface point where it does not come that close.
+
+`pictures/issue-84-open-share.png` shows the open share of the contact scene at 320 × 240, main on the left and #84 on the right, levels stretched from 0.6 to 1. The camera sees the box's front and top. Main darkens only the floor at the front; #84 also darkens the floor along the box's sides, which the camera does not see. `pictures/issue-84-pillar-room.png` crops the pillar room at frame 360 with its settled auto exposure, main left at 6.672 stops and #84 right at 6.672 stops. There the screen probes already see most of these blockers, and the two images differ by an RMS of 0.0014 of full scale.
+
+Variants measured on the floor point of `AFloorPointBehindAThickBoxDarkensWhereTheBoxsVisibleFrontLiesOutsideTheRadius`, its light with contact occlusion over its light without, and the pass's time on the deck (6 interleaved runs on aleph at 2/3 scale, against main a8f72f331 at 0.305 ms):
+
+| Variant | 1 slice | 2 slices | Pass, ms |
+|---|---|---|---|
+| main | 0.9995 | 0.9993 | 0.305 |
+| the nearest point, and the near end, the larger weighted cosine | 0.984 | 0.987 | not measured |
+| the first point at full weight, and the near end, the larger weighted cosine | 0.937 | 0.969 | 0.358 |
+| the first point at full weight alone (merged) | 0.937 | 0.969 | 0.313 to 0.314 |
+
+A count of 200,000 cosine-weighted directions gives an open share of 0.917 within 0.25 m there. `tools/mutate.py` ran 6 mutants on f417e96b8, all killed:
+
+| id | change | killed by |
+|---|---|---|
+| F01 | the near end alone, as before #84 | AFloorPointBehindAThickBoxDarkensWhereTheBoxsVisibleFrontLiesOutsideTheRadius |
+| F02 | the full weight's sphere at the radius | AFloorPointBehindAThickBoxDarkensWhereTheBoxsVisibleFrontLiesOutsideTheRadius |
+| F03 | that sphere's far end | AFloorPointBehindAThickBoxDarkensWhereTheBoxsVisibleFrontLiesOutsideTheRadius, TheFootOfABoxDarkensAlikeWhenTheViewRollsEitherWay |
+| F04 | the nearest point alone | AFloorPointBehindAThickBoxDarkensWhereTheBoxsVisibleFrontLiesOutsideTheRadius, TheFootOfABoxDarkensAlikeWhenTheViewRollsEitherWay |
+| F05 | slabs without a back (S08) | AThinPoleInFrontOfAFarWallLeavesNoDarkHaloOnTheWall |
+| F06 | the clamp's window cut at the 8 × 8 groups | AStillContactShadowChangesAsLittleOnTheEdgesOfThePassesGroupsAsBesideThem |
+
+F06 checks the lattice test at its new size of 320 × 240. At 160 × 120, main's own ratio of the two means moved from 1.02 to 1.10 when the box moved by 1 to 3 cm, and #84 moved it to 1.09. At 320 × 240 it lies from 0.95 to 1.01.
