@@ -69,9 +69,9 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 topLevel;    // the frame's top-level acceleration structure (RayScenePass)
     uvec2 instances;   // the frame's ray instances (GpuRayInstance)
     uvec2 probeRecords;// this frame's probes: 2 vec4 each
-    uvec2 radiance;    // the dispatch's input cells: vec4 per cell, rgb light and a the hit distance
-    uvec2 filtered;    // the dispatch's output cells
-    uvec2 harmonics;   // 7 vec4 per probe: the irradiance's SH, 9 rgb coefficients
+    uvec2 radiance;    // the dispatch's input cells (vec4 per cell, rgb light and a hit distance), or input SH in screen_probe_harmonics_young.comp
+    uvec2 filtered;    // the dispatch's output cells, or output SH in screen_probe_harmonics_young.comp
+    uvec2 harmonics;   // 7 vec4 per probe: the irradiance's SH (9 rgb coefficients), with pixel history age in vector 6's w (#377)
     uvec2 pixelLight;  // this frame's light per pixel: vec4, rgb irradiance / π, a the reflection (shared_exponent.glsl)
     uvec2 lastHistory; // the last frame's history per pixel: a vec4 as pixelLight's
     uvec2 history;     // this frame's history per pixel
@@ -85,7 +85,7 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 lastCounts;  // per pixel, the last frame's counts record (screen_probe_temporal.comp): a uvec4
     uvec2 counts;      // the same for this frame's history
     uint reach;        // how many tiles out the harmonics gather the neighbors' rays (screen_probe_harmonics.comp)
-    uint filterPass;   // the spatial filter's pass, from 0 (screen_probe_filter.comp)
+    uint filterPass;   // the spatial filter's pass, from 0 (screen_probe_filter.comp; 0 = H, 1 = V in screen_probe_harmonics_young.comp)
     uvec2 moved;       // 5 uints per probe: its moved cells, its fast cells and its band change (MOVED CELLS)
     uvec2 lastHolds;   // per pixel, the last frame's holds of its two lights (THE HOLD in screen_probe_temporal.comp): a uint
     uvec2 holds;       // the same for this frame

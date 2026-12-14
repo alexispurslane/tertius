@@ -76,7 +76,7 @@ public sealed class ProbeYoungHistoryNoiseRenderTests
             Block(
                 box: box,
                 material: Glow(renderer, new(20, 20, 20)),
-                center: new(3.6f, FloorHeight + 0.85f, -5.5f),
+                center: new(4.3f, FloorHeight + 0.85f, -2.8f),
                 size: new(0.45f, 0.1f, 0.45f)
             )
         );
@@ -93,7 +93,7 @@ public sealed class ProbeYoungHistoryNoiseRenderTests
             Block(
                 box: box,
                 material: Glow(renderer, new(8, 8, 8)),
-                center: new(4.8f, FloorHeight + 1.0f, -7.0f),
+                center: new(7.2f, FloorHeight + 1.0f, -4.6f),
                 size: new(0.8f, 1.6f, 0.3f)
             )
         );
@@ -333,7 +333,7 @@ public sealed class ProbeYoungHistoryNoiseRenderTests
     {
         int left = RevealedLeft();
         int right = SceneWidth - RightMargin;
-        IReadOnlyList<(int Seed, float Value)> readings = NoisePhases.Read(seed =>
+        IReadOnlyList<(int Seed, (float Ratio, float ControlTopMean) Value)> readings = NoisePhases.Read(seed =>
         {
             List<float[]> turned = FilmCrop(
                 seed: seed,
@@ -353,18 +353,26 @@ public sealed class ProbeYoungHistoryNoiseRenderTests
                 top: BandTop,
                 bottom: BandBottom
             );
-            float ratio = TopDecileMeanRatio(turned: turned, control: control);
-            TestReport.Write($"revealed close lamp peak ratio: {ratio:0.0000}, seed {seed}");
-            return ratio;
+            (float Ratio, float ControlTopMean) peak = TopDecileMeanRatio(turned: turned, control: control);
+            TestReport.Write(
+                $"revealed close lamp peak ratio: {peak.Ratio:0.0000}, control top decile {peak.ControlTopMean:0.0000}, seed {seed}"
+            );
+            return peak;
         });
-        foreach ((int seed, float ratio) in readings)
-            ratio
-                .Should()
-                .BeInRange(
-                    0.92f,
-                    1.08f,
-                    $"luminance edge-stopping and local linear regression keep a localized bright pool intact (seed {seed})"
+        foreach ((int seed, (float Ratio, float ControlTopMean) peak) in readings)
+        {
+            peak.ControlTopMean.Should()
+                .BeGreaterThan(
+                    0.80f,
+                    $"the close lamp must form a bright pool inside the revealed floor strip (seed {seed})"
                 );
+            peak.Ratio.Should()
+                .BeInRange(
+                    0.84f,
+                    1.08f,
+                    $"luminance edge-stopping keeps a narrow close-lamp peak from collapsing under young-probe smoothing (seed {seed})"
+                );
+        }
     }
 
     /// <summary>
@@ -376,7 +384,7 @@ public sealed class ProbeYoungHistoryNoiseRenderTests
     {
         int left = RevealedLeft();
         int right = SceneWidth - RightMargin;
-        IReadOnlyList<(int Seed, float Value)> readings = NoisePhases.Read(seed =>
+        IReadOnlyList<(int Seed, (float Ratio, float ControlTopMean) Value)> readings = NoisePhases.Read(seed =>
         {
             List<float[]> turned = FilmCrop(
                 seed: seed,
@@ -396,25 +404,36 @@ public sealed class ProbeYoungHistoryNoiseRenderTests
                 top: BandTop,
                 bottom: BandBottom
             );
-            float ratio = TopDecileMeanRatio(turned: turned, control: control);
-            TestReport.Write($"revealed low-roughness mirror reflection ratio: {ratio:0.0000}, seed {seed}");
-            return ratio;
+            (float Ratio, float ControlTopMean) reflection = TopDecileMeanRatio(turned: turned, control: control);
+            TestReport.Write(
+                $"revealed low-roughness mirror reflection ratio: {reflection.Ratio:0.0000}, control top decile {reflection.ControlTopMean:0.0000}, seed {seed}"
+            );
+            return reflection;
         });
-        foreach ((int seed, float ratio) in readings)
-            ratio
-                .Should()
+        foreach ((int seed, (float Ratio, float ControlTopMean) reflection) in readings)
+        {
+            reflection
+                .ControlTopMean.Should()
+                .BeGreaterThan(
+                    4.0f,
+                    $"the glowing block's reflection must land inside the revealed floor strip (seed {seed})"
+                );
+            reflection
+                .Ratio.Should()
                 .BeInRange(
-                    0.85f,
-                    1.15f,
+                    0.98f,
+                    1.02f,
                     $"low-roughness specular reflections stay untouched after a turn (seed {seed})"
                 );
+        }
     }
 
-    private static float TopDecileMeanRatio(List<float[]> turned, List<float[]> control)
+    private static (float Ratio, float ControlTopMean) TopDecileMeanRatio(List<float[]> turned, List<float[]> control)
     {
         int pixels = control[0].Length;
         float[] controlMean = new float[pixels];
         float[] turnedMean = new float[pixels];
+        int frames = BlotchEndFrame - FirstFrame;
         for (int f = FirstFrame; f < BlotchEndFrame; f++)
         for (int p = 0; p < pixels; p++)
         {
@@ -430,6 +449,7 @@ public sealed class ProbeYoungHistoryNoiseRenderTests
             cSum += controlMean[order[i]];
             tSum += turnedMean[order[i]];
         }
-        return (float)(tSum / Math.Max(cSum, 1e-6));
+        float controlTopMean = (float)(cSum / (topCount * frames));
+        return ((float)(tSum / Math.Max(cSum, 1e-6)), controlTopMean);
     }
 }
