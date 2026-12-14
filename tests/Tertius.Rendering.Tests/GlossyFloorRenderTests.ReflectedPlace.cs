@@ -1,5 +1,4 @@
 using System.Numerics;
-using Tertius.Testing;
 using static Tertius.Rendering.Tests.ReflectionTesting;
 
 namespace Tertius.Rendering.Tests;
@@ -101,7 +100,8 @@ public sealed partial class GlossyFloorRenderTests
             foreach ((int x, int y) in FloorPixels(frame).Where(p => band[p.Y, p.X]))
             {
                 float average = blurred.Average(image => image[y, x]);
-                squares += blurred.Sum(image => (image[y, x] - average) * (image[y, x] - average)) / (blurred.Length - 1);
+                squares +=
+                    blurred.Sum(image => (image[y, x] - average) * (image[y, x] - average)) / (blurred.Length - 1);
                 count++;
             }
             sum += (float)Math.Sqrt(squares / count) / plateau;
@@ -266,7 +266,9 @@ public sealed partial class GlossyFloorRenderTests
             TestReport.Write(
                 $"doorway foot walk spread {spread:F5} at roughness {roughness255 / 255f:F2}; main 661ae5f06 {main:F5}"
             );
-            spread.Should().BeLessThanOrEqualTo(main, "the doorway's walked foot varies over the seeds no more than main's");
+            spread
+                .Should()
+                .BeLessThanOrEqualTo(main, "the doorway's walked foot varies over the seeds no more than main's");
         }
 
         /// <summary>
@@ -295,7 +297,9 @@ public sealed partial class GlossyFloorRenderTests
             );
 
             foreach ((int seed, float shards) in readings)
-                TestReport.Write($"walked dark shard pixels {shards:F0} at roughness {roughness255 / 255f:F2}, seed {seed}");
+                TestReport.Write(
+                    $"walked dark shard pixels {shards:F0} at roughness {roughness255 / 255f:F2}, seed {seed}"
+                );
             TestReport.Write(
                 $"walked dark shard pixels {mean:F2} over the seeds at roughness {roughness255 / 255f:F2}; at most {bound:F2}, main 661ae5f06 {main.Average():F2}"
             );
@@ -333,7 +337,8 @@ public sealed partial class GlossyFloorRenderTests
                 $"smear {mean:+0.0000;-0.0000} over the seeds at roughness {roughness255 / 255f:F2}; at most {bound:+0.0000;-0.0000}"
             );
             readings.Should().HaveCount(NoisePhases.Seeds.Count);
-            mean.Should().BeLessThanOrEqualTo(bound, "the walk leaves no more light outside the still's streak than main's");
+            mean.Should()
+                .BeLessThanOrEqualTo(bound, "the walk leaves no more light outside the still's streak than main's");
         }
     }
 }
