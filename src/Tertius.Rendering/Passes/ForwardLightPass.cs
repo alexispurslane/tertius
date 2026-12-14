@@ -152,7 +152,12 @@ internal sealed unsafe class ForwardLightPass : RenderPass
             size: (uint)sizeof(ForwardLightPush),
             pValues: &push
         );
-        context.Vk.CmdDispatch(commandBuffer: context.CommandBuffer, groupCountX: groups, groupCountY: 1, groupCountZ: 1);
+        context.Vk.CmdDispatch(
+            commandBuffer: context.CommandBuffer,
+            groupCountX: groups,
+            groupCountY: 1,
+            groupCountZ: 1
+        );
     }
 
     /// <summary>A barrier from the compute stage's writes to the reads of <paramref name="readers"/>.</summary>

@@ -111,7 +111,11 @@ public sealed class ForwardOwnLightRenderTests
     /// <summary>A white card of alpha <see cref="FringeAlpha"/> and the given albedo, whose texels all lie in the fringe.</summary>
     private static MaterialId FringeCard(VulkanRenderer renderer, float albedo) =>
         renderer.CreateMaterial(
-            new MaterialDesc(BaseColor: new(x: albedo, y: albedo, z: albedo, w: FringeAlpha), Roughness: 1, Reflectance: 0) with
+            new MaterialDesc(
+                BaseColor: new(x: albedo, y: albedo, z: albedo, w: FringeAlpha),
+                Roughness: 1,
+                Reflectance: 0
+            ) with
             {
                 Alpha = new FringedAlpha(0.5f),
             }
@@ -170,10 +174,17 @@ public sealed class ForwardOwnLightRenderTests
     {
         RenderSnapshot snapshot = Gpu.Snapshot(Vector3.Normalize(new(0.2f, 1, -0.6f)), starIrradiance: 3);
         MaterialId ground = renderer.CreateMaterial(
-            new MaterialDesc(BaseColor: new(x: 0.8f, y: 0.8f, z: 0.8f, w: 1), Roughness: 1, Reflectance: 0, Emissive: new(1.5f))
+            new MaterialDesc(
+                BaseColor: new(x: 0.8f, y: 0.8f, z: 0.8f, w: 1),
+                Roughness: 1,
+                Reflectance: 0,
+                Emissive: new(1.5f)
+            )
         );
         float y = RoomLow.Y - 2 * Layer;
-        snapshot.Instances.Add(Slab(box: box, material: ground, min: new(-30, y - 0.2f, -30), max: new(30, y, 30), entity: 2));
+        snapshot.Instances.Add(
+            Slab(box: box, material: ground, min: new(-30, y - 0.2f, -30), max: new(30, y, 30), entity: 2)
+        );
         return snapshot;
     }
 
@@ -296,7 +307,10 @@ public sealed class ForwardOwnLightRenderTests
         );
         light
             .Should()
-            .BeLessThan(2 * wall + 0.002f, "the fringe takes the light of its own place, as the gray wall behind it does");
+            .BeLessThan(
+                2 * wall + 0.002f,
+                "the fringe takes the light of its own place, as the gray wall behind it does"
+            );
     }
 
     /// <summary>The light of the room's inner back wall at the spot, without anything in front of it.</summary>
@@ -341,7 +355,10 @@ public sealed class ForwardOwnLightRenderTests
         float light = PuffLight(BrightYard, albedo: 0.5f, glowing: false);
         light
             .Should()
-            .BeLessThan(2 * wall + 0.002f, "the puff takes the light of its own place, as the gray wall behind it does");
+            .BeLessThan(
+                2 * wall + 0.002f,
+                "the puff takes the light of its own place, as the gray wall behind it does"
+            );
     }
 
     /// <summary>
@@ -359,7 +376,12 @@ public sealed class ForwardOwnLightRenderTests
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             MeshId plane = renderer.CreateMesh(Primitives.Plane(1));
             RenderSnapshot scene = Dark();
-            AddRoom(scene: scene, box: box, inner: BrdfTesting.Glow(renderer, new(RoomGlow)), outer: Matte(renderer, 0.8f));
+            AddRoom(
+                scene: scene,
+                box: box,
+                inner: BrdfTesting.Glow(renderer, new(RoomGlow)),
+                outer: Matte(renderer, 0.8f)
+            );
             scene.Instances.Add(
                 Card(
                     plane: plane,
@@ -440,7 +462,9 @@ public sealed class ForwardOwnLightRenderTests
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitZ, starIrradiance: 3);
-            scene.Instances.Add(Slab(box: box, material: Matte(renderer, 0.8f), min: new(-5, -5, -3.2f), max: new(5, 5, -3), entity: 3));
+            scene.Instances.Add(
+                Slab(box: box, material: Matte(renderer, 0.8f), min: new(-5, -5, -3.2f), max: new(5, 5, -3), entity: 3)
+            );
             EnvironmentScenes.Still(renderer, scene, time: 0);
             Half[] face = EnvironmentScenes.Face(renderer, CubeFace.NegativeZ);
             Vector4 center = EnvironmentScenes.Texel(
