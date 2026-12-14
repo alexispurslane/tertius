@@ -1,8 +1,8 @@
 #version 460
 // The open share of each pixel (issue #70, ARCHITECTURE.md, "Contact occlusion"): the share of the diffuse indirect light
 // that reaches the pixel's surface point after geometry within Radius blocks its part, each direction above the surface
-// weighted by its cosine to the surface's geometric normal. One invocation per pixel walks a few slices of the depth
-// pyramid's finest level, keeps the steepest horizon on each side of each slice from the slabs that the line from the
+// weighted by its cosine to the surface's geometric normal. One invocation per pixel walks a few slices of the pixel
+// slabs (pixel_slab.glsl), keeps the steepest horizon on each side of each slice from the slabs that the line from the
 // point passes through within Radius, and integrates the cosine over the arc between the horizons in closed form
 // (Jimenez and others 2016, "Practical Realtime Strategies for Accurate Indirect Occlusion"). It divides by the same
 // integral without any blocker, so a pixel with no blocker gets exactly 1, and writes it to the fresh-share image. A
@@ -33,7 +33,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 0, binding = 20) uniform utexture2D blueNoiseMask;
 #include "blue_noise.glsl"
 
-layout(set = 3, binding = 0) uniform texture2D pyramidFinest;                  // RG32F: each pixel's slab, (front w, back w)
+layout(set = 3, binding = 0) uniform texture2D pixelSlabs;                    // RG32F: each pixel's slab, (front w, back w)
 layout(set = 3, binding = 1, r16ui) uniform readonly uimage2D surfaceTest;     // the pass bits (signals.glsl)
 layout(set = 3, binding = 2, rgba16f) uniform readonly image2D motionTarget;   // the G-buffer's motion target
 layout(set = 3, binding = 3, rg16f) uniform readonly image2D lastHistory;      // the last frame's: share, length
@@ -118,7 +118,7 @@ float horizonCosine(vec2 position, vec3 point, vec3 normal, float tolerance, vec
     ivec2 texel = ivec2(floor(position));
     if (any(lessThan(texel, ivec2(0))) || any(greaterThanEqual(texel, ivec2(frame.viewport.xy))))
         return low;
-    vec2 slab = texelFetch(pyramidFinest, texel, 0).rg;
+    vec2 slab = texelFetch(pixelSlabs, texel, 0).rg;
     if (slab.x <= 0.0)
         return low;
     float centerZ = 1.0 / slab.x;

@@ -62,7 +62,7 @@ public sealed class FrameGraphTests
         graph.Add(FrameGraph.Stage.ScreenTrace, new NamedPass("leaving light"));
         graph.Add(FrameGraph.Stage.ScreenTrace, new NamedPass("screen trace resolve"));
         graph.Add(FrameGraph.Stage.DirectLight, new NamedPass("direct light"));
-        graph.Add(FrameGraph.Stage.DepthPyramid, new NamedPass("depth pyramid"));
+        graph.Add(FrameGraph.Stage.PixelSlabs, new NamedPass("pixel slabs"));
         graph.Add(FrameGraph.Stage.SurfaceTest, new NamedPass("surface test"));
         graph.Add(FrameGraph.Stage.GBuffer, new NamedPass("G-buffer"));
 
@@ -73,13 +73,13 @@ public sealed class FrameGraphTests
                 [
                     "G-buffer",
                     "surface test",
-                    "depth pyramid",
+                    "pixel slabs",
                     "direct light",
                     "leaving light",
                     "screen trace resolve",
                     "composite",
                 ],
-                "the depth pyramid describes the finished distance, a hit reads this frame's direct light, and the "
+                "the pixel slabs describe the finished distance, a hit reads this frame's direct light, and the "
                     + "composite reads the slow histories that the tracer's samples feed"
             );
     }

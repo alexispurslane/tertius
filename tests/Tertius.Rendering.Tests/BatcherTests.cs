@@ -114,37 +114,6 @@ public sealed class BatcherTests
         second.VertexOffset.Should().Be(Meshes[1].VertexOffset);
     }
 
-    // No pass reads a mesh's levels of detail now. The camera draws the full mesh.
-    [Fact]
-    public void TheCameraDrawsTheFullMeshOfAMeshWithLevelsOfDetail()
-    {
-        MeshInfo[] meshes =
-        [
-            Meshes[0],
-            Meshes[1] with
-            {
-                Lods = new LodRange[] { new(FirstIndex: 642, IndexCount: 300, Error: 0.01f) },
-            },
-            Meshes[2],
-        ];
-        RenderSnapshot snapshot = Empty();
-        snapshot.Instances.Add(
-            Gpu.Instance(
-                mesh: new(1),
-                material: new(0),
-                position: new(0, 0, -10),
-                scale: Vector3.One,
-                chainDepth: TestChains.CamerasFrame
-            )
-        );
-
-        PreparedScene scene = Prepare(snapshot: snapshot, meshes: meshes);
-
-        scene.CommandCount.Should().Be(1);
-        scene.Commands[0].FirstIndex.Should().Be(Meshes[1].FirstIndex);
-        scene.Commands[0].IndexCount.Should().Be(Meshes[1].IndexCount);
-    }
-
     [Fact]
     public void RangesAreOrderedFarToNearAndStraddlersAppearInBoth()
     {

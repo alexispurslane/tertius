@@ -1156,7 +1156,7 @@ public sealed class ContactOcclusionRenderTests
         ShouldMatch(
             Render(true),
             Render(false),
-            "without the screen tracer there is no depth pyramid, and the open share is 1"
+            "without the screen tracer there are no pixel slabs, and the open share is 1"
         );
     }
 

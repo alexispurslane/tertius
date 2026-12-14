@@ -60,9 +60,9 @@ public sealed class GeometryStoreUploadTests
         Vector3.Distance(box.Max, new(2)).Should().BeLessThan(1e-5f, $"{box.Max} is the sphere's high corner");
     }
 
-    // The sphere comes in a second upload, after a box, so its indices and its levels follow those already in the buffer.
+    // The sphere comes in a second upload, after a box, so its indices follow those already in the buffer.
     [Fact]
-    public void AnUploadedMeshsLevelsFollowItsFullDetailIndicesInOrder()
+    public void AnUploadedMeshsIndicesFollowThoseAlreadyInTheBuffer()
     {
         using var plumbing = new RecordingPlumbing();
         using var store = new GeometryStore(plumbing.Device, plumbing.Allocator);
@@ -87,18 +87,9 @@ public sealed class GeometryStoreUploadTests
 
         MeshInfo uploaded = store.Meshes[1];
         uploaded.FirstIndex.Should().Be((uint)box.Data.Indices.Length);
-        sphere.Lods.Should().NotBeEmpty();
+        uploaded.IndexCount.Should().Be((uint)sphere.Data.Indices.Length);
         uint first = uploaded.FirstIndex + uploaded.IndexCount;
-        var expected = new List<LodRange>();
-        for (int level = 0; level < sphere.Lods.Length; level++)
-        {
-            MeshLod lod = sphere.Lods[level];
-            expected.Add(new(FirstIndex: first, IndexCount: (uint)lod.Indices.Length, Error: lod.Error));
-            first += (uint)lod.Indices.Length;
-        }
-
-        uploaded.Lods.ToArray().Should().Equal(expected);
-        store.Meshes[2].FirstIndex.Should().Be(first, "the next mesh starts after the last level");
+        store.Meshes[2].FirstIndex.Should().Be(first, "the next mesh starts after the sphere's indices");
         store.IndexCount.Should().Be(first + (ulong)box.Data.Indices.Length);
     }
 }

@@ -5,7 +5,7 @@ namespace Tertius.Rendering.Tests;
 
 /// <summary>
 /// Helpers for the GPU tests of the screen tracer's reflections (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, section 6): scenes over
-/// a floor 1.5 m below the eye, reads of the HDR image, and the C# depth pyramid of a frame. The camera of <see cref="Gpu.Snapshot"/> sits at the origin and looks down −Z with +Y up.
+/// a floor 1.5 m below the eye, reads of the HDR image, and the C# pixel slabs of a frame. The camera of <see cref="Gpu.Snapshot"/> sits at the origin and looks down −Z with +Y up.
 /// </summary>
 /// <remarks>
 /// The G-buffer stores the roughness and the reflectance in 8 bits, so the scenes use values that 8 bits hold exactly,
@@ -130,15 +130,15 @@ internal static class ReflectionTesting
     public static (int X, int Y) MirrorPixel(Vector3 point, int width = Width, int height = Height) =>
         PixelOf(new(point.X, 2 * FloorHeight - point.Y, point.Z), width, height);
 
-    /// <summary>The C# depth pyramid of the last frame, from its distance target, the geometric normals of its normals
+    /// <summary>The C# pixel slabs of the last frame, from its distance target, the geometric normals of its normals
     /// target and its back share.</summary>
-    public static DepthPyramid PyramidOf(VulkanRenderer renderer)
+    public static PixelSlabs SlabsOf(VulkanRenderer renderer)
     {
         float[] normals = renderer.ReadNormals();
         var geometricNormals = new Vector3[normals.Length / 4];
         for (int pixel = 0; pixel < geometricNormals.Length; pixel++)
             geometricNormals[pixel] = OctahedralNormal.Decode(new(normals[4 * pixel + 2], normals[4 * pixel + 3]));
-        return DepthPyramid.Of(
+        return PixelSlabs.Of(
             camera: renderer.LastScene.Camera,
             distances: renderer.ReadDistance(),
             geometricNormals: geometricNormals,
