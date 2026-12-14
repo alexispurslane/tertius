@@ -54,12 +54,16 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
         RingOuter = 30;
 
     /// <summary>
-    /// The draws after a lamp switches off in place until its halo on screen is within <see cref="VisibleStep"/> of the
-    /// dark scene's: measured 2026-12-13 as 9, 0.15 s at 60 Hz. The bloom's history keeps a source that no sample
-    /// sees for up to half a jitter cycle, 9 draws at render scale 2/3, so a lamp that goes out keeps a fading halo for
-    /// that long, as a filament that cools.
+    /// The most draws after a lamp switches off in place until its halo on screen is within <see cref="VisibleStep"/>
+    /// of the dark scene's, at render scale 2/3. No sample sees a lamp that is off, so each draw after the switch is a
+    /// dark draw. It mixes no light into the history at weight 1/18, so the history keeps 17/18 of its light a draw. On
+    /// screen, after the tone curve, the halo goes from 96 levels over the dark scene in the first draw to 70 in the
+    /// eighth. The draw whose dark count passes the dark limit, 9, half the 18 phases, drops the history, and the halo
+    /// goes in that draw. The count goes on from the draws before the switch that missed the bulb, so the drop comes 1
+    /// to 10 draws after the switch: at most 0.17 s at 60 Hz. In this take the draw before the switch missed the bulb,
+    /// and the halo is gone from the ninth draw on (2026-12-14).
     /// </summary>
-    private const int SwitchOffDraws = 9;
+    private const int SwitchOffDraws = 10;
 
     /// <summary>
     /// The draws after an open lamp switches on in place until its halo on screen is within <see cref="VisibleStep"/>
@@ -807,7 +811,7 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
                 .Should()
                 .BeLessThanOrEqualTo(
                     SwitchOffDraws,
-                    "the halo of a lamp that goes out fades within about 0.3 s, as a filament that cools"
+                    "the halo of a lamp that goes out fades by 1/18 a draw and goes when its dark count passes 9"
                 );
         }
         finally
