@@ -91,7 +91,7 @@ public sealed class FringeRenderTests
             new(
                 Width: 8,
                 Height: 1,
-                Rgba:
+                Texels:
                 [
                     .. Enumerable
                         .Range(0, 8)
