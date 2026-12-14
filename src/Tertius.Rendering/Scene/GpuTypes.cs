@@ -192,6 +192,10 @@ internal struct GpuInstance
     /// The instance's place among the frame's placed instances, <see cref="PreparedInstance.PlacedIndex"/>. A draw that
     /// reads no motion row passes 0. Required, so that no G-buffer draw gives all its instances one place by omission.
     /// </param>
+    /// <param name="translation">
+    /// The translation of the rows, <see cref="PreparedInstance.Translation"/>, or null for <paramref name="position"/>,
+    /// from which the hemisphere's center is.
+    /// </param>
     public static GpuInstance From(
         Vector3 position,
         Quaternion rotation,
@@ -200,10 +204,15 @@ internal struct GpuInstance
         int map,
         bool holdsLight,
         int placedIndex,
-        HemisphereUp hemisphere = default
+        HemisphereUp hemisphere = default,
+        Vector3? translation = null
     )
     {
-        (Vector4 row0, Vector4 row1, Vector4 row2) = RowsOf(position: position, rotation: rotation, scale: scale);
+        (Vector4 row0, Vector4 row1, Vector4 row2) = RowsOf(
+            position: translation ?? position,
+            rotation: rotation,
+            scale: scale
+        );
         return new()
         {
             ModelRow0 = row0,
