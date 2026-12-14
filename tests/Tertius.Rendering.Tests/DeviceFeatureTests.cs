@@ -21,6 +21,7 @@ public sealed class DeviceFeatureTests
         ShaderStorageImageExtendedFormats = true,
         ShaderStorageImageWriteWithoutFormat = true,
         ImageCubeArray = true,
+        TextureCompressionBC = true,
     };
 
     private static readonly PhysicalDeviceVulkan12Features Vulkan12 = new()
@@ -96,6 +97,18 @@ public sealed class DeviceFeatureTests
         };
 
         VulkanDevice.MissingFeature(withoutIt, Vulkan12, Vulkan13).Should().Be("imageCubeArray");
+    }
+
+    [Fact]
+    public void ADeviceWithoutBlockCompressedTexturesIsRefusedByItsName()
+    {
+        // The material textures are BC7 and BC5 (ARCHITECTURE.md, "Material textures").
+        PhysicalDeviceFeatures withoutIt = Core with
+        {
+            TextureCompressionBC = false,
+        };
+
+        VulkanDevice.MissingFeature(withoutIt, Vulkan12, Vulkan13).Should().Be("textureCompressionBC");
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 """Tool code. Sets up the Blue Danube art of a checkout: fetches every file that a sidecar pins into the source cache,
-checks its SHA-256, and converts each model into a .glb in engine axes with headless Blender (tools/README.md, "The
-Blue Danube art"). Run it through setup.sh, which enters the assets dev shell:
+checks its SHA-256, converts each model into a .glb in engine axes with headless Blender, and adds each material map
+to the .glb in its block format (textures.py; tools/README.md, "The Blue Danube art"). Run it through setup.sh,
+which enters the assets dev shell:
 
     bash tools/blue-danube-assets/setup.sh [--staging <folder>] [--only <model>] [--force]
 
@@ -9,7 +10,7 @@ Blue Danube art"). Run it through setup.sh, which enters the assets dev shell:
 current.
 
 Exit codes: 0 when every model is current, 1 for a wrong command line, 2 for a fetch that failed, 3 for a conversion
-that failed."""
+or a texture cook that failed."""
 
 import argparse
 import hashlib
@@ -37,6 +38,7 @@ def _load(name):
 
 
 fetch = _load("fetch")
+textures = _load("textures")
 
 
 def main(argv):
@@ -58,7 +60,7 @@ def main(argv):
     try:
         if include_earth:
             _load("earth").cook(ART / "earth/sources.json", CACHE / "earth", COOKED / "earth/material.zip",
-                                staging, fetch, args.force)
+                                staging, fetch, textures, args.force)
         for sidecar in sidecars:
             fetch.check_approval(sidecar.source)
             for path, entry in sorted(sidecar.source["files"].items()):
@@ -81,8 +83,8 @@ def main(argv):
 
 def _stamp(sidecar):
     """The SHA-256 of everything that the .glb depends on: the sidecar, the pinned hash of each source file, the
-    converter's code, the overlay script and its pinned replacement maps, and the Blender version. The same stamp
-    means the same .glb, so setup skips the conversion."""
+    converter's code, the overlay script and its pinned replacement maps, the Blender version and the build of the
+    texture encoder. The same stamp means the same .glb, so setup skips the conversion."""
     digest = hashlib.sha256()
     digest.update(sidecar.path.read_bytes())
     for path, entry in sorted(sidecar.source["files"].items()):
@@ -94,6 +96,7 @@ def _stamp(sidecar):
     for file in code:
         digest.update(file.name.encode() + b"\0" + file.read_bytes())
     digest.update(os.environ.get("TERTIUS_BLENDER_VERSION", "unknown").encode())
+    digest.update(textures.encoder_identity().encode())
     return "sha256:" + digest.hexdigest()
 
 
@@ -116,14 +119,21 @@ def _convert(sidecar, force):
     started = time.monotonic()
     with open(folder / "convert.log", "w", encoding="utf-8") as log:
         result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=False)
-    seconds = time.monotonic() - started
     if result.returncode != 0 or not glb.exists():
         return False
+    # The texture cook (textures.py) adds the block-compressed maps that the renderer uploads.
+    try:
+        cooked = textures.cook_glb(glb)
+    except textures.CookError as e:
+        with open(folder / "convert.log", "a", encoding="utf-8") as log:
+            print(f"The texture cook failed: {e}", file=log)
+        return False
+    seconds = time.monotonic() - started
     stamp_file.write_text(stamp + "\n")
     summary = json.loads(report.read_text(encoding="utf-8"))
     triangles = sum(p["triangles"] for p in summary["pieces"].values())
     print(f"{sidecar.model}: converted in {seconds:.0f} s, {len(summary['pieces'])} pieces, {triangles} triangles, "
-          f"{glb.stat().st_size / 1e6:.1f} MB")
+          f"{cooked} block-compressed maps, {glb.stat().st_size / 1e6:.1f} MB")
     return True
 
 

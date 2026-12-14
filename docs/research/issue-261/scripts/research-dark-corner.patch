@@ -1,0 +1,44 @@
+diff --git a/src/Tertius.Demo/DemoScenes.DemoExit.cs b/src/Tertius.Demo/DemoScenes.DemoExit.cs
+index 3b17c7cee..1e9d9aca5 100644
+--- a/src/Tertius.Demo/DemoScenes.DemoExit.cs
++++ b/src/Tertius.Demo/DemoScenes.DemoExit.cs
+@@ -118,6 +118,7 @@ public static partial class DemoScenes
+             Entity cabinCamera = world.Spawn(ViewIn(cabin, DemoSurface.CabinCamera));
+             scene.Add("cabin-camera", cabinCamera);
+             scene.Add("sill-camera", world.Spawn(ViewIn(cabin, Shuttle.SillCamera)));
++            ResearchDarkCorner(world: world, resources: resources, scene: scene, cabin: cabin);
+ 
+             Star(world: world, scene: scene, frame: earth, center: new(0, EarthRadius, 0), direction: new(60, 80, 40));
+             world.Ambient = Daylight;
+@@ -300,3 +301,31 @@ public static partial class DemoScenes
+             );
+     }
+ }
++
++public static partial class DemoScenes
++{
++    // Research of #261, not for merge: TERTIUS_R261="fx,fy,fz;px,py,pz;cx,cy,cz;tx,ty,tz" puts a fan of fringed hair at f,
++    // a post with a lit puff jet at p, and the view r261-camera at c looking at t, all in the cabin's frame.
++    private static void ResearchDarkCorner(World world, IRenderResources resources, SceneInstance scene, FrameHandle cabin)
++    {
++        string? spec = Environment.GetEnvironmentVariable("TERTIUS_R261");
++        if (string.IsNullOrEmpty(spec))
++            return;
++        Double3[] at = spec.Split(';')
++            .Select(part => part.Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray())
++            .Select(v => new Double3(v[0], v[1], v[2]))
++            .ToArray();
++        TextureId strands = resources.CreateTexture(StrandImage());
++        MeshId card = resources.CreateMesh(StrandCard());
++        MaterialId Strand(Vector4 color) =>
++            resources.CreateMaterial(
++                new(BaseColor: color, Roughness: 0.35f, BaseColorMap: strands, Model: new HairShading(StrandDirection.PlusV), Alpha: new FringedAlpha(StrandCutoff))
++            );
++        StrandFanBlock(world: world, scene: scene, surface: cabin, name: "r261-fan", mesh: card,
++            materials: [Strand(DarkBrownHair), Strand(LightBrownHair)], center: at[0]);
++        scene.Add("r261-jet", Nozzle(world: world, resources: resources, frame: cabin, place: at[1], direction: Double3.UnitY,
++            emitter: new(Rate: 30, Speed: 1.5f, Spread: 0.2f, Look: BackJet.Plume.Look)));
++        for (int i = 2; i + 1 < at.Length; i += 2)
++            scene.Add(i == 2 ? "r261-camera" : $"r261-camera-{i / 2}", world.Spawn(ViewIn(cabin, LookingAt(at[i], at[i + 1]))));
++    }
++}

@@ -606,7 +606,7 @@ internal static class TestTextures
             rgba[i + 3] = 255;
         }
 
-        return new(Width: size, Height: size, Rgba: rgba, Srgb: true);
+        return new(Width: size, Height: size, Texels: rgba, Format: TextureFormat.Rgba8Srgb);
     }
 
     /// <summary>
@@ -641,7 +641,7 @@ internal static class TestTextures
             rgba[i + 3] = 255;
         }
 
-        return new(Width: size, Height: size, Rgba: rgba, Srgb: false);
+        return new(Width: size, Height: size, Texels: rgba, Format: TextureFormat.Rgba8Unorm);
     }
 }
 
