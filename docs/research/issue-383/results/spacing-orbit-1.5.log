@@ -1,0 +1,26 @@
+eye inside instance 30; eye rays start past its box
+glass instances by pixels seen (step 3): [(23, 42389), (26, 0), (25, 0), (24, 0), (22, 0), (21, 0), (20, 0), (19, 0)]
+pane instance 23: 42389 pixels, reflectance 1.000, F0 0.1600
+pane middle [ 2.07 -0.    0.  ], half extents 1.010 x 0.610 m, eye distance to plane 2.070 m
+  middle           pane 0.1002 / 0.1995 = 0.502   over space 0.1022 / 0.0880 = 1.161
+  reference-2      pane 0.2001 / 0.1995 = 1.003   over space 0.0892 / 0.0880 = 1.014
+  noise floor      pane mae 0.796 block 0.224   over space mae 1.209 block 0.364
+  middle           pane mae 1.073 block 0.771   over space mae 1.369 block 0.577
+  s 1.00 3x2 invalid 0 pane 0.0936 / 0.1995 = 0.469   over space 0.0940 / 0.0880 = 1.069
+                   pane mae 0.991 block 0.711   over space mae 1.154 block 0.404
+  s 0.70 3x2 invalid 0 pane 0.0936 / 0.1995 = 0.469   over space 0.0940 / 0.0880 = 1.069
+                   pane mae 0.991 block 0.711   over space mae 1.154 block 0.404
+  s 0.50 5x3 invalid 0 pane 0.0907 / 0.1995 = 0.454   over space 0.0910 / 0.0880 = 1.034
+                   pane mae 0.982 block 0.703   over space mae 1.119 block 0.373
+  s 0.40 6x4 invalid 0 pane 0.0886 / 0.1995 = 0.444   over space 0.0877 / 0.0880 = 0.997
+                   pane mae 0.957 block 0.686   over space mae 1.059 block 0.334
+  s 0.33 7x4 invalid 0 pane 0.0893 / 0.1995 = 0.448   over space 0.0888 / 0.0880 = 1.009
+                   pane mae 0.951 block 0.687   over space mae 1.042 block 0.334
+  s 0.27 8x5 invalid 0 pane 0.1162 / 0.1995 = 0.583   over space 0.0905 / 0.0880 = 1.028
+                   pane mae 0.847 block 0.534   over space mae 1.012 block 0.312
+  s 0.22 10x6 invalid 0 pane 0.2130 / 0.1995 = 1.068   over space 0.1470 / 0.0880 = 1.670
+                   pane mae 0.920 block 0.556   over space mae 1.511 block 0.839
+  s 0.17 12x8 invalid 0 pane 0.2245 / 0.1995 = 1.125   over space 0.1304 / 0.0880 = 1.482
+                   pane mae 0.804 block 0.376   over space mae 1.333 block 0.654
+  s 0.13 16x10 invalid 0 pane 0.2275 / 0.1995 = 1.140   over space 0.1263 / 0.0880 = 1.435
+                   pane mae 0.751 block 0.337   over space mae 1.215 block 0.556

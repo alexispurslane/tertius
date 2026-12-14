@@ -612,6 +612,24 @@ public sealed class Fsr3UpscalerTests
             .AllSatisfy(reactive => reactive.Should().BeApproximately(0.9f, 1f / 255f, "AMD's sample's binary value"));
     }
 
+    [Fact]
+    public void SkippingOpaqueOnlyKeepsTheCallerSuppliedReactiveMask()
+    {
+        using var bench = new Fsr3Bench(LargestRenderSize, OutputSize);
+        bench.Fill(colorValue: new Vector4(x: 2f, y: 0f, z: 0f, w: 1f), opaqueOnlyValue: Vector4.Zero);
+        bench.Submit(commandBuffer => bench.ClearReactive(commandBuffer, value: 0.4f));
+        Fsr3Inputs inputs = bench.Inputs(index: 0, reset: true) with { OpaqueOnly = null };
+
+        bench.Submit(commandBuffer => bench.Upscaler.Record(commandBuffer, bench.Barriers, inputs));
+
+        bench
+            .ReadReactive()
+            .Should()
+            .AllSatisfy(reactive =>
+                reactive.Should().BeApproximately(0.4f, 1f / 255f, "GenerateReactive did not overwrite the mask (#401)")
+            );
+    }
+
     [Theory]
     [InlineData(65u, 48u)]
     [InlineData(64u, 49u)]
@@ -923,6 +941,10 @@ public sealed class Fsr3UpscalerTests
 
         /// <summary>Fills the color and the opaque-only image with one value, the depth with another, and the motion with 0.</summary>
         public void Fill(Vector4 value) => Fill(colorValue: value, opaqueOnlyValue: value);
+
+        /// <summary>Fills the reactive mask with <paramref name="value"/>.</summary>
+        public void ClearReactive(CommandBuffer commandBuffer, float value) =>
+            Clear(commandBuffer, reactive, new Vector4(value));
 
         /// <summary>Fills the color and the opaque-only image with a value each, the depth with one, and the motion with 0.</summary>
         public void Fill(Vector4 colorValue, Vector4 opaqueOnlyValue) =>

@@ -539,6 +539,80 @@ public sealed unsafe class DeviceAllocatorTests
         memory.Live.Should().BeEmpty();
     }
 
+    [Fact]
+    public void ATransientAllocationReusesRoomInAnExistingBlockWithoutOpeningANewOne()
+    {
+        using var memory = new TableMemory(types: [(UnifiedType, 0u)], heapSizes: [2ul << 30]);
+        using var allocator = new DeviceAllocator(memory);
+
+        MemoryAllocation kept = allocator.Allocate(
+            requirements: Requirements(1ul << 20, typeBits: 0b1),
+            usage: MemoryUsage.GpuOnly,
+            linear: true,
+            name: "kept"
+        );
+        MemoryAllocation transient = allocator.AllocateTransient(
+            requirements: Requirements(1ul << 20, typeBits: 0b1),
+            usage: MemoryUsage.GpuOnly,
+            linear: true,
+            name: "transient"
+        );
+
+        memory.Calls.Should().Equal((DeviceAllocator.BlockSize, 0u));
+        allocator.DeviceMemoryCount.Should().Be(1, "the transient buffer fits in the existing block");
+        allocator.LiveAllocations.Should().Be(2);
+        ((nint)transient.Mapped).Should().Be(0, "a GpuOnly allocation hides its mapped address");
+        allocator.AssertInvariants();
+
+        allocator.Free(transient);
+        allocator.LiveAllocations.Should().Be(1);
+        allocator.DeviceMemoryCount.Should().Be(1);
+        allocator.Free(kept);
+        allocator.AssertInvariants();
+    }
+
+    [Fact]
+    public void ATransientAllocationThatDoesNotFitExistingBlocksTakesADedicatedAllocationAndReturnsItOnFree()
+    {
+        using var memory = new TableMemory(types: [(UnifiedType, 0u)], heapSizes: [2ul << 30]);
+        using var allocator = new DeviceAllocator(memory);
+
+        // Occupy 40 MiB of the first 64 MiB block so a 30 MiB buffer cannot fit in it.
+        MemoryAllocation first = allocator.Allocate(
+            requirements: Requirements(20ul << 20, typeBits: 0b1),
+            usage: MemoryUsage.GpuOnly,
+            linear: true,
+            name: "kept 1"
+        );
+        MemoryAllocation second = allocator.Allocate(
+            requirements: Requirements(20ul << 20, typeBits: 0b1),
+            usage: MemoryUsage.GpuOnly,
+            linear: true,
+            name: "kept 2"
+        );
+
+        const ulong transientBytes = 30ul << 20;
+        MemoryAllocation transient = allocator.AllocateTransient(
+            requirements: Requirements(transientBytes, typeBits: 0b1),
+            usage: MemoryUsage.GpuOnly,
+            linear: true,
+            name: "one-frame scratch"
+        );
+
+        memory.Calls.Should().Equal((DeviceAllocator.BlockSize, 0u), (transientBytes, 0u));
+        allocator.DeviceMemoryCount.Should().Be(2);
+        allocator.LiveAllocations.Should().Be(3);
+        allocator.AssertInvariants();
+
+        allocator.Free(transient);
+        allocator.LiveAllocations.Should().Be(2);
+        allocator.DeviceMemoryCount.Should().Be(1, "freeing the transient returns its dedicated memory to the driver");
+        memory.Live.Should().HaveCount(1);
+        allocator.Free(second);
+        allocator.Free(first);
+        allocator.AssertInvariants();
+    }
+
     [Theory]
     [InlineData(65536ul, 67108864ul)]
     [InlineData(67108864ul, 67108864ul)]

@@ -25,8 +25,6 @@ namespace Tertius.Rendering;
 /// in the local shadow atlas (<see cref="LocalShadowPass"/>).</item>
 /// <item>The environment map, under <see cref="SceneEnvironmentMap"/>: the faces that this frame draws
 /// (<see cref="EnvironmentFacePass"/>), then the specular map and the irradiance (<see cref="EnvironmentPrefilterPass"/>).</item>
-/// <item>Impostor captures (<see cref="ImpostorPass"/>): up to four objects, chosen by <see cref="ImpostorManager"/>
-/// during batching, each rendered alone into its tile of the impostor atlas.</item>
 /// <item>G-buffer: far, middle and near depth ranges, each one vkCmdDrawIndexedIndirect, plus one instanced draw of
 /// the impostor billboards in that range.</item>
 /// <item>The back-face pass (<see cref="BackFacePass"/>), under <see cref="ScreenTrace"/>: the back share of each pixel,
@@ -51,6 +49,8 @@ namespace Tertius.Rendering;
 /// <item>Transparent objects: forward-shaded, blended, back to front, each seen through the haze.</item>
 /// <item>The exposure pass (<see cref="ExposurePass"/>), under <see cref="AutoExposure"/>: the meter and the adapt step,
 /// which writes the exposure of the next frame.</item>
+/// <item>Impostor captures (<see cref="ImpostorPass"/>): up to four objects, chosen by <see cref="ImpostorManager"/>
+/// during batching, each rendered alone into its tile of the impostor atlas, for the next frame's billboards.</item>
 /// <item>Bloom (<see cref="BloomPass"/>), when <see cref="RendererOptions.Bloom"/> is on: the glow of the bright light
 /// in the bloom levels.</item>
 /// <item>Tone mapping into the swapchain image or the offscreen output, with the glow added before the tone curve.</item>
@@ -2964,7 +2964,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             device: device,
             allocator: Allocator,
             framesInFlight: options.FramesInFlight,
-            shadows: rayShadows
+            shadows: rayShadows,
+            staticScratchBudget: (ulong)options.UploadBudget
         );
         Graph.Add(FrameGraph.Stage.Deformation, rayScene);
         return rayScene;
@@ -3210,7 +3211,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
                 shaders: shaders,
                 layouts: layouts,
                 constants: ShadingConstants,
-                sunRays: rayShadows
+                sunRays: rayShadows,
+                kept: keptPositions
             )
         );
         if (options.Exposure is AutoExposure auto)
