@@ -182,6 +182,9 @@ public sealed class UpscalingRenderTests
         {
             RenderSnapshot scene = BoxScene(renderer);
             Gpu.RenderAndCapture(renderer: renderer, snapshot: scene, name: "initial FSR window");
+            // The first frame's static scratch lives until its slot records again, the next frame under one frame in
+            // flight (RayScenePass), so the count starts after it.
+            renderer.Render(scene, 1);
             int allocations = renderer.Allocator.LiveAllocations;
             renderer.Resize(width, height);
             scene.Time += 1.0 / 60;
@@ -418,6 +421,9 @@ public sealed class UpscalingRenderTests
         try
         {
             RenderSnapshot scene = BoxScene(renderer);
+            renderer.Render(scene, 1);
+            // The first frame's static scratch lives until its slot records again, the next frame under one frame in
+            // flight (RayScenePass), so the count starts after it.
             renderer.Render(scene, 1);
             int allocations = renderer.Allocator.LiveAllocations;
             // The first draws after the start are catch-up draws, whose timings move only the catch-up request, so 12

@@ -4,7 +4,8 @@
 // test rejects a tap of another surface by its depth and its normal, so a pixel that newly shows a surface starts from this
 // frame's light alone. The record's rgb holds the diffuse irradiance over π, and its alpha the probes' reflection in a
 // shared-exponent word (screen_probe_integrate.comp), which the filter blends as light. The filter keeps each of the two
-// lights as two histories (THE BOX), and cuts both near a moving object (THE MOTION).
+// lights as two histories (THE BOX), cuts both near a moving object (THE MOTION), and starts a history beside older ones
+// at their level (THE MATCH).
 //
 // THE BOX (#258). A long history keeps a still view still: on the orbit cabin's ceiling, which the Earth lights through
 // the windows, a cap of 12 frames boiled at 1.148 on #219's measure, and a cap of 48 at 0.459. A long history alone also
@@ -33,14 +34,15 @@
 //
 // THE COUNTS RECORD (#271). Beside its long histories in the history, each pixel keeps a record of 4 words, 16 bytes:
 //  - word 0: the frames of the diffuse light's long history and of the reflection's, in 10 bits each, in steps of
-//    1 / FrameSteps of a frame; then in bit 20, HeldBit, whether the pixel's holds hold any weight; bits 21 to 31 are free;
+//    1 / FrameSteps of a frame; then in bit 20, HeldBit, whether the pixel's holds hold any weight; then in bits 21 to
+//    30 the history's age (THE AGE), in the same steps; bit 31 is free;
 //  - word 1: the noise of the two lights, in two halves;
 //  - words 2 and 3: the short histories of the diffuse light and of the reflection, each in a shared exponent.
 // The filter reads the record at each of its 4 taps, so its size is most of the filter's time. In 32 bytes, with the
 // frames and the diffuse short history in full floats, the filter took 0.404 ms on the deck at 2/3 scale on aleph, and in
 // 16 bytes 0.318 ms, with stills that differ by 0.001 display levels on average. The long history keeps its diffuse light
 // in full floats: in a shared exponent, its blend of 1 / LongCap would round away a change of the light under 5 % to 10 %.
-// The two lights' holds (THE HOLD) fill 30 bits, more than word 0's free 12, so each pixel keeps them in a word of
+// The two lights' holds (THE HOLD) fill 30 bits, more than word 0 has free, so each pixel keeps them in a word of
 // their own, in the holds buffer. The filter reads a tap's holds and writes the pixel's only where HeldBit says that they
 // hold a weight, since most pixels hold none. On the deck, the filter took 0.371 ms with the holds read and written at
 // every pixel, 0.352 ms with HeldBit, and 0.322 ms with no holds at all, against main's 0.317 ms. A read at only the
@@ -60,9 +62,6 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(set = 3, binding = 0, r16ui) uniform readonly uimage2D surfaceTest;
 layout(set = 3, binding = 1, rgba16f) uniform readonly image2D motionTarget;
-
-// The most frames of a long history and of a short one.
-const float ShortCap = 4.0;
 
 // The box's half width, in the short history's own noise: the spread of a mean of ShortCap frames' running blend, the
 // fresh light's noise times sqrt(1 / (2 ShortCap - 1)). A half width of 3 left the deck's floor at 1.15 times the
@@ -136,6 +135,7 @@ const float FrameSteps = 16.0;
 struct Counts
 {
     vec2 frames;
+    float age;
     bool held;
     vec2 noise;
     vec3 lightShort;
@@ -147,15 +147,15 @@ const uint HeldBit = 1u << 20;
 
 Counts unpackCounts(uvec4 word)
 {
-    uvec2 frames = uvec2(word.x, word.x >> 10) & 0x3FFu;
-    return Counts(vec2(frames) / FrameSteps, (word.x & HeldBit) != 0u, unpackHalf2x16(word.y),
-        unpackSharedExponent(word.z), unpackSharedExponent(word.w));
+    uvec3 frames = uvec3(word.x, word.x >> 10, word.x >> 21) & 0x3FFu;
+    return Counts(vec2(frames.xy) / FrameSteps, float(frames.z) / FrameSteps, (word.x & HeldBit) != 0u,
+        unpackHalf2x16(word.y), unpackSharedExponent(word.z), unpackSharedExponent(word.w));
 }
 
 uvec4 packCounts(Counts c)
 {
-    uvec2 frames = uvec2(round(c.frames * FrameSteps));
-    return uvec4(frames.x | (frames.y << 10) | (c.held ? HeldBit : 0u), packHalf2x16(c.noise),
+    uvec3 frames = uvec3(round(vec3(c.frames, c.age) * FrameSteps));
+    return uvec4(frames.x | (frames.y << 10) | (frames.z << 21) | (c.held ? HeldBit : 0u), packHalf2x16(c.noise),
         packSharedExponent(c.lightShort), packSharedExponent(c.reflectionShort));
 }
 
@@ -183,18 +183,67 @@ vec3 carriedLight(vec3 sum, float carried)
     return min(sum * carried, vec3(SceneDisplayLimit));
 }
 
+// THE AGE and THE MATCH (#327, docs/research/issue-327/README.md). A long history of LongCap frames trails a light that
+// changes slowly: in the orbit cabin, which the Earth lights more each frame, it holds a few percent less than the light
+// of the frame. A history that starts takes the light of the frame, so the part of the view that a turn reveals stood
+// above the part that the view kept, with a hard line between them for about 1 s (+2.2 display levels at the line on
+// average over five noise seeds, up to +4.3).
+//  - A history's age is the frames since it started, at most LongCap. The box and the motion cut a history's frames,
+//    but never its age: a cut history still stands among histories of its own age.
+//  - The lag field (THE LAG in screen_probe_lag.comp) gives at each pixel, for each of the two lights, the share by
+//    which the old histories near it trail their light over LongCap frames, and their age.
+//  - A history younger than those takes its light times a gain: 1 less the lag times the share of their frames that it
+//    missed. Under a light that rises by the same step each frame, its mean then equals the old histories' blend at
+//    every age, and at the old histories' age the gain is exactly 1.
+// Only the long history's light takes the gain. The short history takes this frame's light as it is, because the lag
+// field compares the long histories with the short ones. A pixel as old as LongCap reads no field and blends as it did
+// before #327.
+float gainOf(float aged, vec2 pool)
+{
+    float missed = max(1.0 - aged / min(pool.y + 1.0, LongCap), 0.0);
+    return 1.0 - missed * pool.x;
+}
+
+// The lag field at a pixel, between its regions' centers: xy the lag and the age for the diffuse light, zw for the
+// reflection.
+vec4 lagAt(ivec2 pixel, ivec2 viewport)
+{
+    vec2 place = (vec2(pixel) + 0.5) / vec2(viewport) * vec2(LagRegions) - 0.5;
+    ivec2 first = ivec2(floor(place));
+    vec2 f = place - vec2(first);
+    ivec2 a = clamp(first, ivec2(0), LagRegions - 1);
+    ivec2 b = clamp(first + 1, ivec2(0), LagRegions - 1);
+    ProbeVectors field = ProbeVectors(probe.lag);
+    vec4 top = mix(field.v[a.y * LagRegions.x + a.x], field.v[a.y * LagRegions.x + b.x], f.x);
+    vec4 bottom = mix(field.v[b.y * LagRegions.x + a.x], field.v[b.y * LagRegions.x + b.x], f.x);
+    return mix(top, bottom, f.y);
+}
+
+// A pixel's sample of one light for the lag field: the luminance of its short history and of its long one, each times
+// the weight, and the first of the two times its age after this frame. The weight is the square of the age before this
+// frame, so the oldest histories decide and a history that starts counts nothing. A light that is not finite or not
+// above 0 gives no sample: one such sample would reach every pool of the field.
+vec4 lagSample(Light light, float age, float aged)
+{
+    float short_ = luminance(light.short_);
+    float long_ = luminance(light.long_);
+    if (!(short_ > 0.0 && short_ < SceneDisplayLimit && long_ >= 0.0 && long_ < SceneDisplayLimit))
+        return vec4(0.0);
+    float w = age * age;
+    return vec4(w * short_, w * long_, w * short_ * aged, 0.0);
+}
+
 // The light of `fresh` blended into `last`, whose long history holds at most `cap` frames: the short history follows at
 // most ShortCap frames, and where the long one leaves the short one's box, its frames fall by the share by which it left
-// (THE BOX). A new history, of 0 frames, starts from the fresh
-// light in both, and a cap of ShortCap frames or fewer, the moved cap's, blends both alike.
-Light blended(Light last, vec3 fresh, float cap)
+// (THE BOX). The long history takes this frame's light times `gain` (THE MATCH), and the short one takes it as it is.
+// A new history, of 0 frames, and a cap of ShortCap frames or fewer, the moved cap's, blend both histories from the last
+// long one. So under the moved cap, the short history holds the part of an earlier gain that the long one still holds.
+Light blended(Light last, vec3 fresh, float cap, float gain)
 {
     float frames = min(last.frames + 1.0, cap);
     if (last.frames <= 0.0 || cap <= ShortCap)
-    {
-        vec3 light = mix(last.long_, fresh, 1.0 / frames);
-        return Light(light, light, last.noise, frames);
-    }
+        return Light(mix(last.long_, fresh * gain, 1.0 / frames), mix(last.long_, fresh, 1.0 / frames), last.noise,
+            frames);
     float shortFrames = min(frames, ShortCap);
     Light l;
     float lastLevel = levelOf(last.short_);
@@ -205,27 +254,27 @@ Light blended(Light last, vec3 fresh, float cap)
     float shortLevel = levelOf(l.short_);
     float share = (risen - lastLevel) / max(shortLevel, 1.0e-6);
     l.noise = min(mix(last.noise, share * share, 1.0 / min(frames, NoiseCap)), MostNoise);
-    l.long_ = mix(last.long_, fresh, 1.0 / frames);
+    l.long_ = mix(last.long_, fresh * gain, 1.0 / frames);
     float half_ = shortLevel * max(BoxWidth * sqrt(l.noise / (2.0 * ShortCap - 1.0)), LeastBoxShare);
     float apart = levelOf(l.long_) - shortLevel;
     l.frames = frames;
     if (abs(apart) > half_)
     {
         l.frames = max(frames * half_ / abs(apart), min(frames, ShortCap));
-        l.long_ = mix(last.long_, limited, 1.0 / l.frames);
+        l.long_ = mix(last.long_, limited * gain, 1.0 / l.frames);
     }
     return l;
 }
 
 // The blend of `fresh` into `last` for a light that follows its moved blend by the weight `moved`, from 0 to 1 (THE MOTION).
-Light followed(Light last, vec3 fresh, float moved)
+Light followed(Light last, vec3 fresh, float moved, float gain)
 {
     if (moved <= 0.0)
-        return blended(last, fresh, LongCap);
-    Light quick = blended(last, fresh, MovedCap);
+        return blended(last, fresh, LongCap, gain);
+    Light quick = blended(last, fresh, MovedCap, gain);
     if (moved >= 1.0)
         return quick;
-    Light slow = blended(last, fresh, LongCap);
+    Light slow = blended(last, fresh, LongCap, gain);
     return Light(mix(slow.long_, quick.long_, moved), mix(slow.short_, quick.short_, moved),
         mix(slow.noise, quick.noise, moved), mix(slow.frames, quick.frames, moved));
 }
@@ -249,6 +298,7 @@ void main()
     ProbeUints lastHolds = ProbeUints(probe.lastHolds);
     Light light = Light(vec3(0.0), vec3(0.0), 0.0, 0.0);
     Light reflection = Light(vec3(0.0), vec3(0.0), 0.0, 0.0);
+    float age = 0.0;
     // The holds of the diffuse light and of the reflection from the last frames (THE HOLD).
     vec3 lightHold = vec3(0.0);
     vec3 reflectionHold = vec3(0.0);
@@ -272,6 +322,7 @@ void main()
             reflection.short_ += w * counts.reflectionShort;
             reflection.noise += w * counts.noise.y;
             reflection.frames += w * counts.frames.y;
+            age += w * counts.age;
             if (counts.held)
             {
                 uint holds = lastHolds.u[t];
@@ -287,13 +338,31 @@ void main()
             light.frames / weights);
         reflection = Light(carriedLight(reflection.long_, carried), carriedLight(reflection.short_, carried),
             reflection.noise / weights, reflection.frames / weights);
+        age /= weights;
     }
-    light = followed(light, fresh.rgb, max(follow.x, lightHold.x));
-    reflection = followed(reflection, freshReflection, max(follow.y, reflectionHold.x));
+    // THE MATCH: only a history younger than LongCap frames reads the lag field.
+    float aged = min(age + 1.0, LongCap);
+    vec2 gains = vec2(1.0);
+    if (aged < LongCap)
+    {
+        vec4 pool = lagAt(pixel, viewport);
+        gains = vec2(gainOf(aged, pool.xy), gainOf(aged, pool.zw));
+    }
+    light = followed(light, fresh.rgb, max(follow.x, lightHold.x), gains.x);
+    reflection = followed(reflection, freshReflection, max(follow.y, reflectionHold.x), gains.y);
+    // The tile's samples for the next frame's lag field (THE LAG in screen_probe_lag.comp), from one pixel per tile.
+    ivec2 tile = pixel / int(ProbeTile);
+    if (pixel == min(tile * int(ProbeTile) + int(ProbeTile) / 2, viewport - 1))
+    {
+        uint sampleAt = LagSamplesFrom + 2u * probeIndex(tile);
+        ProbeVectors samples = ProbeVectors(probe.lag);
+        samples.v[sampleAt] = lagSample(light, age, aged);
+        samples.v[sampleAt + 1u] = lagSample(reflection, age, aged);
+    }
     ProbeVectors(probe.history).v[at] = vec4(light.long_, uintBitsToFloat(packSharedExponent(reflection.long_)));
     uint holds = holdWord(nextHold(lightHold, follow.x), nextHold(reflectionHold, follow.y));
-    Counts counts = Counts(vec2(light.frames, reflection.frames), holds != 0u, vec2(light.noise, reflection.noise),
-        light.short_, reflection.short_);
+    Counts counts = Counts(vec2(light.frames, reflection.frames), aged, holds != 0u,
+        vec2(light.noise, reflection.noise), light.short_, reflection.short_);
     ProbeVectors(probe.counts).v[at] = uintBitsToFloat(packCounts(counts));
     if (counts.held)
         ProbeUints(probe.holds).u[at] = holds;
