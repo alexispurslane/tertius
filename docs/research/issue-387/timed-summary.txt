@@ -1,0 +1,18 @@
+== alone.report
+row               n  before max min..max    change min..max  change/beforemax min..max  fail@2x  max frame overall
+Boarding         20    0.1728..0.2767   0.1807..0.2855        0.817..1.081        0             0.2767
+HomeShift        20    0.1792..0.3026   0.1554..0.2620        0.723..1.009        0             0.3026
+TurnedBoarding   20    0.1746..0.2726   0.1551..0.2638        0.845..1.010        0             0.2726
+all ratios: median 0.986, max 1.081
+== oldmutant.report
+row               n  before max min..max    change min..max  change/beforemax min..max  fail@2x  max frame overall
+Boarding          3    0.1814..0.2699   1.6550..2.5238        7.949..9.351        3             0.2699
+HomeShift         3    0.1796..0.2187   1.6483..1.6644        7.604..9.262        3             0.2187
+TurnedBoarding    3    0.1783..0.2136   1.6702..2.3432        9.337..10.970        3             0.2641
+all ratios: median 9.262, max 10.970
+== beside.report
+row               n  before max min..max    change min..max  change/beforemax min..max  fail@2x  max frame overall
+Boarding         20    0.1696..0.2742   0.1552..0.2689        0.803..1.024        0             0.2742
+HomeShift        20    0.1705..0.2539   0.1467..0.2547        0.754..1.123        0             0.2539
+TurnedBoarding   20    0.1591..0.2553   0.1454..0.2519        0.814..1.005        0             0.2689
+all ratios: median 0.949, max 1.123

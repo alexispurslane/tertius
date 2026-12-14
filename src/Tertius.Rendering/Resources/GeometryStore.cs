@@ -61,7 +61,7 @@ internal sealed unsafe partial class GeometryStore : IDisposable
 
     public ulong IndexCount { get; private set; }
 
-    /// <summary>The deform region: right after the static capacity, empty until <see cref="ReserveDeformed"/> grows it.</summary>
+    /// <summary>The deform region: right after the static capacity, empty until <see cref="ReserveDeformed"/> or a growth in <see cref="Upload"/> grows it.</summary>
     public DeformRegion Region =>
         DeformRegion.Within(
             vertexBase: checked((int)vertexCapacity),
@@ -133,8 +133,10 @@ internal sealed unsafe partial class GeometryStore : IDisposable
         (int)Math.Min(BitOperations.RoundUpToPowerOf2((uint)Math.Max(vertices, RegionAlignment)), (uint)maxRegion);
 
     /// <summary>
-    /// Records the upload of queued meshes. They are usable by draws recorded after this call. Each deforming mesh of
-    /// <paramref name="deforms"/>, at its mesh's index, is placed in <paramref name="deformStore"/>.
+    /// Records the upload of queued meshes for the draws recorded after this call, and places each deforming mesh of
+    /// <paramref name="deforms"/> in <paramref name="deformStore"/>. A growth also makes room for <paramref name="waiting"/>
+    /// and, with <paramref name="reserveDeformCopies"/>, for one deformed copy of each deforming mesh (ARCHITECTURE.md,
+    /// "GPU memory" and "Skinning and morph targets").
     /// </summary>
     public void Upload(
         CommandBuffer commandBuffer,
@@ -144,24 +146,31 @@ internal sealed unsafe partial class GeometryStore : IDisposable
         StagingArena staging,
         BarrierBatch barriers,
         DeferredReleases releases,
-        long frame
+        long frame,
+        QueuedGeometry waiting = default,
+        bool reserveDeformCopies = false
     )
     {
         if (pending.Count == 0)
             return;
         ulong newVertices = 0,
             newIndices = 0;
+        long newDeformVertices = 0;
         for (int i = 0; i < pending.Count; i++)
         {
             StagedMesh mesh = pending[i].Mesh;
             newVertices += (ulong)mesh.Vertices.Length * (ulong)RangesOf(mesh, deforms[i]);
             newIndices += (ulong)mesh.Data.Indices.Length;
+            newDeformVertices += deforms[i]?.Deform.VertexCount ?? 0;
         }
 
         Grow(
             commandBuffer: commandBuffer,
-            vertices: VertexCount + newVertices,
-            indices: IndexCount + newIndices,
+            vertices: VertexCount + newVertices + (ulong)waiting.VertexSlots,
+            indices: IndexCount + newIndices + (ulong)waiting.Indices,
+            regionVertices: reserveDeformCopies
+                ? UploadedDeformVertices() + newDeformVertices + waiting.DeformVertices
+                : 0,
             barriers: barriers,
             releases: releases,
             frame: frame
@@ -201,6 +210,15 @@ internal sealed unsafe partial class GeometryStore : IDisposable
         IndexCount += newIndices;
     }
 
+    /// <summary>The vertices of one deformed copy of each uploaded deforming mesh.</summary>
+    private long UploadedDeformVertices()
+    {
+        long vertices = 0;
+        foreach (MeshInfo mesh in meshes)
+            vertices += mesh.Deform?.VertexCount ?? 0;
+        return vertices;
+    }
+
     /// <summary>
     /// Writes the vertices and indices of <paramref name="pending"/> into the staging slices, one mesh after another, and
     /// adds each mesh's range in the buffers and its deformation to the mesh table.
@@ -220,7 +238,7 @@ internal sealed unsafe partial class GeometryStore : IDisposable
         {
             (MeshId id, StagedMesh staged) = pending[mesh];
             MeshData data = staged.Data;
-            // The upload queue hands out dense ids under one lock and drains them in order, so each id names the next
+            // The upload queue hands out dense ids under one lock and hands them over in order, so each id names the next
             // slot. If that broke, an instance would draw another mesh.
             Contract.Assert(id.Value == meshes.Count);
             int ranges = RangesOf(staged, deforms[mesh]);
@@ -270,10 +288,16 @@ internal sealed unsafe partial class GeometryStore : IDisposable
         }
     }
 
+    /// <summary>
+    /// Grows the static vertices to <paramref name="vertices"/> and the indices to <paramref name="indices"/>. A new vertex
+    /// buffer also makes its deform region hold <paramref name="regionVertices"/>, so that a load replaces the vertex
+    /// buffer once, and not again for the region in its first drawn frame (issue #388).
+    /// </summary>
     private void Grow(
         CommandBuffer commandBuffer,
         ulong vertices,
         ulong indices,
+        long regionVertices,
         BarrierBatch barriers,
         DeferredReleases releases,
         long frame
@@ -284,16 +308,21 @@ internal sealed unsafe partial class GeometryStore : IDisposable
             ulong capacity = vertexCapacity;
             while (capacity < vertices)
                 capacity *= 2;
+            int region =
+                regionVertices > regionCapacity
+                    ? RegionCapacityFor((int)Math.Min(regionVertices, maxRegion), maxRegion)
+                    : regionCapacity;
             VertexBuffer = Replace(
                 commandBuffer: commandBuffer,
                 old: VertexBuffer,
-                replacement: CreateVertexBuffer(capacity + (ulong)regionCapacity),
+                replacement: CreateVertexBuffer(capacity + (ulong)region),
                 usedBytes: VertexCount * (ulong)Unsafe.SizeOf<GpuVertex>(),
                 barriers: barriers,
                 releases: releases,
                 frame: frame
             );
             vertexCapacity = capacity;
+            regionCapacity = region;
         }
 
         if (indices > indexCapacity)

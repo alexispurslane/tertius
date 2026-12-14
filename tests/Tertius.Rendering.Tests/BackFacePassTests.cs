@@ -113,7 +113,7 @@ public sealed class BackFacePassTests
             rgba[texel * 4 + 3] = opaque ? (byte)255 : stripe;
         }
 
-        return new(Width: 12, Height: 1, Rgba: rgba);
+        return new(Width: 12, Height: 1, Texels: rgba);
     }
 
     /// <summary>
@@ -131,7 +131,7 @@ public sealed class BackFacePassTests
             rgba[texel * 4 + 3] = texel % side % 8 < 2 ? (byte)255 : (byte)0;
         }
 
-        return new(Width: side, Height: side, Rgba: rgba);
+        return new(Width: side, Height: side, Texels: rgba);
     }
 
     [Fact]

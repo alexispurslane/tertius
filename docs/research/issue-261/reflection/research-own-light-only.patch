@@ -1,0 +1,11 @@
+diff --git a/src/Tertius.Rendering/Shaders/transparent.frag b/src/Tertius.Rendering/Shaders/transparent.frag
+index 40c90d272..70c23881e 100644
+--- a/src/Tertius.Rendering/Shaders/transparent.frag
++++ b/src/Tertius.Rendering/Shaders/transparent.frag
+@@ -45,5 +45,5 @@ void main()
+     vec3 radiance = min(lobesRadiance(shading, lobes, s.emissive, V, ShadowMapsMainView),
+         SceneRadianceLimit * (1.0 - transmittance));
+     outColor = vec4(throughAir(radiance, 1.0 - transmittance, inPosition, frame.atmosphere.haze.rgb), 0.0);
+-    outTransmittance = vec4(transmittance, 0.0);
++    outTransmittance = vec4(0.0); // research #261: the pane shows its own light only
+ }

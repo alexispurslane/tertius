@@ -2,13 +2,13 @@ using System.Numerics;
 
 namespace Tertius.Rendering.Tests;
 
-/// <summary>The upload queue on its own: id assignment, argument checks and draining. No GPU needed.</summary>
+/// <summary>The upload queue on its own: id assignment, argument checks and takes. No GPU needed.</summary>
 public sealed class UploadQueueTests
 {
     private const int MaxTextureSize = 64;
 
     private static TextureData Pixels(int width, int height) =>
-        new(Width: width, Height: height, Rgba: new byte[width * height * 4]);
+        new(Width: width, Height: height, Texels: new byte[width * height * 4]);
 
     [Fact]
     public void EachKindOfIdCountsFromZeroAndIsNeverNone()
@@ -34,27 +34,27 @@ public sealed class UploadQueueTests
     }
 
     [Fact]
-    public void ADrainHandsOverEachResourceOnceInIdOrder()
+    public void ATakeHandsOverEachResourceOnceInIdOrder()
     {
         var queue = new UploadQueue(maxTextureSize: MaxTextureSize, deformBytesLimit: 1L << 27);
         TextureId first = queue.AddTexture(Pixels(1, 1));
         MeshId mesh = queue.AddMesh(Primitives.Box(Vector3.One));
         MaterialId material = queue.AddMaterial(new(BaseColor: Vector4.One, Roughness: 0.38f, BaseColorMap: first));
-        UploadQueue.Pending batch = queue.Drain();
+        UploadQueue.Pending batch = queue.Take(long.MaxValue);
         batch.Textures.Select(t => t.Id).Should().Equal(first);
         batch.Meshes.Select(m => m.Id).Should().Equal(mesh);
         batch.Materials.Select(m => m.Id).Should().Equal(material);
 
-        // Resources created after a drain come in the next batch, without those of the batch before: the stores
+        // Resources created after a take come in the next batch, without those of the batch before: the stores
         // append each batch to what they hold, so a repeated resource would land in the wrong slot.
         TextureId second = queue.AddTexture(Pixels(1, 1));
-        batch = queue.Drain();
+        batch = queue.Take(long.MaxValue);
         batch.Textures.Select(t => t.Id).Should().Equal(second);
         batch.Meshes.Should().BeEmpty();
         batch.Materials.Should().BeEmpty();
         batch.IsEmpty.Should().BeFalse();
 
-        queue.Drain().IsEmpty.Should().BeTrue("nothing was created since the last drain");
+        queue.Take(long.MaxValue).IsEmpty.Should().BeTrue("nothing was created since the last take");
     }
 
     [Fact]
@@ -80,15 +80,43 @@ public sealed class UploadQueueTests
             .Should()
             .ThrowExactly<ArgumentOutOfRangeException>();
         FluentActions
-            .Invoking(() => queue.AddTexture(new(Width: 2, Height: 3, Rgba: new byte[2 * 3 * 4 - 1])))
+            .Invoking(() => queue.AddTexture(new(Width: 2, Height: 3, Texels: new byte[2 * 3 * 4 - 1])))
             .Should()
             .ThrowExactly<ArgumentException>("2 × 3 RGBA8 is 24 bytes");
         FluentActions
-            .Invoking(() => queue.AddTexture(new(Width: 2, Height: 3, Rgba: new byte[2 * 3 * 4 + 4])))
+            .Invoking(() => queue.AddTexture(new(Width: 2, Height: 3, Texels: new byte[2 * 3 * 4 + 4])))
             .Should()
             .ThrowExactly<ArgumentException>();
         // A rejected texture takes no id.
         queue.AddTexture(Pixels(2, 3)).Value.Should().Be(2);
+    }
+
+    [Fact]
+    public void ABlockCompressedTextureNeedsTheBlocksOfEveryLevelThatItNames()
+    {
+        // 6 × 5, 3 × 2 and 1 × 1: 2 × 2 blocks, then one and one, 16 bytes each.
+        var queue = new UploadQueue(maxTextureSize: MaxTextureSize, deformBytesLimit: 1L << 27);
+        TextureData threeLevels = new(
+            Width: 6,
+            Height: 5,
+            Texels: new byte[96],
+            Format: TextureFormat.Bc7Unorm,
+            Levels: 3
+        );
+
+        queue.AddTexture(threeLevels).Value.Should().Be(0);
+        FluentActions
+            .Invoking(() => queue.AddTexture(threeLevels with { Texels = new byte[80] }))
+            .Should()
+            .ThrowExactly<ArgumentException>("three levels of 6 × 5 BC7 are 96 bytes");
+        FluentActions
+            .Invoking(() => queue.AddTexture(threeLevels with { Levels = 4, Texels = new byte[112] }))
+            .Should()
+            .ThrowExactly<ArgumentException>("the chain of 6 × 5 ends at 1 × 1 after three levels");
+        FluentActions
+            .Invoking(() => queue.AddTexture(threeLevels with { Levels = 0 }))
+            .Should()
+            .ThrowExactly<ArgumentException>();
     }
 
     [Fact]
@@ -111,7 +139,7 @@ public sealed class UploadQueueTests
             .ThrowExactly<ArgumentException>("a mesh needs vertices");
         FluentActions.Invoking(() => queue.AddTexture(null!)).Should().ThrowExactly<ArgumentNullException>();
         FluentActions
-            .Invoking(() => queue.AddTexture(new(Width: 1, Height: 1, Rgba: null!)))
+            .Invoking(() => queue.AddTexture(new(Width: 1, Height: 1, Texels: null!)))
             .Should()
             .ThrowExactly<ArgumentNullException>();
         FluentActions.Invoking(() => queue.AddMaterial(null!)).Should().ThrowExactly<ArgumentNullException>();
@@ -119,7 +147,7 @@ public sealed class UploadQueueTests
         queue.AddMesh(Primitives.Box(Vector3.One)).Value.Should().Be(0);
         queue.AddTexture(Pixels(1, 1)).Value.Should().Be(0);
         queue.AddMaterial(new(BaseColor: Vector4.One, Roughness: 0.38f)).Value.Should().Be(0);
-        queue.Drain().Meshes.Should().ContainSingle("rejected meshes are not queued");
+        queue.Take(long.MaxValue).Meshes.Should().ContainSingle("rejected meshes are not queued");
     }
 
     [Fact]

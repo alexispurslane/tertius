@@ -42,6 +42,8 @@
           jscpd = pkgs.callPackage ./native/jscpd.nix { };
           stbnMask = pkgs.callPackage ./native/stbn-mask.nix { };
           fidelityfxSdk = pkgs.callPackage ./native/fidelityfx-sdk.nix { };
+          # The encoder of the texture cook (tools/README.md, "Block-compressed textures").
+          bc7enc = pkgs.callPackage ./native/bc7enc.nix { };
           blenderMcp = pkgs.callPackage ./native/blender-mcp.nix { };
           mpfb = pkgs.callPackage ./native/mpfb.nix { };
           makehumanAssets = pkgs.callPackage ./native/makehuman-assets.nix { };
@@ -96,6 +98,8 @@
               # Headless runs stream their captures into ffmpeg, which encodes them into one video (--video).
               # ffprobe, from the same package, reads the videos in the Host tests.
               pkgs.ffmpeg-headless
+              # The texture cook encodes BC7 and BC5 with it (tools/blue-danube-assets/textures.py).
+              bc7enc
             ]
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
               moltenvk

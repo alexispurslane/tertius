@@ -568,6 +568,20 @@ internal sealed class PreparedScene
     public int PuffCount;
 
     /// <summary>
+    /// Under the screen probes, the boxes of the instances that the transparent pass draws, whose own light
+    /// <see cref="ForwardLightPass"/> traces, in the order of their slots (<see cref="GpuInstance.ForwardLight"/>).
+    /// </summary>
+    public GpuForwardProbe[] ForwardProbes = new GpuForwardProbe[16];
+
+    /// <summary>
+    /// The object of each of <see cref="ForwardProbes"/>, in the same slots: its entity and render part, which name it from
+    /// frame to frame, so that <see cref="ForwardLightPass"/> finds its rays of the last frame.
+    /// </summary>
+    public ForwardProbeKey[] ForwardProbeKeys = new ForwardProbeKey[16];
+
+    public int ForwardProbeCount;
+
+    /// <summary>
     /// The lights of the frame, in the order of the snapshot: those that shine and can reach a view. Instance processors
     /// read them, for example to light impostor captures. <see cref="FrameResources.Write"/> writes their GPU form.
     /// </summary>
@@ -883,6 +897,7 @@ internal sealed class PreparedScene
         foreach (List<TransparentRun> runs in Transparent)
             runs.Clear();
         PuffCount = 0;
+        ForwardProbeCount = 0;
         CascadeSetCount = 0;
         HeldCascades = 0;
         Array.Clear(ShadowCommands);
@@ -921,3 +936,9 @@ internal interface IInstanceProcessor
 {
     void Process(PreparedScene scene);
 }
+
+/// <summary>
+/// The name of a forward object from frame to frame: the entity of an instance that the transparent pass draws, with its
+/// slot and generation, and which of its render parts it is (<see cref="PreparedScene.ForwardProbeKeys"/>).
+/// </summary>
+internal readonly record struct ForwardProbeKey(Entity Entity, ushort Part);
