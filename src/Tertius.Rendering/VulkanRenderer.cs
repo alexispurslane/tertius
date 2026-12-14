@@ -780,7 +780,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             throw;
         }
 
-        // The frame's commands go to the queue now. A submission that fails loses the device, so no retry reads the states.
+        // The frame's commands go to the queue now. A submission that fails leaves the slot's fence reset, so the slot cannot
+        // draw again, and no later frame reads the states.
         device.States.Commit();
         output.SubmitAndPresent(frame);
         frame.Submissions++;
@@ -1475,6 +1476,9 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     /// made the G-buffer pass's writes visible to. A test hook.
     /// </summary>
     internal ResourceState ShadingTargetState => targets.Shading.State;
+
+    /// <summary>The device's journal of the resource states that the frame being recorded changed (#379).</summary>
+    internal ResourceStateJournal ResourceStates => device.States;
 
     /// <summary>The emissive target's state after the last frame, as <see cref="ShadingTargetState"/> gives the shading target's. A test hook.</summary>
     internal ResourceState EmissiveTargetState => targets.Emissive.State;

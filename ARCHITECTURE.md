@@ -914,7 +914,14 @@ A frame that throws before its submission keeps its frame number, and the next c
 - The state that a pass carries from frame to frame. A pass works on a copy of the state of the last submitted frame, and `RenderPass.Drew` keeps the copy after the submission (`FrameGraph.Drew` in `CommitDrawnFrame`). The screen probe pass carries its frame index, whether it cleared its buffers and its cache, and the cache's fixed point. The upscale pass carries FSR's constants and its count of frames, which picks the descriptor sets that the frame writes.
 - The other owners of such state commit in `CommitDrawnFrame`, after the submission: the environment map's drawn chain, the kept positions, the geometry store's rebase copies, the shadow tiles' records, the cascades, the exposure's steps, the render scale and the frame history.
 
-`FrameRetryTests` makes three frames throw at the readback stage, after every other pass recorded, with every feature that keeps state between frames on. Each retry draws with no validation message, and the last frame matches a flight with no throw. Two gaps remain: the ray scene marks a mesh's static level as built when it records the build (#368), and the stores mark an upload as done when the frame records it (#390).
+`FrameRetryTests` makes three frames throw in one step of the frame, for each stage of the frame graph, in the stage's prepare or in its record, with every feature that keeps state between frames on. Each retry draws with no validation message, the journal is closed after each throw, and the last frame matches a flight with no throw.
+
+The rule does not yet hold for the records of what the GPU holds, which a frame sets when it records the work that fills them:
+
+- The ray scene marks a mesh's static level as built when it records the build (#368).
+- The stores mark an upload as done, the BRDF table and the scatter kernel mark their first upload as done, and the impostor manager marks a capture as done (#390).
+
+It also does not hold for the swapchain: a windowed frame that throws after its acquire retries on a semaphore that is still signaled (#392). The headless output, which the tests use, has no acquire.
 
 ### The frame history
 

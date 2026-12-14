@@ -410,14 +410,19 @@ internal sealed class FrameGraph : IDisposable
         Readback,
     }
 
-    /// <exception cref="InvalidOperationException">The graph already holds <see cref="GpuTimer.MaxPasses"/> passes.</exception>
-    /// <summary>The frame that the passes recorded is submitted: each pass keeps its carried state (<see cref="RenderPass.Drew"/>).</summary>
+    /// <summary>
+    /// The frame that the passes recorded is submitted: each pass that recorded it keeps its carried state
+    /// (<see cref="RenderPass.Drew"/>). A pass in <see cref="Skipped"/> did not record the frame, so it keeps the state of
+    /// the last frame that it recorded and that was submitted.
+    /// </summary>
     public void Drew()
     {
         foreach ((_, _, RenderPass pass) in passes)
-            pass.Drew();
+            if (!Skipped.Contains(pass.Name))
+                pass.Drew();
     }
 
+    /// <exception cref="InvalidOperationException">The graph already holds <see cref="GpuTimer.MaxPasses"/> passes.</exception>
     public void Add(Stage stage, RenderPass pass)
     {
         if (passes.Count == GpuTimer.MaxPasses)

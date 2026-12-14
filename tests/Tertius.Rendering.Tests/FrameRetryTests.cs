@@ -2,7 +2,7 @@ namespace Tertius.Rendering.Tests;
 
 /// <summary>
 /// A frame that throws before its submission keeps its frame number, and the next call draws it again in the same slot
-/// (ARCHITECTURE.md, "Frame retry"). The GPU never runs what the failed try recorded, so the retry must start from the
+/// (ARCHITECTURE.md, "A frame that throws"). The GPU never runs what the failed try recorded, so the retry must start from the
 /// state that the last submitted frame left.
 /// </summary>
 [Collection(GpuCollection.Name)]
@@ -94,6 +94,8 @@ public sealed class FrameRetryTests
                     thrower.Armed = true;
                     Action failedTry = () => renderer.Render(snapshot, 1f);
                     failedTry.Should().Throw<RetriedFrame>();
+                    renderer.ResourceStates.IsOpen.Should().BeFalse("the thrown frame rolled the journal back");
+                    renderer.ResourceStates.CheckInvariants();
                     Gpu.AssertClean(renderer);
                 }
 
