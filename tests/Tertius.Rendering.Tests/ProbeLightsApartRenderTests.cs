@@ -42,9 +42,10 @@ public sealed class ProbeLightsApartRenderTests(ITestOutputHelper output)
         PanelSize = new(6, 3, 0.2f);
 
     /// <summary>
-    /// The slab: 6 m by 6 m, 4 m above the floor, over and behind the eye. The eye does not see it. The floor ahead
-    /// sees it behind its probes, more than a right angle from the mirror direction, so its mark marks only the diffuse
-    /// light.
+    /// The slab: 6 m by 6 m, 4 m above the floor, over the eye, from 2 m ahead of it to 4 m behind it. The eye does not
+    /// see it. The floor ahead sees it high and behind its probes, far outside the 3 × 3 cells around the mirror
+    /// direction that the reflection of this roughness reads (THE MOVED MARK in screen_probe_integrate.comp), so its
+    /// mark marks only the diffuse light.
     /// </summary>
     private static readonly Vector3 SlabCenter = new(0, 2.5f, 1),
         SlabSize = new(6, 0.2f, 6);
@@ -168,7 +169,7 @@ public sealed class ProbeLightsApartRenderTests(ITestOutputHelper output)
 
     /// <summary>
     /// The least share of the panel's step that the calm reflection takes in <see cref="StepFrames"/> frames: its box,
-    /// which its own small noise keeps narrow, cuts its long history. Main reads 0.58. With the diffuse light's noise,
+    /// which its own small noise keeps narrow, cuts its long history. Main reads 0.59. With the diffuse light's noise,
     /// the box stays wide, and the long history of 48 frames took 0.24 (#272's S08).
     /// </summary>
     private const float OwnBoxShare = 0.4f;
@@ -214,13 +215,7 @@ public sealed class ProbeLightsApartRenderTests(ITestOutputHelper output)
                 );
             for (int frame = 0; frame < 2 * SettlingFrames; frame++)
                 Step(renderer, scene);
-            // The light before the step: the mean of a few frames, as the diffuse light is noisy.
-            float before = 0;
-            for (int frame = 0; frame < MeanFrames; frame++)
-            {
-                Step(renderer, scene);
-                before += LightsOf(renderer).Reflection / MeanFrames;
-            }
+            float before = MeanReflection(renderer, scene);
             RenderInstance panel = scene.Instances[1];
             panel.Material = Glow(renderer, new(8, 8, 8));
             scene.Instances[1] = panel;
@@ -229,7 +224,7 @@ public sealed class ProbeLightsApartRenderTests(ITestOutputHelper output)
             float stepped = LightsOf(renderer).Reflection;
             for (int frame = 0; frame < 2 * SettlingFrames; frame++)
                 Step(renderer, scene);
-            float settled = LightsOf(renderer).Reflection;
+            float settled = MeanReflection(renderer, scene);
             float share = (stepped - before) / (settled - before);
             Report($"the calm reflection takes {share:F3} of the step in {StepFrames} frames");
             share.Should().BeGreaterThanOrEqualTo(OwnBoxShare, "the reflection's box reads the reflection's own noise");
@@ -240,8 +235,23 @@ public sealed class ProbeLightsApartRenderTests(ITestOutputHelper output)
         }
     }
 
-    /// <summary>The frames whose mean gives the light before the step.</summary>
+    /// <summary>The frames whose mean gives the light before the step and the settled light.</summary>
     private const int MeanFrames = 8;
+
+    /// <summary>
+    /// The mean reflection over the measured pixels in the next <see cref="MeanFrames"/> frames, so that the
+    /// reflection's own small noise does not move the step's two ends.
+    /// </summary>
+    private static float MeanReflection(VulkanRenderer renderer, RenderSnapshot scene)
+    {
+        float mean = 0;
+        for (int frame = 0; frame < MeanFrames; frame++)
+        {
+            Step(renderer, scene);
+            mean += LightsOf(renderer).Reflection / MeanFrames;
+        }
+        return mean;
+    }
 
     // ---------------------------------------------------------------------------------------------------------------
     // The follow weight falls with the share of the probes that see a mark.
@@ -259,7 +269,7 @@ public sealed class ProbeLightsApartRenderTests(ITestOutputHelper output)
         RightPanelCenter = new(4, 0.5f, -10),
         SidePanelSize = new(4, 3, 0.2f);
 
-    /// <summary>The floor rows of the measure beside the wall: the floor from about 3 m to 5 m ahead.</summary>
+    /// <summary>The floor rows of the measure beside the wall: the floor from about 3.1 m to 4.2 m ahead.</summary>
     private const int WallTop = 290,
         WallBottom = 330;
 
@@ -279,9 +289,10 @@ public sealed class ProbeLightsApartRenderTests(ITestOutputHelper output)
     /// black, so its mark marks the diffuse light of the probes on the left only, and the right panel stands black from
     /// the start. Both glow the frame after. A pixel's follow weight grows with the share of the probes around it that
     /// mark its light, up to the moved share MovedFull (THE FOLLOW WEIGHT in screen_probe_integrate.comp). So the
-    /// diffuse light left of the wall follows the glow, and right of the wall, where only the left probes near the wall
-    /// reach, it follows by their small share: the weight falls from pixel to pixel across the probes' reach, and does
-    /// not hold full weight to the reach's edge.
+    /// diffuse light left of the wall follows the glow, and 12 to 24 pixels right of the wall, where only the few left
+    /// probes near the wall reach, it follows by their small share. Without the share's part, every pixel that any
+    /// marking probe reaches would follow in full up to the reach's edge. The test reads one band on each side: it
+    /// does not measure the weight's fall from pixel to pixel inside the band.
     /// </summary>
     [Fact]
     public void BesideAWallThatHidesAMarkFromSomeProbesTheDiffuseLightFollowsByTheShareOfProbesThatSeeIt()
@@ -323,30 +334,8 @@ public sealed class ProbeLightsApartRenderTests(ITestOutputHelper output)
             for (int frame = 0; frame < SettlingFrames; frame++)
                 Step(renderer, scene);
             float[] settled = DiffuseOf(renderer);
-            float BandShare(int side)
-            {
-                float taken = 0,
-                    change = 0;
-                for (int y = WallTop; y <= WallBottom; y++)
-                {
-                    // The wall's face on this side at the depth of the floor that the row shows.
-                    float depth = -FloorHeight / MathF.Tan(Gpu.Fov / 2) / ((y + 0.5f) / (Height / 2f) - 1);
-                    float face = Gpu.Project(
-                        point: new(side * WallSize.X / 2, FloorHeight, -depth),
-                        width: Width,
-                        height: Height
-                    ).X;
-                    for (int d = BandFrom; d < BandTo; d++)
-                    {
-                        int at = y * Width + (int)MathF.Floor(face + side * d);
-                        taken += first[at] - before[at];
-                        change += settled[at] - before[at];
-                    }
-                }
-                return taken / change;
-            }
-            float near = BandShare(-1);
-            float far = BandShare(1);
+            float near = BandShare(new(Before: before, First: first, Settled: settled), side: -1);
+            float far = BandShare(new(Before: before, First: first, Settled: settled), side: 1);
             Report($"left of the wall the diffuse light takes {near:F3} of the glow, right of it {far:F3}");
             near.Should().BeGreaterThanOrEqualTo(HeldShare, "the probes left of the wall see the new panel");
             far.Should().BeLessThanOrEqualTo(FarBandShare, "few of the probes that reach right of the wall see it");
@@ -355,6 +344,33 @@ public sealed class ProbeLightsApartRenderTests(ITestOutputHelper output)
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    /// <summary>The diffuse light of each pixel before the glow, on its first frame, and settled.</summary>
+    private readonly record struct DiffuseFrames(float[] Before, float[] First, float[] Settled);
+
+    /// <summary>
+    /// The share of the glow that the diffuse light takes on the glow's first frame in the band from
+    /// <see cref="BandFrom"/> to <see cref="BandTo"/> pixels beside the wall's face, on the left for a
+    /// <paramref name="side"/> of −1 and on the right for 1.
+    /// </summary>
+    private static float BandShare(DiffuseFrames frames, int side)
+    {
+        float taken = 0,
+            change = 0;
+        for (int y = WallTop; y <= WallBottom; y++)
+        {
+            // The wall's face on this side at the depth of the floor that the row shows.
+            float depth = -FloorHeight / MathF.Tan(Gpu.Fov / 2) / ((y + 0.5f) / (Height / 2f) - 1);
+            float face = Gpu.Project(point: new(side * WallSize.X / 2, FloorHeight, -depth), width: Width, height: Height).X;
+            for (int d = BandFrom; d < BandTo; d++)
+            {
+                int at = y * Width + (int)MathF.Floor(face + side * d);
+                taken += frames.First[at] - frames.Before[at];
+                change += frames.Settled[at] - frames.Before[at];
+            }
+        }
+        return taken / change;
     }
 
     /// <summary>The luminance of the diffuse light of each pixel, from the history of the last frame.</summary>
