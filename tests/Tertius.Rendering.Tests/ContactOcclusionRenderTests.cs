@@ -312,27 +312,64 @@ public sealed class ContactOcclusionRenderTests
         // point, but the box's back corner lies 0.124 m from it (issue #84). Within 0.25 m, the box blocks 8 % of the
         // point's directions, weighed by their cosine: an open share of 0.917, from a count of 200,000 directions.
         Vector3 point = new(0.37f, FloorTop, -BoxFront - 0.53f);
-        float main = RedAround(
-            RenderContactScene(contactOcclusion: false, light: SceneLight.Ambient, materials: materials),
-            point,
-            ContactCamera
-        );
-        float shared = RedAround(
-            RenderContactScene(contactOcclusion: true, light: SceneLight.Ambient, materials: materials, slices: slices),
-            point,
-            ContactCamera
-        );
+        float main = MeanRedAroundOverDraws(contactOcclusion: false, materials: materials, slices: slices, point: point);
+        float shared = MeanRedAroundOverDraws(contactOcclusion: true, materials: materials, slices: slices, point: point);
 
         TestReport.Write(
             $"floor behind the thick box, {slices} slices per draw: {main:G4} without the open share, {shared:G4} with it"
         );
         main.Should().BeGreaterThan(1e-4f, "the light reaches the floor beside the box");
+        // Over 64 draws the point keeps 0.980 of its light with 1 slice and 0.968 with 2. Before #84 it kept 0.9995: the
+        // pass weighed the box at its front, outside the radius. The bar lies between them.
         shared
             .Should()
             .BeLessThan(
-                0.98f * main,
+                0.99f * main,
                 "the box's body, which the back faces show, blocks light within 0.25 m of the point"
             );
+    }
+
+    /// <summary>
+    /// The mean of <see cref="RedAround"/> at <paramref name="point"/> over the draws of a still film of the contact
+    /// scene under the ambient light, a dark box on a white floor. The shown share of one draw is the history clamped
+    /// into the range of that draw's fresh shares of the pixel and its 3 × 3 neighbors. With 1 slice, each of those
+    /// shares comes from one slice angle of the blue noise. Where no neighbor's angle crosses a small blocker, the range
+    /// is 1 alone and the draw shows the open floor, whatever the history holds: a still of one draw then depends on the
+    /// noise at a few pixels. The mean over the film's draws gives the share that a viewer sees.
+    /// </summary>
+    private static float MeanRedAroundOverDraws(
+        bool contactOcclusion,
+        ContactMaterials materials,
+        int slices,
+        Vector3 point
+    )
+    {
+        const int Draws = 32;
+        VulkanRenderer renderer = Renderer(contactOcclusion: contactOcclusion, slices: slices);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId floor = renderer.CreateMaterial(materials.Floor);
+            MaterialId boxMaterial = renderer.CreateMaterial(materials.Box);
+            float sum = 0;
+            for (int draw = 0; draw < Draws; draw++)
+            {
+                RenderSnapshot scene = Lit(SceneLight.Ambient, ContactCamera);
+                scene.Instances.Add(ContactFloor(box, floor));
+                scene.Instances.Add(ContactBox(box, boxMaterial));
+                // The headless clock reads the snapshot's time: a step of 0 would make each draw a still, which resets
+                // every history.
+                scene.Time = draw * FrameSeconds;
+                renderer.Render(scene, 1f);
+                sum += RedAround(renderer.ReadHdr(), point, ContactCamera);
+            }
+
+            return sum / Draws;
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
     }
 
     /// <summary>

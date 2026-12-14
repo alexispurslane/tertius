@@ -843,7 +843,7 @@ public sealed unsafe class VulkanRenderer : IRenderer
             ScaleController?.Measure(timings);
         Exposure.Collect(frame.Index, frame.Number);
         environmentMap?.Collect(frame.Index, frame.Number);
-        frame.Staging.Reset();
+        frame.Staging.Reset(frame.Number);
         // So that a sink that takes this slot's capture reads the readings of the captured frame.
         LastFrameStats = LastFrameStats with
         {
@@ -1528,6 +1528,9 @@ public sealed unsafe class VulkanRenderer : IRenderer
         ShaderLibrary shaders = device.Objects.Shaders(ShaderLibrary.EngineShaders);
         return CreateSignal(shaders: shaders, parameters: parameters, name: name, parts: parts);
     }
+
+    /// <summary>The number of parts that the signals' shared scratch holds images for. A test hook.</summary>
+    internal int SignalScratchParts => signalScratch.Parts;
 
     /// <summary>A signal as <see cref="CreateSignal(SignalParameters, string, int)"/> makes it, from <paramref name="shaders"/>.</summary>
     private TemporalSignal CreateSignal(ShaderLibrary shaders, SignalParameters parameters, string name, int parts) =>

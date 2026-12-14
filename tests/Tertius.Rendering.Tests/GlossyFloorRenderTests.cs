@@ -1271,9 +1271,9 @@ public sealed class GlossyFloorRenderTests
 
     /// <summary>
     /// The widest side edge, in px, of the walked and the still reflection at roughness 0.1: 5.0 px (#281, criterion 2,
-    /// amended 2026-12-13, the last widening of this bound). #281's draw takes both numbers of a ray from the mask's
-    /// stratified radial bytes, and the walk's edge reads up to 4.97 px and the still's up to 4.91 px over five noise
-    /// phases, against main's 4.71 and 4.85 px. The cause is #323: the spread box treats the stratified rays as
+    /// amended 2026-12-13, the last widening of this bound). The draw takes a ray's two numbers from the mask,
+    /// stratified over its period (ARCHITECTURE.md, "The core draw's numbers"). Under #281 the walk's edge read up to
+    /// 4.97 px and the still's up to 4.91 px over five noise phases, against main's 4.71 and 4.85 px. The cause is #323: the spread box treats the stratified rays as
     /// independent, so it keeps their spread.
     /// </summary>
     private const float WidestSideEdge10 = 5.0f;

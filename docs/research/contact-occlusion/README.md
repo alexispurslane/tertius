@@ -107,6 +107,10 @@ Variants measured on the floor point of `AFloorPointBehindAThickBoxDarkensWhereT
 | the first point at full weight, and the near end, the larger weighted cosine | 0.937 | 0.969 | 0.358 |
 | the first point at full weight alone (merged) | 0.937 | 0.969 | 0.313 to 0.314 |
 
+The values in the table are stills of one draw, after 32 warm-up draws, with the blue-noise mask from before #311. Main's mask of #311 (0074516b3) moved the still with 1 slice to 1.000 at the test's three pixels. In one draw, the clamp into the 3 × 3 range holds the share at 1 where none of the nine neighbors' slice angles crosses the box. So the test now takes the mean of a still film of 32 draws. Over 64 draws with the mask of #311, the merged variant keeps 0.980 of the light with 1 slice and 0.968 with 2, and mutant F01 (the near end alone, as before #84) keeps 0.9995. With 1 slice, 19 of the 64 draws show 1.000. So with few slices, the clamp pulls the share behind a small blocker toward open: with the default of 2 slices the point keeps 0.968, where the count of directions below gives 0.917.
+
+The cost against main after #348 merged (0074516b3), 6 interleaved runs of each tree on the deck at loads of 17.6 to 23.6 on 32 threads: the pass took 0.305 ms on main and 0.316 ms with #84 (+0.010 ms). The GPU frame span without the capture pass took 8.855 and 8.932 ms (+0.077 ms), and the runs overlap. Against #348's head eda464977, the pass took 0.307 and 0.310 ms, and the frame span 8.931 and 8.890 ms (−0.041 ms). The frame's change has both signs in the two A/Bs, within the runs' noise.
+
 A count of 200,000 cosine-weighted directions gives an open share of 0.917 within 0.25 m there. `tools/mutate.py` ran 6 mutants on f417e96b8, all killed:
 
 | id | change | killed by |
