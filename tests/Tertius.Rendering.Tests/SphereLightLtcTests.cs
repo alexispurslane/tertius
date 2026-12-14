@@ -1,7 +1,7 @@
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// A sphere light's specular share through the lobe's LTC (ARCHITECTURE.md, "Sphere lights"): the disk of the sphere's
+/// A sphere light's specular share through the lobe's LTC (ARCHITECTURE.md, "Sized lights"): the disk of the sphere's
 /// tangent cone, which faces the shaded point, integrated in closed form (Heitz and Hill 2017). The oracle is the same
 /// LTC integrated over a polygon of <see cref="Sides"/> sides inscribed in that disk, cut exactly at the LTC's horizon.
 /// </summary>
@@ -141,9 +141,10 @@ public sealed class SphereLightLtcTests
     /// <summary>
     /// A lamp of radius 7.5 cm stands on a white metal floor of roughness 0.1, 8 m ahead of an eye 1.5 m above the floor,
     /// as in the doorway walk. At each floor point from the bulb's mirror image back toward the eye, and beside that line,
-    /// the shine per unit irradiance lies between <see cref="LeastTailShare"/> and <see cref="MostTailShare"/> of the GGX
-    /// lobe integrated over the sphere (#329). Karis's representative point narrowed the lobe by the sphere's
-    /// normalization, and showed the tail from 1 m on at about a tenth of it.
+    /// the shine per unit irradiance matches the GGX lobe integrated over the sphere within <see cref="CoreError"/> at
+    /// the bright core, up to <see cref="CoreEnd"/> m along, and lies between <see cref="LeastTailShare"/> and
+    /// <see cref="MostTailShare"/> of it along the tail (#329). Karis's representative point narrowed the lobe by the
+    /// sphere's normalization, and showed the tail from 1 m on at about a tenth of it.
     /// </summary>
     [Fact]
     public void AGlossyFloorShowsASmallLampsTailAsTheLobeIntegratedOverTheLampDoes()
@@ -169,17 +170,28 @@ public sealed class SphereLightLtcTests
                 )
                 .Specular.X;
             double lobe = LobeOverTheSphere(material: floor, toView: toView, toLight: toLight, sine: sine);
-            if (!(shine >= LeastTailShare * lobe && shine <= MostTailShare * lobe))
+            double share = shine / lobe;
+            TestReport.Write($"{along} m along, {beside} m beside: the shine is {share:F3} of the lobe over the lamp");
+            bool held = along <= CoreEnd
+                ? Math.Abs(share - 1) <= CoreError
+                : share >= LeastTailShare && share <= MostTailShare;
+            if (!held)
                 misses.Add($"{along} m along, {beside} m beside: shine {shine:G4}, lobe over the sphere {lobe:G4}");
         }
         misses.Should().BeEmpty("the lamp's tail is the lobe integrated over the lamp");
     }
 
     /// <summary>
-    /// The shares of the lobe integrated over the sphere between which a sphere light's shine must lie: the reach of the
-    /// LTC table's fit of the lobe. The fit matches the lobe within 1 % at the bright core, from 0.3 to 0.6 m along, and
-    /// its tail runs heavier further back: 1.16 to 1.4 times the lobe on the line through the lamp, and up to 1.63 times
-    /// 5 cm beside it.
+    /// The bright core, up to 0.6 m along, where the LTC table's fit matches the lobe integrated over the sphere within
+    /// 1 %: it gives 0.994 to 1.005 of it.
+    /// </summary>
+    private const double CoreEnd = 0.6,
+        CoreError = 0.01;
+
+    /// <summary>
+    /// The shares of the lobe integrated over the sphere between which a sphere light's shine must lie along the tail:
+    /// the reach of the LTC table's fit, whose tail runs heavier than the lobe, 1.16 to 1.37 times it on the line
+    /// through the lamp and up to 1.61 times 5 cm beside it.
     /// </summary>
     private const double LeastTailShare = 0.75,
         MostTailShare = 1.7;

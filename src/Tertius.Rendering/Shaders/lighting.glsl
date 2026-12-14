@@ -163,8 +163,9 @@ vec3 specularWeight(SurfaceLobes lobes)
     return lobes.specularAlbedo * lobes.energyCompensation;
 }
 
-// RectView.Basis: the frame of the LTC, the first tangent toward V in the surface's plane, as the fit's view lies in its
-// x–z plane, or any tangent head on, where the cosine is round. second completes the right-handed frame with N.
+// RectView.Basis: the frame of the LTC that the rectangle and the sphere lights share. The first tangent points
+// toward V in the surface's plane, as the fit's view lies in its x–z plane, or along any tangent head on, where the
+// cosine is round. second completes the right-handed frame with N.
 void ltcFrame(vec3 N, vec3 V, out vec3 first, out vec3 second)
 {
     vec3 along = V - N * dot(V, N);
@@ -239,17 +240,21 @@ vec2 ellipseFormFactor(vec3 center, vec3 a, vec3 b)
     float distance = dot(normal, center);
     float x0 = dot(first, center) / distance;
     float y0 = dot(second, center) / distance;
-    // The ellipse on the plane at distance 1: (x − x0)² p + (y − y0)² q = 1, the cone's quadric.
+    // The ellipse on the plane at distance 1: (x − x0)² p + (y − y0)² q = 1, the cone's quadric. Its cubic in e is
+    // solved for u = e / s, s = max(p, q, 1), from p / s and q / s, so that every coefficient stays within the float
+    // range: e³ + c₂ e² + c₁ e + c₀ = s³ (u³ + c₂ u² / s + c₁ u / s² + c₀ / s³).
     float p = scales.x * distance * distance;
     float q = scales.y * distance * distance;
-    float c0 = p * q;
-    float c1 = p * q * (1.0 + x0 * x0 + y0 * y0) - p - q;
-    float c2 = 1.0 - p * (1.0 + x0 * x0) - q * (1.0 + y0 * y0);
     float scale = max(max(p, q), 1.0);
-    float root = scale * smallestCubicRoot(c0 / (scale * scale * scale), c1 / (scale * scale), c2 / scale);
-    // F² = e² / (e − e₁)(e − e₃), the derivative of the cubic at its negative root e.
+    float ps = p / scale;
+    float qs = q / scale;
+    float c0 = ps * qs / scale;
+    float c1 = ps * qs * (1.0 + x0 * x0 + y0 * y0) - (ps + qs) / scale;
+    float c2 = 1.0 / scale - ps * (1.0 + x0 * x0) - qs * (1.0 + y0 * y0);
+    float root = smallestCubicRoot(c0, c1, c2);
+    // F² = e² / (e − e₁)(e − e₃), the derivative of the cubic at its negative root e, the same in u.
     float slope = (3.0 * root + 2.0 * c2) * root + c1;
-    vec3 direction = (p * x0 / (p - root)) * first + (q * y0 / (q - root)) * second + normal;
+    vec3 direction = (ps * x0 / (ps - root)) * first + (qs * y0 / (qs - root)) * second + normal;
     return vec2(abs(root) * inversesqrt(slope), direction.z / length(direction));
 }
 
@@ -269,7 +274,7 @@ float cutSphere(float formFactor, float height)
 }
 
 // SphereView.LtcShare: ∫ D dω of the lobe's LTC, whose inverse matrix ltcAt gives, over the sphere of the sine
-// lightSine, at most SphereMaxSine, whose center lies along L, cut at the LTC's own horizon (ARCHITECTURE.md, "Sphere
+// lightSine, at most SphereMaxSine, whose center lies along L, cut at the LTC's own horizon (ARCHITECTURE.md, "Sized
 // lights"). The sphere shows the disk of its tangent cone, which faces the point, and the LTC maps the disk to an
 // ellipse. Where the ellipse lies wholly above the horizon, its form factor times its height is exact. Where the
 // horizon cuts it, the sphere of the same vector form factor is cut instead.
@@ -870,20 +875,16 @@ DirectTerms rectResponse(bool fiber, ShadingInput s, SurfaceLobes lobes, vec3 V,
         terms.specular *= solidAngle;
         return terms;
     }
-    vec3 along = V - N * dot(V, N);
-    // Head on the LTC is round about the normal, so any tangent serves.
-    vec3 first = dot(along, along) > 1e-10
-        ? normalize(along)
-        : normalize(cross(abs(N.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), N));
-    vec3 second = cross(N, first);
+    vec3 first;
+    vec3 second;
+    ltcFrame(N, V, first, second);
     vec4 inverse = ltcAt(lobes.NdotV, flooredRoughness(s.roughness));
     vec3 local[4];
     vec3 lobe[4];
     for (int i = 0; i < 4; i++)
     {
         local[i] = vec3(dot(corners[i], first), dot(corners[i], second), dot(corners[i], N));
-        lobe[i] = vec3(inverse.x * local[i].x + inverse.y * local[i].z, local[i].y,
-            inverse.z * local[i].x + inverse.w * local[i].z);
+        lobe[i] = ltcMap(inverse, local[i]);
     }
     float cosine = point ? dot(N, p.L) * solidAngle : cutCosine(local);
     if (cosine <= 0.0)

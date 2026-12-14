@@ -1,7 +1,7 @@
 namespace Tertius.Rendering;
 
 /// <summary>
-/// A sphere light seen from a shaded point (ARCHITECTURE.md, "Sphere lights"): the C# copy of sphereLtcShare and its
+/// A sphere light seen from a shaded point (ARCHITECTURE.md, "Sized lights"): the C# copy of sphereLtcShare and its
 /// helpers in lighting.glsl. The sphere shows the disk of its tangent cone, which faces the point. The lobe's linearly
 /// transformed cosine (LTC) maps that disk to an ellipse, and the share of the lobe that the sphere covers is the
 /// cosine's integral over the ellipse's cone, in closed form (Heitz and Hill 2017, "Real-Time Line- and Disk-Light
@@ -57,21 +57,24 @@ internal static class SphereView
         double x0 = Double3.Dot(first, center) / distance;
         double y0 = Double3.Dot(second, center) / distance;
 
-        // The ellipse on the plane at distance 1: (x − x0)² p + (y − y0)² q = 1, the cone's quadric.
+        // The ellipse on the plane at distance 1: (x − x0)² p + (y − y0)² q = 1, the cone's quadric. Its cubic in e is
+        // solved for u = e / s, s = max(p, q, 1), from p / s and q / s, so that every coefficient stays within the
+        // float range on the GPU: e³ + c₂ e² + c₁ e + c₀ = s³ (u³ + c₂ u² / s + c₁ u / s² + c₀ / s³).
         double p = firstScale * distance * distance;
         double q = secondScale * distance * distance;
-        double c0 = p * q;
-        double c1 = p * q * (1 + x0 * x0 + y0 * y0) - p - q;
-        double c2 = 1 - p * (1 + x0 * x0) - q * (1 + y0 * y0);
-
-        // Scaled so that the coefficients stay within the float range on the GPU.
         double scale = Math.Max(Math.Max(p, q), 1);
-        double root = scale * SmallestCubicRoot(c0 / (scale * scale * scale), c1 / (scale * scale), c2 / scale);
+        double ps = p / scale;
+        double qs = q / scale;
 
-        // F² = e² / (e − e₁)(e − e₃), the derivative of the cubic at its negative root e.
+        double c0 = ps * qs / scale;
+        double c1 = ps * qs * (1 + x0 * x0 + y0 * y0) - (ps + qs) / scale;
+        double c2 = 1 / scale - ps * (1 + x0 * x0) - qs * (1 + y0 * y0);
+        double root = SmallestCubicRoot(c0, c1, c2);
+
+        // F² = e² / (e − e₁)(e − e₃), the derivative of the cubic at its negative root e, the same in u.
         double slope = (3 * root + 2 * c2) * root + c1;
         double formFactor = Math.Abs(root) / Math.Sqrt(slope);
-        Double3 direction = p * x0 / (p - root) * first + q * y0 / (q - root) * second + normal;
+        Double3 direction = ps * x0 / (ps - root) * first + qs * y0 / (qs - root) * second + normal;
         return (formFactor, direction.Z / direction.Length);
     }
 

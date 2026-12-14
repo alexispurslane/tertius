@@ -3,7 +3,7 @@ using static Tertius.Rendering.Tests.BrdfTesting;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// The specular lobe of a sphere light in the C# BRDF (ARCHITECTURE.md, "Sphere lights"): the share of the lobe's LTC
+/// The specular lobe of a sphere light in the C# BRDF (ARCHITECTURE.md, "Sized lights"): the share of the lobe's LTC
 /// that the sphere covers (<see cref="SphereView"/>). The light keeps about the energy of a point light of the same
 /// irradiance, and a mirror never shows it brighter than the light's own surface. A white metal has F = 1, so the
 /// specular part is the compensated lobe alone.

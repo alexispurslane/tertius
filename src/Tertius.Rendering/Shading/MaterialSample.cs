@@ -45,7 +45,7 @@ internal readonly record struct MaterialSample(Double3 BaseColor, double Metalli
     /// <summary>
     /// <see cref="Reflected"/> in its two parts, the C# copy of surfaceResponse: c_diff / π · (n·l) toward the light's
     /// center, and the compensated lobe times n·l of a point light, or <see cref="SphereSpecular"/> for a light whose sine
-    /// reaches <see cref="SphereView.MinSine"/> (ARCHITECTURE.md, "Sphere lights").
+    /// reaches <see cref="SphereView.MinSine"/> (ARCHITECTURE.md, "Sized lights").
     /// </summary>
     /// <param name="lightSine">sin ϕ of the light's angular radius at the point, R / d: 0 for a point light.</param>
     public DirectTerms ReflectedTerms(
@@ -223,7 +223,7 @@ internal readonly record struct MaterialSample(Double3 BaseColor, double Metalli
     /// <summary>
     /// The C# copy of sphereSpecular: the shine of a sphere light per unit irradiance, the compensated specular albedo
     /// times the share of the lobe's LTC that the sphere covers (<see cref="SphereView.LtcShare"/>), over π sin² ϕ: the
-    /// sphere's face radiance per unit irradiance (ARCHITECTURE.md, "Sphere lights").
+    /// sphere's face radiance per unit irradiance (ARCHITECTURE.md, "Sized lights").
     /// </summary>
     private Double3 SphereSpecular(Double3 normal, Double3 toView, Double3 toLight, double lightSine, BrdfTables tables)
     {
