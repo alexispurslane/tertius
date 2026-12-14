@@ -1,0 +1,19 @@
+                                 0-4      5-9     10-14    15-29    30-59    60-119  120-179 
+main edge step seed    0          +3.49    +4.34    +4.20    +3.46    +2.17    +1.10    +0.43 
+main edge step seed   37          +3.73    +2.17    +1.27    +0.74    +0.66    +0.41    +0.19 
+main edge step seed  101          +0.66    +1.01    +1.62    +1.90    +1.56    +0.71    +0.28 
+main edge step seed  211          +0.06    +0.91    +1.03    +0.66    +0.52    +0.29    +0.33 
+main edge step seed  503          +1.76    +2.35    +2.27    +1.73    +1.16    +0.44    +0.26 
+main edge step mean               +1.94    +2.16    +2.08    +1.70    +1.21    +0.59    +0.29 
+main edge step rms                 2.43     2.49     2.37     1.98     1.35     0.66     0.30 
+main control pairs, largest        0.37     0.32     0.31     0.23     0.17     0.13     0.28 
+main control pairs, rms            0.21     0.17     0.16     0.14     0.11     0.07     0.14 
+fix edge step seed    0          +0.30    +1.38    +1.48    +1.20    +0.70    +0.50    +0.25 
+fix edge step seed   37          +0.88    -0.47    -0.77    -0.68    -0.25    +0.06    +0.13 
+fix edge step seed  101          -1.42    -0.81    -0.20    +0.11    +0.22    +0.16    +0.13 
+fix edge step seed  211          -0.70    +0.05    +0.26    +0.15    +0.14    +0.14    +0.30 
+fix edge step seed  503          -0.25    +0.34    +0.32    +0.16    +0.15    +0.06    +0.19 
+fix edge step mean               -0.24    +0.10    +0.22    +0.19    +0.19    +0.18    +0.20 
+fix edge step rms                 0.83     0.76     0.78     0.62     0.36     0.25     0.21 
+fix control pairs, largest        0.37     0.32     0.31     0.23     0.17     0.13     0.28 
+fix control pairs, rms            0.21     0.17     0.16     0.14     0.11     0.07     0.14 

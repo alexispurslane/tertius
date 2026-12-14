@@ -796,7 +796,16 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
                 FinishSlot(frame);
         }
 
-        LastFrameStats = StatsOf(
+        LastFrameStats = DrawnFrameStats(uploadSubmissions);
+        return true;
+    }
+
+    /// <summary>
+    /// What the frame that the renderer just submitted drew, after <paramref name="uploadSubmissions"/> submissions of
+    /// uploads alone.
+    /// </summary>
+    private RenderStats DrawnFrameStats(int uploadSubmissions) =>
+        StatsOf(
             scene: LastScene,
             impostors: Impostors,
             indirectDrawCalls: context.IndirectDrawCalls,
@@ -806,9 +815,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         {
             UploadsWaiting = uploads.Waiting,
             UploadSubmissions = uploadSubmissions,
+            ScreenProbeFrames = screenProbes?.FramesRun ?? 0,
         };
-        return true;
-    }
 
     /// <summary>
     /// Takes the batch of uploads that the frame of <paramref name="snapshot"/> records: one budget of the queue
@@ -1233,7 +1241,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
                 barriers: barriers,
                 releases: releases,
                 frame: FrameNumber,
-                waiting: uploads.WaitingGeometry()
+                waiting: uploads.WaitingGeometry(),
+                reserveDeformCopies: deformation
             );
             deforms.Upload(
                 commandBuffer: commandBuffer,
