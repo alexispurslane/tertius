@@ -1,4 +1,6 @@
 using System.Numerics;
+using System.Text;
+using System.Text.Json.Nodes;
 using Tertius.Assets;
 using Tertius.Demo;
 using Tertius.Simulation;
@@ -18,6 +20,10 @@ public sealed class ShuttleCabinFitTests
 {
     private readonly record struct Triangle(Vector3 A, Vector3 B, Vector3 C, Vector3 Normal);
 
+    /// <summary>
+    /// The converted Lunar Shuttle, with its source maps in place of the texture cook's DDS images, so that the tests read
+    /// the maps' texels (ARCHITECTURE.md, "Material textures").
+    /// </summary>
     private static CookedModel LoadShuttleModel()
     {
         var content = ContentFolders.Find();
@@ -25,8 +31,31 @@ public sealed class ShuttleCabinFitTests
             content is null || !File.Exists(content.CookedModel(BlueDanubeArt.Shuttle)),
             $"The Blue Danube art is not converted: run `{BlueDanubeArt.SetupCommand}`."
         );
-        return CookedModel.Load(content.CookedModel(BlueDanubeArt.Shuttle)).Ok
+        string path = content.CookedModel(BlueDanubeArt.Shuttle);
+        return CookedModel.Parse(WithoutCookedImages(File.ReadAllBytes(path)), path).Ok
             ?? throw new InvalidOperationException("The converted Lunar Shuttle model does not load.");
+    }
+
+    /// <summary>The .glb <paramref name="glb"/> without the textures' references to their cooked DDS images.</summary>
+    private static byte[] WithoutCookedImages(byte[] glb)
+    {
+        int jsonLength = BitConverter.ToInt32(glb, 12);
+        JsonNode json = JsonNode.Parse(glb.AsSpan(20, jsonLength))!;
+        foreach (JsonNode? texture in json["textures"]?.AsArray() ?? [])
+            (texture?["extensions"] as JsonObject)?.Remove(CookedTexture.Extension);
+        byte[] text = Encoding.UTF8.GetBytes(json.ToJsonString());
+        byte[] padded = [.. text, .. Enumerable.Repeat((byte)' ', -text.Length & 3)];
+        byte[] rest = glb[(20 + jsonLength)..];
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        writer.Write(glb.AsSpan(0, 8));
+        writer.Write(20 + padded.Length + rest.Length);
+        writer.Write(padded.Length);
+        writer.Write(glb.AsSpan(16, 4));
+        writer.Write(padded);
+        writer.Write(rest);
+        writer.Flush();
+        return stream.ToArray();
     }
 
     /// <summary>
@@ -232,10 +261,10 @@ public sealed class ShuttleCabinFitTests
         int metalCount = 0;
         byte minRough = 255;
         byte maxRough = 0;
-        for (int i = 0; i < mr.Rgba.Length; i += 4)
+        for (int i = 0; i < mr.Texels.Length; i += 4)
         {
-            byte rough = mr.Rgba[i + 1];
-            byte metal = mr.Rgba[i + 2];
+            byte rough = mr.Texels[i + 1];
+            byte metal = mr.Texels[i + 2];
             if (rough < minRough)
                 minRough = rough;
             if (rough > maxRough)
@@ -253,10 +282,10 @@ public sealed class ShuttleCabinFitTests
             .BeGreaterThan(60, "roughness varies meaningfully across smooth metal, painted hull and matte grime/seals");
 
         int nonFlatNormals = 0;
-        for (int i = 0; i < normal.Rgba.Length; i += 4)
+        for (int i = 0; i < normal.Texels.Length; i += 4)
         {
-            int dx = Math.Abs(normal.Rgba[i] - 128);
-            int dy = Math.Abs(normal.Rgba[i + 1] - 128);
+            int dx = Math.Abs(normal.Texels[i] - 128);
+            int dy = Math.Abs(normal.Texels[i + 1] - 128);
             if (dx > 8 || dy > 8)
                 nonFlatNormals++;
         }
@@ -314,9 +343,9 @@ public sealed class ShuttleCabinFitTests
                 continue;
             TextureData normal = model.Textures[nIdx];
             int tilted = 0;
-            for (int i = 0; i < normal.Rgba.Length; i += 4)
+            for (int i = 0; i < normal.Texels.Length; i += 4)
             {
-                if (Math.Abs(normal.Rgba[i] - 128) > 6 || Math.Abs(normal.Rgba[i + 1] - 128) > 6)
+                if (Math.Abs(normal.Texels[i] - 128) > 6 || Math.Abs(normal.Texels[i + 1] - 128) > 6)
                     tilted++;
             }
 
@@ -422,10 +451,10 @@ public sealed class ShuttleCabinFitTests
             TextureData mr = model.Textures[mrIdx];
             int bareMetal = 0;
             byte minRough = 255;
-            for (int i = 0; i < mr.Rgba.Length; i += 4)
+            for (int i = 0; i < mr.Texels.Length; i += 4)
             {
-                byte rough = mr.Rgba[i + 1];
-                byte metal = mr.Rgba[i + 2];
+                byte rough = mr.Texels[i + 1];
+                byte metal = mr.Texels[i + 2];
                 if (rough < minRough)
                     minRough = rough;
                 if (metal > 175)

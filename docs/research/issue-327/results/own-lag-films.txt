@@ -1,0 +1,341 @@
+The steps at the reveal line of the two films that hold each light to its own lag (ProbeHistoryLagRenderTests, stages
+MetalFloorFarWallAndCeiling and GlossFloorFarWallAndCeiling), as a share of the level, at the seeds 0, 37, 101, 211 and 503.
+young: the mean over frames 5 to 29 after the turn. late: the mean over frames 30 to 59.
+changing glows: the doorway and the far wall rise by 0.4 % of their first radiance each frame, and the ceiling falls by 0.4 % of its.
+steady glows: every glow is steady.
+over the bound by: the larger of |changing young| - |steady young| - 0.02 and |changing late| - |steady late| - 0.02. The
+theory ATurnUnderAChangingGlowDrawsNoLargerStepAtTheRevealLineThanUnderASteadyGlow fails a seed where this is above 0.
+fix: the lag match, the tree of commit af637e16a with the new films.
+S05: the same tree with "gains = vec2(gainOf(aged, pool.xy), gainOf(aged, pool.xy));" in screen_probe_temporal.comp, so the
+reflection takes the diffuse light's lag.
+S06: the same tree with "gains = vec2(gainOf(aged, pool.zw), gainOf(aged, pool.zw));", so the diffuse light takes the
+reflection's lag.
+
+THE FINAL FILMS: a far wall of radiance 8 and a ceiling of radiance 12.
+
+== metal floor, fix
+  young, changing glows        +0.0050 +0.0024 -0.0003 +0.0021 -0.0116
+  young, steady glows          -0.0052 -0.0041 -0.0059 +0.0032 -0.0216
+  late, changing glows         +0.0133 +0.0081 +0.0052 +0.0115 +0.0007
+  late, steady glows           -0.0053 -0.0025 -0.0057 +0.0052 -0.0139
+  over the bound by            -0.0120 -0.0144 -0.0205 -0.0137 -0.0300
+== metal floor, S05
+  young, changing glows        +0.0618 +0.0603 +0.0639 +0.0627 +0.0533
+  young, steady glows          -0.0107 -0.0062 -0.0051 -0.0021 -0.0184
+  late, changing glows         +0.0385 +0.0386 +0.0371 +0.0409 +0.0292
+  late, steady glows           -0.0071 -0.0037 -0.0058 +0.0036 -0.0129
+  over the bound by            +0.0311 +0.0341 +0.0388 +0.0406 +0.0149
+== metal floor, S06
+  young, changing glows        +0.0050 +0.0024 -0.0003 +0.0021 -0.0116
+  young, steady glows          -0.0052 -0.0041 -0.0059 +0.0032 -0.0216
+  late, changing glows         +0.0133 +0.0081 +0.0052 +0.0115 +0.0007
+  late, steady glows           -0.0053 -0.0025 -0.0057 +0.0052 -0.0139
+  over the bound by            -0.0120 -0.0144 -0.0205 -0.0137 -0.0300
+== gloss floor, fix
+  young, changing glows        -0.0127 -0.0134 -0.0084 -0.0088 -0.0043
+  young, steady glows          -0.0035 -0.0021 +0.0020 +0.0054 +0.0002
+  late, changing glows         -0.0027 -0.0005 -0.0002 +0.0042 -0.0002
+  late, steady glows           -0.0003 +0.0007 -0.0001 +0.0058 -0.0023
+  over the bound by            -0.0108 -0.0087 -0.0136 -0.0166 -0.0159
+== gloss floor, S05
+  young, changing glows        -0.0016 -0.0018 +0.0035 +0.0034 +0.0089
+  young, steady glows          -0.0042 -0.0029 +0.0018 +0.0047 +0.0006
+  late, changing glows         +0.0031 +0.0060 +0.0065 +0.0100 +0.0065
+  late, steady glows           -0.0006 +0.0003 -0.0002 +0.0056 -0.0021
+  over the bound by            -0.0175 -0.0143 -0.0137 -0.0156 -0.0117
+== gloss floor, S06
+  young, changing glows        -0.0430 -0.0479 -0.0462 -0.0452 -0.0426
+  young, steady glows          +0.0009 +0.0024 +0.0022 +0.0102 -0.0027
+  late, changing glows         -0.0197 -0.0193 -0.0159 -0.0136 -0.0168
+  late, steady glows           +0.0011 +0.0026 +0.0001 +0.0076 -0.0037
+  over the bound by            +0.0221 +0.0255 +0.0240 +0.0150 +0.0199
+
+The results of the test runs at the five seeds:
+  the class on the fix: total 11, failed 0.
+  the theory on S05: total 6, failed 1, the metal floor's row.
+  the theory on S06: total 6, failed 1, the gloss floor's row.
+
+THE TRIAL FILMS, which chose the radiances and the time courses. A variant "wall A x P ceiling B x Q" has a far wall of
+radiance A whose share of change each frame is P times the doorway's, and a ceiling of radiance B whose share is Q times the doorway's.
+P = 1 and Q = -1 are the final time courses. Q = 0 is a steady ceiling, and P = 0 is a steady far wall.
+
+== wall 1 ceiling 12 (x1 for the wall and x-1 for the ceiling in each), metal floor, fix
+  young, changing glows        -0.0096 -0.0028 +0.0069 -0.0062 +0.0192
+  young, steady glows          +0.0195 -0.0032 +0.0078 +0.0257 -0.0429
+  late, changing glows         -0.0101 +0.0100 +0.0039 -0.0045 +0.0292
+  late, steady glows           +0.0109 -0.0034 -0.0123 +0.0095 -0.0189
+  over the bound by            -0.0208 -0.0134 -0.0209 -0.0250 -0.0097
+== wall 1 ceiling 12 (x1 for the wall and x-1 for the ceiling in each), gloss floor, fix
+  young, changing glows        +0.0031 +0.0061 -0.0030 -0.0055 -0.0074
+  young, steady glows          +0.0000 +0.0045 -0.0103 +0.0022 +0.0013
+  late, changing glows         +0.0036 +0.0131 -0.0030 -0.0008 +0.0002
+  late, steady glows           +0.0019 +0.0014 -0.0045 +0.0018 +0.0002
+  over the bound by            -0.0169 -0.0083 -0.0215 -0.0167 -0.0139
+== wall 1 ceiling 12 (x1 for the wall and x-1 for the ceiling in each), metal floor, S05
+  young, changing glows        +0.0966 +0.0993 +0.1185 +0.0980 +0.1216
+  young, steady glows          +0.0203 -0.0049 +0.0072 +0.0158 -0.0423
+  late, changing glows         +0.0447 +0.0576 +0.0606 +0.0508 +0.0798
+  late, steady glows           +0.0088 -0.0051 -0.0130 +0.0056 -0.0185
+  over the bound by            +0.0563 +0.0744 +0.0913 +0.0622 +0.0593
+== wall 1 ceiling 12 (x1 for the wall and x-1 for the ceiling in each), gloss floor, S06
+  young, changing glows        -0.0675 -0.0656 -0.0737 -0.0710 -0.0795
+  young, steady glows          +0.0032 +0.0024 -0.0059 +0.0106 +0.0009
+  late, changing glows         -0.0080 +0.0012 -0.0148 -0.0098 -0.0132
+  late, steady glows           +0.0044 +0.0013 -0.0001 +0.0057 -0.0010
+  over the bound by            +0.0443 +0.0432 +0.0478 +0.0404 +0.0586
+== wall 2 ceiling 12 (x1 for the wall and x-1 for the ceiling in each), metal floor, fix
+  young, changing glows        +0.0137 +0.0027 +0.0038 +0.0069 +0.0007
+  young, steady glows          +0.0152 -0.0113 +0.0174 -0.0157 -0.0066
+  late, changing glows         +0.0231 +0.0099 +0.0115 +0.0166 +0.0156
+  late, steady glows           +0.0027 -0.0041 +0.0069 -0.0027 +0.0012
+  over the bound by            +0.0004 -0.0142 -0.0154 -0.0061 -0.0056
+== wall 2 ceiling 12 (x1 for the wall and x-1 for the ceiling in each), gloss floor, fix
+  young, changing glows        -0.0034 +0.0002 -0.0086 -0.0076 -0.0069
+  young, steady glows          -0.0003 -0.0001 -0.0062 +0.0042 -0.0029
+  late, changing glows         +0.0061 +0.0036 -0.0016 +0.0027 -0.0017
+  late, steady glows           -0.0003 +0.0028 -0.0032 +0.0022 -0.0021
+  over the bound by            -0.0142 -0.0192 -0.0176 -0.0166 -0.0160
+== wall 2 ceiling 12 (x1 for the wall and x-1 for the ceiling in each), metal floor, S05
+  young, changing glows        +0.0957 +0.0899 +0.0970 +0.1008 +0.0961
+  young, steady glows          +0.0086 -0.0235 +0.0163 -0.0233 -0.0079
+  late, changing glows         +0.0549 +0.0469 +0.0484 +0.0622 +0.0589
+  late, steady glows           -0.0002 -0.0099 +0.0041 -0.0062 +0.0012
+  over the bound by            +0.0671 +0.0464 +0.0607 +0.0575 +0.0682
+== wall 2 ceiling 12 (x1 for the wall and x-1 for the ceiling in each), gloss floor, S06
+  young, changing glows        -0.0662 -0.0645 -0.0729 -0.0699 -0.0684
+  young, steady glows          +0.0047 +0.0007 -0.0023 +0.0062 +0.0033
+  late, changing glows         -0.0143 -0.0118 -0.0151 -0.0117 -0.0146
+  late, steady glows           +0.0012 +0.0040 +0.0004 +0.0038 +0.0008
+  over the bound by            +0.0415 +0.0438 +0.0506 +0.0437 +0.0451
+== wall 4 ceiling 12 (x1 for the wall and x-1 for the ceiling in each), metal floor, fix
+  young, changing glows        +0.0112 -0.0029 +0.0012 +0.0175 +0.0040
+  young, steady glows          -0.0017 -0.0102 -0.0023 +0.0007 +0.0081
+  late, changing glows         +0.0144 +0.0146 +0.0114 +0.0078 +0.0176
+  late, steady glows           -0.0001 +0.0018 +0.0066 +0.0081 +0.0129
+  over the bound by            -0.0057 -0.0072 -0.0152 -0.0032 -0.0153
+== wall 4 ceiling 12 (x1 for the wall and x-1 for the ceiling in each), gloss floor, fix
+  young, changing glows        -0.0001 -0.0073 -0.0104 +0.0022 -0.0065
+  young, steady glows          +0.0013 +0.0001 -0.0009 +0.0048 +0.0068
+  late, changing glows         +0.0004 +0.0020 -0.0011 -0.0006 +0.0052
+  late, steady glows           +0.0020 +0.0016 +0.0008 +0.0031 +0.0034
+  over the bound by            -0.0212 -0.0128 -0.0105 -0.0225 -0.0182
+== wall 4 ceiling 12 (x1 for the wall and x-1 for the ceiling in each), metal floor, S05
+  young, changing glows        +0.0782 +0.0698 +0.0860 +0.0887 +0.0799
+  young, steady glows          -0.0049 -0.0126 -0.0063 -0.0105 +0.0092
+  late, changing glows         +0.0409 +0.0384 +0.0546 +0.0398 +0.0415
+  late, steady glows           -0.0017 +0.0003 +0.0042 +0.0049 +0.0130
+  over the bound by            +0.0533 +0.0372 +0.0597 +0.0582 +0.0507
+== wall 4 ceiling 12 (x1 for the wall and x-1 for the ceiling in each), gloss floor, S06
+  young, changing glows        -0.0495 -0.0607 -0.0610 -0.0496 -0.0575
+  young, steady glows          +0.0050 +0.0000 -0.0017 +0.0067 +0.0042
+  late, changing glows         -0.0176 -0.0157 -0.0221 -0.0165 -0.0151
+  late, steady glows           +0.0034 +0.0025 +0.0007 +0.0035 +0.0025
+  over the bound by            +0.0245 +0.0407 +0.0393 +0.0229 +0.0333
+== wall 1 ceiling 0 (x1 for the wall and x-1 for the ceiling in each), metal floor, fix
+  young, changing glows        +0.0000 +0.0155 +0.0044 +0.0042 +0.0225
+  young, steady glows          +0.0010 +0.0074 +0.0028 -0.0017 +0.0053
+  late, changing glows         +0.0062 +0.0070 +0.0128 +0.0059 +0.0184
+  late, steady glows           +0.0021 +0.0007 +0.0018 -0.0002 +0.0007
+  over the bound by            -0.0159 -0.0119 -0.0090 -0.0143 -0.0023
+== wall 1 ceiling 0 (x1 for the wall and x-1 for the ceiling in each), gloss floor, fix
+  young, changing glows        -0.0019 +0.0043 +0.0033 +0.0053 +0.0103
+  young, steady glows          -0.0029 +0.0056 +0.0035 -0.0038 +0.0037
+  late, changing glows         -0.0004 +0.0077 +0.0005 +0.0055 +0.0006
+  late, steady glows           -0.0007 +0.0014 +0.0022 -0.0006 +0.0010
+  over the bound by            -0.0203 -0.0137 -0.0202 -0.0151 -0.0134
+== wall 1 ceiling 0 (x1 for the wall and x-1 for the ceiling in each), metal floor, S05
+  young, changing glows        +0.0023 +0.0165 +0.0095 +0.0087 +0.0283
+  young, steady glows          -0.0031 +0.0019 +0.0011 -0.0040 +0.0089
+  late, changing glows         +0.0057 +0.0067 +0.0115 +0.0051 +0.0164
+  late, steady glows           -0.0001 -0.0016 +0.0011 -0.0010 +0.0020
+  over the bound by            -0.0144 -0.0054 -0.0096 -0.0153 -0.0006
+== wall 1 ceiling 0 (x1 for the wall and x-1 for the ceiling in each), gloss floor, S06
+  young, changing glows        -0.0029 +0.0043 +0.0012 +0.0013 +0.0064
+  young, steady glows          +0.0005 +0.0093 +0.0055 -0.0036 +0.0010
+  late, changing glows         +0.0001 +0.0083 +0.0022 +0.0053 +0.0014
+  late, steady glows           +0.0010 +0.0032 +0.0032 -0.0009 +0.0002
+  over the bound by            -0.0176 -0.0149 -0.0210 -0.0156 -0.0146
+== wall 2 ceiling 24 (x1 for the wall and x-1 for the ceiling in each), metal floor, fix
+  young, changing glows        +0.0132 +0.0059 -0.0007 +0.0223 -0.0157
+  young, steady glows          +0.0054 +0.0057 +0.0376 +0.0104 -0.0246
+  late, changing glows         +0.0111 +0.0146 -0.0013 +0.0348 -0.0015
+  late, steady glows           -0.0067 -0.0004 +0.0225 -0.0012 -0.0171
+  over the bound by            -0.0122 -0.0058 -0.0412 +0.0136 -0.0289
+== wall 2 ceiling 24 (x1 for the wall and x-1 for the ceiling in each), gloss floor, fix
+  young, changing glows        +0.0049 +0.0020 -0.0058 +0.0004 +0.0025
+  young, steady glows          +0.0015 -0.0010 -0.0046 +0.0030 -0.0001
+  late, changing glows         +0.0016 +0.0094 -0.0069 +0.0048 -0.0041
+  late, steady glows           +0.0009 -0.0003 -0.0002 -0.0002 -0.0020
+  over the bound by            -0.0166 -0.0109 -0.0133 -0.0154 -0.0176
+== wall 2 ceiling 24 (x1 for the wall and x-1 for the ceiling in each), metal floor, S05
+  young, changing glows        +0.1103 +0.1161 +0.1115 +0.1271 +0.0848
+  young, steady glows          +0.0008 +0.0036 +0.0335 +0.0021 -0.0193
+  late, changing glows         +0.0595 +0.0695 +0.0582 +0.0849 +0.0478
+  late, steady glows           -0.0101 -0.0019 +0.0183 -0.0050 -0.0145
+  over the bound by            +0.0895 +0.0925 +0.0580 +0.1050 +0.0455
+== wall 2 ceiling 24 (x1 for the wall and x-1 for the ceiling in each), gloss floor, S06
+  young, changing glows        -0.0683 -0.0670 -0.0783 -0.0678 -0.0685
+  young, steady glows          +0.0046 -0.0007 -0.0020 +0.0068 -0.0017
+  late, changing glows         -0.0087 -0.0058 -0.0204 -0.0077 -0.0148
+  late, steady glows           +0.0044 +0.0003 +0.0028 +0.0025 -0.0031
+  over the bound by            +0.0437 +0.0463 +0.0563 +0.0410 +0.0468
+== wall 4x1 ceiling 12x-1, metal floor, fix
+  young, changing glows        +0.0112 -0.0029 +0.0012 +0.0175 +0.0040
+  young, steady glows          -0.0017 -0.0102 -0.0023 +0.0007 +0.0081
+  late, changing glows         +0.0144 +0.0146 +0.0114 +0.0078 +0.0176
+  late, steady glows           -0.0001 +0.0018 +0.0066 +0.0081 +0.0129
+  over the bound by            -0.0057 -0.0072 -0.0152 -0.0032 -0.0153
+== wall 4x1 ceiling 12x-1, gloss floor, fix
+  young, changing glows        -0.0001 -0.0073 -0.0104 +0.0022 -0.0065
+  young, steady glows          +0.0013 +0.0001 -0.0009 +0.0048 +0.0068
+  late, changing glows         +0.0004 +0.0020 -0.0011 -0.0006 +0.0052
+  late, steady glows           +0.0020 +0.0016 +0.0008 +0.0031 +0.0034
+  over the bound by            -0.0212 -0.0128 -0.0105 -0.0225 -0.0182
+== wall 4x1 ceiling 12x-1, metal floor, S05
+  young, changing glows        +0.0782 +0.0698 +0.0860 +0.0887 +0.0799
+  young, steady glows          -0.0049 -0.0126 -0.0063 -0.0105 +0.0092
+  late, changing glows         +0.0409 +0.0384 +0.0546 +0.0398 +0.0415
+  late, steady glows           -0.0017 +0.0003 +0.0042 +0.0049 +0.0130
+  over the bound by            +0.0533 +0.0372 +0.0597 +0.0582 +0.0507
+== wall 4x1 ceiling 12x-1, gloss floor, S06
+  young, changing glows        -0.0495 -0.0607 -0.0610 -0.0496 -0.0575
+  young, steady glows          +0.0050 +0.0000 -0.0017 +0.0067 +0.0042
+  late, changing glows         -0.0176 -0.0157 -0.0221 -0.0165 -0.0151
+  late, steady glows           +0.0034 +0.0025 +0.0007 +0.0035 +0.0025
+  over the bound by            +0.0245 +0.0407 +0.0393 +0.0229 +0.0333
+== wall 4x0 ceiling 12x-1, metal floor, fix
+  young, changing glows        -0.0023 -0.0008 +0.0003 +0.0121 -0.0163
+  young, steady glows          -0.0017 -0.0102 -0.0023 +0.0007 +0.0081
+  late, changing glows         +0.0005 -0.0013 -0.0070 +0.0078 -0.0037
+  late, steady glows           -0.0001 +0.0018 +0.0066 +0.0081 +0.0129
+  over the bound by            -0.0194 -0.0205 -0.0196 -0.0086 -0.0118
+== wall 4x0 ceiling 12x-1, gloss floor, fix
+  young, changing glows        -0.0041 +0.0000 -0.0050 -0.0025 -0.0067
+  young, steady glows          +0.0013 +0.0001 -0.0009 +0.0048 +0.0068
+  late, changing glows         +0.0022 -0.0055 -0.0026 +0.0005 -0.0027
+  late, steady glows           +0.0020 +0.0016 +0.0008 +0.0031 +0.0034
+  over the bound by            -0.0172 -0.0161 -0.0159 -0.0223 -0.0201
+== wall 4x0 ceiling 12x-1, metal floor, S05
+  young, changing glows        +0.0292 +0.0378 +0.0390 +0.0452 +0.0260
+  young, steady glows          -0.0049 -0.0126 -0.0063 -0.0105 +0.0092
+  late, changing glows         +0.0194 +0.0191 +0.0152 +0.0282 +0.0207
+  late, steady glows           -0.0017 +0.0003 +0.0042 +0.0049 +0.0130
+  over the bound by            +0.0043 +0.0052 +0.0127 +0.0147 -0.0032
+== wall 4x0 ceiling 12x-1, gloss floor, S06
+  young, changing glows        -0.0188 -0.0213 -0.0273 -0.0182 -0.0236
+  young, steady glows          +0.0050 +0.0000 -0.0017 +0.0067 +0.0042
+  late, changing glows         +0.0012 -0.0063 -0.0014 -0.0021 -0.0056
+  late, steady glows           +0.0034 +0.0025 +0.0007 +0.0035 +0.0025
+  over the bound by            -0.0062 +0.0013 +0.0056 -0.0085 -0.0006
+== wall 4x0.5 ceiling 12x-1, metal floor, fix
+  young, changing glows        +0.0180 -0.0035 -0.0041 +0.0027 -0.0116
+  young, steady glows          -0.0017 -0.0102 -0.0023 +0.0007 +0.0081
+  late, changing glows         +0.0122 +0.0056 +0.0038 +0.0053 -0.0005
+  late, steady glows           -0.0001 +0.0018 +0.0066 +0.0081 +0.0129
+  over the bound by            -0.0037 -0.0162 -0.0182 -0.0180 -0.0165
+== wall 4x0.5 ceiling 12x-1, gloss floor, fix
+  young, changing glows        -0.0084 -0.0098 -0.0083 -0.0032 -0.0152
+  young, steady glows          +0.0013 +0.0001 -0.0009 +0.0048 +0.0068
+  late, changing glows         -0.0005 +0.0002 +0.0018 +0.0007 -0.0027
+  late, steady glows           +0.0020 +0.0016 +0.0008 +0.0031 +0.0034
+  over the bound by            -0.0129 -0.0103 -0.0126 -0.0216 -0.0116
+== wall 4x0.5 ceiling 12x-1, metal floor, S05
+  young, changing glows        +0.0824 +0.0647 +0.0669 +0.0724 +0.0579
+  young, steady glows          -0.0049 -0.0126 -0.0063 -0.0105 +0.0092
+  late, changing glows         +0.0480 +0.0387 +0.0413 +0.0428 +0.0347
+  late, steady glows           -0.0017 +0.0003 +0.0042 +0.0049 +0.0130
+  over the bound by            +0.0575 +0.0321 +0.0406 +0.0419 +0.0287
+== wall 4x0.5 ceiling 12x-1, gloss floor, S06
+  young, changing glows        -0.0515 -0.0571 -0.0534 -0.0495 -0.0578
+  young, steady glows          +0.0050 +0.0000 -0.0017 +0.0067 +0.0042
+  late, changing glows         -0.0115 -0.0132 -0.0124 -0.0123 -0.0123
+  late, steady glows           +0.0034 +0.0025 +0.0007 +0.0035 +0.0025
+  over the bound by            +0.0265 +0.0371 +0.0317 +0.0228 +0.0336
+== wall 8x1 ceiling 12x-1, metal floor, fix
+  young, changing glows        +0.0050 +0.0024 -0.0003 +0.0021 -0.0116
+  young, steady glows          -0.0052 -0.0041 -0.0059 +0.0032 -0.0216
+  late, changing glows         +0.0133 +0.0081 +0.0052 +0.0115 +0.0007
+  late, steady glows           -0.0053 -0.0025 -0.0057 +0.0052 -0.0139
+  over the bound by            -0.0120 -0.0144 -0.0205 -0.0137 -0.0300
+== wall 8x1 ceiling 12x-1, gloss floor, fix
+  young, changing glows        -0.0127 -0.0134 -0.0084 -0.0088 -0.0043
+  young, steady glows          -0.0035 -0.0021 +0.0020 +0.0054 +0.0002
+  late, changing glows         -0.0027 -0.0005 -0.0002 +0.0042 -0.0002
+  late, steady glows           -0.0003 +0.0007 -0.0001 +0.0058 -0.0023
+  over the bound by            -0.0108 -0.0087 -0.0136 -0.0166 -0.0159
+== wall 8x1 ceiling 12x-1, metal floor, S05
+  young, changing glows        +0.0618 +0.0603 +0.0639 +0.0627 +0.0533
+  young, steady glows          -0.0107 -0.0062 -0.0051 -0.0021 -0.0184
+  late, changing glows         +0.0385 +0.0386 +0.0371 +0.0409 +0.0292
+  late, steady glows           -0.0071 -0.0037 -0.0058 +0.0036 -0.0129
+  over the bound by            +0.0311 +0.0341 +0.0388 +0.0406 +0.0149
+== wall 8x1 ceiling 12x-1, gloss floor, S06
+  young, changing glows        -0.0430 -0.0479 -0.0462 -0.0452 -0.0426
+  young, steady glows          +0.0009 +0.0024 +0.0022 +0.0102 -0.0027
+  late, changing glows         -0.0197 -0.0193 -0.0159 -0.0136 -0.0168
+  late, steady glows           +0.0011 +0.0026 +0.0001 +0.0076 -0.0037
+  over the bound by            +0.0221 +0.0255 +0.0240 +0.0150 +0.0199
+== wall 4x1 ceiling 24x-1, metal floor, fix
+  young, changing glows        +0.0189 +0.0051 +0.0057 +0.0133 -0.0033
+  young, steady glows          -0.0207 -0.0449 +0.0291 -0.0238 +0.0081
+  late, changing glows         +0.0253 +0.0202 +0.0143 +0.0204 +0.0134
+  late, steady glows           -0.0101 -0.0148 +0.0256 -0.0164 +0.0029
+  over the bound by            -0.0048 -0.0146 -0.0313 -0.0160 -0.0095
+== wall 4x1 ceiling 24x-1, gloss floor, fix
+  young, changing glows        -0.0050 -0.0054 -0.0096 -0.0016 +0.0066
+  young, steady glows          +0.0033 -0.0032 -0.0004 +0.0077 +0.0013
+  late, changing glows         +0.0003 -0.0036 +0.0014 +0.0040 +0.0015
+  late, steady glows           +0.0018 +0.0022 +0.0006 +0.0027 +0.0011
+  over the bound by            -0.0183 -0.0178 -0.0108 -0.0187 -0.0147
+== wall 4x1 ceiling 24x-1, metal floor, S05
+  young, changing glows        +0.1094 +0.0966 +0.1073 +0.1097 +0.0929
+  young, steady glows          -0.0246 -0.0457 +0.0267 -0.0311 +0.0051
+  late, changing glows         +0.0663 +0.0600 +0.0629 +0.0641 +0.0532
+  late, steady glows           -0.0134 -0.0156 +0.0221 -0.0189 +0.0009
+  over the bound by            +0.0648 +0.0309 +0.0606 +0.0586 +0.0678
+== wall 4x1 ceiling 24x-1, gloss floor, S06
+  young, changing glows        -0.0680 -0.0683 -0.0754 -0.0652 -0.0663
+  young, steady glows          +0.0053 +0.0005 +0.0021 +0.0108 +0.0069
+  late, changing glows         -0.0165 -0.0186 -0.0163 -0.0120 -0.0139
+  late, steady glows           +0.0029 +0.0048 +0.0034 +0.0045 +0.0039
+  over the bound by            +0.0427 +0.0478 +0.0533 +0.0344 +0.0394
+== wall 4x1 ceiling 12x0, metal floor, fix
+  young, changing glows        +0.0139 +0.0168 -0.0140 +0.0099 -0.0057
+  young, steady glows          -0.0017 -0.0102 -0.0023 +0.0007 +0.0081
+  late, changing glows         +0.0150 +0.0209 +0.0156 +0.0119 +0.0064
+  late, steady glows           -0.0001 +0.0018 +0.0066 +0.0081 +0.0129
+  over the bound by            -0.0051 -0.0009 -0.0083 -0.0108 -0.0224
+== wall 4x1 ceiling 12x0, gloss floor, fix
+  young, changing glows        -0.0085 -0.0031 +0.0042 +0.0046 +0.0027
+  young, steady glows          +0.0013 +0.0001 -0.0009 +0.0048 +0.0068
+  late, changing glows         +0.0012 +0.0043 +0.0052 +0.0054 -0.0004
+  late, steady glows           +0.0020 +0.0016 +0.0008 +0.0031 +0.0034
+  over the bound by            -0.0128 -0.0170 -0.0156 -0.0177 -0.0230
+== wall 4x1 ceiling 12x0, metal floor, S05
+  young, changing glows        +0.0336 +0.0441 +0.0183 +0.0350 +0.0174
+  young, steady glows          -0.0049 -0.0126 -0.0063 -0.0105 +0.0092
+  late, changing glows         +0.0178 +0.0261 +0.0239 +0.0220 +0.0105
+  late, steady glows           -0.0017 +0.0003 +0.0042 +0.0049 +0.0130
+  over the bound by            +0.0087 +0.0115 -0.0003 +0.0045 -0.0118
+== wall 4x1 ceiling 12x0, gloss floor, S06
+  young, changing glows        -0.0229 -0.0143 -0.0161 -0.0112 -0.0223
+  young, steady glows          +0.0050 +0.0000 -0.0017 +0.0067 +0.0042
+  late, changing glows         -0.0015 +0.0033 -0.0002 +0.0005 -0.0097
+  late, steady glows           +0.0034 +0.0025 +0.0007 +0.0035 +0.0025
+  over the bound by            -0.0021 -0.0057 -0.0056 -0.0155 -0.0019
+
+A near tower in place of the far wall: a block of 6 m by 6 m and 10 m high, centered 10 m ahead and 10 m to the right of
+the eye, of radiance 2 under the ceiling of radiance 12, with the final time courses.
+
+== near tower, metal floor, fix
+  young, changing glows        -0.0082 -0.0012 +0.0241 +0.0192 +0.0054
+  young, steady glows          +0.0074 -0.0145 +0.0368 -0.0389 -0.0367
+  late, changing glows         +0.0022 +0.0042 +0.0202 +0.0270 +0.0248
+  late, steady glows           -0.0037 -0.0253 +0.0128 -0.0298 -0.0067
+  over the bound by            -0.0192 -0.0333 -0.0126 -0.0228 -0.0019
+== near tower, metal floor, S05
+  young, changing glows        +0.1052 +0.0935 +0.1417 +0.1332 +0.1279
+  young, steady glows          -0.0004 -0.0152 +0.0297 -0.0310 -0.0370
+  late, changing glows         +0.0619 +0.0544 +0.0821 +0.0847 +0.0818
+  late, steady glows           -0.0079 -0.0273 +0.0060 -0.0294 -0.0094
+  over the bound by            +0.0848 +0.0583 +0.0920 +0.0822 +0.0709

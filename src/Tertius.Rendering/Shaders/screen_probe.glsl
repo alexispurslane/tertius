@@ -24,8 +24,9 @@ const float CellSolidAngle = 4.0 * 3.14159265358979 / float(CellCount);
 // The width of a cell, in rad.
 const float CellAngle = sqrt(CellSolidAngle);
 
-// The most frames of a light's long history (screen_probe_temporal.comp).
+// The most frames of a light's long history and of its short one (screen_probe_temporal.comp).
 const float LongCap = 48.0;
+const float ShortCap = 4.0;
 
 // THE STORED UNIT (#276, #296). The probes' light per pixel, this frame's (pixelLight) and its histories (history,
 // counts), holds the light times the exposure scale of the frame that wrote it: light near display level whatever the
@@ -78,6 +79,8 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 holds;       // the same for this frame
     uvec2 coverage;    // a float per cell: its rays' coverage of this frame (THE CELL'S COVERAGE)
     uint noiseSeed;    // the renderer's noise seed (RendererOptions.NoiseSeed), which moves the probes' random draws
+    uvec2 lag;         // the lag field, then the tiles' samples (THE LAG); std430 leaves 4 bytes free before it
+    uvec2 lagProbes;   // x, y: the probes across and down the frame whose temporal filter wrote those samples; 0 where none did
 } probe;
 #define RAY_SCENE_PUSH probe
 
@@ -96,6 +99,16 @@ const uint ProbeSteering = 1u;
 const uint ProbeGuiding = 2u;
 const uint ProbeBounces = 4u;
 #define RAY_SCENE_BOUNCES ((probe.flags & ProbeBounces) != 0u)
+
+// THE LAG (#327, screen_probe_lag.comp). The lag buffer holds the lag field, a vec4 for each of the LagRegions regions
+// across and down the screen, and from LagSamplesFrom on the tiles' samples, 2 vec4 for each probe tile, in the rows of
+// probe.lagProbes. LagReach is the standard deviation, in regions, of the Gaussian by which a region's pool weighs the
+// regions around it. MostLag bounds a pool's lag.
+const ivec2 LagRegions = ivec2(20, 12);
+const uint LagRegionCount = uint(LagRegions.x * LagRegions.y);
+const float LagReach = 2.0;
+const float MostLag = 0.25;
+const uint LagSamplesFrom = LagRegionCount;
 
 // A probe's record: its surface point, camera-relative in world axes, with its view distance (0: no probe), and its
 // geometric normal with its pixel.

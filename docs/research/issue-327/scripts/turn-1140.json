@@ -1,0 +1,52 @@
+{
+  "scene": "orbit",
+  "window": {
+    "width": 1280,
+    "height": 720
+  },
+  "steps": [
+    {
+      "do": "camera",
+      "entity": "person"
+    },
+    {
+      "do": "run",
+      "ticks": 30
+    },
+    {
+      "do": "run",
+      "ticks": 249334
+    },
+    {
+      "do": "film",
+      "name": "settle",
+      "frames": 1140,
+      "every": 1
+    },
+    {
+      "do": "post",
+      "to": {
+        "kind": "topic",
+        "name": "input"
+      },
+      "event": "InputEvent",
+      "payload": {
+        "kind": "mouseMove",
+        "delta": [
+          104.7198,
+          0.0
+        ]
+      }
+    },
+    {
+      "do": "run",
+      "ticks": 2
+    },
+    {
+      "do": "film",
+      "name": "turn",
+      "frames": 240,
+      "every": 1
+    }
+  ]
+}
