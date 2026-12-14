@@ -421,6 +421,10 @@ The required suite of the seven CPU-only .NET test projects runs in Checked on r
 
 For each of Core, Simulation and Physics with changed lines, the script writes `<out>/<module>/stryker-config.json` with `tools/stryker/config.py`. Then it runs Stryker on it with `tools/stryker/run.py`, one module after another. A module's test projects are its own and every other test project whose references reach it, also through `tests/Tertius.Testing`. The script never uses `tests/Tertius.Rendering.Tests` or `tests/Tertius.Host.Tests`, because their GPU tests are slow and depend on the load.
 
+A module's run has two stages (#115). The near stage runs Stryker with the module's own test project only, for example `tests/Tertius.Simulation.Tests` for Simulation, in `<out>/<module>`. The far stage runs only when the near stage leaves mutants Survived or NoCoverage in the spans. It runs Stryker in `<out>/<module>-far` with the other test projects, on the whole lines of those mutants. A carried mutant that a far test ran takes the far run's row, with the id `<module>-far-<id>`. Every other mutant keeps its near row, so a near survivor that no far test reaches stays a survivor. The timeout share and the load check judge the module's merged rows, and the Dubious check judges each stage. A module without a test project of its own has one stage with all its test projects. Stryker.NET 5.0.0 runs every covering test of every test project for each mutant, also after a kill. So in one stage, a mutant of code that every tick runs, which a Simulation test kills, still ran the Physics tests to their limit.
+
+The mutate patterns hold only the changed lines with code. A blank line or a line that starts with `//`, such as a doc comment, gives no pattern. So a module whose changed lines are all comments gets no Stryker run: no initial test run and no coverage capture. A line that starts with `*` or `/*` stays, because CSharpier starts a wrapped line with its operator, such as `* b;`.
+
 Before the runs, the script lists every other changed code file for the `tools/mutate.py` list, with its changed lines and the places of its removed lines. A code file is C#, a shader stage (`.vert`, `.frag`, `.comp`) or a shader include (`.glsl`, `.hlsl`) under `src/` or `analyzers/`. So the list holds Rendering, Host, Demo, the analyzers, and any new module that the official run does not name.
 
 The official settings are in `tools/stryker/config.py`:
@@ -430,7 +434,9 @@ The official settings are in `tools/stryker/config.py`:
 | `coverage-analysis` | `perTest` | Each mutant runs only the tests that reach it. `off` was slower, because every test is slow on the mutated assembly (t9-al5u, "Run time" below). |
 | `configuration` | `Checked` | The same build as `tools/mutate.py` and the pre-commit hook. |
 | `concurrency` | 1 | One test host at a time. At a higher concurrency, Stryker.NET 5.0.0 reports killed mutants as Survived (issue #3832, "Stryker.NET pitfalls"). |
-| xunit threads | 4 per run | `changed.py` sets `DOTNET_PROCESSOR_COUNT` to 4 / concurrency for Stryker and its test hosts. xunit's default runs one test class per processor at once, so the hosts together run at most 4 threads. |
+| xunit threads | a quarter of the CPU threads per run | `run.py` sets `DOTNET_PROCESSOR_COUNT` to (CPU threads // 4) / concurrency for Stryker and its test hosts, from `os.cpu_count()` at run time: 8 on aleph's 32 threads. xunit's default runs one test class per processor at once, so the hosts together run at most a quarter of the threads, and other agents keep the rest. |
+| `stopOnFail` | true | While Stryker runs, `run.py` writes `xunit.runner.json` with `stopOnFail` into each test project's Checked output folder, over the project's own settings, and restores the folder afterwards. A test host then ends a mutant's run at its first failing test. The tests that it cancels count as failed, so the killed-by list of a mutant can name tests that did not fail on their own. The settings come from the project folder, so a `stopOnFail` that a killed run left in the output folder is gone after the next run. |
+| stages | near, then far | See above. A mutant that a test of the module's own project kills never runs the other test projects. |
 | priority | nice 20 | `changed.py` starts Stryker at the lowest priority, and its test hosts inherit it. The builders and GPU captures of other agents go first. |
 | `timeout-ratio`, `additional-timeout` | 2, 300000 ms | A mutant's limit is 2 x its tests' initial time + 300 s. The per-test coverage capture uses 1.5 x a test's initial time + 300 s. |
 | `break-on-initial-test-failure` | true | A test that fails without a mutant stops the run. |
@@ -467,7 +473,7 @@ After each module's run, `run.py` builds its test projects again in Checked. Str
 
 A `run.py` from before ter-s4fg writes the file `owner` (pid, folder, local time) and no record. A current run judges such a lock by `kill -0` of that pid alone. The older `run.py` finds no `owner` file in a lock with a record, so after 60 s it stops and prints the command that removes the lock. If a lock holds a record, do not remove it while its holder runs: `pgrep -fl "stryker/(run|changed)\.py"` lists the runs.
 
-With `--head <commit>`, the script measures a merged range, for example the commits of a closed ticket from its base. The files of the range must be the same in the working tree as at `<commit>`, and the script refuses otherwise. `--concurrency` (1 to 4) and `--additional-timeout` are for a calibration only, and the script marks such a run as not official.
+With `--head <commit>`, the script measures a merged range, for example the commits of a closed ticket from its base. The files of the range must be the same in the working tree as at `<commit>`, and the script refuses otherwise. `--concurrency` (1 to a quarter of the CPU threads, `config.max_test_threads`, so a calibration at a higher concurrency needs at least 8 threads) and `--additional-timeout` are for a calibration only, and the script marks such a run as not official.
 
 #### Run time
 
@@ -484,6 +490,17 @@ The capture is not slow because it runs the tests one at a time. It is slow beca
 - Each mutant's run of the Simulation tests and of the Physics tests reached Stryker's limit, 314 s and 342 s. In those runs, Physics finished 361, 326 and 79 of its 1,492 tests. The initial run finished all of them in less than 33 s.
 - So each Simulation mutant took about 11 minutes, and the 10 mutants would take about 2 hours. Run1 with `perTest` took 64 minutes for the module.
 - The load and the explicit list of tests did not cause it. The initial run ran at the same nice value and a similar load, and it also sent Stryker's explicit list of tests.
+
+#115 measured the cost of a mutant of code that every tick runs, on the changed lines of pull request #110 (`changed.py '1cd803728^1' <out> --head 1cd803728 --modules Simulation`), on aleph on 2026-12-13. Before, the run had one stage with the tests of Core, Physics and Simulation, 4 xunit threads and no `stopOnFail`. After, it had the stages, 8 threads and `stopOnFail`:
+
+| Build-path mutant | Before | After |
+|---|---:|---:|
+| 3571, `TwoTicks.Write` | 488 s: Physics tests to their limit (326 s), then the Simulation tests (162 s) | 28 s |
+| 3572 | 632 s | 40 s |
+| 3573 | 554 s | 38 s |
+
+- Before, the coverage capture of 4,650 tests took 1,803 s. The issue's estimate for all 107 mutants was 8 to 13 hours. The run was stopped after these three mutants.
+- After, all 107 mutants were killed in the near stage, so the far stage did not run. Stryker took 5,072 s: 1,179 s of coverage capture of 2,053 tests and 3,860 s for the 107 mutants, a mean of 36 s each. During it, the 1-minute load of the machine had a mean of 47.8 and a maximum of 250.5 on 32 threads, and the test host ran at nice 19.
 
 Ticket t9-q4qe looks for a way to keep the mutants outside the spans out of the compiled assembly. That would shorten both the capture and the mutants.
 
@@ -544,6 +561,7 @@ These cost time on the vertical slice and on ter-hxca, so the scripts handle the
 - The progress bar shows only on a terminal. `run.py` passes the `-L` flag, which writes the log to `out/logs`, so that you can follow a run in the background.
 - The MTP runner captures per-test coverage one test at a time, in a test host that it reuses. Each test gets a limit of 1.5 x its initial time + `additional-timeout`, at least 30 s. A test whose class fixture does the work, such as `DeterminismTests`, has an initial time near 0, but it took 80 to 90 s alone under the capture. With the default `additional-timeout` of 10 s, Stryker marked such tests Dubious.
 - After such a timeout, Stryker 5.0.0 kills the test host and starts a new one. Then it waits 10 s for the coverage relay of the killed host on every later test of that runner, and it marks each of them Dubious. One slow test can make hundreds of Dubious tests, and every mutant then runs them all.
+- Stryker.NET 5.0.0 under the MTP runner has no bail: for each mutant it runs every covering test of every test project, also after a test failed. 5.2.0 has the same loop (`RunAllTestsAsync` over all assemblies). xunit's `stopOnFail` in `xunit.runner.json` ends a test host's run at its first failure, and the test executable reads that file also when Stryker starts it as `--server`: after #115 a Simulation run of a build-path mutant ended in 28 to 40 s, against 162 s before at half the threads. The test projects then have to stay apart by stage, because each host still runs to its end ("The official Stryker run", #115).
 - Stryker.NET 5.0.0 under the MTP runner reports killed mutants as Survived at a concurrency above 1 ([issue #3832](https://github.com/stryker-mutator/stryker-net/issues/3832), open on 2026-11-01). The count of kills changes from run to run on unchanged code, but Killed + Survived stays the same. The reporter measured kill rates of 70.59% at concurrency 1, 38.45% at 2 and 27.10% at 4, against 70.80% on 4.16.0. `coverage-analysis` off does not help. So the official run uses concurrency 1, and a survivor of a run at a higher concurrency proves nothing.
 - To raise the concurrency when a fixed release comes, run the official command once at concurrency 1 and at least twice at the higher concurrency, on the same spans. The fault is nondeterministic, so one equal run is not enough. Then compare the runs mutant by mutant:
 
