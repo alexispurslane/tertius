@@ -272,23 +272,15 @@ float unitOf(uint word)
     return float(word >> 8) * (1.0 / 16777216.0);
 }
 
-// The cell and the frame of the mask's second read for a reflection ray's radius: far from the ray's own cell and half
-// the mask's period on, so that its byte does not follow the angle's.
-const ivec2 RadiusReadShift = ivec2(37, 71);
-const uint RadiusReadFrames = BlueNoiseFrames / 2u;
-
-// The two numbers of a reflection ray's GGX draw, (angle, radial), from the mask's radial bytes (#281): the angle from
-// the ray's cell, the radius from a second read at RadiusReadShift and RadiusReadFrames on. The radial byte is blue in
-// space and time, and the angle byte is close to white noise. Neighbouring blocks that drew their angles from the angle
-// byte often sent their rays to the same side of a reflected edge, and a smooth floor's soft fringe mottled at
-// roughness 0.2 by 0.099 of its mean light, against main's 0.074. With both numbers from radial bytes it mottles by
-// 0.058 to 0.070. Each byte picks a step of 1/256, and 16 bits of the draw place the number inside it. The sum is an
-// integer below 2^24, which a float holds exactly, so a number stays below 1.
+// The two numbers of a reflection ray's GGX draw, (angle, radial), from one texel of the mask at the ray's cell: the
+// angle from its y byte and the radius from its x byte. Each byte alone is blue over the cells and over the frames, so
+// neighbouring blocks send their rays to different sides of a reflected edge. A cell's 64 draws of one period fill each
+// of the unit square's 64 strata once. From #281 to #311 the y byte was close to white noise, so the draw took both
+// numbers from x bytes in two reads and gave up the strata. Each byte picks a step of 1/256, and 16 bits of the draw
+// place the number inside it. The sum is an integer below 2^24, which a float holds exactly, so a number stays below 1.
 vec2 reflectionNumbersOf(ivec2 cell, uint drawIndex, uvec3 draw)
 {
-    uvec2 bytes = uvec2(
-        blueNoiseBytesOf(cell, drawIndex).x, blueNoiseBytesOf(cell + RadiusReadShift, drawIndex + RadiusReadFrames).x
-    );
+    uvec2 bytes = blueNoiseBytesOf(cell, drawIndex).yx;
     uvec2 numbers = (bytes << 16) | (draw.xy >> 16);
     return vec2(numbers) * (1.0 / 16777216.0);
 }

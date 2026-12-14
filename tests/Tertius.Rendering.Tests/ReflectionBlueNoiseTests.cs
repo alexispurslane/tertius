@@ -5,7 +5,7 @@ namespace Tertius.Rendering.Tests;
 /// <summary>
 /// The reflection rays' draws from the blue-noise mask, through probe shaders that call the tracer's functions: each
 /// block's numbers fill the unit square over a period, the next period reads the mask at another shift, and one draw
-/// is blue over the blocks (ARCHITECTURE.md, "Randomness and determinism").
+/// is blue over the blocks (ARCHITECTURE.md, "The blue-noise mask").
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class ReflectionBlueNoiseTests
@@ -66,17 +66,15 @@ public sealed class ReflectionBlueNoiseTests
     }
 
     /// <summary>
-    /// Over one period of the mask, a block's reflection angles take each eighth of the circle eight times: the angle is
-    /// the radial byte of the block's cell, which the mask spreads evenly over its frames. Until #281 the draw read the
-    /// angle and the radius from one cell's two bytes, whose 64 frames fill each of the unit square's 64 strata once.
-    /// Since #281 the angle comes from the radial byte, because the angle byte is close to white noise over the blocks and
-    /// a smooth floor's soft fringe mottled at roughness 0.2 by 0.099 of its mean light, against main's 0.074. The
-    /// radius comes from a second read half a period on, so the pair no longer fills the 64 strata exactly.
+    /// Over one period of the mask, a block's reflection numbers fill each of the unit square's 64 strata once: the draw
+    /// reads its angle and its radius from one texel of the block's cell, whose 64 frames hold one point of each stratum.
+    /// From #281 to #311 the draw read both numbers from x bytes in two reads, because the y byte was close to white
+    /// noise, and the pair took 44 or 45 of the 64 strata.
     /// </summary>
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
-    public void ABlocksReflectionAnglesOverOnePeriodTakeEachEighthOfTheCircleEightTimes(int period)
+    public void ABlocksReflectionNumbersOverOnePeriodFillEachOfTheSixtyFourStrataOfTheUnitSquareOnce(int period)
     {
         const int draws = 2 * BlueNoiseMask.Frames,
             blocks = 32;
@@ -84,15 +82,15 @@ public sealed class ReflectionBlueNoiseTests
 
         for (int block = 0; block < blocks; block++)
         {
-            int[] eighths = new int[8];
+            var strata = new HashSet<int>();
             for (int draw = period * BlueNoiseMask.Frames; draw < (period + 1) * BlueNoiseMask.Frames; draw++)
-                eighths[(int)values[4 * (block * draws + draw)]]++;
-            eighths
+            {
+                int texel = 4 * (block * draws + draw);
+                strata.Add((int)values[texel] * 8 + (int)values[texel + 1]);
+            }
+            strata
                 .Should()
-                .AllBeEquivalentTo(
-                    BlueNoiseMask.Frames / 8,
-                    $"block {block} takes each eighth of the circle as often as the others in period {period}"
-                );
+                .HaveCount(BlueNoiseMask.Frames, $"block {block} takes each stratum once in period {period}");
         }
     }
 
