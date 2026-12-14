@@ -437,9 +437,7 @@ public sealed class ForwardOwnLightRenderTests
             float first = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 1));
             float later = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 9));
             first.Should().BeInRange(RoomGlow * 0.96f, RoomGlow * 1.04f, "a pane new to the view traces all its rays");
-            later
-                .Should()
-                .BeInRange(RoomGlow * 0.96f, RoomGlow * 1.04f, "the rays that the pane keeps hold the glow");
+            later.Should().BeInRange(RoomGlow * 0.96f, RoomGlow * 1.04f, "the rays that the pane keeps hold the glow");
         }
         finally
         {
