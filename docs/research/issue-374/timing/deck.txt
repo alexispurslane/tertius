@@ -1,0 +1,10 @@
+GPU frame span without the capture pass, ms, per run:
+  branch: median 8.630, runs 8.633, 8.654, 8.611, 8.609, 8.630, spread 0.044
+  main: median 8.627, runs 8.578, 8.627, 8.602, 8.650, 8.630, spread 0.071
+
+branch against main: +0.003 ms (+0.0%), the runs overlap: within the noise.
+  composite: 0.172 -> 0.181 ms (+0.009)
+  screen probes: rays: 2.293 -> 2.300 ms (+0.007)
+  screen probes: integration: 0.632 -> 0.626 ms (-0.007)
+  reflection rays: 0.274 -> 0.278 ms (+0.003)
+  screen probes: cache update: 0.335 -> 0.336 ms (+0.001)

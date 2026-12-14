@@ -1,0 +1,11 @@
+tree,run,threads,start_load,end_load
+main,1,32,3.79,3.49
+branch,1,32,3.49,3.29
+branch,2,32,3.29,3.10
+main,2,32,3.10,2.93
+main,3,32,2.93,2.78
+branch,3,32,2.78,2.72
+branch,4,32,2.72,2.61
+main,4,32,2.61,2.48
+main,5,32,2.48,5.25
+branch,5,32,5.25,4.91

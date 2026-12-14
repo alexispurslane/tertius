@@ -1,0 +1,17 @@
+diff --git a/src/Tertius.Rendering/Resources/GeometryStore.Anchors.cs b/src/Tertius.Rendering/Resources/GeometryStore.Anchors.cs
+index b7e9e94c8..1b35fa554 100644
+--- a/src/Tertius.Rendering/Resources/GeometryStore.Anchors.cs
++++ b/src/Tertius.Rendering/Resources/GeometryStore.Anchors.cs
+@@ -127,8 +127,11 @@ internal sealed unsafe partial class GeometryStore
+                 fromAnchor = ((anchor - eyeInMesh) * (Double3)scale).Length;
+                 newAnchor = point;
+             }
+-            if (!double.IsFinite(nearest) || fromAnchor <= RebaseReach(nearest))
++            // Research patch of #374: rebase whenever a rebase may happen, every framesInFlight frames, to an anchor that
++            // alternates by 1 mm, so that the ray scene updates the bottom level at each of them.
++            if (!double.IsFinite(nearest) || fromAnchor < 0)
+                 continue;
++            newAnchor += new Double3(0, 1e-3 * (frame / framesInFlight % 2), 0);
+             Rebase(mesh: mesh, state: state, anchor: newAnchor, frame: frame);
+         }
+     }

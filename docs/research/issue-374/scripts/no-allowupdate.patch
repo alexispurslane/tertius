@@ -1,0 +1,13 @@
+diff --git a/src/Tertius.Rendering/Passes/RayScenePass.cs b/src/Tertius.Rendering/Passes/RayScenePass.cs
+index f48912d9e..99477e1ac 100644
+--- a/src/Tertius.Rendering/Passes/RayScenePass.cs
++++ b/src/Tertius.Rendering/Passes/RayScenePass.cs
+@@ -187,7 +187,7 @@ internal sealed unsafe class RayScenePass : RenderPass
+     /// instead of updating the old one in place. A control of the update's trace quality. It applies from the next
+     /// rebase on, also to a level built before it was set.
+     /// </summary>
+-    public bool RebuildsRebasedLevels { get; set; }
++    public bool RebuildsRebasedLevels { get; set; } = true;
+ 
+     /// <summary>
+     /// The ray scene's record of the placed instance <paramref name="p"/>, whose mesh's level 0 lies at

@@ -1,0 +1,16 @@
+tree,run,threads,start_load,end_load
+main,1,32,2.00,2.00
+branch,1,32,2.00,2.24
+noupdate,1,32,2.24,2.14
+noupdate,2,32,2.14,1.88
+branch,2,32,1.88,1.73
+main,2,32,1.73,1.99
+main,3,32,1.99,1.99
+branch,3,32,1.99,2.07
+noupdate,3,32,2.07,2.15
+noupdate,4,32,2.15,1.98
+branch,4,32,1.98,4.46
+main,4,32,4.46,4.50
+main,5,32,4.50,4.22
+branch,5,32,4.22,3.97
+noupdate,5,32,3.97,3.58

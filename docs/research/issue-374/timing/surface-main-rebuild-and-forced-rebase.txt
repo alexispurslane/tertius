@@ -1,0 +1,10 @@
+GPU frame span without the capture pass, ms, per run:
+  force: median 10.086, runs 10.086, 10.557, 10.085, 10.061, 11.029, spread 0.968
+  main: median 9.135, runs 9.135, 9.289, 9.262, 9.134, 9.123, spread 0.166
+
+force against main: +0.951 ms (+10.4%), every run differs.
+  ray scene: bottom levels: 0.211 -> 0.904 ms (+0.693)
+  screen probes: rays: 1.592 -> 1.580 ms (-0.013)
+  screen trace resolve: 2.464 -> 2.473 ms (+0.009)
+  reflection rays: 0.448 -> 0.439 ms (-0.008)
+  shadow maps: 0.163 -> 0.158 ms (-0.005)
