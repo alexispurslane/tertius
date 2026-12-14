@@ -89,6 +89,46 @@ No variant passed the image bars, so the cost was not measured. The rays variant
 harmonics buffer has one free float per probe (`v[6].w` of the 7 vec4), so the variant adds no buffer. It adds one
 reduction to the harmonics pass and one float to each probe of the integration's gather.
 
+## Second attempt (rays variant on main)
+
+The rays variant alone, on main after #308, with none of the bent normal or the own search
+(`scripts/rays-on-main.patch`). The harmonics pass reduces each probe's open share into `v[6].w`, and the integration
+gathers it in place of #308's kept-share image, which the patch removes. The issue's reopened bars decided it, and two
+of them failed. #332 closed as not planned.
+
+| Bar | main (#308) | Rays | Result |
+|---|---|---|---|
+| Box foot, noise seeds 0, 37, 101, 211, 503 | 1.151 to 1.158 | 1.077 to 1.085 | Pass (at most 1.10) |
+| Red wall junction foot | 0.889 to 0.896 | 0.877 to 0.881 | Fail: 0.011 to 0.015 below main at each seed |
+| Junction first centimeter, R / G / B (seed 0) | 0.938 / 0.710 / 0.690 | 0.935 / 0.699 / 0.678 | Fail: green and blue 0.011 and 0.012 below main |
+| Integration pass, 8 interleaved runs, deck at 2/3 scale | 0.944 ms | 1.014 ms | Fail: +0.070 ms (runs at the fast clock: +0.035 ms) |
+| Harmonics pass, placement pass | | | +0.003 ms, -0.003 ms |
+| Boarding film, full-size difference against main | | | New fault: the wall-floor junctions darken by 2 to 6 levels of 255, and the boots' contact shadows darken too |
+| Deck film, full-size difference against main | | | Mean difference 0.016 levels, nothing visible |
+| Orbit ceiling boil against each pixel's running mean | 0.438 | 0.438 | No new boil |
+
+Registers on RADV (aleph, RX 9060 XT), from `RADV_DEBUG=shaderstats` with `MESA_SHADER_CACHE_DISABLE=1`:
+
+| Shader | main vector registers, waves | Rays vector registers, waves |
+|---|---|---|
+| `screen_probe_integrate.comp` | 120, 12 | 144, 10 |
+| `screen_probe_harmonics.comp` | 48, 32 | 60, 24 |
+| `screen_probe_place.comp` | 36 | 24 |
+
+The cause of the junction loss: a probe ray that hits the red wall farther than 0.25 m away counts as open. The probes'
+light already lacks what the wall blocks there, but the probes' kept share now rises above the pixel's, so the division
+lets contact occlusion take that light, and the wall's red bounce with it, a second time. The first research run
+already showed the miss (0.882 against 0.894), so the junction bar could not pass with this design.
+
+Two choices matter for a later attempt:
+
+- Take each floor point from the view ray's meeting with the floor plane, and keep the pixel only if its distance shows
+  no nearer surface (`scripts/bands.py` offline, `ProbeRayKeptShareRenderTests` in the patch). A point from the
+  pixel's distance alone put the box face's lowest pixels within a centimeter of the floor. Their dark light took main's
+  box foot from 1.16 to 1.10 and hid most of the gap to the bar.
+- `tools/shader_registers.py` reads only Apple M1 and does not apply on Linux. Count registers with RADV's
+  `shaderstats` as above.
+
 ## Files
 
 | File | Use |
@@ -100,3 +140,5 @@ reduction to the harmonics pass and one float to each probe of the integration's
 | `scripts/cmp332.py <scene> <spp> <tag:cfg>...` | The path trace's diffuse light beside each run's, by distance from the blocker. Set `M` to the dumps' directory and `PT` to the `pt` binary of `docs/research/issue-308` |
 | `scripts/chart.py <dumps> <out.svg>` | The chart, from the comparison tables |
 | `scripts/cmp-*-a.txt`, `-b.txt`, `-c.txt` | The comparison tables of the three runs: main and #332's reaches, the weighted variant and no division, and the bent normal |
+| `scripts/rays-on-main.patch` | The second attempt: the rays variant alone on main after #308, with `ProbeRayKeptShareRenderTests` |
+| `scripts/bands.py <dump.bin> <box\|junction>` | The foot ratio per band from a 640x360 HDR dump, with floor points from the floor plane |
