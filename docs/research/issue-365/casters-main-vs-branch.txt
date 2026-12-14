@@ -1,0 +1,4 @@
+sun 8 deg: lit level 0.0763, shadow state flips on 0.001 % of pixels, light changed by >5 % on 0.000 %, largest change 0.024 of lit
+sun 25 deg: lit level 0.2315, shadow state flips on 0.001 % of pixels, light changed by >5 % on 0.000 %, largest change 0.004 of lit
+sun 50 deg: lit level 0.4197, shadow state flips on 0.000 % of pixels, light changed by >5 % on 0.000 %, largest change 0.004 of lit
+sun 80 deg: lit level 0.5396, shadow state flips on 0.000 % of pixels, light changed by >5 % on 0.000 %, largest change 0.004 of lit

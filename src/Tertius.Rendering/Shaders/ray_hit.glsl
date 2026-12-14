@@ -58,8 +58,8 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Ra
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RayIndices { uint indices[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RayVertexWords { uint words[]; };
 
-// GpuVertex: 13 words, the position at 0, the normal at 3, the tangent at 6 and the texture coordinate at 10.
-const uint RayVertexStride = 13u;
+// GpuVertex: 12 words, the position at 0, the normal at 3, the tangent at 6 and the texture coordinate at 10.
+const uint RayVertexStride = 12u;
 
 // How far a shadow ray toward a far light reaches, in m.
 const float FarShadowReach = 2000.0;

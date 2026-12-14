@@ -133,7 +133,18 @@ internal sealed unsafe class RayScenePass : RenderPass
     private readonly VulkanDevice device;
     private readonly DeviceAllocator allocator;
     private readonly KhrAccelerationStructure api;
-    private readonly Dictionary<int, Level> statics = [];
+
+    /// <summary>
+    /// The bottom level of each static mesh that the pass has built, with the anchor of the mesh's vertices then
+    /// (<see cref="MeshInfo.Anchor"/>).
+    /// </summary>
+    private readonly Dictionary<int, (Level Level, Double3? Anchor)> statics = [];
+
+    /// <summary>
+    /// The bottom levels of rebased meshes that a frame replaced, under that frame's number. The frames before it may
+    /// still read them, so each one waits until its frame has finished.
+    /// </summary>
+    private readonly DeferredReleases retired = new();
     private readonly Slot[] slots;
     private readonly List<int> pendingStatics = [];
 
@@ -178,7 +189,7 @@ internal sealed unsafe class RayScenePass : RenderPass
         StepBack? back
     )
     {
-        (Vector4 row0, Vector4 row1, Vector4 row2) = GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale);
+        (Vector4 row0, Vector4 row1, Vector4 row2) = GpuInstance.RowsOf(p.Translation, p.Rotation, p.Scale);
         uint flags =
             (p.HoldsLight ? GpuRayInstance.HoldsLightFlag : 0)
             | (cutout ? GpuRayInstance.CutoutFlag : 0)
@@ -221,7 +232,7 @@ internal sealed unsafe class RayScenePass : RenderPass
             ? null
             : scene
                 .Motions[p.PlacedIndex]
-                .StepBackSinceLastFrame(GpuInstance.RowsOf(p.Position, p.Rotation, p.Scale), scene.PreviousView.Eye);
+                .StepBackSinceLastFrame(GpuInstance.RowsOf(p.Translation, p.Rotation, p.Scale), scene.PreviousView.Eye);
 
     public override void Prepare(FrameContext context)
     {
@@ -231,6 +242,9 @@ internal sealed unsafe class RayScenePass : RenderPass
         PreparedScene scene = context.Scene;
         ReadOnlySpan<PreparedInstance> placed = scene.PlacedSpan;
         ReadOnlySpan<MeshInfo> meshes = scene.Meshes;
+        // The renderer waited for the slot's fence, so every frame up to the slot's last submitted one has finished. A
+        // retried frame keeps its number, so the levels that it retired wait for its submission.
+        retired.Collect(context.Frame.Number);
         slot.Rays.Clear();
         slot.Tops.Clear();
         slot.Deformed.Clear();
@@ -258,7 +272,9 @@ internal sealed unsafe class RayScenePass : RenderPass
                 deformed = slot.Deformed.Count;
                 slot.Deformed.Add(p.Mesh);
             }
-            else if (!statics.ContainsKey(p.Mesh) && !pendingStatics.Contains(p.Mesh))
+            else if (
+                !pendingStatics.Contains(p.Mesh) && !Built(mesh: p.Mesh, anchor: mesh.Anchor, frame: context.Number)
+            )
                 pendingStatics.Add(p.Mesh);
             slot.Tops.Add(
                 (
@@ -317,6 +333,22 @@ internal sealed unsafe class RayScenePass : RenderPass
         );
     }
 
+    /// <summary>
+    /// Whether the pass holds a bottom level of static mesh <paramref name="mesh"/> built from its vertices relative to
+    /// <paramref name="anchor"/>. A level built from another anchor, before a rebase of the mesh (#97), goes to
+    /// the retired levels under frame <paramref name="frame"/>, which the pass destroys when that frame has finished.
+    /// </summary>
+    private bool Built(int mesh, Double3? anchor, long frame)
+    {
+        if (!statics.TryGetValue(mesh, out (Level Level, Double3? Anchor) built))
+            return false;
+        if (built.Anchor == anchor)
+            return true;
+        retired.Retire(new Retirement(this, built.Level), frame);
+        statics.Remove(mesh);
+        return false;
+    }
+
     /// <summary>Whether the probe rays see an instance: it draws, and it is no glass, which lets light through.</summary>
     private static bool Traces(in PreparedInstance p) => MaskOf(p) != 0 && p.Alpha is not GlassAlpha;
 
@@ -359,17 +391,7 @@ internal sealed unsafe class RayScenePass : RenderPass
             ranges[i] = new AccelerationStructureBuildRangeInfoKHR { PrimitiveCount = primitives };
             AccelerationStructureBuildSizesInfoKHR sizes = SizesOf(ref infos[i], ref geometries[i], primitives);
             scratchSizes[i] = sizes.BuildScratchSize;
-            if (isStatic)
-            {
-                targets[i] = CreateLevel(
-                    sizes.AccelerationStructureSize,
-                    AccelerationStructureTypeKHR.BottomLevelKhr,
-                    $"static level {mesh}"
-                );
-                statics[mesh] = targets[i];
-            }
-            else
-                targets[i] = slot.DeformedLevel(this, i - pendingStatics.Count, sizes.AccelerationStructureSize);
+            targets[i] = TargetOf(slot: slot, build: i, mesh: mesh, info: info, size: sizes.AccelerationStructureSize);
         }
 
         // The static levels are built once, so their scratch lives for this frame only
@@ -428,6 +450,20 @@ internal sealed unsafe class RayScenePass : RenderPass
         ResolveReferences(slot);
     }
 
+    /// <summary>
+    /// The level that build <paramref name="build"/> of the frame writes, of <paramref name="size"/> bytes: a new static
+    /// level of <paramref name="mesh"/>, which the pass keeps with the anchor of the mesh's vertices, or the slot's
+    /// deformed level.
+    /// </summary>
+    private Level TargetOf(Slot slot, int build, int mesh, MeshInfo info, ulong size)
+    {
+        if (build >= pendingStatics.Count)
+            return slot.DeformedLevel(this, build - pendingStatics.Count, size);
+        Level level = CreateLevel(size, AccelerationStructureTypeKHR.BottomLevelKhr, $"static level {mesh}");
+        statics[mesh] = (level, info.Anchor);
+        return level;
+    }
+
     /// <summary>Fills each top-level instance's reference with the address of its bottom level.</summary>
     private void ResolveReferences(Slot slot)
     {
@@ -436,7 +472,7 @@ internal sealed unsafe class RayScenePass : RenderPass
         for (int i = 0; i < slot.Tops.Count; i++)
         {
             (GpuTopInstance top, int mesh, int deformed) = slot.Tops[i];
-            top.Reference = deformed >= 0 ? slot.DeformedLevels[deformed].Address : statics[mesh].Address;
+            top.Reference = deformed >= 0 ? slot.DeformedLevels[deformed].Address : statics[mesh].Level.Address;
             tops[i] = top;
         }
     }
@@ -607,15 +643,22 @@ internal sealed unsafe class RayScenePass : RenderPass
 
     public override void Dispose()
     {
-        foreach (Level level in statics.Values)
+        foreach ((Level level, _) in statics.Values)
             Destroy(level);
         statics.Clear();
+        retired.Dispose();
         foreach (Slot slot in slots)
             slot.Dispose(this);
     }
 
     /// <summary>One acceleration structure, the buffer that holds it, its size in bytes and its device address.</summary>
     private sealed record Level(AccelerationStructureKHR Handle, GpuBuffer Buffer, ulong Size, ulong Address);
+
+    /// <summary>A retired bottom level, which the pass destroys when <see cref="DeferredReleases"/> releases it.</summary>
+    private sealed class Retirement(RayScenePass pass, Level level) : IDisposable
+    {
+        public void Dispose() => pass.Destroy(level);
+    }
 
     /// <summary>The resources of one frame slot.</summary>
     private sealed class Slot

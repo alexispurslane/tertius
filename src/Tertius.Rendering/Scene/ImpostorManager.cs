@@ -34,6 +34,12 @@ internal struct ImpostorCapture
     /// <summary>The object's interpolated, camera-relative transform this frame.</summary>
     public Vector3 Position;
 
+    /// <summary>
+    /// The place that the capture's rows carry: <see cref="PreparedInstance.Translation"/>, the place of the mesh's anchor
+    /// for an anchored mesh (#97), whose vertices are relative to it.
+    /// </summary>
+    public Vector3 Translation;
+
     public Quaternion Rotation;
     public Vector3 Scale;
 
@@ -461,6 +467,7 @@ internal sealed partial class ImpostorManager : IInstanceProcessor
             Alpha = instance.Alpha,
             TwoSided = instance.TwoSided,
             Position = instance.Position,
+            Translation = instance.Translation,
             Rotation = instance.Rotation,
             Scale = instance.Scale,
             Right = right,

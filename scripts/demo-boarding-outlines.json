@@ -2,7 +2,7 @@
   "scene": "demo-surface",
   "window": { "width": 1280, "height": 720 },
   "steps": [
-    { "do": "run", "ticks": 873 },
+    { "do": "run", "ticks": 870 },
     { "do": "camera", "entity": "apron-camera" },
     { "do": "outlines", "show": true },
     { "do": "film", "name": "boarding", "frames": 113, "every": 1 }

@@ -16,7 +16,7 @@ public sealed class BlueDanubeScriptTests
     /// <summary>
     /// The demo's command line writes the script with <c>--generate &lt;file&gt;</c>, exits with 0 and prints the file's
     /// path first, and it writes each cut beside the script, such as scripts/demo-docking.json. Two runs on this machine
-    /// write the same files. On arm64, which recorded them, the files equal the checked-in scripts
+    /// write the same files. On x86-64, where aleph recorded them, the files equal the checked-in scripts
     /// (<see cref="RecordedReference"/>), so the two cannot drift: a change of the scene or of the sections fails this
     /// test until the checked-in scripts are written again.
     /// </summary>
