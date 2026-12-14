@@ -895,6 +895,19 @@ internal struct BloomPushConstants
     public float ScaleY;
     public float JitterX;
     public float JitterY;
+
+    /// <summary>
+    /// The share of this draw in the source history under temporal upscaling: 1 over the jitter cycle's phase count.
+    /// </summary>
+    public float HistoryWeight;
+
+    /// <summary>0 in a draw that resets every history, so that the prefilter reads none; else 1.</summary>
+    public uint KeepHistory;
+
+    /// <summary>
+    /// The most draws in a row that may see almost none of a history texel's light before the prefilter drops it.
+    /// </summary>
+    public float DarkLimit;
 }
 
 /// <summary>The push constants of exposure_adapt.comp: the setting and the two approach factors of this draw, padded to 32 bytes.</summary>
