@@ -93,6 +93,25 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
         ThinStripResidualFlicker = 3.68;
 
     /// <summary>
+    /// Regression bounds, in levels of 255, on the halo's step between frames of the same sources as they move right
+    /// over a still backdrop at 2 (slow) and 4 (fast) output pixels a draw, on a ring that moves with them, by the rule
+    /// of the bounds at rest (2026-12-14):
+    /// <list type="bullet">
+    /// <item>Caged bulb, slow: 3.20, 2.73, 3.66, 2.87 and 3.52; deviation 0.36.</item>
+    /// <item>Caged bulb, fast: 3.34, 3.18, 2.97, 3.15 and 2.87; deviation 0.17.</item>
+    /// <item>Tiny emitter, slow: 30.74, 3.24, 3.02, 3.29 and 3.01; deviation 11.04.</item>
+    /// <item>Tiny emitter, fast: 3.31, 26.66, 3.23, 26.66 and 3.35; deviation 11.45.</item>
+    /// </list>
+    /// No sample sees the tiny emitter, half a render pixel square, in 13 draws in a row at some phases of its path,
+    /// more than the dark limit of 9 draws, so its halo goes out and comes back in one step of 27 to 31 levels. The
+    /// history before it kept a moving source's light (round 3) stepped by 48, 70, 66 and 56 levels at seed 0.
+    /// </summary>
+    private const double CagedBulbSlowResidualStep = 4.02,
+        CagedBulbFastResidualStep = 3.51,
+        TinyEmitterSlowResidualStep = 41.79,
+        TinyEmitterFastResidualStep = 38.11;
+
+    /// <summary>
     /// How far the light of the halo below a source near the top edge may lie from that of the same source at the
     /// image's center, as a share of the latter, and how much more its mean step between draws may be, as a share of
     /// its light.
@@ -238,18 +257,18 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
         }
     }
 
-    [Fact]
-    public void ABrightSourceThatMovesUnderJitterLeavesNoHaloWhereItWas()
+    [Theory]
+    [InlineData(6, 16, 48, 24)]
+    [InlineData(1, 36, 10, 8)]
+    public void ABrightSourceThatMovesUnderJitterLeavesNoHaloWhereItWas(int step, int draws, int distance, int side)
     {
         VulkanRenderer renderer = Headless(temporal: true);
         try
         {
             var stage = new Stage(renderer);
-            // Six output pixels a draw to the right: the source reaches the center in the last draw, and the halo is
-            // measured as far behind it as ahead of it.
-            const int step = 6,
-                draws = 16,
-                distance = 48;
+            // The lamp moves step output pixels a draw to the right and reaches the center in the last draw. The halo
+            // is measured in squares of side px, distance px behind it and as far ahead of it. At 1 px a draw the lamp
+            // moves slower than the 1.25 px by which round 3's speed test let a still surface's draw keep its light.
             for (int draw = 0; draw < draws; draw++)
                 Gpu.RenderAndCapture(
                     renderer: renderer,
@@ -257,12 +276,100 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
                     name: "moving-subpixel-source"
                 );
             float[] glow = renderer.ReadGlowLevel(0);
-            double behind = BoxEnergy(level0: glow, centerX: Width / 2 - distance, centerY: Height / 2, side: 24);
-            double ahead = BoxEnergy(level0: glow, centerX: Width / 2 + distance, centerY: Height / 2, side: 24);
+            double behind = BoxEnergy(level0: glow, centerX: Width / 2 - distance, centerY: Height / 2, side: side);
+            double ahead = BoxEnergy(level0: glow, centerX: Width / 2 + distance, centerY: Height / 2, side: side);
             output.WriteLine($"Halo {distance} px behind the source {behind:G4}, ahead of it {ahead:G4}");
             behind
                 .Should()
                 .BeLessThan(1.1 * ahead, "the halo of a moving source is the halo of where it is, with no trail");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Theory]
+    [InlineData(Shape.TinyEmitter, 2, TinyEmitterSlowResidualStep)]
+    [InlineData(Shape.TinyEmitter, 4, TinyEmitterFastResidualStep)]
+    [InlineData(Shape.CagedBulb, 2, CagedBulbSlowResidualStep)]
+    [InlineData(Shape.CagedBulb, 4, CagedBulbFastResidualStep)]
+    public void ASmallSourceThatMovesUnderAStillCameraStepsNoMoreThanTheHistorysMeasuredResidual(
+        Shape shape,
+        int step,
+        double bound
+    ) => NoisePhases.Read(seed => HaloStepMoving(shape: shape, step: step, bound: bound, seed: seed));
+
+    private double HaloStepMoving(Shape shape, int step, double bound, int seed)
+    {
+        // The source moves step output pixels a draw to the right over a still backdrop, so a draw that misses it
+        // finds the backdrop's motion under it. The halo's step between frames is measured on a ring that moves with
+        // the source.
+        VulkanRenderer renderer = Headless(temporal: true, seed: seed);
+        try
+        {
+            var stage = new Stage(renderer);
+            var frames = new List<Capture>();
+            var centers = new List<int>();
+            const int draws = WarmUpDraws + MeasuredDraws;
+            for (int draw = 0; draw < draws; draw++)
+            {
+                int offset = step * (draw - draws / 2);
+                Capture image = Gpu.RenderAndCapture(
+                    renderer: renderer,
+                    snapshot: stage.Scene(shape: shape, draw: draw, offsetPixels: offset),
+                    name: "moving-small-source"
+                );
+                if (draw < WarmUpDraws)
+                    continue;
+                frames.Add(image);
+                centers.Add(Width / 2 + offset);
+            }
+
+            double largest = LargestStepAround(frames, centers);
+            output.WriteLine($"{shape} at {step} px a draw, seed {seed}: largest halo step {largest:F2} levels");
+            largest
+                .Should()
+                .BeLessThan(bound, "the history keeps the halo of a small source that moves with that source");
+            return largest;
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void ALampsGlintThatSlidesOverAStillGlossyPlaneLeavesNoHaloWhereItWas()
+    {
+        // A lamp moves right between the eye and a glossy plane, and its glint on the plane moves 4 px a draw and
+        // reaches the center in the last draw. The motion target holds the plane's motion, zero, not the glint's. The
+        // halo is measured as the moving lamp's in ABrightSourceThatMovesUnderJitterLeavesNoHaloWhereItWas.
+        const int step = 4,
+            draws = 24,
+            distance = 48,
+            side = 24;
+        VulkanRenderer renderer = Headless(temporal: true);
+        try
+        {
+            var stage = new Stage(renderer);
+            for (int draw = 0; draw < draws; draw++)
+                Gpu.RenderAndCapture(
+                    renderer: renderer,
+                    snapshot: stage.Glint(draw: draw, glintPixels: (draw - (draws - 1)) * step),
+                    name: "sliding-glint"
+                );
+            float[] glow = renderer.ReadGlowLevel(0);
+            double behind = BoxEnergy(level0: glow, centerX: Width / 2 - distance, centerY: Height / 2, side: side);
+            double ahead = BoxEnergy(level0: glow, centerX: Width / 2 + distance, centerY: Height / 2, side: side);
+            double middle = BoxEnergy(level0: glow, centerX: Width / 2, centerY: Height / 2, side: side);
+            output.WriteLine(
+                $"Glint halo {distance} px behind it {behind:G4}, ahead of it {ahead:G4}, at its center {middle:G4}"
+            );
+            middle.Should().BePositive("the glint glows");
+            behind
+                .Should()
+                .BeLessThan(1.1 * ahead, "the halo of a sliding glint is the halo of where it is, with no trail");
         }
         finally
         {
@@ -558,21 +665,32 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
     /// The largest root-mean-square step between consecutive <paramref name="frames"/> of the mean of a 5 × 5 box
     /// around a pixel of the halo's ring (<see cref="BoxLuma"/>), in levels of 255.
     /// </summary>
-    private static double LargestHaloStep(List<Capture> frames) => LargestStep(frames, Ring());
+    private static double LargestHaloStep(List<Capture> frames) =>
+        LargestStepAround(frames, [.. frames.Select(_ => Width / 2)]);
 
     /// <summary>
     /// The largest root-mean-square step between consecutive <paramref name="frames"/> of the mean of a 5 × 5 box
-    /// around one of <paramref name="pixels"/> (<see cref="BoxLuma"/>), in levels of 255.
+    /// (<see cref="BoxLuma"/>) at a pixel from <see cref="RingInner"/> to <see cref="RingOuter"/> px from the source,
+    /// in levels of 255. In frame i the source's center is at column <paramref name="centersX"/>[i] of the middle row,
+    /// so the ring moves with it.
     /// </summary>
-    private static double LargestStep(List<Capture> frames, IEnumerable<(int X, int Y)> pixels)
+    private static double LargestStepAround(List<Capture> frames, List<int> centersX)
     {
         double largest = 0;
-        foreach ((int x, int y) in pixels)
+        for (int dy = -RingOuter; dy <= RingOuter; dy++)
+        for (int dx = -RingOuter; dx <= RingOuter; dx++)
         {
+            if (dx * dx + dy * dy is < RingInner * RingInner or > RingOuter * RingOuter)
+                continue;
             double sum = 0;
             for (int i = 1; i < frames.Count; i++)
             {
-                double step = 255.0 * (BoxLuma(frames[i], x, y) - BoxLuma(frames[i - 1], x, y));
+                double step =
+                    255.0
+                    * (
+                        BoxLuma(frames[i], centersX[i] + dx, Height / 2 + dy)
+                        - BoxLuma(frames[i - 1], centersX[i - 1] + dx, Height / 2 + dy)
+                    );
                 sum += step * step;
             }
 
@@ -622,11 +740,6 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
             sum += frame.Luma(x + dx, y + dy);
         return sum / 25;
     }
-
-    /// <summary>
-    /// The output pixels from <see cref="RingInner"/> to <see cref="RingOuter"/> px from the image's center.
-    /// </summary>
-    private static IEnumerable<(int X, int Y)> Ring() => Ring(Width / 2, Height / 2);
 
     /// <summary>
     /// The output pixels from <see cref="RingInner"/> to <see cref="RingOuter"/> px from (<paramref name="centerX"/>,
@@ -716,7 +829,15 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
     /// <summary>The meshes and materials of the scenes, made once for a renderer.</summary>
     private sealed class Stage(VulkanRenderer renderer)
     {
+        /// <summary>
+        /// The radiant intensity of the glint's lamp, in W/sr: its glint on the plane passes the bloom's threshold.
+        /// </summary>
+        private const float GlintIntensity = 100;
+
         private readonly MeshId plane = renderer.CreateMesh(Primitives.Plane(0.5f));
+        private readonly MaterialId glossy = renderer.CreateMaterial(
+            new(BaseColor: new(x: 0.02f, y: 0.02f, z: 0.02f, w: 1), Roughness: 0.3f, Reflectance: 0.5f)
+        );
         private readonly MaterialId backdrop = Glow(renderer, new Vector3(0.05f));
         private readonly MaterialId bulb = Glow(renderer, new Vector3(BulbRadiance));
         private readonly MaterialId bar = Glow(renderer, Vector3.Zero);
@@ -823,6 +944,31 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
                     entity: 6
                 );
 
+            return snapshot;
+        }
+
+        /// <summary>
+        /// The glint scene for draw <paramref name="draw"/>: a dark glossy plane at the source's distance, facing the
+        /// eye, and a point lamp 1 m ahead of the eye whose glint on the plane stands <paramref name="glintPixels"/>
+        /// output pixels right of the image's center. The glint lies where the line from the eye to the lamp's mirror
+        /// image, 5 m away, meets the plane, at 3/5 of the lamp's offset.
+        /// </summary>
+        public RenderSnapshot Glint(int draw, float glintPixels)
+        {
+            float tanY = MathF.Tan(Gpu.Fov / 2);
+            float outputPixel = 2 * tanY * Width / Height * Depth / Width;
+            RenderSnapshot snapshot = Gpu.Snapshot(Vector3.UnitZ, starIrradiance: 0);
+            snapshot.Ambient.Intensity = 0;
+            snapshot.Time = draw / 60d;
+            Add(snapshot: snapshot, material: glossy, place: new(0, 0, -Depth), size: new(40), entity: 1);
+            snapshot.Lights.Add(
+                Gpu.Lamp(
+                    position: new(glintPixels * outputPixel * 5 / 3, 0, -1),
+                    color: Vector3.One,
+                    intensity: GlintIntensity,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
             return snapshot;
         }
 
