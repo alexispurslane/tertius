@@ -281,12 +281,13 @@ internal static class LobeStrips
             Flat direction = alongRate * (1 / alongLength);
             double width = Math.Abs(Flat.Cross(acrossRate, direction));
             double reach = alongLength + Math.Abs(Flat.Dot(acrossRate, direction));
+
             Flat center = Slope + Rate(middle);
             double beyond = Math.Max(Math.Abs(Flat.Dot(center, direction)) - reach, 0),
                 aside = Math.Max(Math.Abs(Flat.Cross(center, direction)) - width, 0);
-            Flat atMiddle = SlopeAt(middle);
-            double alongBend = 0.5 * Math.Sqrt((SlopeAt(middle + along) + SlopeAt(middle - along) - atMiddle * 2).LengthSquared),
-                acrossBend = 0.5 * Math.Sqrt((SlopeAt(middle + across) + SlopeAt(middle - across) - atMiddle * 2).LengthSquared);
+
+            double alongBend = Bend(middle: middle, step: along),
+                acrossBend = Bend(middle: middle, step: across);
             double scale = alpha * alpha + beyond * beyond + aside * aside;
             return new(
                 Middle: middle,
@@ -298,6 +299,11 @@ internal static class LobeStrips
                     + Math.Max(along.LengthSquared, across.LengthSquared) / (SizeScale * SizeScale)
             );
         }
+
+        /// <summary>How far the exact slope bends from linear over <paramref name="step"/> to either side of
+        /// <paramref name="middle"/>: half its second difference's length.</summary>
+        private double Bend(Flat middle, Flat step) =>
+            0.5 * Math.Sqrt((SlopeAt(middle + step) + SlopeAt(middle - step) - SlopeAt(middle) * 2).LengthSquared);
 
         /// <summary>The right singular vectors of J, of the larger rate first.</summary>
         public (Flat Fast, Flat Slow) Singular()
@@ -407,6 +413,7 @@ internal static class LobeStrips
             double squared = alpha * alpha + aside,
                 root = Math.Sqrt(squared),
                 k = 1 - alpha * alpha;
+
             double span = most - least,
                 atLeast = squared + least * least,
                 atMost = squared + most * most;
@@ -415,6 +422,7 @@ internal static class LobeStrips
             double inverseSquare = fraction / (2 * squared) + angle / (2 * squared * root);
             double squares = span * (least + most),
                 cubes = span * (least * least + least * most + most * most);
+
             double density = span + 2 * k * angle / root + k * k * inverseSquare;
             double moment = 0.5 * squares + k * Math.Log(atMost / atLeast) + k * k * squares / (2 * atLeast * atMost);
             double second = cubes / 3 + 2 * k * (span - root * angle) + k * k * (angle / (2 * root) - 0.5 * fraction);
