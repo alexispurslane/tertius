@@ -34,9 +34,10 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
     /// <summary>The queued meshes, each with the vertex slots that it takes in the geometry store's vertex buffer.</summary>
     private readonly Queue<(MeshId Id, StagedMesh Mesh, PackedDeform? Deform, long VertexSlots)> meshes = new();
 
-    // The vertex slots and the indices of the queued meshes (WaitingGeometry).
+    // The vertex slots, the indices and the deformed-copy vertices of the queued meshes (WaitingGeometry).
     private long waitingVertexSlots;
     private long waitingIndices;
+    private long waitingDeformVertices;
     private readonly Queue<(TextureId Id, TextureData Data)> textures = new();
     private readonly Queue<(MaterialId Id, MaterialDesc Desc)> materials = new();
     private readonly Queue<(ModelId Id, ModelDesc Desc)> models = new();
@@ -90,6 +91,7 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
             order.Enqueue((UploadKind.Mesh, bytes));
             waitingVertexSlots += slots;
             waitingIndices += staged.Data.Indices.Length;
+            waitingDeformVertices += deform?.Deform.VertexCount ?? 0;
             return id;
         }
     }
@@ -395,6 +397,7 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
                 meshesTaken++;
                 waitingVertexSlots -= slots;
                 waitingIndices -= mesh.Data.Indices.Length;
+                waitingDeformVertices -= deform?.Deform.VertexCount ?? 0;
                 break;
             case UploadKind.Texture:
                 batch.Textures.Add(textures.Dequeue());
@@ -448,13 +451,13 @@ internal sealed class UploadQueue(int maxTextureSize, long deformBytesLimit)
     }
 
     /// <summary>
-    /// The vertex slots and the indices that the queued meshes will take in the geometry store. A batch reserves them, so
-    /// that the store grows once for a load, as for a load without a budget (issue #359).
+    /// What the queued meshes will take in the geometry store. A batch reserves it, so that the store grows once for a
+    /// load, as for a load without a budget (issues #359 and #388).
     /// </summary>
-    public (long VertexSlots, long Indices) WaitingGeometry()
+    public QueuedGeometry WaitingGeometry()
     {
         lock (gate)
-            return (VertexSlots: waitingVertexSlots, Indices: waitingIndices);
+            return new(VertexSlots: waitingVertexSlots, Indices: waitingIndices, DeformVertices: waitingDeformVertices);
     }
 
     /// <summary>
@@ -537,3 +540,10 @@ internal readonly record struct WaitingIds(
 
     public bool Holds(ModelId model) => !model.IsNone && Models.Holds(model.Value);
 }
+
+/// <summary>
+/// What meshes take in the geometry store: <paramref name="VertexSlots"/> of the static vertex buffer, with each range of
+/// an anchored mesh, <paramref name="Indices"/>, and <paramref name="DeformVertices"/>, the vertices of one deformed copy
+/// of each deforming mesh among them.
+/// </summary>
+internal readonly record struct QueuedGeometry(long VertexSlots, long Indices, long DeformVertices);
