@@ -1,4 +1,4 @@
-# The reflection rays' spatiotemporal blue-noise mask: the output of native/stbn.c, which writes the same 2 MiB on
+# The renderer's spatiotemporal blue-noise mask: the output of native/stbn.c, which writes the same 2 MiB on
 # every machine. A build output stays out of git (https://github.com/alexispurslane/tertius/wiki/asset-pipeline, decision 21), and the store keeps it
 # once per machine. The dev shell names it in TERTIUS_STBN_MASK, and
 # Tertius.Rendering embeds it.
@@ -6,7 +6,7 @@
 
 stdenv.mkDerivation {
   pname = "stbn-mask";
-  version = "1";
+  version = "2";
 
   src = lib.fileset.toSource {
     root = ./.;
@@ -27,7 +27,7 @@ stdenv.mkDerivation {
   '';
 
   meta = {
-    description = "The STBN mask of the screen tracer's reflection rays: 128 x 128 cells over 64 frames";
+    description = "The renderer's STBN mask: 128 x 128 cells over 64 frames, two blue-noise bytes per texel";
     platforms = lib.platforms.unix;
   };
 }

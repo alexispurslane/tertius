@@ -64,7 +64,7 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 lastRecords; // the last frame's probes
     uvec2 points;      // a uint per cell: its point of this frame (cellPoint)
     uvec2 probes;      // x, y: the probes across and down this frame
-    uint frameIndex;   // the draw's index, which turns the jitter
+    uint frameIndex;   // the probes' frame index: the cache's parity, heads and ages (probeNoiseIndex() adds the seed for the draws)
     uint flags;        // ProbeSteering, ProbeGuiding and ProbeBounces
     uvec2 cache;       // the hash grid cache (probe_cache.glsl), or 0 without it
     uvec2 claims;      // the anchors that this frame's probe rays propose: vec4 per ray (probe_cache.glsl)
@@ -76,8 +76,16 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 lastHolds;   // per pixel, the last frame's holds of its two lights (THE HOLD in screen_probe_temporal.comp): a uint
     uvec2 holds;       // the same for this frame
     uvec2 coverage;    // a float per cell: its rays' coverage of this frame (THE CELL'S COVERAGE)
+    uint noiseSeed;    // the renderer's noise seed (RendererOptions.NoiseSeed), which moves the probes' random draws
 } probe;
 #define RAY_SCENE_PUSH probe
+
+// The index of the probes' random draws in this frame: the frame index plus the noise seed. The cache's parity, its
+// cells' ages and their decay read the frame index alone, so the seed moves no history.
+uint probeNoiseIndex()
+{
+    return probe.frameIndex + probe.noiseSeed;
+}
 
 // The bits of probe.flags. ProbeSteering: the probes steer their rays (THE RAYS' SHARE in screen_probe_trace.comp), else
 // one ray per cell. ProbeGuiding: the probe and cache rays aim part of their count by their cell's guide

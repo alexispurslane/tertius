@@ -279,6 +279,19 @@ Each tree argument takes `<name>=<path>` or a bare `<path>` (whose basename beco
 
 While the runs execute, `ab_run.sh` logs GPU telemetry every 500 ms to `<out>/out/clocks.csv` from Linux AMD `amdgpu` sysfs (picking the AMD card with the largest VRAM among those with a shader clock sensor, or `AB_AMD_CARD`) or `nvidia-smi` when available. The first AMD sample is taken before the warm-up run, so a short run still has one. An `AB_AMD_CARD` without a clock sensor gives a warning, and the search picks the card. `ab_report.py` subtracts the headless `capture` readback pass from each run's median GPU frame span (ter-fw73), checks whether the two sides' runs are completely separated, and prints the passes that moved most. `tools/test_ab_timing.py` tests both scripts.
 
+A load on the CPU makes the GPU's frames slower. On aleph, `ab_run.sh` therefore writes `<out>/out/loads.csv` with the CPU threads and the 1-minute load average before and after each run, and the line of each run shows the two loads. `ab_report.py` marks a run with `*` when the higher of its two loads passes 2 per CPU thread. It compares the trees only on their runs under that bar, and the per-tree line gives the median of those runs. If the bar leaves fewer than 3 runs on a side, the report does not judge whether every run differs. If one side has no run under the bar, the report compares all runs and prints a warning. Then run the A/B again on a quieter machine. A folder from before this record has no `loads.csv`, so the report counts each of its runs as under the bar.
+
+#82 found the bar on 2026-12-13 with four sessions of 10 runs of `main` on the deck, each session a separate `ab_run.sh` process. The table gives the GPU frame span without the capture pass, in ms:
+
+| Session | Load averages at the start: 1, 5 and 15 minutes (32 threads) | Median of the runs | Runs |
+|---|---|---:|---|
+| 1 | 10, 17, 12 | 8.830 | 8.814 to 9.022 |
+| 2 | 4, 8, 11 | 8.857 | 8.804 to 9.004, and one run of 11.243 |
+| 3 | 43, 46, 37 | 8.864 | 8.822 to 9.190 |
+| 4 | 88, 116, 77 | 12.181 | 8.891 and 9.060, then 11.863 to 12.750 |
+
+The bar lies between the 1-minute loads at the start of sessions 3 and 4: 1.34 and 2.75 per CPU thread. In session 4 the GPU was busy for fewer of the clock samples, its power and its clocks fell, and the clock sampler itself fell behind its 0.1 s interval. So the demo's CPU work could not keep the GPU busy. The slower runs of sessions 1 to 3 have a high p95 and dips of the memory clock below 1258 MHz inside the run. The two modes of the Runpod workbench in #82 held for a whole process at equal clocks. None of the 30 runs at the lower loads showed such a mode.
+
 ## The remotes: GitHub and the knot mirror
 
 `https://github.com/alexispurslane/tertius` is the primary home of the repository, and it is public. The knot, `git@knot.xenolandscapes.com:did:plc:6mfsw4jthsacfcdbfmfetvin`, is a push mirror: it gets every push, but nothing reads from it. Alexis moved the primary from the knot to GitHub on 2026-11-12.

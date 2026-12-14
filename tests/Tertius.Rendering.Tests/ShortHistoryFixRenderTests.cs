@@ -430,8 +430,8 @@ public sealed class ShortHistoryFixRenderTests
         }
     }
 
-    /// <summary>The mask's radial byte at <paramref name="column"/>, <paramref name="row"/> for <paramref name="frame"/>: blue_noise.glsl's blueNoiseBytesOf.</summary>
-    private static byte RadialByte(int column, int row, uint frame)
+    /// <summary>The mask's x byte at <paramref name="column"/>, <paramref name="row"/> for <paramref name="frame"/>: blue_noise.glsl's blueNoiseBytesOf.</summary>
+    private static byte XByte(int column, int row, uint frame)
     {
         uint maskFrame = frame & (BlueNoiseMask.Frames - 1);
         (uint shiftX, uint shiftY, _) = Pcg3d(x: frame / BlueNoiseMask.Frames, y: 0u, z: 0x5348u);
@@ -453,8 +453,8 @@ public sealed class ShortHistoryFixRenderTests
         for (int y = j * Cell; y < (j + 1) * Cell; y++)
         for (int x = i * Cell; x < (i + 1) * Cell; x++)
         {
-            byte radial = RadialByte(column: x, row: y, frame: unchecked(drawIndex + BlueNoiseMask.Frames / 2));
-            Tap[] square = spacing == 4 ? TurnedSquares4[radial >> 5] : TurnedSquares2[radial >> 6];
+            byte turn = XByte(column: x, row: y, frame: unchecked(drawIndex + BlueNoiseMask.Frames / 2));
+            Tap[] square = spacing == 4 ? TurnedSquares4[turn >> 5] : TurnedSquares2[turn >> 6];
             var source = new Tap(X: column - x, Y: row - y);
             if (source == default || square.Any(d => d == source || new Tap(X: -d.X, Y: -d.Y) == source))
                 receivers.Add(source with { X = -source.X, Y = -source.Y });

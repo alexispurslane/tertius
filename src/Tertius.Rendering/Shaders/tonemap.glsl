@@ -17,7 +17,7 @@ layout(push_constant, std430) uniform TonemapPush
     uint encodeSrgb;   // 1 when the output format is UNORM and the shader must apply the sRGB curve itself
     uint toneCurve;    // the ToneCurve enum: 0 ACES fitted, 1 Hable
     float glowStrength; // the bloom's strength; unread without bloom
-    uint drawIndex;    // the frame's draw index, which picks the dither's frame of the blue-noise mask
+    uint noiseIndex;   // the draw's noise index (FrameHistory.PendingFrame.NoiseIndex): the dither's frame of the blue-noise mask
     float code;        // one code of the output's encoding, as a share of 1: 1/255 at 8 bits; 0 turns the dither off
     uint sceneReferred;
 } tonemap;
@@ -69,10 +69,10 @@ vec3 hable(vec3 color)
 // channels, from the blue-noise mask at the pixel and the draw. Its size is `code` in the middle and falls to 0 over the
 // last code at each end, so it is 0 at an encoded value of 0 and of 1: black stays black and white stays white. Each
 // offset is as likely as its negative, so a region's mean code is the unrounded value (ARCHITECTURE.md, "Tone mapping").
-vec3 dithered(vec3 encoded, ivec2 pixel, uint drawIndex, float code)
+vec3 dithered(vec3 encoded, ivec2 pixel, uint noiseIndex, float code)
 {
-    // The mask's radial byte as a number in (0, 1), uniform over the pixels of a frame.
-    float u = (float(blueNoiseBytesOf(pixel, drawIndex).x) + 0.5) * (1.0 / 256.0);
+    // The mask's x byte as a number in (0, 1), uniform over the pixels of a frame.
+    float u = (float(blueNoiseBytesOf(pixel, noiseIndex).x) + 0.5) * (1.0 / 256.0);
     // The inverse of the triangular distribution on [-1, 1]: the sum of two uniform numbers, from one.
     float offset = u < 0.5 ? sqrt(2.0 * u) - 1.0 : 1.0 - sqrt(2.0 - 2.0 * u);
     vec3 size = clamp(min(encoded, 1.0 - encoded), 0.0, code);
@@ -94,6 +94,6 @@ void main()
     vec3 ldr = tonemap.toneCurve == toneCurveAcesFitted ? acesFitted(hdr) : hable(hdr);
     // The dither works on the encoded value, whose codes the target rounds. An sRGB target encodes what the shader writes,
     // so the shader takes the dithered value back through the inverse curve.
-    vec3 encoded = dithered(linearToSrgb(ldr), ivec2(gl_FragCoord.xy), tonemap.drawIndex, tonemap.code);
+    vec3 encoded = dithered(linearToSrgb(ldr), ivec2(gl_FragCoord.xy), tonemap.noiseIndex, tonemap.code);
     outColor = vec4(tonemap.encodeSrgb != 0u ? encoded : srgbToLinear(encoded), 1.0);
 }

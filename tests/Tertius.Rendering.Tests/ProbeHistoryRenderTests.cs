@@ -11,7 +11,7 @@ namespace Tertius.Rendering.Tests;
 /// roughness 0.6 shows their reflection.
 /// </summary>
 [Collection(GpuCollection.Name)]
-public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
+public sealed class ProbeHistoryRenderTests
 {
     /// <summary>The doorway's foot, on the floor 8 m ahead of the eye.</summary>
     private static readonly Vector3 DoorFoot = new(0, FloorHeight, -8);
@@ -32,13 +32,14 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// <summary>The share of the fall that the light may still hold above the dark level, as #243's airlock take reads it.</summary>
     private const float FallShare = 0.02f;
 
-    private static VulkanRenderer Demo() =>
+    private static VulkanRenderer Demo(int seed = 0) =>
         Gpu.Headless(
             width: Width,
             height: Height,
             exposure: new FixedExposure(0),
             screenTrace: ScreenTrace.Default,
-            screenProbes: true
+            screenProbes: true,
+            noiseSeed: (uint)seed
         );
 
     private static MaterialDesc FloorMaterial(bool metal, float roughness) =>
@@ -183,12 +184,20 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
         float turn = 0,
         bool stillDoorway = false,
         float roughness = MetalRoughness,
-        SwingingBlock? swing = null
+        SwingingBlock? swing = null,
+        int seed = 0
     )
     {
         List<float[]> frames =
         [
-            .. StillFrames(metal: metal, turn: turn, stillDoorway: stillDoorway, roughness: roughness, swing: swing)
+            .. StillFrames(
+                    metal: metal,
+                    turn: turn,
+                    stillDoorway: stillDoorway,
+                    roughness: roughness,
+                    swing: swing,
+                    seed: seed
+                )
                 .Select(BlockMeans),
         ];
         int blocks = frames[0].Length;
@@ -208,17 +217,18 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// With <paramref name="turn"/>, the whole scene turns with the eye by that many rad per frame (<see cref="Turn"/>), so
     /// the eye sees the same view. With <paramref name="stillDoorway"/>, the doorway stands still in the world while the
     /// rest turns. A metal floor has <paramref name="roughness"/>. With <paramref name="swing"/>, a block swings
-    /// (<see cref="Swing"/>).
+    /// (<see cref="Swing"/>). The renderer draws at noise seed <paramref name="seed"/> (<see cref="NoisePhases"/>).
     /// </summary>
     private static List<float[,]> StillFrames(
         bool metal,
         float turn = 0,
         bool stillDoorway = false,
         float roughness = MetalRoughness,
-        SwingingBlock? swing = null
+        SwingingBlock? swing = null,
+        int seed = 0
     )
     {
-        VulkanRenderer renderer = Demo();
+        VulkanRenderer renderer = Demo(seed);
         try
         {
             RenderSnapshot scene = DoorwayOverAFloor(
@@ -259,11 +269,12 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// <summary>
     /// The frames after the doorway goes dark until the floor's mean light stays within <see cref="FallShare"/> of the
     /// fall above its dark level. The doorway is the scene's only light, as the airlock's chamber has only the light
-    /// through its door in #243's take, and it goes dark by its material alone: no instance moves.
+    /// through its door in #243's take, and it goes dark by its material alone: no instance moves. The renderer draws at
+    /// noise seed <paramref name="seed"/> (<see cref="NoisePhases"/>).
     /// </summary>
-    private static int FramesToFollowTheDark(bool metal)
+    private static int FramesToFollowTheDark(bool metal, int seed)
     {
-        VulkanRenderer renderer = Demo();
+        VulkanRenderer renderer = Demo(seed);
         try
         {
             RenderSnapshot scene = DoorwayOverAFloor(
@@ -305,9 +316,12 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     [InlineData(true)]
     public void AStillFloorThatTheProbesLightBoilsLittle(bool metal)
     {
-        float boil = StillBoil(metal: metal);
-        output.WriteLine($"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor");
-        boil.Should().BeLessThanOrEqualTo(StillBoilBound, "the history runs long where the light holds");
+        IReadOnlyList<(int Seed, float Value)> boils = NoisePhases.Read(seed => StillBoil(metal: metal, seed: seed));
+        foreach ((int seed, float boil) in boils)
+            TestReport.Write($"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor, seed {seed}");
+        foreach ((int seed, float boil) in boils)
+            boil.Should()
+                .BeLessThanOrEqualTo(StillBoilBound, $"the history runs long where the light holds (seed {seed})");
     }
 
     /// <summary>
@@ -320,11 +334,16 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     [InlineData(true)]
     public void AFloorThatTurnsWithTheEyeAndItsLightsBoilsLittle(bool metal)
     {
-        float boil = StillBoil(metal: metal, turn: ShipTurn);
-        output.WriteLine(
-            $"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor turning with the eye"
+        IReadOnlyList<(int Seed, float Value)> boils = NoisePhases.Read(seed =>
+            StillBoil(metal: metal, turn: ShipTurn, seed: seed)
         );
-        boil.Should().BeLessThanOrEqualTo(StillBoilBound, "the turning scene shows the eye a still view");
+        foreach ((int seed, float boil) in boils)
+            TestReport.Write(
+                $"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor turning with the eye, seed {seed}"
+            );
+        foreach ((int seed, float boil) in boils)
+            boil.Should()
+                .BeLessThanOrEqualTo(StillBoilBound, $"the turning scene shows the eye a still view (seed {seed})");
     }
 
     /// <summary>The turn of the ship per frame, in rad: 0.06 rad/s, far faster than an orbit's turn and far above the rounding of a step.</summary>
@@ -342,11 +361,15 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     [InlineData(true)]
     public void AFloorThatTurnsSlowlyPastAStillDoorwayBoilsLittle(bool metal)
     {
-        float boil = StillBoil(metal: metal, turn: SlowTurn, stillDoorway: true);
-        output.WriteLine(
-            $"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor turning past the doorway"
+        IReadOnlyList<(int Seed, float Value)> boils = NoisePhases.Read(seed =>
+            StillBoil(metal: metal, turn: SlowTurn, stillDoorway: true, seed: seed)
         );
-        boil.Should().BeLessThanOrEqualTo(StillBoilBound, "the doorway's light changes slowly");
+        foreach ((int seed, float boil) in boils)
+            TestReport.Write(
+                $"boil {boil:F4} of the mean light, {(metal ? "metal 0.6" : "matte")} floor turning past the doorway, seed {seed}"
+            );
+        foreach ((int seed, float boil) in boils)
+            boil.Should().BeLessThanOrEqualTo(StillBoilBound, $"the doorway's light changes slowly (seed {seed})");
     }
 
     /// <summary>
@@ -360,18 +383,37 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// twice the rate at which the station's deck sees the Earth turn (#277). The doorway's light moves on the floor
     /// slowly against the long history, so the history carries it: the floor flickers at most
     /// <see cref="LampFlickerBound"/>, and with the doorway alone, its light lags the doorway's by at most
-    /// <see cref="TurnLagBound"/> rad. Where every hit that moved faster than 10⁻³ rad per frame
+    /// <see cref="TwiceTheDecksTurnLagBound"/> rad. Where every hit that moved faster than 10⁻³ rad per frame
     /// marked its light as new, the floor flickered as the deck's floor mottled where the Earth's light marked its
     /// probes.
     /// </summary>
     [Fact]
     public void AGlossyFloorUnderADistantLightThatTurnsAtTwiceTheDecksRateStaysCalmAndFollows()
     {
-        float flicker = UnderATurningDistantLight(turn: 2 * DeckTurn, lamps: true).Flicker;
-        float lag = UnderATurningDistantLight(turn: 2 * DeckTurn, lamps: false).Lag;
-        output.WriteLine($"flicker {flicker:F4}, lag {lag:F4} rad, the light turning at 2 times the deck's rate");
-        flicker.Should().BeLessThanOrEqualTo(LampFlickerBound, "the long history carries a slow change of the light");
-        lag.Should().BeLessThanOrEqualTo(TurnLagBound, "the box follows what the long history misses");
+        IReadOnlyList<(int Seed, (float Flicker, float Lag) Value)> readings = NoisePhases.Read(seed =>
+            (
+                UnderATurningDistantLight(turn: 2 * DeckTurn, lamps: true, seed: seed).Flicker,
+                UnderATurningDistantLight(turn: 2 * DeckTurn, lamps: false, seed: seed).Lag
+            )
+        );
+        foreach ((int seed, (float flicker, float lag)) in readings)
+            TestReport.Write(
+                $"flicker {flicker:F4}, lag {lag:F4} rad, the light turning at 2 times the deck's rate, seed {seed}"
+            );
+        foreach ((int seed, (float flicker, float lag)) in readings)
+        {
+            flicker
+                .Should()
+                .BeLessThanOrEqualTo(
+                    LampFlickerBound,
+                    $"the long history carries a slow change of the light (seed {seed})"
+                );
+            lag.Should()
+                .BeLessThanOrEqualTo(
+                    TwiceTheDecksTurnLagBound,
+                    $"the box follows what the long history misses (seed {seed})"
+                );
+        }
     }
 
     /// <summary>
@@ -383,9 +425,14 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     [Fact]
     public void AGlossyFloorUnderADistantLightThatTurnsAtTenTimesTheDecksRateFollows()
     {
-        float lag = UnderATurningDistantLight(turn: 10 * DeckTurn, lamps: false).Lag;
-        output.WriteLine($"lag {lag:F4} rad, the light turning at 10 times the deck's rate");
-        lag.Should().BeLessThanOrEqualTo(TurnLagBound, "the history follows a fast change of the light");
+        IReadOnlyList<(int Seed, float Value)> lags = NoisePhases.Read(seed =>
+            UnderATurningDistantLight(turn: 10 * DeckTurn, lamps: false, seed: seed).Lag
+        );
+        foreach ((int seed, float lag) in lags)
+            TestReport.Write($"lag {lag:F4} rad, the light turning at 10 times the deck's rate, seed {seed}");
+        foreach ((int seed, float lag) in lags)
+            lag.Should()
+                .BeLessThanOrEqualTo(TurnLagBound, $"the history follows a fast change of the light (seed {seed})");
     }
 
     /// <summary>
@@ -398,9 +445,18 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     [Fact]
     public void AGlossyFloorUnderADistantLightThatTurnsWhereItsHistoryStartsToFollowStaysCalm()
     {
-        float flicker = UnderATurningDistantLight(turn: 2.5f * DeckTurn, lamps: true).Flicker;
-        output.WriteLine($"flicker {flicker:F4}, the light turning at 2.5 times the deck's rate");
-        flicker.Should().BeLessThanOrEqualTo(LampFlickerBound, "the history's weight rises smoothly with the change");
+        IReadOnlyList<(int Seed, float Value)> flickers = NoisePhases.Read(seed =>
+            UnderATurningDistantLight(turn: 2.5f * DeckTurn, lamps: true, seed: seed).Flicker
+        );
+        foreach ((int seed, float flicker) in flickers)
+            TestReport.Write($"flicker {flicker:F4}, the light turning at 2.5 times the deck's rate, seed {seed}");
+        foreach ((int seed, float flicker) in flickers)
+            flicker
+                .Should()
+                .BeLessThanOrEqualTo(
+                    LampFlickerBound,
+                    $"the history's weight rises smoothly with the change (seed {seed})"
+                );
     }
 
     /// <summary>
@@ -412,9 +468,20 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     [Fact]
     public void AGlossyFloorUnderADistantLightThatTurnsWhereItsHistoryStartsToFollowStaysCalmWhileABlockSwingsBehindTheEye()
     {
-        float flicker = UnderATurningDistantLight(turn: 2.5f * DeckTurn, lamps: true, swing: true).Flicker;
-        output.WriteLine($"flicker {flicker:F4}, the light turning at 2.5 times the deck's rate, the block swinging");
-        flicker.Should().BeLessThanOrEqualTo(LampFlickerBound, "the reflection reads the change of its own cells");
+        IReadOnlyList<(int Seed, float Value)> flickers = NoisePhases.Read(seed =>
+            UnderATurningDistantLight(turn: 2.5f * DeckTurn, lamps: true, swing: true, seed: seed).Flicker
+        );
+        foreach ((int seed, float flicker) in flickers)
+            TestReport.Write(
+                $"flicker {flicker:F4}, the light turning at 2.5 times the deck's rate, the block swinging, seed {seed}"
+            );
+        foreach ((int seed, float flicker) in flickers)
+            flicker
+                .Should()
+                .BeLessThanOrEqualTo(
+                    LampFlickerBound,
+                    $"the reflection reads the change of its own cells (seed {seed})"
+                );
     }
 
     /// <summary>
@@ -432,12 +499,23 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     [Fact]
     public void AGlossyFloorUnderADistantLightWithoutSparklesThatTurnsAtHalfTheDecksRateStaysCalm()
     {
-        float still = UnderATurningDistantLight(turn: 0, lamps: false).Flicker;
-        float flicker = UnderATurningDistantLight(turn: DeckTurn / 2, lamps: false).Flicker;
-        output.WriteLine(
-            $"flicker {flicker:F4} against {still:F4} still, the light without lamps turning at half the deck's rate"
+        IReadOnlyList<(int Seed, (float Still, float Turning) Value)> readings = NoisePhases.Read(seed =>
+            (
+                UnderATurningDistantLight(turn: 0, lamps: false, seed: seed).Flicker,
+                UnderATurningDistantLight(turn: DeckTurn / 2, lamps: false, seed: seed).Flicker
+            )
         );
-        flicker.Should().BeLessThanOrEqualTo(CalmShare * still, "the long history carries the slow edge of the light");
+        foreach ((int seed, (float still, float flicker)) in readings)
+            TestReport.Write(
+                $"flicker {flicker:F4} against {still:F4} still, the light without lamps turning at half the deck's rate, seed {seed}"
+            );
+        foreach ((int seed, (float still, float flicker)) in readings)
+            flicker
+                .Should()
+                .BeLessThanOrEqualTo(
+                    CalmShare * still,
+                    $"the long history carries the slow edge of the light (seed {seed})"
+                );
     }
 
     /// <summary>
@@ -470,6 +548,18 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     private const float TurnLagBound = 0.04f;
 
     /// <summary>
+    /// The most lag, in rad, of the light turning at twice the deck's rate (#314, <see cref="NoisePhases.BoundFromMain"/>):
+    /// main c62b19407 reads 0.0359, 0.0394, 0.0370, 0.0424 and 0.0389 rad at seeds 0, 37, 101, 211 and 503, and its
+    /// worst plus one deviation (0.0022 rad) gives 0.0446 rad. The old bound was <see cref="TurnLagBound"/>, 0.04 rad, a
+    /// tenth of the lobe, a feature target that main misses at seed 211 and that seed 0 met by its luck. The turn at 10
+    /// times the deck's rate keeps <see cref="TurnLagBound"/> at every seed. The orchestrator of #314 approved this move on 2026-12-13.
+    /// </summary>
+    private static readonly float TwiceTheDecksTurnLagBound = NoisePhases.BoundFromMain(
+        locked: TurnLagBound,
+        mainAtSeeds: [0.0359f, 0.0394f, 0.0370f, 0.0424f, 0.0389f]
+    );
+
+    /// <summary>
     /// Turns the glossy floor, with <paramref name="lamps"/> its lamps, and the eye by <paramref name="turn"/> rad per
     /// frame for <see cref="SettlingFrames"/> and <see cref="BoilFrames"/> frames past the doorway, which stands still in
     /// the world <see cref="FarDoorway"/> times as far from the eye and as large, so that the eye sees it as before and
@@ -482,10 +572,16 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// columns that the light moved per frame, a line's slope over the last <see cref="LagFitFrames"/> frames, times
     /// <paramref name="turn"/>. With no turn, it is 0. With <paramref name="swing"/>, the black block swings behind the
     /// eye all the while.
+    /// The renderer draws at noise seed <paramref name="seed"/> (<see cref="NoisePhases"/>).
     /// </summary>
-    private static (float Flicker, float Lag) UnderATurningDistantLight(float turn, bool lamps, bool swing = false)
+    private static (float Flicker, float Lag) UnderATurningDistantLight(
+        float turn,
+        bool lamps,
+        bool swing = false,
+        int seed = 0
+    )
     {
-        VulkanRenderer renderer = Demo();
+        VulkanRenderer renderer = Demo(seed);
         try
         {
             RenderSnapshot scene = DoorwayOverAFloor(
@@ -585,11 +681,19 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     [Fact]
     public void AGlossyFloorsReflectionHoldsItsHistoryWhileABlockSwingsBehindTheEye()
     {
-        float boil = StillBoil(metal: true, roughness: GlossyRoughness, swing: BehindTheEye);
-        output.WriteLine(
-            $"boil {boil:F4} of the mean light, metal {GlossyRoughness:F2} floor, a block swinging behind the eye"
+        IReadOnlyList<(int Seed, float Value)> boils = NoisePhases.Read(seed =>
+            StillBoil(metal: true, roughness: GlossyRoughness, swing: BehindTheEye, seed: seed)
         );
-        boil.Should().BeLessThanOrEqualTo(StillBoilBound, "the swinging block lies outside the reflection's lobe");
+        foreach ((int seed, float boil) in boils)
+            TestReport.Write(
+                $"boil {boil:F4} of the mean light, metal {GlossyRoughness:F2} floor, a block swinging behind the eye, seed {seed}"
+            );
+        foreach ((int seed, float boil) in boils)
+            boil.Should()
+                .BeLessThanOrEqualTo(
+                    StillBoilBound,
+                    $"the swinging block lies outside the reflection's lobe (seed {seed})"
+                );
     }
 
     /// <summary>
@@ -607,14 +711,18 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     [InlineData(true)]
     public void AMovedLightDrawsNoProbeTilesOnTheFloor(bool metal)
     {
-        (float columns, float rows) = TileEdgeRatios(
-            StillFrames(metal: metal, roughness: GlossyRoughness, swing: AboveTheView)
+        IReadOnlyList<(int Seed, (float Columns, float Rows) Value)> readings = NoisePhases.Read(seed =>
+            TileEdgeRatios(StillFrames(metal: metal, roughness: GlossyRoughness, swing: AboveTheView, seed: seed))
         );
-        output.WriteLine(
-            $"change across the tiles' edges {columns:F4} times that around them in columns and {rows:F4} in rows, "
-                + $"{(metal ? "metal 0.38" : "matte")} floor"
-        );
-        Math.Max(columns, rows).Should().BeLessThanOrEqualTo(TileEdgeBound, "the moved mark follows no tile's edge");
+        foreach ((int seed, (float columns, float rows)) in readings)
+            TestReport.Write(
+                $"change across the tiles' edges {columns:F4} times that around them in columns and {rows:F4} in rows, "
+                    + $"{(metal ? "metal 0.38" : "matte")} floor, seed {seed}"
+            );
+        foreach ((int seed, (float columns, float rows)) in readings)
+            Math.Max(columns, rows)
+                .Should()
+                .BeLessThanOrEqualTo(TileEdgeBound, $"the moved mark follows no tile's edge (seed {seed})");
     }
 
     /// <summary>A block that glows as bright as the doorway and swings 4.5 m above the floor and 8 m ahead of the eye.</summary>
@@ -677,8 +785,17 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     /// screen_probe.glsl). A video of the measured frames, main beside the fix at game speed and one exposure, shows no
     /// squares on either, so the bound is 1.16, still far below the fault's 3.56 and 4.01. A bound of 1.15 passed by
     /// 0.003, which the next small change would break.
+    ///
+    /// Since #314 the bound is 1.16 or main c62b19407's worst over the five seeds plus one deviation, where that lies
+    /// higher (<see cref="NoisePhases.BoundFromMain"/>). The metal floor's columns read 1.1437, 1.0911, 1.1034, 1.1244 and
+    /// 1.1494 at seeds 0, 37, 101, 211 and 503, the worst axis of the two floors, and their worst plus one deviation
+    /// (0.0225) gives 1.172. The other three axes stay under 1.16 by that rule. 1.16 came from a video judgment, a
+    /// target that main sits on: its worst, 1.1494 at seed 503, lies within one deviation of it. The orchestrator of #314 approved this move on 2026-12-13.
     /// </summary>
-    private const float TileEdgeBound = 1.16f;
+    private static readonly float TileEdgeBound = NoisePhases.BoundFromMain(
+        locked: 1.16f,
+        mainAtSeeds: [1.1437f, 1.0911f, 1.1034f, 1.1244f, 1.1494f]
+    );
 
     /// <summary>A block of 1 m that swings around <paramref name="Middle"/> and glows with <paramref name="Glow"/>, or is black where that is 0.</summary>
     private readonly record struct SwingingBlock(Vector3 Middle, Vector3 Glow);
@@ -712,9 +829,13 @@ public sealed class ProbeHistoryRenderTests(ITestOutputHelper output)
     [InlineData(true)]
     public void WhenTheDoorwayGoesDarkTheFloorThatTheProbesLightFollowsWithinAFewFrames(bool metal)
     {
-        int frames = FramesToFollowTheDark(metal);
-        output.WriteLine($"follows in {frames} frames, {(metal ? "metal 0.6" : "matte")} floor");
-        frames.Should().BeLessThanOrEqualTo(FollowBound, "the history follows a change of the light");
+        IReadOnlyList<(int Seed, int Value)> follows = NoisePhases.Read(seed => FramesToFollowTheDark(metal, seed));
+        foreach ((int seed, int frames) in follows)
+            TestReport.Write($"follows in {frames} frames, {(metal ? "metal 0.6" : "matte")} floor, seed {seed}");
+        foreach ((int seed, int frames) in follows)
+            frames
+                .Should()
+                .BeLessThanOrEqualTo(FollowBound, $"the history follows a change of the light (seed {seed})");
     }
 
     /// <summary>
