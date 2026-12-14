@@ -316,6 +316,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     public override void Prepare(FrameContext context)
     {
+        // A frame that skips the pass runs none of its frames.
+        FramesRun = 0;
         ulong address = histories[context.History.Parity].Address;
         context.Scene.Constants.ScreenProbes = new UInt4(
             X: (uint)address,

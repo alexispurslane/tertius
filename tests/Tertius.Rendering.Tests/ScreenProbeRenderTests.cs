@@ -345,10 +345,11 @@ public sealed class ScreenProbeRenderTests
     /// <see cref="TheFirstFrameAfterATeleportIntoARoomLitByItsBouncesHoldsTheSettledLight"/> (issue #237). The world does
     /// not change: the box and the eye keep their places. When the camera boards a frame under its frame, as it boards the
     /// shuttle on the surface, its home changes. When its home's origin shifts, its place in the home changes. Either way
-    /// the probes keep their cache, so the draw of the change runs the probes' one frame, as the draws before it do. A
-    /// cache that started over would warm up first: the first draw, whose cache starts from nothing, runs the warm-up's
-    /// 32 cache frames before its own. The test counts the frames and does not time them: a run on a GPU that other runs
-    /// share once timed a change without a warm-up at 2.2 times the frames before it (#387).
+    /// the probes keep their cache, so the draw of the change and the draws after it run the probes' one frame, as the
+    /// draws before it do. A cache that started over would warm up first: the first draw, whose cache starts from
+    /// nothing, runs the warm-up's 32 cache frames before its own. The test counts the frames and does not time them: a
+    /// run on a GPU that other runs share once timed a change without a warm-up at 2.2 times the frames before it
+    /// (#387).
     /// </summary>
     [Theory]
     [InlineData(CoordinateChange.Boarding)]
@@ -369,6 +370,8 @@ public sealed class ScreenProbeRenderTests
         );
         try
         {
+            // The warm-up runs only with the cache's bounces, which TERTIUS_PROBE_CACHE=0 turns off by default.
+            renderer.ScreenProbeCacheBounces = true;
             RenderSnapshot scene = GlowingBoxInTheSurfaceFrame(renderer);
             var probeFrames = new List<int>();
             void Film(int frames)
@@ -388,9 +391,9 @@ public sealed class ScreenProbeRenderTests
 
             probeFrames[0].Should().BeGreaterThan(1, "the first draw warms the cache from nothing");
             probeFrames[changed - 1].Should().Be(1, "the draws before the change run the probes' own frame alone");
-            probeFrames[changed]
+            probeFrames[changed..]
                 .Should()
-                .Be(probeFrames[changed - 1], "the cache holds its cells across the change and does not warm up again");
+                .AllBeEquivalentTo(1, "the cache holds its cells across the change and does not warm up again");
         }
         finally
         {

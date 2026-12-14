@@ -12,8 +12,8 @@ the probes' rays (`ScreenProbePass.WarmCache`).
 
 All runs are on aleph (RX 9060 XT, RADV), Checked, at 320 × 180, with the test of main c18ae14e2 and one research line
 that reports the probes' step time on the frames from 6 before the change to 5 after it
-(`scripts/timing-report.patch`). Each run holds the GPU lock in its shared mode. Three shared holders of other leads
-were on the GPU at every run start, and the load average was 16 to 66.
+(`scripts/timing-report.patch`). Each run holds the GPU lock in its shared mode. Three shared holders, ours and two
+of other leads, were on the GPU at every run start, and the load average was 16 to 23.
 
 - Alone: 20 runs, without a load of mine.
 - Beside a second load: 20 runs, while whole Rendering suites ran in a loop under `nice -n 10`, inside the same
@@ -31,7 +31,8 @@ The ratio is the change frame's time over the highest of the 6 frames before it.
 
 `timed-summary.txt` has each row's figures, and the `.report` files have every frame of every run.
 
-So 120 timed changes did not repeat the failure, and the warm-up is 7 to 10 times as dear as the frames around it.
+So 120 timed changes did not repeat the failure, and the warm-up is 7.6 to 11 times as dear as the frames before
+it.
 The failing run's 2.2 is a spike of one frame on a GPU that other processes share. Nothing bounds such a spike, so a
 larger ratio only makes it rarer.
 
@@ -44,10 +45,13 @@ checks three facts:
 
 1. The first draw, whose cache starts from nothing, runs more than 1 frame. So the count can see a warm-up.
 2. The draw before the change runs 1 frame.
-3. The draw of the change runs as many frames as the draw before it.
+3. The draw of the change and the 5 draws after it run 1 frame each. So a carry that keeps the cache for one draw
+   and starts it over on the next also fails.
 
 The renderer draws without the still's warm-up draws (`warmUpFrames: 0`), so the first call of `Render` is the cold
 draw. With the default warm-up draws, the first call's stats are those of its last, warm draw, and fact 1 fails.
+The test turns the cache's bounces on, because only they warm the cache, and `TERTIUS_PROBE_CACHE=0` turns them off
+by default.
 
 | Build | Runs | Result |
 |---|---|---|
@@ -59,11 +63,21 @@ draw. With the default warm-up draws, the first call's stats are those of its la
 
 ## Other bounds on one frame's time
 
-A search of `tests/Tertius.Rendering.Tests` for reads of `GpuTimings`, `PassTiming.Milliseconds` and `Stopwatch`
-found no other bound on a single frame's time:
+A search of `tests/Tertius.Rendering.Tests` for reads of `GpuTimings`, `PassTiming.Milliseconds`,
+`Timestamps.Milliseconds` and `Stopwatch` found no other bound on a single frame's time. The bounds on times that it
+found hold beside a load for these reasons:
 
 - `GpuTimingTests` checks that each pass's time lies in 0 to 1,000 ms and that four passes take more than 0. A load
   cannot move a time out of that range.
+- `GpuTimingTests` bounds a pass's added time against `NearlyNoTime`, 0.05 ms, in three tests.
+  `APassThatRecordsNothingAddsNearlyNoTimeToTheFramesGpuSpan` and
+  `APassThatFillsABufferAddsMoreThanNearlyNoTimeToTheFramesGpuSpan` bound an interval of medians over pairs of
+  frames, and they skip when the work of other processes makes every interval too wide to decide.
+  `OnADriverWhoseStampsLatchWhenTheWorkBeforeThemEndsAPassThatRecordsNothingReportsNearlyNoTimeOfItsOwn` bounds the
+  fewest of 64 frames, and a load only adds time to a frame.
+- `Fsr3UpscalerTests.ATimedBatchReportsTheTimeOfOneOfItsUpscalesNotOfTheWholeBatch` bounds the median of 9 batches
+  of 16 upscales at 3 times the median of 9 batches of 2, which take turns. By its message the ratio is 0.8 to 1.4,
+  and the fault that it catches gives about 8. A spike in one batch moves neither median.
 - `StressTests` writes CPU times to the test's output and checks none.
 - `EnvironmentLightingTests`, `AutoExposureRenderTests` and `BloomTests` read the pass names and their order only.
 - `DrawCostScaleTests` and `RenderScaleTests` feed made-up timings to the scale controller.
