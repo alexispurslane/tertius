@@ -14,19 +14,39 @@ from changed_lines import repo_root, changed_lines, runs  # noqa: E402
 # Survived at a concurrency above 1, and the count changes from run to run (issue #3832, tools/README.md, "Stryker.NET
 # pitfalls"). Raise it only when tools/stryker/compare.py shows the same result for every mutant against concurrency 1.
 CONCURRENCY = 1
-# The xunit threads of all test hosts together. Each host runs its test classes on one thread per processor, and with
-# three hosts of ten threads each the 1-minute load of this 10-core machine reached 173 while three agents built.
-MAX_TEST_THREADS = 4
+# The share of the machine's cores that the xunit threads of all test hosts together use. Each host runs its test
+# classes on one thread per processor, and with three hosts of ten threads each the 1-minute load of a 10-core machine
+# reached 173 while three agents built. Other agents share the machine, so a run takes a quarter of its cores (issue
+# #115): 8 threads on aleph's 32. The bound scales with the machine that runs, and it is at least one thread.
+CORE_SHARE = 4
 
 
-def test_threads(concurrency):
-    """The xunit threads of each test host at the concurrency, so that all hosts together use at most MAX_TEST_THREADS.
-    tools/stryker/changed.py passes it as DOTNET_PROCESSOR_COUNT, the processor count that xunit's default reads.
-    Raises ValueError above MAX_TEST_THREADS hosts, because each host needs one thread."""
-    if not 1 <= concurrency <= MAX_TEST_THREADS:
-        raise ValueError(f'the concurrency must be 1 to {MAX_TEST_THREADS}, so that the test hosts together use at '
-                         f'most {MAX_TEST_THREADS} xunit threads')
-    return MAX_TEST_THREADS // concurrency
+def max_test_threads(cores=None):
+    """The xunit threads of all test hosts together on a machine of cores cores (default: this machine's)."""
+    return max(1, (cores or os.cpu_count() or 1) // CORE_SHARE)
+
+
+def test_threads(concurrency, cores=None):
+    """The xunit threads of each test host at the concurrency, so that all hosts together use at most
+    max_test_threads(cores). tools/stryker/run.py passes it as DOTNET_PROCESSOR_COUNT, the processor count that xunit's
+    default reads. Raises ValueError above max_test_threads(cores) hosts, because each host needs one thread."""
+    bound = max_test_threads(cores)
+    if not 1 <= concurrency <= bound:
+        raise ValueError(f'the concurrency must be 1 to {bound}, so that the test hosts together use at most {bound} '
+                         'xunit threads')
+    return bound // concurrency
+
+
+def code_lines(source_lines, numbers):
+    """The numbers among numbers (1-based) of the lines of source_lines that hold code: not blank, and not only a
+    comment. A span of comments holds no mutant, and a module without a span skips its run."""
+    out = []
+    for n in numbers:
+        text = source_lines[n - 1].strip() if 0 < n <= len(source_lines) else ''
+        # Only a line comment counts: CSharpier starts a wrapped expression's line with its operator, such as '* b;'.
+        if text and not text.startswith('//'):
+            out.append(n)
+    return out
 
 
 # Stryker stops a mutant's test run after TIMEOUT_RATIO x the covering tests' initial time + ADDITIONAL_TIMEOUT_MS.
@@ -63,7 +83,7 @@ def mutate_patterns(root, project, base, head, exclude, files):
         for line in text.splitlines(keepends=True):
             starts.append(starts[-1] + len(line))
         in_project = os.path.relpath(path, project_dir)
-        for a, b in runs(lines):
+        for a, b in runs(code_lines(text.splitlines(), sorted(lines))):
             mutate.append(f'**/{in_project}{{{starts[a - 1]}..{starts[min(b, len(starts) - 1)]}}}')
     return mutate
 

@@ -67,8 +67,10 @@ public sealed class BlueDanubeCodaTests(BlueDanubeRendezvousRun run)
     }
 
     /// <summary>
-    /// The person walks into the stack, as in the coda's own run: at the end of the run, the middle box of the floor's row
-    /// and the three boxes above it lie more than 0.3 m from their spawn places.
+    /// The person walks into the stack, as in the coda's own run: at the end of the run, the three boxes above the floor's
+    /// row lie more than 0.3 m from their spawn places, and the middle box of the floor's row, which the person pushes and
+    /// then climbs over, more than 0.1 m. The walk to the stand goes round the stack (issue #139), so it pushes the middle
+    /// box no farther.
     /// </summary>
     [Fact]
     public void ThePersonKnocksTheStackOver()
@@ -81,6 +83,6 @@ public sealed class BlueDanubeCodaTests(BlueDanubeRendezvousRun run)
                     stack[moved].Pose.Position
                 )
                 .Should()
-                .BeGreaterThan(0.3, $"{stack[moved].Id} is knocked away");
+                .BeGreaterThan(moved == 1 ? 0.1 : 0.3, $"{stack[moved].Id} is knocked away");
     }
 }
