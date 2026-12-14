@@ -250,19 +250,44 @@ The 99th percentile is the same on main and on the fix at each seed, 3.36 to 3.6
 
 A steady light draws a step on main too, and the fix changes it by less than 1 % of the level. Under the steady glow main's step is negative at every seed, −1.0 % to −2.6 %. So new histories stand a little darker than old ones there, on main and on the fix. The cause was not traced (#377).
 
+### The films of each light's own lag
+
+In the films above, the floor's reflection and its diffuse light change at the same rate. So a filter that gave one light the other light's lag passed every test. Two more films separate the two lights (`results/own-lag-films.txt`). They add two emitters to the doorway film:
+
+- The far wall is a glowing block of 60 m by 60 m and 80 m high, beyond the reveal line, with its near corner 35 m from the eye. The floor beside the line mirrors it. Its radiance is 8, and it rises as the doorway's does, by 0.4 % of its first value each frame.
+- The ceiling is a glowing slab of 14 m by 12 m, 4.9 m above the floor, above and behind the eye and outside the picture. It lights the floor from above. Its radiance is 12, and it falls by 0.4 % of its first value each frame.
+
+So the reflection of the floor beside the line rises while its diffuse light falls. One film has the metal floor, which shows the reflection alone. The other has the gloss floor: a white floor of the same roughness that is no metal, which shows mostly the diffuse light. Both films are rows of the theory that compares the step under changing glows with the step under steady glows.
+
+| Film | The fix's young step, five seeds | With the diffuse light's lag for both lights | With the reflection's lag for both lights |
+|---|---|---|---|
+| Metal floor | −0.012 to +0.005 | +0.053 to +0.064 | The same as the fix |
+| Gloss floor | −0.013 to −0.004 | −0.002 to +0.009 | −0.048 to −0.043 |
+
+The fix passes both rows at the five seeds. The filter with the diffuse light's lag for both lights fails the metal floor's row at every seed, by 0.015 to 0.041 above the bound. The filter with the reflection's lag for both lights fails the gloss floor's row at every seed, by 0.015 to 0.026. Main was not filmed on these two films.
+
+Trial films chose the radiances and the time courses (the same file):
+
+- A ceiling 12 times as bright as the far wall made the metal floor's film measure noise: under steady glows its step reached 0.043. Without the ceiling it reached 0.007. With the radiances 8 and 12 it stays under 0.006 at four seeds and reaches 0.022 at one.
+- A near tower in place of the far wall, 6 m by 6 m and 10 m high and 10 m from the eye, gave a step of up to 0.039 under steady glows. The far wall at the same radiances gave up to 0.017.
+- With a steady far wall, or with a steady ceiling, the two wrong filters failed at 0 to 4 of the five seeds. With glows that change to opposite sides they fail at all five.
+
 ### The mutants
 
-`tools/mutate.py` ran 28 hand-chosen mutants of the lag match against `ProbeHistoryLagRenderTests`: 17 in the temporal filter, 9 in the lag pass, the constant `MostLag` and 1 in `ScreenProbePass.cs`. At seed 0 alone the class kills 17 of them. At the five seeds it kills 18 of 28, which is 64 %. Each of the 10 survivors is a judgment call, for these reasons:
+`tools/mutate.py` ran 28 hand-chosen mutants of the lag match against `ProbeHistoryLagRenderTests`: 17 in the temporal filter, 9 in the lag pass, the constant `MostLag` and 1 in `ScreenProbePass.cs`. Against the first nine tests, at 67e8543ee, the class killed 17 at seed 0 alone and 18 at the five seeds, and 10 survived.
 
-| Mutants | The change | Why no test kills it |
+Five of the 10 gave one light the other light's sample, pool or field. The two films of each light's own lag kill all five at seed 0: four fail the metal floor's row, and one fails the gloss floor's row. So the class kills 23 of 28, which is 82 %, and 22 at seed 0 alone. One film for the same purpose was tried earlier and dropped: a metal floor that reflects the steady doorway, under a rising panel of radiance 40 behind the eye. Under the steady panel its step is already +0.02 to +0.11 at the five seeds, so it measured noise.
+
+The other five survivors ran again at the five seeds, on the merged tree, against the eleven tests. Three survive. Two fail the falling glow's row at seed 37, by 0.0003 of the level. The fix passes that row at that seed by 0.0005, so these two results are the noise of one seed, and they do not count as kills here. The 18 earlier kills did not run again on the merged tree.
+
+| Mutants | The change | Why no test holds it |
 |---|---|---|
-| 5 mutants | One light takes the other light's sample, pool or field | In every film both lights change at the same rate, so the two pools hold the same lag. One film to separate them was tried: a metal floor that reflects the steady doorway, under a rising panel of radiance 40 behind the eye. Under the steady panel its step is already +0.02 to +0.11 at the five seeds, so it measures noise. It was dropped without tuning. |
-| 2 mutants | The old histories near a pixel count as 48 frames old, or as one frame younger | The rule acts only while the old histories near a pixel are younger than 48 frames: after a reset, and deep inside a wide revealed part. The films' bands lie beside old histories. |
+| 2 mutants | The old histories near a pixel count as 48 frames old, or as one frame younger | The rule acts only while the old histories near a pixel are younger than 48 frames: after a reset, and deep inside a wide revealed part. The films' bands lie beside old histories. The first of the two is one of the results by 0.0003. |
 | 1 mutant | A history's first frame takes no gain | It moves the mean of a history of n frames by the lag over n: 2.5 % of the level in frames 5 to 9, and 1.3 % over frames 5 to 29. The tests' bound is 2 % and the size of the steady step, because the noise of a new history's few frames is that large (#377). |
 | 1 mutant | The lag without the factor 48 / 44 | The lag becomes 8 % smaller. This moves the young step by about 1 % of the level, under the same bound. |
-| 1 mutant | A region sums one tile and not all of its tiles | The pool's mean stays, and only its noise grows. |
+| 1 mutant | A region sums one tile and not all of its tiles | The pool's mean stays, and only its noise grows. It is the other result by 0.0003. |
 
-The first row is a real gap: no test holds that the reflection takes its own lag and not the diffuse light's.
+The two results by 0.0003 show a thin margin of an old row. On the merged tree the fix's late step under the falling glow at seed 37 is +0.0203, against a bound of 0.0208. Before the merges it was +0.0177 against 0.0212 (`results/doorway-steps.txt`). The suite runs the row at seed 0, where its margin is 0.023. At the five seeds, a later change of the noise can fail this row without a fault in the lag match.
 
 ### The deck cost
 
@@ -308,6 +333,8 @@ Main moved a third time, to 58c90147a (#359, the staged load's upload budget), a
 
 Main moved a fourth time, to 9bc2028ae (#365, the main view's point from the rasterizer's depth), and the branch merged it at c5d771666. On that tree the lag test class passes 9 of 9 at the five seeds, and the whole Rendering suite under the shared GPU lock gives total 4052, failed 0, succeeded 4041, skipped 11. This merge changes the G-buffer's fragment shader and no file of the screen probe pass. The films and the timing were not repeated for it.
 
+The two films of each light's own lag came after the fourth merge. With them the lag test class passes 11 of 11 at the five seeds, and the whole Rendering suite in Checked gives total 4054, failed 0, succeeded 4043, skipped 11.
+
 The deck's frame span differs by +0.018 ms in the first timing and by −0.013 ms in this one, and in both the runs of the two trees overlap. So the span cannot show a cost this small. The two steps that the fix changes add 0.012 ms in the first timing and 0.011 ms in this one. A timed run on the first merge is not used: the machine's load average was 16 to 23 from other work, and four of its ten runs show a p95 above 11 ms.
 
 On the first merge (95cca9982), one run of the whole suite failed one test, `ScreenProbeRenderTests.AChangeOfTheCoordinatesAroundAStillCameraCostsTheProbesNoMoreThanTheFramesBeforeIt(change: HomeShift)`. The test bounds one frame's GPU time, and other GPU work ran beside the suite. Alone it passed 6 of 6 times on the merged tree and on main, and the next run of the suite passed (total 4027, failed 0). #387 holds it.
@@ -340,6 +367,7 @@ On the first merge (95cca9982), one run of the whole suite failed one test, `Scr
 | `results/boil-settled-view.txt` | Each pixel's deviation from its own running mean of 61 frames, over frames 500 to 1000 of the controls |
 | `results/lag-films.txt` | The controls and the airlock, moving-lamp and earth-light films, main against the fix frame by frame, and the airlock's fall |
 | `results/doorway-steps.txt` | The steps of the tests' doorway films on main and on the fix, by film and seed |
+| `results/own-lag-films.txt` | The steps of the two films of each light's own lag, on the fix and under the two wrong filters, and the trial films that chose their radiances and time courses |
 | `results/doorway-bands-by-pool.txt` | The band levels of the doorway films with a pool by old histories and with a pool by light, from a diagnostic build |
 | `results/rounding-model.txt` | A model of a long history stored with a 9-bit mantissa, from `scripts/simround.py` |
 | `results/deck-cost.txt` | The timed A/B of the deck, main against the fix |

@@ -33,6 +33,21 @@ public sealed class ProbeHistoryLagRenderTests
 
         /// <summary>The matte floor with a steady glowing panel at the right, which lights the floor that the turn reveals.</summary>
         GlowAndSteadyPanel,
+
+        /// <summary>
+        /// The metal floor before the glowing doorway, with a glowing wall far beyond the reveal line and a glowing
+        /// ceiling above and behind the eye. The floor beside the reveal line mirrors the far wall, whose glow changes as
+        /// the doorway's does. The ceiling lights that floor from above, and its glow changes the other way. Its light
+        /// on that floor changes by more than the far wall's light on it does. So under a rising glow the reflection of
+        /// the floor beside the line rises while its diffuse light falls, and the two lights trail to opposite sides.
+        /// </summary>
+        MetalFloorFarWallAndCeiling,
+
+        /// <summary>
+        /// The same on a white floor of the metal floor's roughness that is no metal, so the floor shows mostly its
+        /// diffuse light.
+        /// </summary>
+        GlossFloorFarWallAndCeiling,
     }
 
     private static readonly Vector3 DoorFoot = new(0, FloorHeight, -8);
@@ -96,16 +111,60 @@ public sealed class ProbeHistoryLagRenderTests
     private static Vector3 DoorwayGlow(Stage stage, int frame, float rise) =>
         stage == Stage.LampsAlone ? Vector3.Zero : new Vector3(3, 2.8f, 2.4f) * (1 + rise * frame);
 
-    /// <summary>The floor before the doorway 8 m ahead, with the lamps and the panel of <paramref name="stage"/>.</summary>
+    /// <summary>
+    /// The far wall: a block of 60 m by 60 m and 80 m high on the floor, 45° to the right of the first view, with its
+    /// near corner 35 m from the eye. The reveal line lies in that direction. A floor of <see cref="MetalRoughness"/>
+    /// beside the line reads its reflection 29° to 44° above the horizon, and the block fills those directions and the
+    /// directions around them. A block of 6 m by 6 m and 10 m high, 10 m from the eye, did not: its edges cut through
+    /// them, and under steady glows of 2 and 12 the metal floor's step reached 0.039, against 0.017 with this block.
+    /// </summary>
+    private static readonly Vector3 FarWallCenter = new(55, FloorHeight + 40, -55);
+    private static readonly Vector3 FarWallSize = new(60, 80, 60);
+
+    /// <summary>
+    /// The ceiling: a slab of 14 m by 12 m, 4.9 m above the floor, above and behind the eye. It lies outside the
+    /// picture and behind the floor that the picture shows, so that floor's reflection reads directions away from it.
+    /// </summary>
+    private static readonly Vector3 CeilingCenter = new(-1, FloorHeight + 5, 5);
+    private static readonly Vector3 CeilingSize = new(14, 0.2f, 12);
+
+    /// <summary>The places of the doorway, the far wall and the ceiling in the scene's instances.</summary>
+    private const int DoorwayAt = 1;
+    private const int FarWallAt = 2;
+    private const int CeilingAt = 3;
+
+    private static bool HasFarWallAndCeiling(Stage stage) =>
+        stage is Stage.MetalFloorFarWallAndCeiling or Stage.GlossFloorFarWallAndCeiling;
+
+    /// <summary>
+    /// The far wall's radiance, which changes as the doorway's does. With a far wall of a twelfth of the ceiling's
+    /// radiance, the metal floor's step under steady glows reached 0.043 at the five seeds, against 0.007 without the
+    /// ceiling. With these radiances it stays under 0.006 at four seeds and reaches 0.022 at one.
+    /// </summary>
+    private static Vector3 FarWallGlow(int frame, float rise) => new Vector3(8, 8, 8) * (1 + rise * frame);
+
+    /// <summary>The ceiling's radiance, which changes the other way by the same share of its first radiance each frame.</summary>
+    private static Vector3 CeilingGlow(int frame, float rise) => new Vector3(12, 12, 12) * (1 - rise * frame);
+
+    private static MaterialDesc FloorFinish(Stage stage) =>
+        stage switch
+        {
+            Stage.MetalFloor or Stage.MetalFloorFarWallAndCeiling => Mirror(MetalRoughness),
+            Stage.GlossFloorFarWallAndCeiling => MaterialDesc.Color(Vector4.One, roughness: MetalRoughness),
+            Stage.Glow or Stage.GlowAndSparkles or Stage.LampsAlone or Stage.GlowAndSteadyPanel => MaterialDesc.Color(
+                Vector4.One,
+                roughness: 1
+            ),
+        };
+
+    /// <summary>
+    /// The floor before the doorway 8 m ahead, with the lamps, the panel, the far wall and the ceiling of
+    /// <paramref name="stage"/>.
+    /// </summary>
     private static RenderSnapshot DoorwayOverAFloor(VulkanRenderer renderer, Stage stage)
     {
         RenderSnapshot scene = Dark();
-        scene.Instances.Add(
-            Floor(
-                renderer,
-                stage == Stage.MetalFloor ? Mirror(MetalRoughness) : MaterialDesc.Color(Vector4.One, roughness: 1)
-            )
-        );
+        scene.Instances.Add(Floor(renderer, FloorFinish(stage)));
         MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
         scene.Instances.Add(
             Block(
@@ -115,6 +174,25 @@ public sealed class ProbeHistoryLagRenderTests
                 size: new(2.4f, 2.5f, 0.2f)
             )
         );
+        if (HasFarWallAndCeiling(stage))
+        {
+            scene.Instances.Add(
+                Block(
+                    box: box,
+                    material: Glow(renderer, FarWallGlow(frame: 0, rise: 0)),
+                    center: FarWallCenter,
+                    size: FarWallSize
+                )
+            );
+            scene.Instances.Add(
+                Block(
+                    box: box,
+                    material: Glow(renderer, CeilingGlow(frame: 0, rise: 0)),
+                    center: CeilingCenter,
+                    size: CeilingSize
+                )
+            );
+        }
         if (stage is Stage.GlowAndSparkles or Stage.LampsAlone)
             foreach (float x in new[] { -2.5f, 2.2f })
                 scene.Instances.Add(
@@ -144,11 +222,11 @@ public sealed class ProbeHistoryLagRenderTests
         return scene;
     }
 
-    private static void Glowing(VulkanRenderer renderer, RenderSnapshot scene, Vector3 glow)
+    private static void Glowing(VulkanRenderer renderer, RenderSnapshot scene, int at, Vector3 glow)
     {
-        RenderInstance doorway = scene.Instances[1];
-        doorway.Material = Glow(renderer, glow);
-        scene.Instances[1] = doorway;
+        RenderInstance emitter = scene.Instances[at];
+        emitter.Material = Glow(renderer, glow);
+        scene.Instances[at] = emitter;
     }
 
     private static void Aim(RenderSnapshot scene, float angle, float last)
@@ -178,7 +256,8 @@ public sealed class ProbeHistoryLagRenderTests
     /// The column profiles of the <see cref="FilmFrames"/> frames after <see cref="SettlingFrames"/> frames. With
     /// <paramref name="turn"/>, the eye looks ahead while the histories settle and turns by <see cref="TurnAngle"/> in
     /// the film's first frame. Without it, the eye looks along the turned view from the start. The doorway's glow
-    /// changes by <paramref name="rise"/> of its first radiance each frame.
+    /// changes by <paramref name="rise"/> of its first radiance each frame, the far wall's glow with it, and the
+    /// ceiling's glow the other way.
     /// </summary>
     private static List<float[]> Film(int seed, bool turn, Stage stage, float rise)
     {
@@ -190,7 +269,27 @@ public sealed class ProbeHistoryLagRenderTests
             List<float[]> film = [];
             for (int frame = 0; frame < SettlingFrames + FilmFrames; frame++)
             {
-                Glowing(renderer: renderer, scene: scene, glow: DoorwayGlow(stage: stage, frame: frame, rise: rise));
+                Glowing(
+                    renderer: renderer,
+                    scene: scene,
+                    at: DoorwayAt,
+                    glow: DoorwayGlow(stage: stage, frame: frame, rise: rise)
+                );
+                if (HasFarWallAndCeiling(stage))
+                {
+                    Glowing(
+                        renderer: renderer,
+                        scene: scene,
+                        at: FarWallAt,
+                        glow: FarWallGlow(frame: frame, rise: rise)
+                    );
+                    Glowing(
+                        renderer: renderer,
+                        scene: scene,
+                        at: CeilingAt,
+                        glow: CeilingGlow(frame: frame, rise: rise)
+                    );
+                }
                 Aim(
                     scene: scene,
                     angle: frame < SettlingFrames ? settled : TurnAngle,
@@ -257,12 +356,21 @@ public sealed class ProbeHistoryLagRenderTests
     /// own few frames, which the old histories beside it had not reached yet, and the revealed floor stood brighter
     /// under a rising glow, and darker under a falling one, along a hard line. The metal floor shows the same of the
     /// probes' reflection.
+    /// <para>
+    /// Under the far wall and the ceiling the floor's reflection rises while its diffuse light falls, so each light's
+    /// new histories must take their own light's lag. The metal floor shows the reflection, and the gloss floor mostly
+    /// the diffuse light. With each light's own lag the steps on both floors stay within 0.014 at the five seeds. A
+    /// filter that gave the reflection the diffuse light's lag drew a young step of +0.053 to +0.064 on the metal
+    /// floor. One that gave the diffuse light the reflection's lag drew -0.043 to -0.048 on the gloss floor.
+    /// </para>
     /// </summary>
     [Theory]
     [InlineData(Stage.Glow, true)]
     [InlineData(Stage.Glow, false)]
     [InlineData(Stage.GlowAndSparkles, true)]
     [InlineData(Stage.MetalFloor, true)]
+    [InlineData(Stage.MetalFloorFarWallAndCeiling, true)]
+    [InlineData(Stage.GlossFloorFarWallAndCeiling, true)]
     public void ATurnUnderAChangingGlowDrawsNoLargerStepAtTheRevealLineThanUnderASteadyGlow(Stage stage, bool rising)
     {
         float rise = rising ? GlowRise : -GlowRise;
