@@ -8,8 +8,8 @@
 // coordinates into this draw's jittered source and interpolates four thresholded texels. One draw sees a source under a
 // render pixel only in some phases of the jitter cycle, so the level blends this draw into the source history, the last
 // draw's level 0 before the up chain, moved by the motion of its light's source. A history texel's alpha holds how many
-// draws in a row saw almost none of its light. Its source image holds where that light's source is: rg the source's
-// motion, b its distance from the eye and a the offset from the texel to it.
+// draws in a row saw almost none of its light and how many draws it holds. Its source image holds where that light's
+// source is: rg the source's motion, b its distance from the eye and a the offset from the texel to it.
 
 layout(set = 2, binding = 0) uniform texture2D lastHistory;
 layout(set = 2, binding = 1) uniform texture2D motionImage;
@@ -22,6 +22,11 @@ layout(location = 2) out vec4 outSource;
 // A draw sees almost none of the history's light when its own is below this share of it. A source texel's neighbour
 // holds the same source when its light is at least this share of the source texel's.
 const float DarkShare = 1.0 / 16.0;
+
+// The dark counts below one age code, and the largest age: the draws that a history texel holds, from 1 for a draw that
+// starts it. Half floats hold every integer to 2,048, and 31 + 32 * 63 is 2,047.
+const float DarkCodes = 32.0;
+const float AgeLimit = 63.0;
 
 // A draw that sees the history's light keeps the history only while the motion of this draw's source and that of the
 // history's differ by at most MotionSlack output pixels a draw plus MotionShare of the faster one: otherwise a
@@ -164,6 +169,28 @@ vec2 movedSourcePlace(ivec2 historyTexel, vec4 kept, vec2 outputSize, ivec2 leve
     return (vec2(historyTexel) + 0.5) * outputSize / vec2(levelSize) + unpackedOffset(kept.a) - kept.rg * outputSize;
 }
 
+// Of the sources kept at a history texel and at the four texels two away, the one whose place moved by its motion is
+// nearest to center, or the texel's own record where none holds a source. A source under a render pixel that moves up
+// to about 4 px a draw leaves its light within those texels.
+vec4 nearestKeptSource(ivec2 historyTexel, vec2 center, vec2 outputSize, ivec2 levelSize)
+{
+    vec4 nearestSource = texelFetch(lastSource, historyTexel, 0);
+    float nearest = nearestSource.a != NoSource
+        ? distance(movedSourcePlace(historyTexel, nearestSource, outputSize, levelSize), center) : 1e9;
+    for (int i = 0; i < 4; i++)
+    {
+        ivec2 candidateTexel = clamp(historyTexel + 2 * Neighbours[i], ivec2(0), levelSize - 1);
+        vec4 candidate = texelFetch(lastSource, candidateTexel, 0);
+        float away = distance(movedSourcePlace(candidateTexel, candidate, outputSize, levelSize), center);
+        if (candidate.a != NoSource && away < nearest)
+        {
+            nearest = away;
+            nearestSource = candidate;
+        }
+    }
+    return nearestSource;
+}
+
 void main()
 {
     vec2 center = 2.0 * gl_FragCoord.xy;
@@ -192,13 +219,14 @@ void main()
     // A texel on the active rectangle's border can hold light of a source that the edge cuts, so its source lies one
     // render pixel past the edge: a dark draw after that source has left finds it out of view.
     vec2 outward = vec2(equal(brightestTexel, lastTexel)) - vec2(equal(brightestTexel, ivec2(0)));
-    vec4 source = seen && !wide
+    vec4 sourceRecord = seen && !wide
         ? vec4(motion, texelFetch(distanceImage, brightestTexel, 0).r,
             packedOffset(outputPlaceOf(brightestTexel) + outward / vec2(bloom.scaleX, bloom.scaleY) - center))
         : vec4(motion, 0.0, NoSource);
 
     vec3 result = light;
     float dark = 0.0;
+    float age = 1.0;
     if (bloom.keepHistory != 0u && !wide)
     {
         vec2 lastPlace = here + motion;
@@ -208,34 +236,28 @@ void main()
         if (brightnessOf(light) < DarkShare * brightnessOf(last) || !seen)
         {
             // This draw's samples saw little of the history's light here, so this draw's motion need not be that
-            // light's: the light that comes here moved with its own source. Of the sources kept at the last texel and
-            // at the texels two away, which the light of a source that moves up to about 4 px a draw left, the one
-            // whose moved place is nearest gives the motion, and the history is read where its light was.
-            vec2 sourceMotion = lastSourceAt.rg;
-            float nearest = lastSourceAt.a != NoSource
-                ? distance(movedSourcePlace(historyTexel, lastSourceAt, outputSize, levelSize), center) : 1e9;
-            for (int i = 0; i < 4; i++)
-            {
-                ivec2 candidateTexel = clamp(historyTexel + 2 * Neighbours[i], ivec2(0), levelSize - 1);
-                vec4 candidate = texelFetch(lastSource, candidateTexel, 0);
-                float away = distance(movedSourcePlace(candidateTexel, candidate, outputSize, levelSize), center);
-                if (candidate.a != NoSource && away < nearest)
-                {
-                    nearest = away;
-                    sourceMotion = candidate.rg;
-                }
-            }
+            // light's: the light that comes here moved with its own source, whose kept motion gives the place where
+            // the history is read.
+            vec2 sourceMotion = nearestKeptSource(historyTexel, center, outputSize, levelSize).rg;
             lastPlace = here + sourceMotion;
             historyTexel = heaviestTexel(lastPlace, levelSize);
             last = textureLod(sampler2D(lastHistory, linearClamp), lastPlace, 0.0).rgb;
             lastSourceAt = texelFetch(lastSource, historyTexel, 0);
         }
-        dark = brightnessOf(light) >= DarkShare * brightnessOf(last)
-            ? 0.0 : texelFetch(lastHistory, historyTexel, 0).a + 1.0;
+        float code = texelFetch(lastHistory, historyTexel, 0).a;
+        float lastAge = floor(code / DarkCodes);
+        dark = brightnessOf(light) >= DarkShare * brightnessOf(last) ? 0.0 : code - DarkCodes * lastAge + 1.0;
         bool keep = all(greaterThanEqual(lastPlace, vec2(0.0))) && all(lessThanEqual(lastPlace, vec2(1.0)))
             && dark <= bloom.darkLimit;
+        // Where no source near this place was kept, this draw's light is new: a lamp that switches on or comes out
+        // from behind a nearer surface. The history starts afresh. Light at the rim of a kept source's halo, where the
+        // texel itself kept none, is that source's.
         if (keep && dark == 0.0)
-            keep = sameMotion(motion, lastSourceAt.rg, outputSize);
+        {
+            vec4 kept = lastSourceAt.a != NoSource
+                ? lastSourceAt : nearestKeptSource(historyTexel, center, outputSize, levelSize);
+            keep = kept.a != NoSource && sameMotion(motion, kept.rg, outputSize);
+        }
         else if (keep)
         {
             // No sample of this draw saw the light. The jitter misses a source under a render pixel for a few draws in
@@ -249,14 +271,18 @@ void main()
             bool hidden = distanceThere > 0.0 && distanceThere < HiddenShare * lastSourceAt.b;
             keep = lastSourceAt.a != NoSource && inView && !hidden;
             if (keep)
-                source = vec4(lastSourceAt.rg, lastSourceAt.b, packedOffset(sourcePlace - center));
+                sourceRecord = vec4(lastSourceAt.rg, lastSourceAt.b, packedOffset(sourcePlace - center));
         }
+        // Each draw that the history holds weighs alike, until it holds a whole jitter cycle: then each phase does.
         if (keep)
-            result = mix(last, light, bloom.historyWeight);
+        {
+            age = min(lastAge + 1.0, AgeLimit);
+            result = mix(last, light, max(bloom.historyWeight, 1.0 / age));
+        }
         else
             dark = 0.0;
     }
     outColor = vec4(result, 1.0);
-    outHistory = vec4(result, dark);
-    outSource = source;
+    outHistory = vec4(result, dark + DarkCodes * age);
+    outSource = sourceRecord;
 }

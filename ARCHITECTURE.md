@@ -1068,31 +1068,24 @@ Under temporal upscaling each draw point-samples the scene at its jittered place
         if (brightnessOf(light) < DarkShare * brightnessOf(last) || !seen)
         {
             ...
-            vec2 sourceMotion = lastSourceAt.rg;
-            float nearest = lastSourceAt.a != NoSource
-                ? distance(movedSourcePlace(historyTexel, lastSourceAt, outputSize, levelSize), center) : 1e9;
-            for (int i = 0; i < 4; i++)
-            {
-                ivec2 candidateTexel = clamp(historyTexel + 2 * Neighbours[i], ivec2(0), levelSize - 1);
-                vec4 candidate = texelFetch(lastSource, candidateTexel, 0);
-                float away = distance(movedSourcePlace(candidateTexel, candidate, outputSize, levelSize), center);
-                if (candidate.a != NoSource && away < nearest)
-                {
-                    nearest = away;
-                    sourceMotion = candidate.rg;
-                }
-            }
+            vec2 sourceMotion = nearestKeptSource(historyTexel, center, outputSize, levelSize).rg;
             lastPlace = here + sourceMotion;
             historyTexel = heaviestTexel(lastPlace, levelSize);
             last = textureLod(sampler2D(lastHistory, linearClamp), lastPlace, 0.0).rgb;
             lastSourceAt = texelFetch(lastSource, historyTexel, 0);
         }
-        dark = brightnessOf(light) >= DarkShare * brightnessOf(last)
-            ? 0.0 : texelFetch(lastHistory, historyTexel, 0).a + 1.0;
+        float code = texelFetch(lastHistory, historyTexel, 0).a;
+        float lastAge = floor(code / DarkCodes);
+        dark = brightnessOf(light) >= DarkShare * brightnessOf(last) ? 0.0 : code - DarkCodes * lastAge + 1.0;
         bool keep = all(greaterThanEqual(lastPlace, vec2(0.0))) && all(lessThanEqual(lastPlace, vec2(1.0)))
             && dark <= bloom.darkLimit;
+        ...
         if (keep && dark == 0.0)
-            keep = sameMotion(motion, lastSourceAt.rg, outputSize);
+        {
+            vec4 kept = lastSourceAt.a != NoSource
+                ? lastSourceAt : nearestKeptSource(historyTexel, center, outputSize, levelSize);
+            keep = kept.a != NoSource && sameMotion(motion, kept.rg, outputSize);
+        }
         else if (keep)
         {
             ...
@@ -1104,16 +1097,20 @@ Under temporal upscaling each draw point-samples the scene at its jittered place
             bool hidden = distanceThere > 0.0 && distanceThere < HiddenShare * lastSourceAt.b;
             keep = lastSourceAt.a != NoSource && inView && !hidden;
             if (keep)
-                source = vec4(lastSourceAt.rg, lastSourceAt.b, packedOffset(sourcePlace - center));
+                sourceRecord = vec4(lastSourceAt.rg, lastSourceAt.b, packedOffset(sourcePlace - center));
         }
+        ...
         if (keep)
-            result = mix(last, light, bloom.historyWeight);
+        {
+            age = min(lastAge + 1.0, AgeLimit);
+            result = mix(last, light, max(bloom.historyWeight, 1.0 / age));
+        }
         else
             dark = 0.0;
     }
     outColor = vec4(result, 1.0);
-    outHistory = vec4(result, dark);
-    outSource = source;
+    outHistory = vec4(result, dark + DarkCodes * age);
+    outSource = sourceRecord;
 ```
 
 where
@@ -1123,9 +1120,10 @@ where
 - `wide` holds when three of the four neighbours of `brightestTexel` hold at least 1/16 of its light (`wideSource`). A compact source over the samples of three neighbours spans at least a render pixel in both axes, so every draw's samples see it. Only a narrower source can the jitter miss, and only its light needs the history. A wide source's light is this draw's alone, and its source is `NoSource`, so a dark draw keeps nothing of it either. A glint that slides over a glossy plane, whose motion target holds the plane's motion, leaves no trail (`ALampsGlintThatSlidesOverAStillGlossyPlaneLeavesNoHaloWhereItWas`; round 3 left a halo 48 px behind it 14 times as bright as ahead of it).
 - `lastSourceAt` is the source stored with the history texel `historyTexel` that `last` reads. Its rg is the motion of the light's source, b the source's distance from the eye, and a the offset in output pixels from the texel's center to the source, packed in half pixels from -8 to 7.5 px per axis. A lit draw stores the place of `brightestTexel`: its sample's place in output pixels, the motion target and the distance target there. A source texel on the active rectangle's border can hold light of a source that the edge cuts, so its place moves one render pixel past the edge. `NoSource` marks a texel whose taps hold no light or only a wide source's, or whose source lies beyond the offset's range: at render scales from 0.5 the taps reach at most 6 px, so only the history's own spread puts light farther from its source. A texel without a source keeps the motion target's motion in rg.
 - `last` is the history at the texel's place in the last draw, read bilinearly. `heaviestTexel` gives, of the four texels that the read blends, the one whose light weighs most in it, so the state read with `last` goes with that light. The texel that holds the place would put the light at a halo's edge with the state of the texel beyond it, where no source was.
-- A draw that sees `light` of at least 1/16 of `last` reads the history at its own source's motion. A draw that sees less reads it at the motion that the history keeps: the light that comes here moved with its own source, and the motion target holds the surface's motion under it. Of the sources kept at `historyTexel` and at the four texels two away (`Neighbours`), the one whose place moved by its motion (`movedSourcePlace`) is nearest to `center` gives the motion. The four texels hold the light that a source moving up to about 4 px a draw left. So a source under a render pixel that moves over a still backdrop keeps its halo in the draws that miss it (`ASmallSourceThatMovesUnderAStillCameraStepsNoMoreThanTheHistorysMeasuredResidual`). Round 3 moved those draws' history by the backdrop's motion, and the halo stepped by 48 to 70 levels between frames.
-- `bloom.historyWeight` is 1 over the jitter cycle's phase count, `Fsr3Upscaler.JitterPhaseCount`: 1/18 at render scale 2/3. So each phase weighs as much as the others.
-- `dark` counts the draws in a row whose light is below 1/16 of `last`'s. `bloom.darkLimit` is half the phase count. A still source under a render pixel is unseen for a few phases in a row at most, and a lamp that switches off is unseen in every draw: its halo goes after `darkLimit` draws, 9 at render scale 2/3 (0.15 s at 60 Hz).
+- A draw that sees `light` of at least 1/16 of `last` reads the history at its own source's motion. A draw that sees less reads it at the motion that the history keeps: the light that comes here moved with its own source, and the motion target holds the surface's motion under it. Of the sources kept at `historyTexel` and at the four texels two away (`Neighbours`), the one whose place moved by its motion (`movedSourcePlace`) is nearest to `center` gives the motion (`nearestKeptSource`). The four texels hold the light that a source moving up to about 4 px a draw left. So a source under a render pixel that moves over a still backdrop keeps its halo in the draws that miss it (`ASmallSourceThatMovesUnderAStillCameraStepsNoMoreThanTheHistorysMeasuredResidual`). Round 3 moved those draws' history by the backdrop's motion, and the halo stepped by 48 to 70 levels between frames.
+- `age` is how many draws the history holds, from 1 in a draw that starts it, and `lastAge` the age kept with `historyTexel`, at most `AgeLimit` (63). `bloom.historyWeight` is 1 over the jitter cycle's phase count, `Fsr3Upscaler.JitterPhaseCount`: 1/18 at render scale 2/3. The weight of this draw, the larger of `historyWeight` and 1 / `age`, makes each draw that the history holds weigh alike until it holds a whole cycle, and then each phase. So a history that starts holds the exact mean of the phases that it has seen, and one cycle after a cut the caged bulb's halo energy is within 0.3 % of its settled mean at each of five phases of the cut (`ACutBeforeACagedBulbGivesTheSettledHaloWithinOneJitterCycle`). Round 3's fixed weight of 1/18 was still 28 to 40 % off the mean there.
+- `dark` counts the draws in a row whose light is below 1/16 of `last`'s. The alpha channel holds `dark` + `DarkCodes` × `age`, with `DarkCodes` 32: half floats hold every integer to 2,048, and the largest code is 31 + 32 × 63 = 2,047. `bloom.darkLimit` is half the phase count. A still source under a render pixel is unseen for a few phases in a row at most, and a lamp that switches off is unseen in every draw: its halo goes after `darkLimit` draws, 9 at render scale 2/3 (0.15 s at 60 Hz).
+- A draw that sees the history's light starts the history afresh where no source near this place was kept: neither `lastSourceAt` nor the sources that `nearestKeptSource` searches. That light is new: a lamp that switches on, or one that comes out from behind a nearer surface. An open lamp that switches on shows 102 % of its settled halo energy in its first draw (`ALampThatSwitchesOnInPlaceShowsItsHaloInItsFirstDraw`; round 3: 45 %). Light at the rim of a kept source's halo, where the texel itself kept no source, is that source's: a start there left a moving lamp's leading rim without the history's spread and its trailing rim with it.
 - `sameMotion` holds when this draw's motion and the stored one differ, as 2D vectors, by at most `MotionSlack` (0.25) output pixels a draw plus `MotionShare` (1/8) of the faster one. A draw that sees the history's light keeps the history only then: otherwise a different light has come to this place. A lamp that moves 1 px a draw leaves no more halo behind it than ahead (`ABrightSourceThatMovesUnderJitterLeavesNoHaloWhereItWas`). Round 3 compared speeds with a slack of 1 px, so a still surface kept the light that the lamp left: 3.3 times as much behind as ahead.
 - `sourcePlace` is where the stored source stands in this draw. `sourceTexel` is the render pixel whose sample lies nearest to it, and `lastTexel` the active rectangle's last render pixel. `inView` holds when that render pixel lies in the active rectangle. `hidden` holds when the surface that this draw sees there is nearer than `HiddenShare` (0.9) of the source's distance. A cage's bars stand a few percent nearer than its bulb, so a sample that falls on a bar does not hide the bulb.
 - So a dark draw keeps the history only for a source in view and unhidden: the jitter missed it. A source that left the screen or went behind a nearer surface is gone, and its halo goes in that draw. A kept dark draw stores the moved place again, so a source that no sample sees for several draws keeps its place. A lamp that left the top of the screen at 1 px a draw leaves no glow along the edge, at render scales 2/3 and 0.5 (`ALampThatLeavesTheScreenUnderAMovingCameraLeavesNoGlowAlongTheEdge`). A lamp that a nearer pillar covers under a moving camera leaves no halo over the pillar (`ALampThatANearerPillarHidesAsTheCameraMovesLeavesNoHaloOverThePillar`): before this rule, its halo of 82 to 120 levels of 255 stayed there for 8 draws. A sub-pixel source 4 to 10 px below the top edge keeps the same history as at the center (`ASmallSourceNearTheTopEdgeGlowsAndStaysAsStillAsAtTheCenter`). Round 3's band of 12 px along the edge, which dropped the history on every dark draw, left such sources 6 to 13 % of the center's light and a step between draws of 83 to 172 % of it.
@@ -1134,13 +1132,13 @@ A draw that resets every history (`FrameHistory`'s `Reset`, see "The frame histo
 
 What it does not do:
 
-- A lamp that switches on reaches its full halo over about one cycle, 18 draws, as the weight sets.
-- The history holds exposed light, so it lags a change of exposure by about one cycle. The auto exposure adapts over seconds, so the lag is small.
+- A lamp that switches on where a kept source's halo already reaches, as a second lamp beside a lit one, joins that history at the weight 1/18: its halo reaches 64 % in one cycle and 95 % in 53 draws.
+- A history that holds a whole cycle weighs each new draw 1/18, so it follows a change of its light, as a change of exposure, by 64 % in one cycle (18 draws, 0.3 s at 60 Hz) and 95 % in 53 draws. The auto exposure adapts over seconds, so the lag is small. A settled lamp's history weighs its recent phases more than the exact mean does, and an open lamp that switched on differs from it on screen by up to 2.2 levels until the start's weight fades, 34 draws.
 - A source under a render pixel whose brightest sample falls in the border row or column of render pixels pulses as it does without the history: its place lies past the edge, so a dark draw drops it.
 - The history follows a source by the motion target, which holds the motion of the opaque surface that the G-buffer drew. An emissive transparent, a particle and a reflection have no motion of their own there: they carry the motion of the surface behind them or under them. Such a source that is wide gets no history. Such a source under a render pixel that moves, as a spark or a lamp's reflection in a mirror, keeps its halo where it was for up to `darkLimit` draws and lags its movement by up to a jitter cycle.
 - A draw that misses a source finds its motion only within two texels, 4 px, of where its light was. A source under a render pixel that moves faster than about 4 px a draw loses the leading edge of its halo in such a draw.
-- A source that no sample sees for more draws in a row than `darkLimit` loses its halo and gets it back in one step. The tiny emitter of the tests, half a render pixel square, goes unseen for 13 draws in a row at some phases of a path at 2 or 4 px a draw, and its halo then steps by 27 to 31 levels of 255.
-- The worst cases of `SubpixelSourceUnderJitterTests`, sources of radiance 1,000 that no sample sees in most of the 18 phases, still step by 2.9 to 5.0 levels of 255 between frames and flicker by 2.0 to 3.6, against the visible bounds of 1.4 and 2 (main: steps of 62 to 153 levels). Each draw moves a history of weight 1/18 by 1/18 of the difference between its light and the mean, and for these sources that difference is many times the mean. Those rows bound this residual as a regression check. A weight of 1/72 would bring the steps to 0.7 to 1.0 levels, but a lamp that switches on would take about 1.2 s to reach its halo.
+- A source that no sample sees for more draws in a row than `darkLimit` loses its halo and gets it back in one step. The tiny emitter of the tests, half a render pixel square, goes unseen for 13 draws in a row at some phases of a path at 2 or 4 px a draw, and its halo then steps by 24 to 28 levels of 255.
+- The worst cases of `SubpixelSourceUnderJitterTests`, sources of radiance 1,000 that no sample sees in most of the 18 phases, still step by 2.8 to 5.0 levels of 255 between frames and flicker by 2.0 to 3.5, against the visible bounds of 1.4 and 2 (main: steps of 62 to 153 levels). Each draw moves a history of weight 1/18 by 1/18 of the difference between its light and the mean, and for these sources that difference is many times the mean. Those rows bound this residual as a regression check. A weight of 1/72 would bring the steps to 0.7 to 1.0 levels, but a lamp that switches on would take about 1.2 s to reach its halo.
 
 On the rim terminal take (`wheel-terminal-camera`, 1920 × 1080, render scale 2/3, +4.61 stops), the lamp's pixel flicker fell from 5.0 to 1.1 levels and the bulb's from 6.6 to 0.8. A plain wall of the same take flickers 1.1 levels with or without the history. The halo energy's step between frames fell from 4.5 % to 0.2 % and from 7.0 % to 0.4 %.
 

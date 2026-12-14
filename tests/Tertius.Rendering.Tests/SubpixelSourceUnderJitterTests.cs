@@ -62,6 +62,23 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
     private const int SwitchOffDraws = 9;
 
     /// <summary>
+    /// The draws after an open lamp switches on in place until its halo on screen is within <see cref="VisibleStep"/>
+    /// of the settled lamp's, and the least share of the settled halo energy that its first lit draw shows. Measured
+    /// 2026-12-14: 34 draws and 102 %. The history starts afresh at the switch, so its first draw is that draw's light,
+    /// and one jitter cycle later it holds the cycle's exact mean. The settled lamp's history weighs its recent phases
+    /// more, and the two differ on screen by 1.3 to 2.2 levels until the start's weight fades. The history before the
+    /// age weight (round 3) took 37 draws and showed 45 % of the halo energy in the first draw.
+    /// </summary>
+    private const int SwitchOnDraws = 34;
+
+    private const double SwitchOnFirstShare = 0.8;
+
+    /// <summary>
+    /// How far the halo energy one jitter cycle after a cut may lie from the settled mean, as a share of that mean.
+    /// </summary>
+    private const double CutMeanShare = 0.01;
+
+    /// <summary>
     /// The largest pixel flicker around a source that nobody sees, in levels of 255: the native control flickers by 0.5
     /// levels (the output's dither), and the same shapes just under white flicker under FSR by 0.7 to 1.4 levels.
     /// </summary>
@@ -77,39 +94,39 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
     /// and 503 of <see cref="NoisePhases"/>, which move the jitter's phases, plus one population standard deviation of
     /// the five, rounded up to 0.01 (2026-12-14):
     /// <list type="bullet">
-    /// <item>Caged bulb, step: 2.94, 2.96, 2.90, 2.88 and 2.85; deviation 0.04.</item>
-    /// <item>Tiny emitter, step: 2.91, 2.90, 2.72, 2.90 and 2.77; deviation 0.08.</item>
-    /// <item>Thin strip, step: 4.94, 5.05, 5.03, 4.94 and 4.95; deviation 0.05.</item>
-    /// <item>Tiny emitter, flicker: 2.07, 2.00, 2.02, 2.03 and 2.00; deviation 0.03.</item>
-    /// <item>Thin strip, flicker: 3.53, 3.58, 3.63, 3.53 and 3.50; deviation 0.05.</item>
+    /// <item>Caged bulb, step: 2.92, 2.92, 2.90, 2.92 and 2.86; deviation 0.02.</item>
+    /// <item>Tiny emitter, step: 3.02, 3.04, 2.80, 3.05 and 2.93; deviation 0.09.</item>
+    /// <item>Thin strip, step: 4.98, 4.95, 4.97, 4.86 and 4.89; deviation 0.05.</item>
+    /// <item>Tiny emitter, flicker: 2.04, 2.05, 2.05, 2.04 and 2.05; deviation 0.01.</item>
+    /// <item>Thin strip, flicker: 3.51, 3.51, 3.53, 3.52 and 3.51; deviation 0.01.</item>
     /// </list>
     /// A weight of 1/72 would bring the steps under <see cref="VisibleStep"/>, but a lamp that switches on would then
     /// take 1.2 s to reach its halo.
     /// </summary>
-    private const double CagedBulbResidualStep = 3.00,
-        TinyEmitterResidualStep = 2.99,
-        ThinStripResidualStep = 5.10,
-        TinyEmitterResidualFlicker = 2.10,
-        ThinStripResidualFlicker = 3.68;
+    private const double CagedBulbResidualStep = 2.95,
+        TinyEmitterResidualStep = 3.15,
+        ThinStripResidualStep = 5.03,
+        TinyEmitterResidualFlicker = 2.06,
+        ThinStripResidualFlicker = 3.54;
 
     /// <summary>
     /// Regression bounds, in levels of 255, on the halo's step between frames of the same sources as they move right
     /// over a still backdrop at 2 (slow) and 4 (fast) output pixels a draw, on a ring that moves with them, by the rule
     /// of the bounds at rest (2026-12-14):
     /// <list type="bullet">
-    /// <item>Caged bulb, slow: 3.20, 2.73, 3.66, 2.87 and 3.52; deviation 0.36.</item>
-    /// <item>Caged bulb, fast: 3.34, 3.18, 2.97, 3.15 and 2.87; deviation 0.17.</item>
-    /// <item>Tiny emitter, slow: 30.74, 3.24, 3.02, 3.29 and 3.01; deviation 11.04.</item>
-    /// <item>Tiny emitter, fast: 3.31, 26.66, 3.23, 26.66 and 3.35; deviation 11.45.</item>
+    /// <item>Caged bulb, slow: 3.21, 3.02, 3.52, 2.99 and 3.55; deviation 0.24.</item>
+    /// <item>Caged bulb, fast: 3.32, 3.20, 2.99, 3.07 and 2.99; deviation 0.13.</item>
+    /// <item>Tiny emitter, slow: 27.54, 3.42, 3.17, 3.46 and 3.14; deviation 9.70.</item>
+    /// <item>Tiny emitter, fast: 3.45, 24.08, 3.40, 23.83 and 3.48; deviation 10.05.</item>
     /// </list>
     /// No sample sees the tiny emitter, half a render pixel square, in 13 draws in a row at some phases of its path,
-    /// more than the dark limit of 9 draws, so its halo goes out and comes back in one step of 27 to 31 levels. The
+    /// more than the dark limit of 9 draws, so its halo goes out and comes back in one step of 24 to 28 levels. The
     /// history before it kept a moving source's light (round 3) stepped by 48, 70, 66 and 56 levels at seed 0.
     /// </summary>
-    private const double CagedBulbSlowResidualStep = 4.02,
-        CagedBulbFastResidualStep = 3.51,
-        TinyEmitterSlowResidualStep = 41.79,
-        TinyEmitterFastResidualStep = 38.11;
+    private const double CagedBulbSlowResidualStep = 3.79,
+        CagedBulbFastResidualStep = 3.45,
+        TinyEmitterSlowResidualStep = 37.24,
+        TinyEmitterFastResidualStep = 34.13;
 
     /// <summary>
     /// How far the light of the halo below a source near the top edge may lie from that of the same source at the
@@ -579,6 +596,111 @@ public sealed class SubpixelSourceUnderJitterTests(ITestOutputHelper output)
             {
                 Gpu.DisposeAndAssertClean(renderer);
             }
+        }
+    }
+
+    [Fact]
+    public void ALampThatSwitchesOnInPlaceShowsItsHaloInItsFirstDraw()
+    {
+        // The open lamp is dark for two jitter cycles and lit from then on. A second take has it lit from the start:
+        // each draw is compared with the draw of the same number there, which has the same jitter phase.
+        const int draws = WarmUpDraws + MeasuredDraws;
+        List<(Capture Image, double Energy)> switched = Take(switchOn: WarmUpDraws),
+            settled = Take(switchOn: 0);
+        double[] differences =
+        [
+            .. Enumerable
+                .Range(WarmUpDraws, MeasuredDraws)
+                .Select(draw => LargestRingDifference(switched[draw].Image, settled[draw].Image)),
+        ];
+        int within = differences.Length - differences.Reverse().TakeWhile(d => d < VisibleStep).Count() + 1;
+        double first = switched[WarmUpDraws].Energy / settled.Skip(WarmUpDraws).Average(draw => draw.Energy);
+        output.WriteLine(
+            "Largest difference from the settled lamp by draw after the switch: "
+                + string.Join(" ", differences.Select(d => d.ToString("F1")))
+                + $"; within {VisibleStep} levels from draw {within} on; the first draw's halo energy is "
+                + $"{first:P0} of the settled mean"
+        );
+        first.Should().BeGreaterThan(SwitchOnFirstShare, "a lamp that switches on shows its whole halo at once");
+        within
+            .Should()
+            .BeLessThanOrEqualTo(SwitchOnDraws, "the history of a lamp that switches on holds no light from before");
+
+        List<(Capture Image, double Energy)> Take(int switchOn)
+        {
+            VulkanRenderer renderer = Headless(temporal: true);
+            try
+            {
+                var stage = new Stage(renderer);
+                return
+                [
+                    .. Enumerable
+                        .Range(0, draws)
+                        .Select(draw =>
+                            (
+                                Gpu.RenderAndCapture(
+                                    renderer: renderer,
+                                    snapshot: stage.Scene(shape: Shape.OpenLamp, draw: draw, lit: draw >= switchOn),
+                                    name: "switched-on"
+                                ),
+                                HaloEnergy(renderer.ReadGlowLevel(0))
+                            )
+                        ),
+                ];
+            }
+            finally
+            {
+                Gpu.DisposeAndAssertClean(renderer);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(37)]
+    [InlineData(101)]
+    [InlineData(211)]
+    [InlineData(503)]
+    public void ACutBeforeACagedBulbGivesTheSettledHaloWithinOneJitterCycle(int seed)
+    {
+        // The caged bulb at rest for four jitter cycles, then a camera cut to the same view and two more cycles. The
+        // halo's energy one cycle after the cut is compared with its mean over the last two cycles before it. The seeds
+        // are those of NoisePhases, so the cut falls in five different phases.
+        const int settle = WarmUpDraws + MeasuredDraws;
+        VulkanRenderer renderer = Headless(temporal: true, seed: seed);
+        try
+        {
+            var stage = new Stage(renderer);
+            var before = new List<double>();
+            var after = new List<double>();
+            for (int draw = 0; draw < settle + MeasuredDraws; draw++)
+            {
+                RenderSnapshot snapshot = stage.Scene(shape: Shape.CagedBulb, draw: draw);
+                snapshot.CameraCuts = draw >= settle ? 1 : 0;
+                Gpu.RenderAndCapture(renderer: renderer, snapshot: snapshot, name: "cut-caged-bulb");
+                (draw < settle ? before : after).Add(HaloEnergy(renderer.ReadGlowLevel(0)));
+            }
+
+            // The first draw after the cut that sees the bulb starts the history. The draw a whole cycle of 18 phases
+            // later holds each of them with the weight 1/18.
+            double mean = before.Skip(WarmUpDraws).Average();
+            int first = after.FindIndex(energy => energy > 0);
+            double cycle = after[first + MeasuredDraws / 2 - 1] / mean;
+            output.WriteLine(
+                $"Seed {seed}: halo energy by draw after the cut, as shares of the settled mean {mean:G4}: "
+                    + string.Join(" ", after.Select(energy => (energy / mean).ToString("F2")))
+                    + $"; one cycle after the first draw that sees the bulb {cycle:F3}"
+            );
+            Math.Abs(cycle - 1)
+                .Should()
+                .BeLessThan(
+                    CutMeanShare,
+                    "one jitter cycle after a cut the history holds the mean of the cycle's phases"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
         }
     }
 
