@@ -1658,6 +1658,46 @@ public sealed class ImpostorManagerTests
     }
 
     /// <summary>
+    /// A capture is the newest picture of its object, so the frame after it draws it even when the object has already
+    /// turned past the 2 / h rule. An object that the camera orbits fast is an impostor from its second frame on, and
+    /// takes one recapture in each frame (review of issue #375).
+    /// </summary>
+    [Fact]
+    public void AnObjectThatTurnsPastTheRuleInEveryFrameDrawsAsAnImpostorFromItsSecondFrame()
+    {
+        const float height = 150f;
+        var harness = new Harness();
+        float distance = DistanceFor(height);
+        const float step = 3f / height;
+
+        RenderSnapshot Scene(int frame)
+        {
+            RenderSnapshot snapshot = Snapshot();
+            snapshot.Instances.Add(
+                Ball(
+                    entity: 1,
+                    position: Vector3.Transform(
+                        new(0, 0, -distance),
+                        Quaternion.CreateFromAxisAngle(Vector3.UnitY, frame * step)
+                    )
+                )
+            );
+            return snapshot;
+        }
+
+        PreparedScene scene = harness.Run(Scene(0));
+        harness.Manager.Captures.Length.Should().Be(1);
+        scene.VisibleCount.Should().Be(1, "the first capture is not drawn in its own frame");
+        for (int frame = 1; frame < 6; frame++)
+        {
+            scene = harness.Run(Scene(frame));
+            harness.Manager.Draws.Length.Should().Be(1, $"frame {frame} draws last frame's capture");
+            scene.VisibleCount.Should().Be(0, $"frame {frame} does not draw the object as geometry");
+            harness.Manager.Captures.Length.Should().Be(1, $"frame {frame} recaptures the turned object");
+        }
+    }
+
+    /// <summary>
     /// In the frame of a recapture the billboard still shows the tile's previous capture, so it keeps the axes that capture
     /// was taken with. The next frame shows the new capture with its own axes.
     /// </summary>

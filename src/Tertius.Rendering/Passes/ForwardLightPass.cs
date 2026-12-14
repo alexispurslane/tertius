@@ -38,9 +38,10 @@ internal struct ForwardLightPush
 /// its workgroups' shares. One workgroup per object, with each lane tracing 16 rays in a row, took 1.67 ms in the exit
 /// cabin, because too few lanes ran at once.</para>
 /// <para>An instance traces one of each cell's <see cref="RaysPerCell"/> rays per frame, in turn, and keeps the others
-/// from the last traced frame: the kept rays of the object with the same <see cref="ForwardProbeKey"/>, whose slot
-/// <see cref="GpuForwardProbe.Previous"/> gives. An object new to the view traces all its rays. Tracing all of them each
-/// frame took 0.33 ms on the deck. The kept rays live in two buffers that change roles each traced frame.</para>
+/// from the last frame: the kept rays of the object with the same <see cref="ForwardProbeKey"/>, whose slot
+/// <see cref="GpuForwardProbe.Previous"/> gives. An object new to the view, or returning after a frame that traced no
+/// forward objects, traces all its rays. Tracing all of them each frame took 0.33 ms on the deck. The kept rays live in
+/// two buffers that change roles each traced frame.</para>
 /// <para>Each frame in flight has its own buffers, so a frame's rays never write the light that an earlier frame's
 /// forward passes still read.</para>
 /// </remarks>
@@ -73,7 +74,7 @@ internal sealed unsafe class ForwardLightPass : RenderPass
     private int raysCapacity = 1;
     private long traced;
 
-    /// <summary>The slots of the last traced frame's objects, and of this frame's, which the next frame reads.</summary>
+    /// <summary>The slots of the last frame's objects, and of this frame's, which the next frame reads.</summary>
     private Dictionary<ForwardProbeKey, int> lastSlots = [];
     private Dictionary<ForwardProbeKey, int> slotsNow = [];
     private uint objects;
@@ -145,7 +146,10 @@ internal sealed unsafe class ForwardLightPass : RenderPass
     public override void Record(FrameContext context)
     {
         if (objects + puffs == 0)
+        {
+            lastSlots.Clear();
             return;
+        }
         Slot slot = slots[context.Frame.Index];
         RaySceneReads reads = probes.Reads;
         var push = new ForwardLightPush
@@ -239,7 +243,7 @@ internal sealed unsafe class ForwardLightPass : RenderPass
     }
 
     /// <summary>
-    /// Gives each of the frame's probes the slot of its object in the last traced frame, or
+    /// Gives each of the frame's probes the slot of its object in the last frame, or
     /// <see cref="GpuForwardProbe.NoPrevious"/>, and records this frame's slots for the next one.
     /// </summary>
     private void MatchLastSlots(PreparedScene scene)

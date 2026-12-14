@@ -361,9 +361,9 @@ internal sealed partial class ImpostorManager : IInstanceProcessor
 
         float error = CaptureError(state, instance, light) * height;
         bool current = error <= RecaptureError;
-        // A stale capture is drawn only by an impostor that was drawn last frame, until its recapture. An object that
-        // just became an impostor again, or came back into view, waits as geometry instead.
-        state.Drawable = current || state.DrawnFrame == Frame - 1;
+        // A stale capture is drawn only by an impostor that was drawn or captured last frame, until its recapture. An
+        // object that just became an impostor again, or came back into view, waits as geometry instead.
+        state.Drawable = current || state.DrawnFrame == Frame - 1 || state.CapturedFrame == Frame - 1;
         if (!current)
             recaptures.Push(state.Drawable ? error : MathF.PI * height, index);
     }

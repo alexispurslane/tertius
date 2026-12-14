@@ -532,6 +532,87 @@ public sealed class ForwardOwnLightRenderTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A white fringe card stands in the glowing room and then leaves it. Over the frames without it, no object draws
+    /// forward and the room's glow halves. The card's first frame back shows the halved glow in full: it keeps no rays
+    /// from before it left, because the frame before its return traced none (review of issue #375).
+    /// </summary>
+    [Fact]
+    public void AFringeThatReturnsAfterFramesWithoutForwardObjectsKeepsNoRaysFromBeforeThem()
+    {
+        VulkanRenderer renderer = Renderer(warmUpFrames: 0);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId plane = renderer.CreateMesh(Primitives.Plane(1));
+            RenderSnapshot scene = Dark();
+            MaterialId bright = BrdfTesting.Glow(renderer, new(RoomGlow));
+            MaterialId dim = BrdfTesting.Glow(renderer, new(RoomGlow / 2));
+            AddRoom(scene: scene, box: box, inner: bright, outer: Matte(renderer, 0.8f));
+            RenderInstance card = Card(plane: plane, material: FringeCard(renderer, 1), rotation: FacingTheCamera);
+            scene.Instances.Add(card);
+            float before = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 8));
+            scene.Instances.Remove(card);
+            for (int i = 0; i < scene.Instances.Count; i++)
+                if (scene.Instances[i].Material == bright)
+                    scene.Instances[i] = scene.Instances[i] with { Material = dim };
+            AtSpot(renderer: renderer, scene: scene, frames: 4);
+            scene.Instances.Add(card);
+
+            float back = Luminance(AtSpot(renderer: renderer, scene: scene, frames: 1));
+
+            back.Should().BeInRange(before * 0.48f, before * 0.52f, "the returning card traces all its rays");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A matte ball is captured as an impostor in the glowing room. Several frames pass with no forward objects and no
+    /// captures while the room's glow halves, and then the ball turns past the recapture rule. Its recapture takes the
+    /// halved glow in full: it keeps no rays from the earlier capture, because the frames between traced none (review of
+    /// issue #375).
+    /// </summary>
+    [Fact]
+    public void AnImpostorRecapturedAfterFramesWithoutForwardObjectsKeepsNoRaysFromBeforeThem()
+    {
+        VulkanRenderer renderer = Renderer(warmUpFrames: 0, impostors: true);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId ball = renderer.CreateMesh(Primitives.Sphere(PropRadius, 48, 24));
+            RenderSnapshot scene = Dark();
+            MaterialId bright = BrdfTesting.Glow(renderer, new(RoomGlow));
+            MaterialId dim = BrdfTesting.Glow(renderer, new(RoomGlow / 2));
+            AddRoom(scene: scene, box: box, inner: bright, outer: Matte(renderer, 0.8f));
+            PinToGeometry(scene);
+            int ballIndex = scene.Instances.Count;
+            scene.Instances.Add(BallInstance(ball: ball, material: Matte(renderer, 0.5f), impostor: true));
+            // Frame 0 captures the ball; frame 1 draws the capture with no forward objects.
+            float before = SpotMean3x3(renderer: renderer, scene: scene, frames: 2);
+            renderer.LastFrameStats.Impostors.Should().Be(1);
+            for (int i = 0; i < ballIndex; i++)
+                if (scene.Instances[i].Material == bright)
+                    scene.Instances[i] = scene.Instances[i] with { Material = dim };
+            // Four frames without forward objects or captures while the glow is halved.
+            SpotMean3x3(renderer: renderer, scene: scene, frames: 4);
+            // Turn the ball past the recapture rule: one frame recaptures it, the next draws the recapture.
+            scene.Instances[ballIndex] = scene.Instances[ballIndex] with
+            {
+                Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2),
+            };
+            float after = SpotMean3x3(renderer: renderer, scene: scene, frames: 2);
+
+            after.Should().BeInRange(before * 0.45f, before * 0.55f, "the recapture traces all its rays");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
     /// A clear pane of glass in a gray room whose two side walls glow, turned 45° about y so that it reflects the glowing
     /// wall at +x. The camera then hands off into a frame whose axes turn a quarter about y (#241). The world keeps its
     /// look, but each of the pane's cells now points along another direction of the world: the cell toward the glowing
@@ -625,6 +706,45 @@ public sealed class ForwardOwnLightRenderTests(ITestOutputHelper output)
     /// <summary>The radius of the prop at the spot, in m: about 20 px tall on the 180 px output, so it becomes an impostor.</summary>
     private const float PropRadius = 0.25f;
 
+    private static void PinToGeometry(RenderSnapshot scene)
+    {
+        for (int i = 0; i < scene.Instances.Count; i++)
+        {
+            RenderInstance geometry = scene.Instances[i];
+            geometry.Flags |= RenderFlags.NoImpostor;
+            scene.Instances[i] = geometry;
+        }
+    }
+
+    private static RenderInstance BallInstance(MeshId ball, MaterialId material, bool impostor) =>
+        Gpu.Instance(
+            mesh: ball,
+            material: material,
+            position: Spot,
+            scale: Vector3.One,
+            chainDepth: TestChains.CamerasFrame,
+            flags: impostor ? RenderFlags.None : RenderFlags.NoImpostor,
+            entity: 3
+        );
+
+    private static float SpotMean3x3(VulkanRenderer renderer, RenderSnapshot scene, int frames)
+    {
+        for (int frame = 0; frame < frames; frame++)
+        {
+            scene.Time += FrameHistoryTesting.FilmStep;
+            renderer.Render(scene, 1f);
+        }
+        float[] hdr = renderer.ReadHdr();
+        float sum = 0;
+        for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            int i = (((int)AtTheSpot.Y + dy) * Width + (int)AtTheSpot.X + dx) * 4;
+            sum += Luminance(new(hdr[i], hdr[i + 1], hdr[i + 2]));
+        }
+        return sum / 9;
+    }
+
     /// <summary>
     /// The light that a matte ball of albedo 0.5 at the spot sends toward the eye, the mean luminance of the 3 × 3 pixels
     /// at its center after 8 frames, and the number of impostors of the last frame. With <paramref name="impostor"/> the
@@ -646,37 +766,10 @@ public sealed class ForwardOwnLightRenderTests(ITestOutputHelper output)
             MaterialId inner = glowing ? BrdfTesting.Glow(renderer, new(RoomGlow)) : Matte(renderer, 0.5f);
             AddRoom(scene: scene, box: box, inner: inner, outer: Matte(renderer, 0.8f));
             // The room and the yard stay geometry, so that only the ball differs between the two runs.
-            for (int i = 0; i < scene.Instances.Count; i++)
-            {
-                RenderInstance geometry = scene.Instances[i];
-                geometry.Flags |= RenderFlags.NoImpostor;
-                scene.Instances[i] = geometry;
-            }
-            scene.Instances.Add(
-                Gpu.Instance(
-                    mesh: ball,
-                    material: Matte(renderer, 0.5f),
-                    position: Spot,
-                    scale: Vector3.One,
-                    chainDepth: TestChains.CamerasFrame,
-                    flags: impostor ? RenderFlags.None : RenderFlags.NoImpostor,
-                    entity: 3
-                )
-            );
-            for (int frame = 0; frame < 8; frame++)
-            {
-                scene.Time += FrameHistoryTesting.FilmStep;
-                renderer.Render(scene, 1f);
-            }
-            float[] hdr = renderer.ReadHdr();
-            float sum = 0;
-            for (int dy = -1; dy <= 1; dy++)
-            for (int dx = -1; dx <= 1; dx++)
-            {
-                int i = (((int)AtTheSpot.Y + dy) * Width + (int)AtTheSpot.X + dx) * 4;
-                sum += Luminance(new(hdr[i], hdr[i + 1], hdr[i + 2]));
-            }
-            return (sum / 9, renderer.LastFrameStats.Impostors);
+            PinToGeometry(scene);
+            scene.Instances.Add(BallInstance(ball: ball, material: Matte(renderer, 0.5f), impostor: impostor));
+            float light = SpotMean3x3(renderer: renderer, scene: scene, frames: 8);
+            return (light, renderer.LastFrameStats.Impostors);
         }
         finally
         {
@@ -685,10 +778,10 @@ public sealed class ForwardOwnLightRenderTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The camera stands in the bright yard and looks into the dark room, where a matte ball stands deep inside: far enough
-    /// that it becomes an impostor. Its capture bakes the light of its own place, as the same ball drawn as geometry shows
-    /// it: within one stop of it, plus 0.002 for the dark. With the environment map, which holds the yard's sky under the
-    /// probes, the impostor shows the sky's light (issue #375).
+    /// The camera stands in the bright yard (black sky, glowing floor) and looks into the dark room, where a matte ball
+    /// stands deep inside: far enough that it becomes an impostor. Its capture bakes the light of its own place, as the same
+    /// ball drawn as geometry shows it: within one stop of it, plus 0.002 for the dark. With the sky-only environment map
+    /// (NoForwardLight), the impostor bakes the black sky (about 1e-9) instead of the room's bounce (issue #375).
     /// </summary>
     [Fact]
     public void AnImpostorInADarkRoomSeenFromABrightYardShowsTheLightOfItsGeometry()
@@ -711,7 +804,7 @@ public sealed class ForwardOwnLightRenderTests(ITestOutputHelper output)
 
     /// <summary>
     /// The camera looks from the dark into the glowing room. The impostor of the ball deep inside shows the room's glow,
-    /// within one stop of the same ball drawn as geometry, and not the dark at the eye.
+    /// within 0.75× to 1.33× of the same ball drawn as geometry, and not the dark at the eye.
     /// </summary>
     [Fact]
     public void AnImpostorInAGlowingRoomSeenFromTheDarkShowsTheLightOfItsGeometry()
@@ -724,8 +817,8 @@ public sealed class ForwardOwnLightRenderTests(ITestOutputHelper output)
         shown
             .Should()
             .BeInRange(
-                0.5f * geometry,
-                2 * geometry,
+                0.75f * geometry,
+                1.33f * geometry,
                 "the capture takes the room's glow at the ball's own place, as the geometry does ({0} against {1})",
                 shown,
                 geometry
