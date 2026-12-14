@@ -61,6 +61,10 @@ const float CacheMinCell = 1.0 / 8.0;
 // in 163 frames, against 119 on main with 4. A mean of 16 kept a closed room's light for 261 frames (#243, README
 // "The cache's noise").
 const float CacheMaxSamples = 8.0;
+// The most samples that the light of a cell of CacheLongSide m or more averages (THE LONG MEAN in
+// screen_probe_cache.comp).
+const float CacheLongSamples = 256.0;
+const float CacheLongSide = 1.0;
 // How far a read's guard ray runs above the two surfaces, as a share of the cell's side. A ray that grazes a floor
 // walks the boxes of all its triangles; this one passes over them, and a wall still blocks it.
 const float CacheGuardLift = 0.25;
