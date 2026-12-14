@@ -839,6 +839,120 @@ public sealed class ProbeHistoryRenderTests
     }
 
     /// <summary>
+    /// A uniform blue sky over a settled metal floor dims by <see cref="DimShare"/>, and after
+    /// <see cref="DimSettlingFrames"/> frames the reflection's long history over the floor holds the probes' fresh
+    /// reflection within <see cref="DimmedHistoryBound"/> on average over <see cref="DimMeasuredFrames"/> frames (#378).
+    /// The long history blends 1/48 of each frame into a shared-exponent word. Blue sets the word's exponent, so green,
+    /// which gives most of the luminance, steps by about 1 % to 2 % of its own light. A store that rounds to the nearest
+    /// word keeps the history where the blend moves it by less than half a step, and the fresh light's frame noise of
+    /// about 8 % did not shake it loose: on main, this floor's history held 3.5 % to 3.7 % above its light at the five
+    /// seeds, and with random rounding within 0.1 %. The orbit cabin, which the Earth's blue light fills, held its
+    /// reflection's long history 1.0 % to 2.6 % above its light at the five seeds on main, and 0.0 % to 1.6 % with random
+    /// rounding.
+    /// </summary>
+    [Fact]
+    public void TheReflectionsLongHistoryFollowsABlueSkyThatDimsALittle()
+    {
+        IReadOnlyList<(int Seed, float Value)> errors = NoisePhases.Read(HistoryErrorAfterADim);
+        foreach ((int seed, float error) in errors)
+            TestReport.Write(
+                $"long reflection history off the fresh light by {error:P2} after a dim of {DimShare:P0}, seed {seed}"
+            );
+        foreach ((int seed, float error) in errors)
+            MathF
+                .Abs(error)
+                .Should()
+                .BeLessThanOrEqualTo(
+                    DimmedHistoryBound,
+                    $"the long history follows a small change of the light (seed {seed})"
+                );
+    }
+
+    /// <summary>
+    /// The reflection's long history over the probes' fresh reflection, less 1, as luminance summed over the floor's
+    /// pixels below <see cref="DimFirstRow"/> and over <see cref="DimMeasuredFrames"/> frames, after the blue sky over the
+    /// metal floor dims by <see cref="DimShare"/> (<see cref="TheReflectionsLongHistoryFollowsABlueSkyThatDimsALittle"/>).
+    /// The renderer draws at noise seed <paramref name="seed"/>.
+    /// </summary>
+    private static float HistoryErrorAfterADim(int seed)
+    {
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            exposure: new FixedExposure(0),
+            upscaling: new NoUpscaling(),
+            screenTrace: ScreenTrace.Default,
+            screenProbes: true,
+            noiseSeed: (uint)seed
+        );
+        try
+        {
+            RenderSnapshot scene = Gray(1);
+            scene.Ambient.SkyColor = BlueSky;
+            scene.Ambient.GroundColor = BlueSky;
+            scene.Instances.Add(Floor(renderer, Mirror(MetalRoughness)));
+            scene.Camera.Rotation = Look;
+            scene.Camera.PreviousRotation = Look;
+            for (int frame = 0; frame < SettlingFrames; frame++)
+                Step(renderer, scene);
+            scene.Ambient.Intensity = 1 - DimShare;
+            for (int frame = 0; frame < DimSettlingFrames; frame++)
+                Step(renderer, scene);
+            double fresh = 0,
+                history = 0;
+            for (int frame = 0; frame < DimMeasuredFrames; frame++)
+            {
+                Step(renderer, scene);
+                (uint[] freshWords, uint[] longWords) = renderer.ReadScreenProbeReflectionWords();
+                for (int i = DimFirstRow * Width; i < freshWords.Length; i++)
+                {
+                    fresh += LuminanceOfWord(freshWords[i]);
+                    history += LuminanceOfWord(longWords[i]);
+                }
+            }
+            return (float)(history / fresh - 1);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// The luminance of a light in the shared-exponent layout of VK_FORMAT_E5B9G9R9_UFLOAT_PACK32: three 9-bit mantissas,
+    /// red in the lowest bits, and a 5-bit exponent with a bias of 15 in the top bits.
+    /// </summary>
+    private static double LuminanceOfWord(uint word)
+    {
+        double scale = Math.Pow(2, (int)(word >> 27) - 15 - 9);
+        return scale * (0.2126 * (word & 0x1FF) + 0.7152 * ((word >> 9) & 0x1FF) + 0.0722 * ((word >> 18) & 0x1FF));
+    }
+
+    /// <summary>The floor's first row below the horizon of the eye pitched 15° down, with a margin.</summary>
+    private const int DimFirstRow = 120;
+
+    /// <summary>The share by which the sky dims.</summary>
+    private const float DimShare = 0.06f;
+
+    /// <summary>
+    /// The blue sky's color: blue sets the exponent of the reflection's shared-exponent word, as the Earth's light does in
+    /// the orbit cabin, and green, at a fifth of blue, gives most of the luminance.
+    /// </summary>
+    private static readonly Vector3 BlueSky = new(0.05f, 0.2f, 1);
+
+    /// <summary>The frames after the dim before the measure: five long histories, after which a blend without rounding is 0.04 % off.</summary>
+    private const int DimSettlingFrames = 240;
+
+    /// <summary>The frames of the measure.</summary>
+    private const int DimMeasuredFrames = 200;
+
+    /// <summary>
+    /// The most that the long history may be off the fresh light, on average over the floor and the frames: the 0.3 % of
+    /// #378's acceptance.
+    /// </summary>
+    private const float DimmedHistoryBound = 0.003f;
+
+    /// <summary>
     /// The most boil of a still view, as a share of the mean light. A history of 12 frames, main's before #258, boiled at
     /// 0.071 on the matte floor and 0.092 on the metal one, and a short history without its limit of rise boiled at 0.078
     /// on the metal one: the lamps' sparkles cut the long history. #258's histories boil at 0.036 and 0.033.

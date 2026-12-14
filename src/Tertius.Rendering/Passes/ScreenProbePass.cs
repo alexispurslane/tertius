@@ -568,6 +568,13 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// </summary>
     internal GpuBuffer WrittenHistory => histories[placedParity];
 
+    /// <summary>
+    /// The probes' light of the last frame per render pixel, before the temporal filter: a float4 each, the diffuse light
+    /// in rgb with the follow weights in the low bits of red and green (takeFollowWeights in screen_probe.glsl), and the
+    /// reflection's shared-exponent word in alpha, in rows of <see cref="WrittenSize"/>'s width.
+    /// </summary>
+    internal GpuBuffer FreshLight => pixelLight;
+
     /// <summary>The render size of the last frame, whose pixels <see cref="WrittenHistory"/> holds.</summary>
     internal Extent2D WrittenSize { get; private set; }
 

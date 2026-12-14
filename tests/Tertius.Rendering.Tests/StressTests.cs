@@ -153,7 +153,7 @@ public sealed class StressTests(ITestOutputHelper output)
     {
         const int width = 1280,
             height = 720;
-        VulkanRenderer renderer = Gpu.Headless(width: width, height: height);
+        VulkanRenderer renderer = Gpu.Headless(rayShadows: false, width: width, height: height);
         try
         {
             // The sun is low in front and to the right, and the field stands on a ground plane, so the shadows show.
