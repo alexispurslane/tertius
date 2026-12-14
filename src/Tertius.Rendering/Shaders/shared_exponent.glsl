@@ -24,6 +24,28 @@ uint packSharedExponent(vec3 rgb)
     return m.r | (m.g << 9) | (m.b << 18) | (uint(exponent) << 27);
 }
 
+// The packed word of rgb, each channel clamped as packSharedExponent clamps it and rounded at random (#378): down or up to
+// a neighbouring step, up with a chance equal to its distance from the step below, in steps. The word's mean over the
+// random bits is then rgb itself. A history that blends a small share of each frame into a word rounded to the nearest
+// step keeps its old word while the blend moves it by less than half a step, and so stalls away from its light. One
+// random number, the top 24 bits of `random`, rounds all three channels, so the rounding changes the light's level and
+// not its hue.
+uint packSharedExponentRandomly(vec3 rgb, uint random)
+{
+    vec3 c = clamp(rgb, vec3(0.0), vec3(SharedExponentMax));
+    float largest = max(c.r, max(c.g, c.b));
+    int exponent = largest > 0.0 ? max(-16, int(floor(log2(largest)))) + 16 : 0;
+    float step = exp2(float(exponent - 24));
+    float u = float(random >> 8) * (1.0 / 16777216.0);
+    if (floor(largest / step + u) >= 512.0)
+    {
+        exponent++;
+        step *= 2.0;
+    }
+    uvec3 m = uvec3(min(floor(c / step + u), vec3(511.0)));
+    return m.r | (m.g << 9) | (m.b << 18) | (uint(exponent) << 27);
+}
+
 // The rgb of a packed word.
 vec3 unpackSharedExponent(uint word)
 {

@@ -1,0 +1,68 @@
+#version 460
+// The probe of shared_exponent.glsl's packSharedExponentRandomly in a long history (ReflectionHistoryStoreTests, #378).
+// Case i blends a steady light with noise into a history of `cap` frames, as screen_probe_temporal.comp blends the
+// reflection's long history, and stores the history in a shared-exponent word after each blend. It runs `warm` frames,
+// then `measured` frames, and writes the means over the measured frames of the stored history and of the light.
+#extension GL_GOOGLE_include_directive : require
+#include "shared_exponent.glsl"
+
+layout(local_size_x = 64) in;
+
+// Per case, 8 floats: the stored history's mean rgb, 0, the light's mean rgb, 0.
+layout(set = 0, binding = 0, std430) writeonly buffer Results
+{
+    vec4 results[];
+};
+
+// Per case, 2 float4: the light's rgb and its noise, the spread of a frame's light as a share of the light; the history's
+// start rgb and the case's seed, as bits.
+layout(set = 0, binding = 1, std430) readonly buffer Source
+{
+    vec4 source[];
+};
+
+layout(push_constant) uniform Constants
+{
+    uint count;
+    uint warm;
+    uint measured;
+    float cap;
+}
+constants;
+
+// A 32-bit hash (Jarzynski and Olano 2020, pcg): the probe's own random numbers, for the noise and the rounding.
+uint hashOf(uint v)
+{
+    uint state = v * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+void main()
+{
+    uint id = gl_GlobalInvocationID.x;
+    if (id >= constants.count)
+        return;
+    vec4 light = source[2u * id];
+    vec4 start = source[2u * id + 1u];
+    uint seed = floatBitsToUint(start.w);
+    uint word = packSharedExponent(start.rgb);
+    vec3 historySum = vec3(0.0);
+    vec3 lightSum = vec3(0.0);
+    for (uint frame = 0u; frame < constants.warm + constants.measured; frame++)
+    {
+        uint bits = hashOf(seed ^ hashOf(frame));
+        // A zero-mean noise of spread light.w: a uniform number in [-sqrt(3), sqrt(3)) times it.
+        float u = float(bits >> 8) * (1.0 / 16777216.0);
+        vec3 fresh = light.rgb * (1.0 + light.w * (2.0 * u - 1.0) * 1.7320508);
+        vec3 history = mix(unpackSharedExponent(word), fresh, 1.0 / constants.cap);
+        word = packSharedExponentRandomly(history, hashOf(bits));
+        if (frame >= constants.warm)
+        {
+            historySum += unpackSharedExponent(word);
+            lightSum += fresh;
+        }
+    }
+    results[2u * id] = vec4(historySum / float(constants.measured), 0.0);
+    results[2u * id + 1u] = vec4(lightSum / float(constants.measured), 0.0);
+}
