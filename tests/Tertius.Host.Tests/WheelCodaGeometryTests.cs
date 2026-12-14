@@ -108,6 +108,34 @@ public sealed class WheelCodaGeometryTests
                 .BeLessThan(WheelCoda.Stand.Y - StationExit.PersonRadius - WheelCoda.BoxHalf);
     }
 
+    /// <summary>
+    /// The walk to the stand goes round the stack's floor row, not back through it, so it pushes no fallen box ahead of it
+    /// into the lane (issue #139). From the shove's end, wherever the walk passes the row, within the person's radius and
+    /// half a box of the row's line, the person's center lies farther along the floor from the row's middle than the side
+    /// boxes' outer faces and the person's radius.
+    /// </summary>
+    [Fact]
+    public void TheWalkToTheStandGoesRoundTheStacksFloorRow()
+    {
+        (string Id, DPose Pose)[] stack = [.. WheelCoda.Stack()];
+        Double3 middle = stack[1].Pose.Position;
+        double clear = Floor.Spinward(middle, stack[2].Pose.Position) + WheelCoda.BoxHalf + StationExit.PersonRadius;
+        Double3[] way =
+        [
+            WheelCoda.Shove(default)[^1].Position,
+            .. WheelCoda.ToStand(default).Select(waypoint => waypoint.Position),
+        ];
+        for (int leg = 1; leg < way.Length; leg++)
+            for (int step = 0; step <= 1000; step++)
+            {
+                Double3 place = Double3.Lerp(way[leg - 1], way[leg], step / 1000.0);
+                if (Math.Abs(place.Y - WheelCoda.StackY) < WheelCoda.BoxHalf + StationExit.PersonRadius)
+                    Math.Abs(Floor.Spinward(middle, place))
+                        .Should()
+                        .BeGreaterThan(clear, $"leg {leg} of the walk to the stand passes beside the stack at {place}");
+            }
+    }
+
     /// <summary>Each mark lies on the floor where a flat field of ω² R lands the design's throw.</summary>
     [Fact]
     public void EachMarkLiesOnTheFloorWhereAFlatFieldLandsTheDesignsThrow()
