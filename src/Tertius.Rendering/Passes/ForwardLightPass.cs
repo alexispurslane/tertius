@@ -276,9 +276,8 @@ internal sealed unsafe class ForwardLightPass : RenderPass
         for (int i = 0; i < scene.ForwardProbeCount; i++)
         {
             ForwardProbeKey key = scene.ForwardProbeKeys[i];
-            scene.ForwardProbes[i].Previous = !forgetsLast && lastSlots.TryGetValue(key, out int last)
-                ? (uint)last
-                : GpuForwardProbe.NoPrevious;
+            scene.ForwardProbes[i].Previous =
+                !forgetsLast && lastSlots.TryGetValue(key, out int last) ? (uint)last : GpuForwardProbe.NoPrevious;
             slotsNow.TryAdd(key, i);
         }
     }
