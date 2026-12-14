@@ -46,6 +46,7 @@ import json
 import os
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -415,24 +416,29 @@ XUNIT_CONFIG = 'xunit.runner.json'
 
 @contextlib.contextmanager
 def stop_on_fail(folders):
-    """While the block runs, each output folder in folders holds an xunit.runner.json with stopOnFail, on top of the
-    settings of the project's own file if it has one. A test host then ends a run at its first failing test, so a
-    killed mutant costs the time to its first failure, not the time of all its covering tests: Stryker.NET 5.0.0 has no
-    bail of its own under the MTP runner (issue #115). Afterwards each folder holds what it held before."""
-    saved = {}
+    """While the block runs, each output folder in folders, <project>/bin/<configuration>/<framework>, holds an
+    xunit.runner.json with stopOnFail, on top of the settings of the project's own file if it has one. A test host then
+    ends a run at its first failing test, so a killed mutant costs the time to its first failure, not the time of all
+    its covering tests: Stryker.NET 5.0.0 has no bail of its own under the MTP runner (issue #115). Afterwards each
+    folder holds the project's own file, or none if the project has none. The settings come from the project, not from
+    the output folder, so a stopOnFail that a killed run left there does not stay. Signals wait during the restore."""
+    own = {Path(folder) / XUNIT_CONFIG: Path(folder).parents[2] / XUNIT_CONFIG for folder in folders}
     try:
-        for folder in folders:
-            path = Path(folder) / XUNIT_CONFIG
-            saved[path] = path.read_text() if path.exists() else None
-            settings = json.loads(saved[path]) if saved[path] else {}
+        for path, source in own.items():
+            settings = json.loads(source.read_text()) if source.is_file() else {}
             path.write_text(json.dumps({**settings, 'stopOnFail': True}, indent=1) + '\n')
         yield
     finally:
-        for path, text in saved.items():
-            if text is None:
-                path.unlink(missing_ok=True)
-            else:
-                path.write_text(text)
+        held = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
+        signal.pthread_sigmask(signal.SIG_BLOCK, held)
+        try:
+            for path, source in own.items():
+                if source.is_file():
+                    shutil.copyfile(source, path)
+                else:
+                    path.unlink(missing_ok=True)
+        finally:
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, held)
 
 
 def _output_folders(root, tests):

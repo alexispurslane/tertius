@@ -32,7 +32,8 @@ during the run (run.py). The exit code is also 1 if Stryker failed.
 
 --head <commit> measures a merged range, for example a ticket's commits from its base: the files must be the same in the
 working tree as at <commit>. --exclude leaves files out by name, for example one that changed since. --concurrency (1 to
-4) and --additional-timeout are for a calibration only, and a run with them is not official. tools/stryker/compare.py
+config.max_test_threads, a quarter of the CPU threads, so a higher concurrency needs at least 8 threads) and
+--additional-timeout are for a calibration only, and a run with them is not official. tools/stryker/compare.py
 compares the per-mutant results of two runs.
 """
 
@@ -203,6 +204,15 @@ def problems(rows, evidence, load_max=None, cores=None, max_timeout_share=MAX_TI
     return out
 
 
+def staged_problems(module, found, rows, load_max=None, cores=None):
+    """Why a module's run of one or two stages is not valid, each with its fix. found: the name of each stage (module or
+    <module>-far) -> the evidence of its log. The timeout share and the load judge rows, the module's merged rows: the
+    far stage holds only the carried mutants, and it also tests other mutants of their lines that the table leaves out.
+    The Dubious tests count in each stage."""
+    out = [f'{name}: {p}' for name, evidence in found.items() for p in problems([], evidence)]
+    return out + [f'{module}: {p}' for p in problems(rows, {'dubious': 0}, load_max, cores)]
+
+
 def _evidence_text(module, found, result):
     scopes = list(found['scopes'].values())
     counted = [s for s in scopes if s != 'all']
@@ -282,14 +292,14 @@ def _keep(report, keep):
 
 def staged_rows(near, far, spans, module, root):
     """The rows of a module's run from the near stage's report and the far stage's report (None without a far stage).
-    A mutant that the near tests caught keeps its near row. A carried mutant that the far run tested takes its far row,
-    with the id <module>-far-<Stryker's id in the far run>. A carried mutant that the far run did not test, for example
-    because it failed to compile there, keeps its near row."""
+    A mutant that the near tests caught keeps its near row. A carried mutant that a far test ran takes its far row,
+    with the id <module>-far-<Stryker's id in the far run>. A carried mutant that no far test ran keeps its near row: it
+    failed to compile there, or no far test reaches it, and then a near survivor stays a survivor."""
     if far is None:
         return survivors.rows(near, spans, module, root)
     moved = {_key(path, m) for path, _, m in carried(near, spans)}
     tested = {_key(path, m) for path, f in far['files'].items() for m in f['mutants']
-              if m['status'] in survivors.RESULTS and _key(path, m) in moved}
+              if m['status'] in survivors.RESULTS and m['status'] != 'NoCoverage' and _key(path, m) in moved}
     near_rows = survivors.rows(_keep(near, lambda path, m: _key(path, m) not in tested), spans, module, root)
     return near_rows + survivors.rows(_keep(far, lambda path, m: _key(path, m) in tested), None, f'{module}-far', root)
 
@@ -342,7 +352,8 @@ def main():
     parser.add_argument('out', help='the folder for the configuration, the reports, the logs and results.json')
     parser.add_argument('--head', default='HEAD', help='the last commit of the changes (default HEAD)')
     parser.add_argument('--exclude', nargs='*', default=[], help='file names to leave out, for example Program.cs')
-    parser.add_argument('--concurrency', type=int, default=config.CONCURRENCY, help='calibration only, 1 to 4')
+    parser.add_argument('--concurrency', type=int, default=config.CONCURRENCY,
+                        help='calibration only, 1 to a quarter of the CPU threads')
     parser.add_argument('--additional-timeout', type=int, default=config.ADDITIONAL_TIMEOUT_MS, help='calibration only')
     parser.add_argument('--modules', nargs='+', choices=MODULES, default=list(MODULES),
                         help='run only these modules (default: all three)')
@@ -370,7 +381,7 @@ def main():
         for module, patterns in plans.items():
             if not patterns:
                 continue
-            reports = {}
+            reports, found_by_stage, module_load = {}, {}, []
             for stage, tests in stages(module, test_projects(root, module)):
                 if stage == 'far':
                     moved = carried(reports['near'], spans)
@@ -384,6 +395,7 @@ def main():
                      f'{folder}/out/logs')
                 result = run.run_module(root, module, folder, lock)
                 load += result['load']
+                module_load += result['load']
                 all_problems += [f'{name}: {p}' for p in result['problems']]
                 report = folder / 'out/reports/mutation-report.json'
                 if result['code'] != 0 or not report.is_file():
@@ -398,11 +410,12 @@ def main():
                 stage_rows = survivors.rows(reports[stage], stage_spans, name, root)
                 log = '\n'.join(p.read_text(errors='replace') for p in sorted((folder / 'out/logs').glob('log-*.txt')))
                 ids = {r['id'].rsplit('-', 1)[1] for r in stage_rows if r['result'] in RAN}
-                found = evidence(log, ids)
-                notes.append(_evidence_text(name, found, result))
-                all_problems += [f'{name}: {p}' for p in problems(stage_rows, found, max(result['load'], default=None))]
+                found_by_stage[name] = evidence(log, ids)
+                notes.append(_evidence_text(name, found_by_stage[name], result))
             if 'near' in reports:
-                rows += staged_rows(reports['near'], reports.get('far'), spans, module, root)
+                module_rows = staged_rows(reports['near'], reports.get('far'), spans, module, root)
+                rows += module_rows
+                all_problems += staged_problems(module, found_by_stage, module_rows, max(module_load, default=None))
     rows += removed_rows(removed, set(plans), args.exclude)
     if print_report(rows, unmutated, notes, all_problems, settings, official, load, time.monotonic() - started, out):
         sys.exit(1)

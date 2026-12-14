@@ -668,6 +668,36 @@ class RowsOfTwoStages(unittest.TestCase):
         rows = self._rows([_mutant(1, 3, "NoCoverage")], [_mutant(7, 3, "CompileError")])
         self.assertEqual([(r["id"], r["result"]) for r in rows], [("Core-1", "no-coverage")])
 
+    def test_a_near_survivor_that_no_far_test_reaches_stays_a_survivor(self):
+        # The near tests ran it and passed. That no far test reaches it does not make it uncovered.
+        rows = self._rows([_mutant(1, 3, "Survived")], [_mutant(7, 3, "NoCoverage")])
+        self.assertEqual([(r["id"], r["result"]) for r in rows], [("Core-1", "survived")])
+
+
+class ValidityOfTwoStages(unittest.TestCase):
+    """staged_problems: the timeout share and the load judge the module's rows, the rows of its table. The Dubious tests
+    count in each stage's log."""
+
+    EVIDENCE = {"dubious": 0, "initial_runs": 1, "scopes": {}, "tests": 100}
+
+    def test_one_hang_among_few_far_mutants_counts_against_the_whole_module(self):
+        rows = [{"id": f"Core-{n}", "result": "killed"} for n in range(19)]
+        rows.append({"id": "Core-far-7", "result": "timeout"})
+        found = {"Core": self.EVIDENCE, "Core-far": self.EVIDENCE}
+        self.assertEqual(changed.staged_problems("Core", found, rows), [], "1 of 20 is under the share of 25%")
+
+    def test_the_timeouts_of_the_module_past_the_share_name_the_module(self):
+        rows = [{"id": "Core-0", "result": "killed"}, {"id": "Core-far-7", "result": "timeout"}]
+        problems = changed.staged_problems("Core", {"Core": self.EVIDENCE}, rows)
+        self.assertEqual(len(problems), 1)
+        self.assertTrue(problems[0].startswith("Core: 1 of 2 mutants ended in a timeout"))
+
+    def test_a_dubious_test_of_the_far_stage_names_the_far_stage(self):
+        found = {"Core": self.EVIDENCE, "Core-far": {**self.EVIDENCE, "dubious": 2}}
+        problems = changed.staged_problems("Core", found, [{"id": "Core-0", "result": "killed"}])
+        self.assertEqual(len(problems), 1)
+        self.assertTrue(problems[0].startswith("Core-far: Stryker marked 2 tests Dubious"))
+
 
 class StoppingAtTheFirstFailure(unittest.TestCase):
     """stop_on_fail: while Stryker runs, each test project's output folder holds an xunit.runner.json with stopOnFail,
@@ -676,9 +706,11 @@ class StoppingAtTheFirstFailure(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
-        self.folders = [Path(self.dir.name) / name for name in ("a", "b")]
+        # Each output folder lies at <project>/bin/Checked/<framework>, as run.py's _output_folders finds it.
+        self.projects = [Path(self.dir.name) / name for name in ("a", "b")]
+        self.folders = [project / "bin" / "Checked" / "net11.0" for project in self.projects]
         for folder in self.folders:
-            folder.mkdir()
+            folder.mkdir(parents=True)
 
     def test_every_output_folder_stops_on_the_first_failure_during_the_run(self):
         with run.stop_on_fail(self.folders):
@@ -692,11 +724,20 @@ class StoppingAtTheFirstFailure(unittest.TestCase):
 
     def test_a_configuration_of_the_project_keeps_its_settings_during_the_run_and_comes_back_unchanged(self):
         own = '{"parallelizeTestCollections": false}\n'
+        (self.projects[0] / "xunit.runner.json").write_text(own)
         (self.folders[0] / "xunit.runner.json").write_text(own)
         with run.stop_on_fail(self.folders):
             self.assertEqual(json.loads((self.folders[0] / "xunit.runner.json").read_text()),
                              {"parallelizeTestCollections": False, "stopOnFail": True})
         self.assertEqual((self.folders[0] / "xunit.runner.json").read_text(), own)
+
+    def test_a_stop_on_fail_that_a_killed_run_left_behind_is_gone_after_the_next_run(self):
+        # A SIGKILL skips the restore. The next run must not keep the leftover as the project's own settings, or every
+        # later test run of the folder stops at its first failure.
+        (self.folders[0] / "xunit.runner.json").write_text('{"stopOnFail": true}\n')
+        with run.stop_on_fail(self.folders):
+            pass
+        self.assertFalse((self.folders[0] / "xunit.runner.json").exists())
 
     def test_the_folders_come_back_also_when_the_run_fails(self):
         with self.assertRaises(RuntimeError), run.stop_on_fail(self.folders):
