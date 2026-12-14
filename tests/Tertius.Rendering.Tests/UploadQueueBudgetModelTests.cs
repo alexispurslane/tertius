@@ -192,7 +192,10 @@ public sealed class UploadQueueBudgetModelTests
         // with it or before it.
         foreach ((MaterialId id, MaterialDesc desc) in batch.Materials)
         foreach (TextureId texture in (TextureId[])[desc.BaseColorMap, desc.NormalMap, desc.MetallicRoughnessMap])
-            queue.IsQueued(texture).Should().BeFalse($"{because}, and material {id.Value} names texture {texture.Value}");
+            queue
+                .IsQueued(texture)
+                .Should()
+                .BeFalse($"{because}, and material {id.Value} names texture {texture.Value}");
         foreach ((ModelId id, ModelDesc desc) in batch.Models)
         foreach (ModelPart part in desc.Parts)
         {
