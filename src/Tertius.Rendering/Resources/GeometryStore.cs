@@ -15,7 +15,7 @@ namespace Tertius.Rendering;
 /// (https://github.com/alexispurslane/tertius/wiki/skinning-and-morphs, "Buffers and the region"). A growth of either part makes a new buffer and copies
 /// only the static vertices.
 /// </remarks>
-internal sealed unsafe class GeometryStore : IDisposable
+internal sealed unsafe partial class GeometryStore : IDisposable
 {
     private const ulong InitialVertices = 64 * 1024;
     private const ulong InitialIndices = 256 * 1024;
@@ -151,9 +151,10 @@ internal sealed unsafe class GeometryStore : IDisposable
             return;
         ulong newVertices = 0,
             newIndices = 0;
-        foreach ((_, StagedMesh mesh) in pending)
+        for (int i = 0; i < pending.Count; i++)
         {
-            newVertices += (ulong)mesh.Vertices.Length;
+            StagedMesh mesh = pending[i].Mesh;
+            newVertices += (ulong)mesh.Vertices.Length * (ulong)RangesOf(mesh, deforms[i]);
             newIndices += (ulong)mesh.Data.Indices.Length;
         }
 
@@ -222,9 +223,17 @@ internal sealed unsafe class GeometryStore : IDisposable
             // The upload queue hands out dense ids under one lock and drains them in order, so each id names the next
             // slot. If that broke, an instance would draw another mesh.
             Contract.Assert(id.Value == meshes.Count);
-            staged
-                .Vertices.AsSpan()
-                .CopyTo(new Span<GpuVertex>((GpuVertex*)vertexStage.Pointer + vertexCursor, staged.Vertices.Length));
+            int ranges = RangesOf(staged, deforms[mesh]);
+            // An anchored mesh's second range holds the same vertices until its first rebase writes it.
+            for (int range = 0; range < ranges; range++)
+                staged
+                    .Vertices.AsSpan()
+                    .CopyTo(
+                        new Span<GpuVertex>(
+                            (GpuVertex*)vertexStage.Pointer + vertexCursor + (ulong)(range * staged.Vertices.Length),
+                            staged.Vertices.Length
+                        )
+                    );
             MemoryMarshal
                 .AsBytes(data.Indices.AsSpan())
                 .CopyTo(new(indexStage.Pointer + indexCursor * sizeof(uint), data.Indices.Length * sizeof(uint)));
@@ -239,6 +248,7 @@ internal sealed unsafe class GeometryStore : IDisposable
             )
             {
                 Box = staged.Box,
+                Anchor = ranges > 1 ? default(Double3) : null,
             };
             // Upload grew both buffers for every pending mesh, and the upload queue let in only whole triangles whose
             // indices name the mesh's own vertices, so a problem here is a fault of the store. The guard runs in every
@@ -253,7 +263,9 @@ internal sealed unsafe class GeometryStore : IDisposable
             )
                 throw new InvalidOperationException($"Mesh {id.Value} lies outside the geometry buffers: {problem}.");
             meshes.Add(info);
-            vertexCursor += (ulong)data.Vertices.Length;
+            if (ranges > 1)
+                Anchor(mesh: id.Value, staged: staged, firstRange: info.VertexOffset);
+            vertexCursor += (ulong)data.Vertices.Length * (ulong)ranges;
             indexCursor += (ulong)data.Indices.Length;
         }
     }

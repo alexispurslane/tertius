@@ -43,12 +43,23 @@ internal ref struct MotionJoin(FrameHistory.PendingFrame frame, Vector3 previous
         (Vector4 Row0, Vector4 Row1, Vector4 Row2) rows,
         int mesh,
         KeptCopy? copy,
-        uint firstVertex
+        uint firstVertex,
+        Double3? anchor = null
     )
     {
         if (key is not { } identity)
             return Still(rows, firstVertex);
-        frame.Place(new(Key: identity, Row0: rows.Row0, Row1: rows.Row1, Row2: rows.Row2, Mesh: mesh, Copy: copy));
+        frame.Place(
+            new(
+                Key: identity,
+                Row0: rows.Row0,
+                Row1: rows.Row1,
+                Row2: rows.Row2,
+                Mesh: mesh,
+                Copy: copy,
+                Anchor: anchor
+            )
+        );
         if (Find(identity) is not { } last || last.Mesh != mesh)
             return Motion(
                 rows: rows,
@@ -57,13 +68,39 @@ internal ref struct MotionJoin(FrameHistory.PendingFrame frame, Vector3 previous
                 firstVertex: firstVertex
             );
         return Motion(
-            rows: (last.Row0, last.Row1, last.Row2),
+            rows: Reanchored(last, anchor),
             kind: MotionKind.Moved,
             // The last frame drew the same static mesh, so a copy that it kept has this copy's vertex count and order: a
             // mesh never changes its vertices. The design's rule that a copy of another vertex count is new then never
             // applies (https://github.com/alexispurslane/tertius/wiki/temporal-renderer, "The placement history").
             previousFirstVertex: last.Copy is { } kept ? (uint)kept.FirstVertex : GpuMotion.NoKeptCopy,
             firstVertex: firstVertex
+        );
+    }
+
+    /// <summary>
+    /// The rows of <paramref name="last"/> for vertices relative to <paramref name="anchor"/>: its translation moves by its
+    /// turn and scale of the step from its own anchor to <paramref name="anchor"/>, in doubles. A mesh never changes
+    /// whether it is anchored, so both anchors are null or neither is.
+    /// </summary>
+    private static (Vector4 Row0, Vector4 Row1, Vector4 Row2) Reanchored(in KeptPlacement last, Double3? anchor)
+    {
+        if (last.Anchor is not { } from || anchor is not { } to || from == to)
+            return (last.Row0, last.Row1, last.Row2);
+        Double3 step = SceneBatcher.Turned(row0: last.Row0, row1: last.Row1, row2: last.Row2, v: to - from);
+        return (
+            last.Row0 with
+            {
+                W = (float)(last.Row0.W + step.X),
+            },
+            last.Row1 with
+            {
+                W = (float)(last.Row1.W + step.Y),
+            },
+            last.Row2 with
+            {
+                W = (float)(last.Row2.W + step.Z),
+            }
         );
     }
 

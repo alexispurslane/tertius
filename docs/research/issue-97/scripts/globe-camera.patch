@@ -1,0 +1,110 @@
+diff --git a/src/Tertius.Demo/DemoScenes.DemoSurface.cs b/src/Tertius.Demo/DemoScenes.DemoSurface.cs
+index 3db8154a5..0885ecc6b 100644
+--- a/src/Tertius.Demo/DemoScenes.DemoSurface.cs
++++ b/src/Tertius.Demo/DemoScenes.DemoSurface.cs
+@@ -610,6 +610,7 @@ public static partial class DemoScenes
+             Entity overview = SpawnGroundCameras(world: world, scene: scene, surface: surface, cabin: cabin);
+             SpawnCabinCameras(world: world, scene: scene, cabin: cabin);
+             scene.Add("sky-camera", world.Spawn(ViewIn(surface, SkyCamera(world))));
++            SpawnGlobeCamera(world: world, resources: resources, scene: scene, surface: surface);
+ 
+             foreach (string view in Views)
+                 scene.AddView(view);
+@@ -990,5 +991,97 @@ public static partial class DemoScenes
+                 world.Spawn(ViewIn(cabin, LookingAt(new(3.04, 0.51, -15.43), Shuttle.SeatStand + Eye)))
+             );
+         }
++
++        // Research camera of #97: 10 m above the globe's triangle at a site about 2,600 km from the pad, off the mesh's
++        // axes, toward the Sun and to its side, so that all three components of the site's place are millions of meters
++        // and the Sun stands higher than at the pad. It rises 10 mm a tick from tick 60 to tick 260, 2 m in all, and looks
++        // 15 degrees below the horizon, level.
++        private static void SpawnGlobeCamera(World world, IRenderResources resources, SceneInstance scene, FrameHandle surface)
++        {
++            KeplerOrbit earthOrbit = EarthOrbit(Date);
++            Double3 toSun = earthOrbit
++                .RotationAt(world.Time, SunMu)
++                .Conjugate()
++                .Rotate(-earthOrbit.StateAt(world.Time, SunMu).Position)
++                .Normalized();
++            Double3 sun = Date.Ground.RotationAt(world.Time).Conjugate().Rotate(toSun);
++            Double3 across = new Double3(sun.X, 0, sun.Z).Normalized();
++            Double3 side = Double3.Cross(Double3.UnitY, across);
++            Double3 up = (Double3.UnitY + across * 0.3 + side * 0.3).Normalized();
++            Double3 axis = Double3.Cross(Double3.UnitY, up).Normalized();
++            DQuaternion turn = DQuaternion.FromAxisAngle(axis, Math.Acos(Double3.Dot(Double3.UnitY, up)));
++            DQuaternion look = turn * DQuaternion.FromAxisAngle(Double3.UnitX, -15 * Math.PI / 180);
++            double ground = GlobeAlong(up);
++            DPose RiseAt(long tick) => new(up * (ground + 10 + 0.01 * Math.Clamp(tick - 60, 0, 200)), look);
++            scene.Add(
++                "globe-camera",
++                world.Spawn(
++                    new SpawnDesc
++                    {
++                        Frame = surface,
++                        Pose = RiseAt(0),
++                        Render = new RenderData(),
++                        Components = [new GlobeEachTick(self => self.SetTransform(RiseAt(self.Tick)))],
++                    }
++                )
++            );
++            // Posts 2 m tall standing on the globe's triangle in front of the camera: small meshes, placed in doubles, so
++            // a jump of the ground shows as a gap under a post or a post sunk into the ground.
++            Double3 forward = turn.Rotate(-Double3.UnitZ);
++            Double3 right = turn.Rotate(Double3.UnitX);
++            foreach ((double along, double aside) in new[] { (20.0, -4.0), (28.0, 3.0), (36.0, -1.0), (48.0, 6.0) })
++            {
++                Double3 toPost = (up * ground + forward * along + right * aside).Normalized();
++                Double3 center = toPost * GlobeAlong(toPost) + up * 1.0;
++                world.Spawn(
++                    new SpawnDesc
++                    {
++                        Frame = surface,
++                        Pose = new(center, turn),
++                        Render = Drawn(
++                            resources: resources,
++                            mesh: Primitives.Box(new(0.15f, 1f, 0.15f)),
++                            color: new(x: 0.75f, y: 0.2f, z: 0.15f, w: 1),
++                            boundingRadius: 1.1f
++                        ),
++                    }
++                );
++            }
++        }
++
++        // How far from the globe's center its triangles lie along the unit direction up, in doubles from the mesh's float
++        // vertices (Möller and Trumbore).
++        private static double GlobeAlong(Double3 up)
++        {
++            MeshData globe = Primitives.Sphere(EarthMeshRadius, 256, 128);
++            double nearest = double.PositiveInfinity;
++            for (int i = 0; i < globe.Indices.Length; i += 3)
++            {
++                Double3 a = globe.Vertices[globe.Indices[i]].Position;
++                Double3 ab = (Double3)globe.Vertices[globe.Indices[i + 1]].Position - a;
++                Double3 ac = (Double3)globe.Vertices[globe.Indices[i + 2]].Position - a;
++                Double3 p = Double3.Cross(up, ac);
++                double det = Double3.Dot(ab, p);
++                if (Math.Abs(det) < 1e-9)
++                    continue;
++                Double3 s = -a;
++                double u = Double3.Dot(s, p) / det;
++                Double3 q = Double3.Cross(s, ab);
++                double v = Double3.Dot(up, q) / det;
++                double t = Double3.Dot(ac, q) / det;
++                if (u >= 0 && v >= 0 && u + v <= 1 && t > 0)
++                    nearest = Math.Min(nearest, t);
++            }
++            return nearest;
++        }
++    }
++
++    private sealed class GlobeEachTick(Action<Self> act) : IComponent
++    {
++        public int Priority => 0;
++
++        public EventMask Wants => EventMask.Of<Tick>();
++
++        public void Handle(Self self, scoped ref EventList events, scoped ref Outbox outbox) => act(self);
+     }
+ }
