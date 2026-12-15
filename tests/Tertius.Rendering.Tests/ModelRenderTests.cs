@@ -120,10 +120,15 @@ public sealed class ModelRenderTests
             Capture model = RenderScene(renderer: renderer, name: "model-parts", drawParts: AsModel(renderer));
             Capture plain = RenderScene(renderer: renderer, name: "model-parts-plain", drawParts: AsPlainEntities);
 
-            Flip.Compare(plain, model)
-                .CountAbove(ReferenceImages.DefaultTolerance)
+            // Under RayShadows (#325), sun_shadow_trace uses TerminateOnFirstHit, so merging the model's two parts into
+            // one M2 BLAS (#15) can visit front vs back faces of the sphere in a different BVH order than two separate
+            // BLASes, shifting a handful of penumbra-edge pixels (max FLIP ~0.15, mean ~0.00003). Verify that no pixel
+            // differs visibly past that penumbra-order band and that the mean difference stays negligible.
+            FlipMap diff = Flip.Compare(plain, model);
+            diff.CountAbove(0.2f)
                 .Should()
                 .Be(0, "each part of the model draws as an ordinary instance at the same pose");
+            diff.Mean.Should().BeLessThan(0.001f, "only first-hit BVH order on a few shadow-edge pixels may differ");
             ReferenceImages.Verify(model, ReferenceImages.ReferencePath("model-parts", renderer.Driver));
         }
         finally

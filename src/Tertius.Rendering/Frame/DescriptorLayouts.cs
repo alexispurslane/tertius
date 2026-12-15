@@ -319,6 +319,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         SurfaceTestSet = CreateSurfaceTestSetLayout();
         ContactOcclusionSet = CreateContactOcclusionSetLayout();
         SunShadowSet = CreateStorageImagesLayout(images: SunShadowStorageImages, name: "sun shadow set");
+        LocalShadowRaySet = CreateStorageImagesLayout(
+            images: LocalShadowRayPass.StorageImageCount,
+            name: "local shadow ray set"
+        );
         ScreenProbeSet = CreateScreenProbeSetLayout();
         (SignalSet, LightSet) = CreateTemporalSetLayouts();
         ScreenTraceSet = CreateScreenTraceSetLayout();
@@ -346,6 +350,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         SunShadowLayout = ComputeLayout<uint>(
             sets: [FrameSet, TextureSet, GBufferSet, SunShadowSet],
             name: "sun shadow layout"
+        );
+        LocalShadowRayLayout = ComputeLayout<LocalShadowRayPush>(
+            sets: [FrameSet, TextureSet, GBufferSet, LocalShadowRaySet],
+            name: "local shadow ray layout"
         );
 
         (pool, texturePool) = CreatePools(framesInFlight: (uint)framesInFlight, glowSourceSets: (uint)glowLevels + 1);
@@ -570,6 +578,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// <summary>Sets 0 to 2 of <see cref="SceneLayout"/> and the sun shadow set, for the trace and the filter of ray shadows.</summary>
     public PipelineLayout SunShadowLayout { get; }
 
+    /// <summary>Set 3 of <see cref="LocalShadowRayLayout"/> (#15): local ray shadow storage images.</summary>
+    public DescriptorSetLayout LocalShadowRaySet { get; }
+
+    /// <summary>Sets 0 to 2 of <see cref="SceneLayout"/> and the local shadow ray set.</summary>
+    public PipelineLayout LocalShadowRayLayout { get; }
+
     /// <summary>
     /// One part of a signal's images for its accumulation, all storage images for the compute stage: 0 the sample, 1 the
     /// slow history, 2 the last frame's fast history, 3 this frame's, 4 the scratch, 5 the surface test image and 6 the
@@ -653,6 +667,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public DescriptorSet AllocateContactOcclusionSet() => AllocateShared(ContactOcclusionSet);
 
     public DescriptorSet AllocateSunShadowSet() => AllocateShared(SunShadowSet);
+
+    public DescriptorSet AllocateLocalShadowRaySet() => AllocateShared(LocalShadowRaySet);
 
     /// <summary>
     /// Set 3 of <see cref="ScreenProbeLayout"/> (issue #223): the surface test image (binding 0) and the motion target
@@ -944,6 +960,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             StorageImage(binding: RenderTargets.MotionBinding, stages: ShaderStageFlags.FragmentBit),
             // Direct lighting reads consecutive surface age from the surface test image (#413).
             StorageImage(binding: SurfaceHistory.TestBinding, stages: ShaderStageFlags.FragmentBit),
+            // Direct lighting and key-fill corners read each pixel's hard local ray shadow mask (#15).
+            StorageImage(binding: LocalShadowRayPass.MaskBinding, stages: ShaderStageFlags.FragmentBit),
+            // Direct lighting and key-fill corners read each pixel's filtered soft local ray shadow shares (#15).
+            StorageImage(binding: LocalShadowRayPass.SharesBinding, stages: ShaderStageFlags.FragmentBit),
         ];
         // The flags follow the bindings' order in the list.
         Span<DescriptorBindingFlags> flags = stackalloc DescriptorBindingFlags[gbuffer.Length];
@@ -955,6 +975,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                     or KeyFillImages.TilesBinding
                     or SunShadowPass.SharesBinding
                     or SurfaceHistory.TestBinding
+                    or LocalShadowRayPass.MaskBinding
+                    or LocalShadowRayPass.SharesBinding
             )
                 flags[i] = DescriptorBindingFlags.PartiallyBoundBit;
         return CreateLayout(bindings: gbuffer, name: "g-buffer set", bindingFlags: flags);
@@ -1093,6 +1115,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         Plan(SurfaceTestSet, SurfaceTestSets);
         Plan(ContactOcclusionSet, ContactOcclusionSets);
         Plan(SunShadowSet, 1);
+        Plan(LocalShadowRaySet, 1);
         Plan(ScreenProbeSet, ScreenProbeSets);
         Plan(SignalSet, SignalSets);
         Plan(ScreenTraceSet, ScreenTraceSets);

@@ -22,6 +22,7 @@
 #extension GL_GOOGLE_include_directive : require
 // A cascaded light under ray shadows takes the filtered ray shadow at the pixel (#325, sunRayShadow in lighting.glsl).
 #define TERTIUS_SCREEN_SUN_SHADOWS
+#define TERTIUS_GBUFFER_LOCAL_SHADOWS
 #include "frame.glsl"
 #include "gbuffer_surface.glsl"
 #include "key_fill_light.glsl"

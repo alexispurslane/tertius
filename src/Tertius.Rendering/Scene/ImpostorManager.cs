@@ -908,7 +908,7 @@ internal sealed partial class ImpostorManager : IInstanceProcessor
             {
                 CascadeSet { Occluders: var cascadeOccluders } => cascadeOccluders,
                 FarShadowsOnly(var farOccluders) => farOccluders,
-                AtlasTiles or null => null,
+                AtlasTiles or LocalRayShadow or null => null,
             };
             if (range is not { } far)
                 return (irradiance, unit);

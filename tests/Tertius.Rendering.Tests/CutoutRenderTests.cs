@@ -331,7 +331,12 @@ public sealed class CutoutRenderTests
     [Fact]
     public void ACutoutCasterShadowsOnlyWhereItsTexelsReachTheCutoffInAnAtlasTile()
     {
-        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height, localShadows: LocalShadowAtlas.Default);
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            localShadows: LocalShadowAtlas.Default,
+            rayShadows: false
+        );
         try
         {
             float[] Floor(bool withCard)
@@ -393,7 +398,12 @@ public sealed class CutoutRenderTests
     [Fact]
     public void ACutoutCasterDrawsInTheCutoutRunOfEachAtlasTile()
     {
-        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height, localShadows: LocalShadowAtlas.Default);
+        VulkanRenderer renderer = Gpu.Headless(
+            width: Width,
+            height: Height,
+            localShadows: LocalShadowAtlas.Default,
+            rayShadows: false
+        );
         try
         {
             RenderSnapshot snapshot = Unlit(Vector3.UnitY, starIrradiance: 0);

@@ -120,6 +120,15 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     /// Whether ray shadows take the cascades' place (#325): under <see cref="RendererOptions.RayShadows"/> on a device with
     /// ray queries and with at least one cascaded light. Without ray queries the cascades stay.
     /// </summary>
+    private readonly bool sunRayShadows;
+
+    /// <summary>
+    /// Whether hardware ray queries take the local shadow atlas's place (#15, #306): under
+    /// <see cref="RendererOptions.RayShadows"/> on a device with ray queries and without <see cref="NoLocalShadows"/>.
+    /// </summary>
+    private readonly bool localRayShadows;
+
+    /// <summary>Whether either directional or local ray shadows are active.</summary>
     private readonly bool rayShadows;
 
     /// <summary>
@@ -128,8 +137,11 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     /// </summary>
     private RayScenePass? rayScene;
 
-    /// <summary>The trace and the filter of the ray shadows, under <see cref="rayShadows"/>, or null.</summary>
+    /// <summary>The trace and the filter of the cascaded ray shadows, under <see cref="sunRayShadows"/>, or null.</summary>
     private SunShadowPass? sunShadows;
+
+    /// <summary>The trace and penumbra filter of local light ray shadows, under <see cref="localRayShadows"/>, or null.</summary>
+    private LocalShadowRayPass? localShadowRays;
     private readonly BarrierBatch barriers = new();
     private readonly GpuTimer timer;
     private readonly ExposureSetting exposureSetting;
@@ -205,7 +217,9 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             var historyMode = SpecularHistoryMode.Selected();
             var instrumentation = HistoryInstrumentation.Selected();
             CheckOptionsOnDevice(options, device);
-            rayShadows = options.RayShadows && device.RayQuery && options.CascadedLights > 0;
+            sunRayShadows = options.RayShadows && device.RayQuery && options.CascadedLights > 0;
+            localRayShadows = options.RayShadows && device.RayQuery && options.LocalShadows is not NoLocalShadows;
+            rayShadows = sunRayShadows || localRayShadows;
             Allocator = Own(new DeviceAllocator(device));
             releases = Own(new DeferredReleases());
             ShaderLibrary shaders = device.Objects.Shaders(ShaderLibrary.EngineShaders);
@@ -222,7 +236,12 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             keyFillImages = CreateKeyFillImages(options.LightPairs);
             Exposure = CreateExposure(options);
             environmentMap = CreateEnvironmentMap(options);
-            ShadingConstants = ShadingConstantsFor(options, device.Driver, environmentMap: environmentMap is not null);
+            ShadingConstants = ShadingConstantsFor(
+                options: options,
+                driver: device.Driver,
+                environmentMap: environmentMap is not null,
+                localRayShadows: localRayShadows
+            );
             (ShadowMap, shadowAtlas) = CreateShadowImages(options);
             // After the shadow map, whose size and depth format shape the cascade boxes that the batcher fits.
             Batcher = CreateBatcher(options);
@@ -831,7 +850,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             indirectDrawCalls: context.IndirectDrawCalls,
             gpuTimings: timer.Latest,
             exposure: Exposure.Latest,
-            rayShadows: rayShadows
+            rayShadows: sunRayShadows
         ) with
         {
             UploadsWaiting = uploads.Waiting,
@@ -1442,6 +1461,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         ScatterImages?.Resize(targets);
         keyFillImages?.Resize(targets);
         sunShadows?.Resize(targets);
+        localShadowRays?.Resize(targets);
         // Before the composite, whose light set binds the open share.
         contactOcclusion?.Resize(targets, surfaceHistory);
         screenProbes?.Resize(targets, surfaceHistory);
@@ -1690,6 +1710,14 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     /// <exception cref="InvalidOperationException">The ray scene is off.</exception>
     internal ulong RaySceneScratchBytes =>
         (rayScene ?? throw new InvalidOperationException("The ray scene is off.")).ScratchBytes;
+
+    /// <summary>How many top-level instances the ray scene built for the last frame (#15). A test hook.</summary>
+    /// <exception cref="InvalidOperationException">The ray scene is off.</exception>
+    internal int RaySceneInstanceCount =>
+        (rayScene ?? throw new InvalidOperationException("The ray scene is off.")).InstanceCount;
+
+    /// <summary>Whether the renderer allocated a local shadow atlas (#15). A test hook.</summary>
+    internal bool HasShadowAtlas => shadowAtlas is not null;
 
     /// <summary>
     /// The screen probes' reflection per render pixel of the last frame, as two shared-exponent words each
@@ -2661,7 +2689,7 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             );
         Graph.Add(
             FrameGraph.Stage.ShadowMaps,
-            new ShadowPass(device: device, shaders: shaders, layouts: layouts, map: ShadowMap, rays: rayShadows)
+            new ShadowPass(device: device, shaders: shaders, layouts: layouts, map: ShadowMap, rays: sunRayShadows)
         );
         LocalShadowPass? localShadowPass = null;
         if (shadowAtlas is { } atlas)
@@ -2747,11 +2775,17 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     /// The shading pipelines' constants of a renderer with <paramref name="options"/> on <paramref name="driver"/>, with or
     /// without an environment map.
     /// </summary>
-    private static ShaderConstants ShadingConstantsFor(RendererOptions options, DriverId driver, bool environmentMap) =>
+    private static ShaderConstants ShadingConstantsFor(
+        RendererOptions options,
+        DriverId driver,
+        bool environmentMap,
+        bool localRayShadows
+    ) =>
         new(EnvironmentMap: environmentMap)
         {
             TileCornerMeans =
-                options.LocalShadows is LocalShadowAtlas atlas
+                !localRayShadows
+                && options.LocalShadows is LocalShadowAtlas atlas
                 && TileReadsFor(atlas.Reads, driver) == LocalShadowReads.SixteenCornerMeans,
             ScreenTraceOn = options.ScreenTrace is ScreenTrace,
             MaxTraceRoughness = options.ScreenTrace is ScreenTrace trace
@@ -2784,11 +2818,11 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             new ShadowMap(
                 device: device,
                 allocator: Allocator,
-                size: rayShadows ? ShadowMap.MinimumSize : options.ShadowMapSize,
+                size: sunRayShadows ? ShadowMap.MinimumSize : options.ShadowMapSize,
                 sets: options.CascadedLights
             )
         );
-        ShadowAtlas? atlas = CreateShadowAtlas(options.LocalShadows);
+        ShadowAtlas? atlas = localRayShadows ? null : CreateShadowAtlas(options.LocalShadows);
         layouts.WriteImage(set: targets.GBufferSet, binding: 5, arrayElement: 0, image: map.Image);
         if (atlas is not null)
         {
@@ -2860,7 +2894,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
             shadowMapSize: options.ShadowMapSize,
             depthRangeScale: ShadowMap.DepthRangeScale,
             raysLeaveTheScreen: TracesTheRayScene(options),
-            screenProbes: options.ScreenProbes
+            screenProbes: options.ScreenProbes,
+            localRayShadows: localRayShadows
         );
 
     /// <summary>
@@ -3234,8 +3269,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         ContactOcclusionPass? contact
     )
     {
-        // First in the direct pass's stage: the corner pass of key and fill and the direct pass read its shares.
-        if (rayShadows)
+        // First in the direct pass's stage: the corner pass of key and fill and the direct pass read their shares and mask.
+        if (sunRayShadows)
         {
             sunShadows = new SunShadowPass(
                 device: device,
@@ -3246,6 +3281,17 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
                 lights: options.CascadedLights
             );
             Graph.Add(FrameGraph.Stage.DirectLight, sunShadows);
+        }
+        if (localRayShadows)
+        {
+            localShadowRays = new LocalShadowRayPass(
+                device: device,
+                allocator: Allocator,
+                shaders: shaders,
+                layouts: layouts,
+                targets: targets
+            );
+            Graph.Add(FrameGraph.Stage.DirectLight, localShadowRays);
         }
         CompositePass composite = AddLightingPasses(shaders: shaders, tracer: tracer, contact: contact);
         Graph.Add(FrameGraph.Stage.Haze, new HazePass(device: device, shaders: shaders, layouts: layouts));

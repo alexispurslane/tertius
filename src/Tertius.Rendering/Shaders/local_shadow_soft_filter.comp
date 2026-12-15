@@ -1,0 +1,214 @@
+#version 460
+// Deterministic blocker-distance screen-space penumbra filter for local ray shadows (#15), mirroring #325
+// (sun_shadow_filter.comp). One 3D workgroup per (8x8 tile, soft layer). Penumbra half-width on a plane square to the
+// light is r = R_eff * t / max(d - t, 1e-3), clamped to SearchRadius render pixels.
+#extension GL_GOOGLE_include_directive : require
+#include "local_shadow_common.glsl"
+
+layout(push_constant, std430) uniform LocalShadowRayPush
+{
+    uint lightIndices[MaxSoftLayers];
+    uint softCount;
+    uint hardCount;
+} push;
+
+layout(set = 3, binding = 1, r16f) uniform readonly image2DArray localShadowHits;
+layout(set = 3, binding = 2, r8) uniform writeonly image2DArray localShadowShares;
+layout(set = 3, binding = 3, r32ui) uniform readonly uimage2DArray localShadowTiles;
+
+const float SearchRadius = 12.0;
+const int SearchTaps = 16;
+const int FilterTaps = 24;
+const float LeastCosine = 0.1;
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+shared uint nearHolds;
+
+vec2 discTap(int i, int n)
+{
+    float r = sqrt((float(i) + 0.5) / float(n));
+    float a = float(i) * 2.39996323;
+    return r * vec2(cos(a), sin(a));
+}
+
+struct Receiver
+{
+    vec3 position;
+    vec3 normal;
+    vec3 along;
+    vec3 across;
+    float cosine;
+    float footprint;
+};
+
+vec3 surfacePos(ivec2 pixel, float distanceToEye)
+{
+    return normalize(viewRayThrough(vec2(pixel) + 0.5)) * distanceToEye;
+}
+
+bool onPlane(Receiver r, vec3 q)
+{
+    vec3 d = q - r.position;
+    return abs(dot(d, r.normal)) <= 2.0 * r.footprint + 0.05 * length(d);
+}
+
+float bandDistance(Receiver r, vec3 q)
+{
+    vec3 d = q - r.position;
+    d -= r.normal * dot(d, r.normal);
+    float along = dot(d, r.along);
+    vec3 across = d - r.along * along;
+    return sqrt(dot(across, across) + along * along * r.cosine * r.cosine);
+}
+
+float hardAt(ivec2 pixel, vec2 offset, int layer)
+{
+    ivec2 q = ivec2(floor(vec2(pixel) + 0.5 + offset));
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(frame.viewport.xy))))
+        return -1.0;
+    return imageLoad(localShadowHits, ivec3(q, layer)).r;
+}
+
+float neighbour(ivec2 pixel, vec2 offset, int layer, out vec3 position)
+{
+    ivec2 q = ivec2(floor(vec2(pixel) + 0.5 + offset));
+    position = vec3(0.0);
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(frame.viewport.xy))))
+        return -1.0;
+    float distanceToEye = texelFetch(gbufferDistance, q, 0).r;
+    if (distanceToEye <= 0.0)
+        return -1.0;
+    position = surfacePos(q, distanceToEye);
+    return imageLoad(localShadowHits, ivec3(q, layer)).r;
+}
+
+float penumbraRadius(float h, float d, float emitterRadius)
+{
+    return emitterRadius * h / max(d - h, 1e-3);
+}
+
+float share(ivec2 pixel, int layer, float hard, Receiver r, float d, float emitterRadius)
+{
+    bool disagree = false;
+    for (int i = 0; i < SearchTaps && !disagree; i++)
+    {
+        float h = hardAt(pixel, discTap(i, SearchTaps) * SearchRadius, layer);
+        disagree = h >= 0.0 && (h > 0.0) != (hard > 0.0);
+    }
+    if (!disagree)
+        return hard > 0.0 ? 0.0 : 1.0;
+
+    float radius = hard > 0.0 ? penumbraRadius(hard, d, emitterRadius) : 0.0;
+    float deepest = -1e30;
+    bool anyLit = hard == 0.0;
+    bool anyShadow = hard > 0.0;
+    for (int i = 0; i < SearchTaps; i++)
+    {
+        vec3 q;
+        float h = neighbour(pixel, discTap(i, SearchTaps) * SearchRadius, layer, q);
+        if (h < 0.0 || !onPlane(r, q))
+            continue;
+        if (h == 0.0)
+        {
+            anyLit = true;
+            continue;
+        }
+        anyShadow = true;
+        float band = penumbraRadius(h, d, emitterRadius);
+        float reach = band - bandDistance(r, q);
+        if (hard == 0.0 && reach > deepest)
+        {
+            deepest = reach;
+            radius = band;
+        }
+    }
+    if (!anyShadow)
+        return 1.0;
+    if (!anyLit)
+        return 0.0;
+
+    radius = min(radius, SearchRadius * r.footprint * r.cosine);
+    if (radius < 0.5 * r.footprint)
+        return hard > 0.0 ? 0.0 : 1.0;
+
+    float lit = hard > 0.0 ? 0.0 : 1.0;
+    float count = 1.0;
+    for (int i = 0; i < FilterTaps; i++)
+    {
+        vec2 t = discTap(i, FilterTaps) * radius;
+        vec3 point = r.position + r.across * t.x + r.along * (t.y / r.cosine);
+        ivec2 q = ivec2(floor(pixelOf(point)));
+        if (q == pixel || any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(frame.viewport.xy))))
+            continue;
+        float distanceToEye = texelFetch(gbufferDistance, q, 0).r;
+        if (distanceToEye <= 0.0 || !onPlane(r, surfacePos(q, distanceToEye)))
+            continue;
+        float h = imageLoad(localShadowHits, ivec3(q, layer)).r;
+        if (h < 0.0)
+            continue;
+        count += 1.0;
+        lit += h == 0.0 ? 1.0 : 0.0;
+    }
+    return lit / count;
+}
+
+void main()
+{
+    int layer = int(gl_WorkGroupID.z);
+    if (gl_LocalInvocationIndex == 0u)
+        nearHolds = 0u;
+    barrier();
+    if (gl_LocalInvocationIndex < 25u)
+    {
+        uint i = gl_LocalInvocationIndex;
+        ivec2 tile = ivec2(gl_WorkGroupID.xy) + ivec2(int(i % 5u), int(i / 5u)) - 2;
+        if (all(greaterThanEqual(tile, ivec2(0))) && all(lessThan(tile, (ivec2(frame.viewport.xy) + 7) / 8)))
+            atomicOr(nearHolds, imageLoad(localShadowTiles, ivec3(tile, layer)).r);
+    }
+    barrier();
+
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, ivec2(frame.viewport.xy))))
+        return;
+
+    float hard = imageLoad(localShadowHits, ivec3(pixel, layer)).r;
+    float value = 1.0;
+    if (hard >= 0.0)
+    {
+        if (nearHolds != (LocalTileLit | LocalTileShadowed))
+        {
+            value = hard > 0.0 ? 0.0 : 1.0;
+        }
+        else
+        {
+            float distanceToEye = texelFetch(gbufferDistance, pixel, 0).r;
+            GpuLight light = lights[push.lightIndices[layer]];
+            float emitterRadius = localLightRadius(light);
+            if (distanceToEye <= 0.0 || emitterRadius <= 0.0)
+            {
+                value = hard > 0.0 ? 0.0 : 1.0;
+            }
+            else
+            {
+                Receiver r;
+                r.position = surfacePos(pixel, distanceToEye);
+                vec3 normal = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
+                r.footprint = 2.0 * length(frame.cameraUp.xyz) * frame.viewport.w
+                    * max(dot(r.position, frame.cameraForward.xyz), 0.0);
+                vec3 toCenter = light.positionReach.xyz - r.position;
+                float d = length(toCenter);
+                vec3 L = toCenter / max(d, 1e-6);
+                float cosine = dot(normal, L);
+                r.normal = cosine < 0.0 ? -normal : normal;
+                r.cosine = max(abs(cosine), LeastCosine);
+                vec3 inPlane = L - r.normal * dot(L, r.normal);
+                vec3 side = abs(r.normal.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+                r.along = dot(inPlane, inPlane) > 1e-8 ? normalize(inPlane) : normalize(cross(r.normal, side));
+                r.across = cross(r.normal, r.along);
+                value = share(pixel, layer, hard, r, d, emitterRadius);
+            }
+        }
+    }
+    imageStore(localShadowShares, ivec3(pixel, layer), vec4(value));
+}

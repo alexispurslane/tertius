@@ -117,7 +117,8 @@ public sealed class KeyAndFillRenderTests
         MaterialDesc desc,
         (float X, float Y, float Power)[] bulbs,
         bool shadows,
-        Square[] squares
+        Square[] squares,
+        float bulbRadius = 0
     )
     {
         RenderSnapshot snapshot = Gpu.Snapshot(Vector3.UnitY, starIrradiance: 0);
@@ -160,6 +161,7 @@ public sealed class KeyAndFillRenderTests
                 ) with
                 {
                     Power = bulbs[bulb].Power,
+                    Radius = bulbRadius,
                     CastsShadow = shadows,
                     EntityIndex = BulbEntity + (uint)bulb,
                 }
@@ -184,7 +186,8 @@ public sealed class KeyAndFillRenderTests
         (float X, float Y, float Power)[] bulbs,
         Square[] squares,
         bool shadows = false,
-        int width = Width
+        int width = Width,
+        float bulbRadius = 0
     )
     {
         VulkanRenderer renderer = Gpu.Headless(
@@ -200,7 +203,8 @@ public sealed class KeyAndFillRenderTests
                 desc: desc,
                 bulbs: bulbs,
                 shadows: shadows,
-                squares: squares
+                squares: squares,
+                bulbRadius: bulbRadius
             );
             renderer.Render(scene, 1f);
             float[] image = renderer.ReadHdr();
@@ -729,10 +733,18 @@ public sealed class KeyAndFillRenderTests
     [Fact]
     public void AKeyLampsShineStaysBehindItsShadow()
     {
-        // One bulb straight ahead: its highlight lies in the middle of the square, and the box's shadow covers a part
-        // of it. The corners outside the shadow give the bulb a key share to the pixels inside it.
+        // One bulb straight ahead with a 4 cm globe: its highlight lies in the middle of the square, and the box's
+        // shadow covers a part of it with a soft penumbra edge. The corners outside the shadow give the bulb a key
+        // share to the pixels inside it.
+        const float bulbRadius = 0.04f;
         (float X, float Y, float Power)[] bulb = [(0, 0, 4)];
-        float[] open = Radiance(lightPairs: default, desc: Glossy, bulbs: bulb, squares: [Square.Wide]);
+        float[] open = Radiance(
+            lightPairs: default,
+            desc: Glossy,
+            bulbs: bulb,
+            squares: [Square.Wide],
+            bulbRadius: bulbRadius
+        );
         float[] matte = Radiance(
             lightPairs: default,
             desc: Glossy with
@@ -740,16 +752,25 @@ public sealed class KeyAndFillRenderTests
                 Reflectance = 0,
             },
             bulbs: bulb,
-            squares: [Square.Wide]
+            squares: [Square.Wide],
+            bulbRadius: bulbRadius
         );
-        float[] every = Radiance(lightPairs: default, desc: Glossy, bulbs: bulb, squares: [Square.Wide], shadows: true);
+        float[] every = Radiance(
+            lightPairs: default,
+            desc: Glossy,
+            bulbs: bulb,
+            squares: [Square.Wide],
+            shadows: true,
+            bulbRadius: bulbRadius
+        );
 
         float[] split = Radiance(
             lightPairs: new(new KeyAndFill(KeyLights: 1)),
             desc: Glossy,
             bulbs: bulb,
             squares: [Square.Wide],
-            shadows: true
+            shadows: true,
+            bulbRadius: bulbRadius
         );
 
         int[] hidden =

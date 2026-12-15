@@ -76,6 +76,37 @@ ivec2 sunShadowPixel = ivec2(-1);
 // 1 mm per meter off the surface along its geometric normal. A shader that shades a cascaded light under ray shadows
 // defines TERTIUS_SCREEN_SUN_SHADOWS or TERTIUS_SUN_RAYS, and VulkanRenderer creates the others' pipelines only with
 // the cascades (SunShadowPass.Variant, and the SunRayShader items of Tertius.Rendering.csproj).
+// The share of a local ray-shadowed light (#15) that reaches `position`: the direct and key-fill corner passes read the
+// precomputed soft penumbra layer or 128-bit hard visibility mask, while forward `_rays` shaders trace one hard ray.
+float localRayShadow(GpuLight light, vec3 position, vec3 L, float d, vec3 geometricNormal)
+{
+#ifdef TERTIUS_GBUFFER_LOCAL_SHADOWS
+    if (sunShadowPixel.x >= 0)
+    {
+        if (light.shadow.z != 0u)
+            return imageLoad(localShadowScreen, ivec3(sunShadowPixel, int(light.shadow.y))).r;
+        uint bit = light.shadow.y;
+        if (bit < 128u)
+        {
+            uvec4 mask = imageLoad(localShadowMask, sunShadowPixel);
+            return ((mask[bit >> 5u] >> (bit & 31u)) & 1u) != 0u ? 1.0 : 0.0;
+        }
+        return 1.0;
+    }
+#endif
+#ifdef TERTIUS_SUN_RAYS
+    float offset = originOffsetAt(position);
+    float reach = d * 0.999 - light.spotRadius.y - offset;
+    return reach <= 0.0
+            || rayIsClearIn(frame.rayScene.xy, frame.rayScene.zw, position + geometricNormal * offset, L, reach,
+                RayCasterMask)
+        ? 1.0
+        : 0.0;
+#else
+    return 1.0;
+#endif
+}
+
 float sunRayShadow(uint set, vec3 position, vec3 L, float d, vec3 geometricNormal)
 {
 #ifdef TERTIUS_SCREEN_SUN_SHADOWS
@@ -1028,6 +1059,8 @@ float lightVisibility(GpuLight light, vec3 position, vec3 L, float d, vec3 geome
         return 1.0;
     if (slot == AtlasTilesSlot)
         return shadowMaps == ShadowMapsNone ? 1.0 : tileShadow(light, position, L, d, geometricNormal, sinTheta);
+    if (slot == LocalRayShadowSlot)
+        return shadowMaps == ShadowMapsNone ? 1.0 : localRayShadow(light, position, L, d, geometricNormal);
     // The exact angle of a sphere, also inside it.
     float angularRadius = asin(lightSineAt(light, d));
     if (slot == FarShadowsOnlySlot || shadowMaps == ShadowMapsNone)

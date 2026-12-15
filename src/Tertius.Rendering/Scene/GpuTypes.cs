@@ -103,7 +103,7 @@ internal struct GpuMotion
     }
 
     /// <summary>The matrix whose first three rows are <paramref name="row0"/> to <paramref name="row2"/>, for column vectors.</summary>
-    private static Matrix4x4 MatrixOf(Vector4 row0, Vector4 row1, Vector4 row2) =>
+    internal static Matrix4x4 MatrixOf(Vector4 row0, Vector4 row1, Vector4 row2) =>
         new()
         {
             M11 = row0.X,
@@ -390,6 +390,9 @@ internal struct GpuLight
     /// <summary>The slot of <see cref="AtlasTiles"/>, in <see cref="Shadow"/>.x.</summary>
     public const uint AtlasTilesSlot = 3;
 
+    /// <summary>The slot of <see cref="LocalRayShadow"/>, in <see cref="Shadow"/>.x.</summary>
+    public const uint LocalRayShadowSlot = 4;
+
     /// <summary>xyz camera-relative position, w the reach in meters.</summary>
     public Vector4 PositionReach;
 
@@ -467,6 +470,10 @@ internal struct GpuLight
             FarShadowsOnly(var range) => (new UInt4(X: FarShadowsOnlySlot, Y: 0, Z: 0, W: 0), OccludersOf(range, 0)),
             AtlasTiles { First: var first, Count: var count } => (
                 new UInt4(X: AtlasTilesSlot, Y: (uint)first, Z: (uint)count, W: 0),
+                default
+            ),
+            LocalRayShadow { Slot: var slot, Soft: var soft } => (
+                new UInt4(X: LocalRayShadowSlot, Y: slot, Z: soft ? 1u : 0u, W: 0),
                 default
             ),
             null => (default, default),

@@ -76,6 +76,8 @@ float rayLightVisibility(GpuLight light, vec3 position, vec3 L, float d, vec3 ge
         return light.inMainView != 0u
             ? tileShadow(light, position, L, d, geometricNormal, sinTheta)
             : shadowRay(position, geometricNormal, L, d * 0.999 - light.spotRadius.y);
+    if (slot == LocalRayShadowSlot)
+        return shadowRay(position, geometricNormal, L, d * 0.999 - light.spotRadius.y);
     float angularRadius = asin(lightSineAt(light, d));
     if (slot == FarShadowsOnlySlot)
         return farShadowVisibility(position, L, angularRadius, light.occluders, 1.0);
@@ -110,7 +112,10 @@ RayHit traceRayFrom(vec3 origin, vec3 direction, float start, float reach)
     RayHit h;
     h.hit = rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionTriangleEXT;
     h.t = h.hit ? rayQueryGetIntersectionTEXT(q, true) : MissDistance;
-    h.instance = h.hit ? rayQueryGetIntersectionInstanceCustomIndexEXT(q, true) : 0u;
+    h.instance = h.hit
+        ? rayQueryGetIntersectionInstanceCustomIndexEXT(q, true)
+            + rayQueryGetIntersectionGeometryIndexEXT(q, true)
+        : 0u;
     h.primitive = h.hit ? rayQueryGetIntersectionPrimitiveIndexEXT(q, true) : 0u;
     h.barycentrics = h.hit ? rayQueryGetIntersectionBarycentricsEXT(q, true) : vec2(0.0);
     return h;
@@ -217,6 +222,82 @@ bool hitsHiddenFace(RayHit h, vec3 direction)
     return hitPlaceOf(h, instance, RayVertexWords(instance.vertices), direction).hidden;
 }
 
+// Unshadowed diffuse contribution of light `index` (shape `shape`, path `p`) on a standard surface `s`.
+vec3 hitDiffuseOf(uint shape, ShadingInput s, SurfaceLobes lobes, LightPath p)
+{
+    if (shape == RectShape)
+    {
+        if (rectShadesAsPoint(s.normal, p))
+        {
+            float invD = 1.0 / max(p.d, 1e-6);
+            float solidAngle = max(-4.0 * dot(p.L, cross(p.halfWidth * invD, p.halfHeight * invD)), 0.0);
+            return lobes.diffuseColor * (max(dot(s.normal, p.L), 0.0) * solidAngle / PI) * p.irradiance;
+        }
+        return rectDiffuse(s, lobes, p) * p.irradiance;
+    }
+    if (shape == TubeShape)
+        return lobes.diffuseColor * (max(dot(s.normal, p.cosine), 0.0) / PI) * p.irradiance;
+    return lobes.diffuseColor * (max(dot(s.normal, p.L), 0.0) / PI) * p.irradiance;
+}
+
+// Diffuse direct light at a ray hit (#15): non-local-ray lights evaluate deterministically (matching directLight), while
+// shadowed local ray lights use 1-sample unbiased weighted reservoir sampling so each hit traces at most 1 local shadow
+// ray instead of one per reaching light.
+vec3 hitDirectDiffuse(ShadingInput s, SurfaceLobes lobes, vec3 direction, uint claimRay)
+{
+    bool tinted = frame.counts.y != NoAirSun;
+    vec3 sum = vec3(0.0);
+    float totalW = 0.0;
+    vec3 bestC = vec3(0.0);
+    float bestW = 0.0;
+    vec3 bestL = vec3(0.0);
+    float bestD = 0.0;
+    float bestR = 0.0;
+    // Per-hit deterministic seed; static forward_light (claimRay == CacheNone) hashes direction without frameIndex so
+    // static glass stays flicker-free, while screen probe rays already jitter direction each frame.
+    uint seed = probeHash(floatBitsToUint(direction.x) ^ probeHash(floatBitsToUint(direction.y))
+        ^ probeHash(floatBitsToUint(direction.z))
+        ^ (claimRay != CacheNone ? probeHash(claimRay ^ probeHash(RAY_SCENE_PUSH.frameIndex)) : 0u));
+    for (uint i = 0u; i < frame.counts.x; i++)
+    {
+        GpuLight light = lights[i];
+        uint shape = shapeOf(light);
+        LightPath p;
+        if (!lightPath(i, false, tinted, shape, s, p))
+            continue;
+        vec3 diffuse = hitDiffuseOf(shape, s, lobes, p);
+        if (light.shadow.x == LocalRayShadowSlot)
+        {
+            float w = dot(diffuse, vec3(0.2126, 0.7152, 0.0722));
+            if (w <= 0.0)
+                continue;
+            totalW += w;
+            seed = probeHash(seed ^ i);
+            float u = float(seed >> 8u) / 16777216.0;
+            if (bestW == 0.0 || u * totalW < w)
+            {
+                bestC = diffuse;
+                bestW = w;
+                bestL = p.L;
+                bestD = p.d;
+                bestR = light.spotRadius.y;
+            }
+        }
+        else
+        {
+            float visibility = rayLightVisibility(light, s.position, p.L, p.d, p.shadowNormal, p.sinTheta);
+            sum += diffuse * visibility;
+        }
+    }
+    if (bestW > 0.0)
+    {
+        vec3 shadowNormal = dot(s.geometricNormal, bestL) < 0.0 ? -s.geometricNormal : s.geometricNormal;
+        float visibility = shadowRay(s.position, shadowNormal, bestL, bestD * 0.999 - bestR);
+        sum += bestC * (totalW / bestW) * visibility;
+    }
+    return sum;
+}
+
 vec3 hitRadiance(RayHit h, vec3 origin, vec3 direction, float spread, uint claimRay)
 {
     RayInstance instance = rayInstance(h.instance);
@@ -258,9 +339,9 @@ vec3 hitRadiance(RayHit h, vec3 origin, vec3 direction, float spread, uint claim
     if (frame.screenProbes.w == 3u)
         return s.baseColor * 0.05 + glowSent(m.emissive, instance.flags & RayHoldsLight);
     SurfaceLobes lobes = lobesOf(s, V);
-    DirectTerms direct = directLight(s, lobes, V, ShadowMapsRays, EveryLightView);
+    vec3 directDiffuse = hitDirectDiffuse(s, lobes, direction, claimRay);
     vec3 indirect = lobes.diffuseColor / PI * cachedIrradiance(s.position, normal, claimRay);
-    return direct.diffuse + indirect + glowSent(m.emissive, instance.flags & RayHoldsLight);
+    return directDiffuse + indirect + glowSent(m.emissive, instance.flags & RayHoldsLight);
 }
 
 #endif

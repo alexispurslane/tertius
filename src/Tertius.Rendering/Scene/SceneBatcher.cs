@@ -59,12 +59,16 @@ internal delegate void EyeFollower(ReadOnlySpan<RenderInstance> instances, float
 /// Whether the screen probes run, so that the forward objects and the impostor captures take their own light
 /// (<see cref="ForwardLightPass"/>, <see cref="PreparedScene.OwnLight"/>) and the environment faces draw only the sky.
 /// </param>
+/// <param name="localRayShadows">
+/// Whether shadowed near lights take hardware ray queries instead of the local shadow atlas (#15).
+/// </param>
 internal sealed class SceneBatcher(
     int cascadedLights,
     int shadowMapSize,
     float depthRangeScale,
     bool raysLeaveTheScreen = false,
-    bool screenProbes = false
+    bool screenProbes = false,
+    bool localRayShadows = false
 )
 {
     private const float DefaultVerticalFov = MathF.PI / 3f;
@@ -125,6 +129,9 @@ internal sealed class SceneBatcher(
     // The puffs that this frame draws, in the order of the snapshot, before the sort puts them into PreparedScene.Puffs.
     private GpuPuff[] collectedPuffs = new GpuPuff[64];
     private int collectedPuffCount;
+
+    // Main-view shadowed near lights ranked each frame for soft penumbra layers and hard visibility bits (#15).
+    private readonly List<(int Index, MainViewTier Tier, float Rank)> localRayCandidates = [];
 
     /// <summary>Hooks that edit the visible instances before batching. See <see cref="IInstanceProcessor"/>.</summary>
     public List<IInstanceProcessor> Processors { get; } = [];
@@ -595,6 +602,10 @@ internal sealed class SceneBatcher(
             ref PreparedInstance placed = ref scene.AddPlaced(
                 MotionOf(join: ref join, key: key, placement: placement, scene: scene)
             );
+            bool finiteOrigin =
+                double.IsFinite(snapshot.Home.Origin.X)
+                && double.IsFinite(snapshot.Home.Origin.Y)
+                && double.IsFinite(snapshot.Home.Origin.Z);
             placed = Prepared(
                 instance: instance,
                 placement: placement,
@@ -604,7 +615,9 @@ internal sealed class SceneBatcher(
             ) with
             {
                 PlacedIndex = scene.PlacedCount - 1,
-                PositionInHome = PositionInHomeOf(instance: instance, alpha: alpha),
+                PositionInHome = finiteOrigin
+                    ? PositionInHomeOf(instance: instance, alpha: alpha)
+                    : (Double3)placement.Position,
             };
             Contract.Assert(NamesOnePlace(instance, snapshot.Home.Origin));
             if (fitsMaps && DrawsInMaps(placed))
@@ -1360,7 +1373,74 @@ internal sealed class SceneBatcher(
         }
 
         FarShadows.Choose(scene.LightSpan, cascadedLights);
+        if (localRayShadows)
+            AssignLocalRayShadows(scene);
     }
+
+    /// <summary>
+    /// Ranks main-view shadowed near lights by tier and <see cref="LightUnits.RankIrradiance"/>: the top
+    /// <see cref="LocalShadowRayPass.MaxSoftLights"/> sized lights take soft penumbra layers, and up to
+    /// <see cref="LocalShadowRayPass.MaxMaskLights"/> remaining or zero-radius lights take bits in the hard mask.
+    /// </summary>
+    private void AssignLocalRayShadows(PreparedScene scene)
+    {
+        Span<PreparedLight> lights = scene.LightSpan;
+        localRayCandidates.Clear();
+        for (int i = 0; i < lights.Length; i++)
+        {
+            ref PreparedLight light = ref lights[i];
+            if (LightUnits.IsFar(light.Distance) || !light.CastsShadow)
+                continue;
+            if (!light.InMainView)
+            {
+                light.Shadow = new(new LocalRayShadow(LocalRayShadow.NoMaskBit, Soft: false));
+                continue;
+            }
+            localRayCandidates.Add((Index: i, light.Tier, Rank: LightUnits.RankIrradiance(light)));
+        }
+
+        localRayCandidates.Sort(CompareLocalRayCandidate);
+
+        int soft = 0;
+        int hard = 0;
+        foreach ((int index, MainViewTier _, float _) in localRayCandidates)
+        {
+            ref PreparedLight light = ref lights[index];
+            if (HasLocalLightSize(light) && soft < LocalShadowRayPass.MaxSoftLights)
+            {
+                scene.SoftLocalRayLights[soft] = (uint)index;
+                light.Shadow = new(new LocalRayShadow((uint)soft++, Soft: true));
+            }
+            else if (hard < LocalShadowRayPass.MaxMaskLights)
+            {
+                light.Shadow = new(new LocalRayShadow((uint)hard++, Soft: false));
+            }
+            else
+            {
+                light.Shadow = new(new LocalRayShadow(LocalRayShadow.NoMaskBit, Soft: false));
+            }
+        }
+
+        scene.SoftLocalRayLightCount = soft;
+        scene.LocalRayLightCount = hard;
+    }
+
+    private static int CompareLocalRayCandidate(
+        (int Index, MainViewTier Tier, float Rank) a,
+        (int Index, MainViewTier Tier, float Rank) b
+    )
+    {
+        int tier = a.Tier.CompareTo(b.Tier);
+        if (tier != 0)
+            return tier;
+        int rank = b.Rank.CompareTo(a.Rank);
+        return rank != 0 ? rank : a.Index.CompareTo(b.Index);
+    }
+
+    private static bool HasLocalLightSize(in PreparedLight light) =>
+        light.Radius > 0
+        || light.Spread is RectFace
+        || (light.Spread.TryGetValue(out EveryDirection every) && every.HalfSegment != Vector3.Zero);
 
     /// <summary>The shapes of <paramref name="lights"/>, one bit each, which the shaders loop over one shape at a time.</summary>
     private static uint Shapes(ReadOnlySpan<PreparedLight> lights)
@@ -1768,7 +1848,7 @@ internal sealed class SceneBatcher(
                     AddBeyond(scene: scene, placed: placed, smallestShare: smallestShare, mappedToo: true);
                     light.Shadow = new(new FarShadowsOnly(new(start, scene.OccluderCount - start)));
                     break;
-                case AtlasTiles or null:
+                case AtlasTiles or LocalRayShadow or null:
                     break;
                 default:
                     throw new UnreachableException();

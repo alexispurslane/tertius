@@ -95,6 +95,7 @@ const uint NoSlot = 0u;
 const uint CascadeSetSlot = 1u;
 const uint FarShadowsOnlySlot = 2u;
 const uint AtlasTilesSlot = 3u;
+const uint LocalRayShadowSlot = 4u;
 
 // The kind of a light in GpuLight.intensityKind.w (GpuLight.*Kind in GpuTypes.cs).
 const float PointKind = 0.0;

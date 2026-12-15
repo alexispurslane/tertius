@@ -125,7 +125,7 @@ public sealed class BatcherLightTests
         {
             CascadeSet { Occluders: var range } => scene.Occluders.AsSpan(range.Start, range.Count).ToArray(),
             FarShadowsOnly(var range) => scene.Occluders.AsSpan(range.Start, range.Count).ToArray(),
-            AtlasTiles or null => [],
+            AtlasTiles or LocalRayShadow or null => [],
         };
 
     // ---- Interpolation ----------------------------------------------------------------------------------------------
