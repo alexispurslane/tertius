@@ -6,8 +6,8 @@ namespace Tertius.Rendering.Tests;
 /// <summary>
 /// Bent-cone contact occlusion for distant flush bright props on rough grazing floors (#423): verifies that a flush
 /// bright crate on a distant rough semi-metallic floor recovers its path-traced grazing specular and medium-range
-/// diffuse contact shadow without over-darkening open floors, white-furnace junctions (#308), or distant backgrounds
-/// behind foreground silhouettes.
+/// diffuse contact shadow without over-darkening open floors, white-furnace junctions (#308), probe-seen close walls,
+/// or distant backgrounds behind foreground silhouettes.
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class FlushPropContactOcclusionRenderTests
@@ -15,6 +15,8 @@ public sealed class FlushPropContactOcclusionRenderTests
     private const int Width = 640;
     private const int Height = 360;
     private const int SettlingFrames = 90;
+    private const float DeckFloorY = -2.2f;
+    private const float CrateFrontZ = -26f;
 
     private static readonly MaterialDesc DeckFloorMaterial = new(
         BaseColor: new(x: 0.075f, y: 0.075f, z: 0.075f, w: 1),
@@ -41,19 +43,32 @@ public sealed class FlushPropContactOcclusionRenderTests
         Reflectance: 0.5f
     );
 
+    private static readonly MaterialDesc WhiteRoughMetalMaterial = new(
+        BaseColor: Vector4.One,
+        Roughness: 0.64f,
+        Reflectance: 0.5f,
+        Model: new StandardShading(Metallic: 1f)
+    );
+
+    private static readonly MaterialDesc DarkWallMaterial = new(
+        BaseColor: new(x: 0.04f, y: 0.04f, z: 0.04f, w: 1),
+        Roughness: 1,
+        Reflectance: 0
+    );
+
     private static readonly MaterialDesc WhiteMatteMaterial = new(
         BaseColor: Vector4.One,
         Roughness: 1,
         Reflectance: 0
     );
 
-    private static VulkanRenderer CreateRenderer(bool contactOcclusion) =>
+    private static VulkanRenderer CreateRenderer(bool contactOcclusion, bool screenProbes = true) =>
         Gpu.Headless(
             width: Width,
             height: Height,
             exposure: new FixedExposure(0),
             screenTrace: ScreenTrace.Default,
-            screenProbes: true,
+            screenProbes: screenProbes,
             contactOcclusion: contactOcclusion,
             cascadedLights: 0
         );
@@ -74,6 +89,9 @@ public sealed class FlushPropContactOcclusionRenderTests
     private static float Luminance(float[] hdr, int pixel) =>
         0.2126f * hdr[4 * pixel] + 0.7152f * hdr[4 * pixel + 1] + 0.0722f * hdr[4 * pixel + 2];
 
+    private static float MeanLuminance(float[] hdr, List<(int X, int Y)> pixels) =>
+        pixels.Average(p => Luminance(hdr, p.Y * Width + p.X));
+
     private static Vector3 CameraRay(int x, int y, Quaternion look)
     {
         float halfHeight = MathF.Tan(Gpu.Fov / 2);
@@ -84,88 +102,38 @@ public sealed class FlushPropContactOcclusionRenderTests
         return Vector3.Transform(local, look);
     }
 
-    /// <summary>
-    /// Builds a distant rough semi-metallic bay floor lit indirectly by a bright overhead dome opening behind a flush
-    /// 1.8 m bright crate at z = -26 m (camera 2.2 m above the floor, ~4.8 deg grazing angle).
-    /// </summary>
-    private static RenderSnapshot GrazingDeckScene(VulkanRenderer renderer, out Quaternion look)
+    private static List<(int X, int Y)> FloorPatch(Quaternion look, float[] dzValues, float[] xValues)
     {
-        const float floorY = -2.2f;
-        const float crateFrontZ = -26f;
-        look = PitchToward(floorY + 0.6f, -crateFrontZ);
-
-        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
-        MeshId plane = renderer.CreateMesh(Primitives.Plane(0.5f));
-        MaterialId floor = renderer.CreateMaterial(DeckFloorMaterial);
-        MaterialId crate = renderer.CreateMaterial(BrightCrateMaterial);
-        MaterialId wall = renderer.CreateMaterial(DimBayWallMaterial);
-        MaterialId dome = renderer.CreateMaterial(
-            new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(30, 30, 30))
-        );
-
-        RenderSnapshot scene = Gpu.DarkSnapshot();
-        scene.Lights.Clear();
-        scene.Camera.Rotation = look;
-        scene.Camera.PreviousRotation = look;
-
-        scene.Instances.Add(
-            Slab(box: box, material: floor, min: new(-25, floorY - 0.2f, -45), max: new(25, floorY, 5), entity: 1)
-        );
-        // Flush 1.8 m bright crate sitting on the deck at z = -26..-27.8 m.
-        scene.Instances.Add(
-            Slab(
-                box: box,
-                material: crate,
-                min: new(-0.9f, floorY, crateFrontZ - 1.8f),
-                max: new(0.9f, floorY + 1.8f, crateFrontZ),
-                entity: 2
-            )
-        );
-        // Dim side and rear bay walls so the crate's vertical face receives much less light than the bright dome.
-        scene.Instances.Add(
-            Slab(box: box, material: wall, min: new(-25, floorY, -45.2f), max: new(25, floorY + 12, -45), entity: 3)
-        );
-        scene.Instances.Add(
-            Slab(box: box, material: wall, min: new(-25.2f, floorY, -45), max: new(-25, floorY + 12, 5), entity: 4)
-        );
-        scene.Instances.Add(
-            Slab(box: box, material: wall, min: new(25, floorY, -45), max: new(25.2f, floorY + 12, 5), entity: 5)
-        );
-        // Bright overhead skylight behind and above the crate (facing down and forward into the grazing reflection lobe).
-        scene.Instances.Add(
-            Gpu.Instance(
-                mesh: plane,
-                material: dome,
-                position: new(0, floorY + 8, -36),
-                scale: new(36, 1, 24),
-                chainDepth: TestChains.CamerasFrame,
-                rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI),
-                entity: 6
-            )
-        );
-        scene.Instances.Add(
-            Gpu.Instance(
-                mesh: plane,
-                material: dome,
-                position: new(0, floorY + 5, -44.5f),
-                scale: new(36, 1, 8),
-                chainDepth: TestChains.CamerasFrame,
-                rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2),
-                entity: 7
-            )
-        );
-        return scene;
+        List<(int X, int Y)> pixels = [];
+        foreach (float dz in dzValues)
+        foreach (float x in xValues)
+        {
+            Vector2 p = Gpu.Project(
+                point: new(x, DeckFloorY, CrateFrontZ + dz),
+                cameraRotation: look,
+                width: Width,
+                height: Height
+            );
+            pixels.Add(((int)p.X, (int)p.Y));
+        }
+        return pixels;
     }
 
-    private static float[] SettleDeck(bool contactOcclusion, out Quaternion look, string? dumpRoot = null)
+    private static float[] SettleScene(
+        bool contactOcclusion,
+        Func<VulkanRenderer, RenderSnapshot> buildScene,
+        int frames = SettlingFrames,
+        bool screenProbes = true,
+        string? dumpRoot = null
+    )
     {
-        VulkanRenderer renderer = CreateRenderer(contactOcclusion);
+        VulkanRenderer renderer = CreateRenderer(contactOcclusion, screenProbes);
         try
         {
             if (dumpRoot != null)
-                renderer.SceneDump = new(dumpRoot, [SettlingFrames - 1]);
-            RenderSnapshot scene = GrazingDeckScene(renderer, out look);
-            for (int frame = 0; frame < SettlingFrames; frame++)
+                renderer.SceneDump = new(dumpRoot, [frames - 1]);
+            RenderSnapshot scene = buildScene(renderer);
+            for (int frame = 0; frame < frames; frame++)
             {
                 scene.Time += 1.0 / 60;
                 renderer.Render(scene, 1f);
@@ -176,6 +144,106 @@ public sealed class FlushPropContactOcclusionRenderTests
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    /// <summary>
+    /// Builds a distant rough semi-metallic bay floor lit indirectly by a bright overhead dome opening behind a flush
+    /// 1.8 m bright crate at z = -26 m (camera 2.2 m above the floor, ~4.8 deg grazing angle).
+    /// </summary>
+    private static RenderSnapshot GrazingDeckScene(VulkanRenderer renderer, out Quaternion look)
+    {
+        look = PitchToward(DeckFloorY + 0.6f, -CrateFrontZ);
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        MeshId plane = renderer.CreateMesh(Primitives.Plane(0.5f));
+        MaterialId floor = renderer.CreateMaterial(DeckFloorMaterial);
+        MaterialId crate = renderer.CreateMaterial(BrightCrateMaterial);
+        MaterialId wall = renderer.CreateMaterial(DimBayWallMaterial);
+        MaterialId dome = renderer.CreateMaterial(
+            new(BaseColor: Vector4.UnitW, Roughness: 1, Reflectance: 0, Emissive: new(30, 30, 30))
+        );
+        RenderSnapshot scene = Gpu.DarkSnapshot();
+        scene.Lights.Clear();
+        scene.Camera.Rotation = look;
+        scene.Camera.PreviousRotation = look;
+        AddDeckGeometry(scene: scene, box: box, floor: floor, crate: crate, wall: wall);
+        AddDeckSkylights(scene, plane, dome);
+        return scene;
+    }
+
+    private static void AddDeckGeometry(
+        RenderSnapshot scene,
+        MeshId box,
+        MaterialId floor,
+        MaterialId crate,
+        MaterialId wall
+    )
+    {
+        scene.Instances.Add(
+            Slab(box: box, material: floor, min: new(-25, DeckFloorY - 0.2f, -45), max: new(25, DeckFloorY, 5), entity: 1)
+        );
+        scene.Instances.Add(
+            Slab(
+                box: box,
+                material: crate,
+                min: new(-0.9f, DeckFloorY, CrateFrontZ - 1.8f),
+                max: new(0.9f, DeckFloorY + 1.8f, CrateFrontZ),
+                entity: 2
+            )
+        );
+        scene.Instances.Add(
+            Slab(box: box, material: wall, min: new(-25, DeckFloorY, -45.2f), max: new(25, DeckFloorY + 12, -45), entity: 3)
+        );
+        scene.Instances.Add(
+            Slab(box: box, material: wall, min: new(-25.2f, DeckFloorY, -45), max: new(-25, DeckFloorY + 12, 5), entity: 4)
+        );
+        scene.Instances.Add(
+            Slab(box: box, material: wall, min: new(25, DeckFloorY, -45), max: new(25.2f, DeckFloorY + 12, 5), entity: 5)
+        );
+    }
+
+    private static void AddDeckSkylights(RenderSnapshot scene, MeshId plane, MaterialId dome)
+    {
+        scene.Instances.Add(
+            Gpu.Instance(
+                mesh: plane,
+                material: dome,
+                position: new(0, DeckFloorY + 8, -36),
+                scale: new(36, 1, 24),
+                chainDepth: TestChains.CamerasFrame,
+                rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI),
+                entity: 6
+            )
+        );
+        scene.Instances.Add(
+            Gpu.Instance(
+                mesh: plane,
+                material: dome,
+                position: new(0, DeckFloorY + 5, -44.5f),
+                scale: new(36, 1, 8),
+                chainDepth: TestChains.CamerasFrame,
+                rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2),
+                entity: 7
+            )
+        );
+    }
+
+    private static float[] TracePixels(string dumpRoot, List<(int X, int Y)> pixels, Quaternion look)
+    {
+        double[] rays = new double[6 * pixels.Count];
+        int cursor = 0;
+        foreach ((int x, int y) in pixels)
+        {
+            Vector3 d = CameraRay(x, y, look);
+            rays[cursor++] = 0;
+            rays[cursor++] = 0;
+            rays[cursor++] = 0;
+            rays[cursor++] = d.X;
+            rays[cursor++] = d.Y;
+            rays[cursor++] = d.Z;
+        }
+        string dump = SceneDump.FolderOf(root: dumpRoot, renderer: 0, frame: SettlingFrames - 1);
+        byte[] raw = PathTracer.Run(dump: dump, mode: "ray", input: rays, samples: 1024);
+        return System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(raw).ToArray();
     }
 
     /// <summary>
@@ -190,62 +258,20 @@ public sealed class FlushPropContactOcclusionRenderTests
         string dumpRoot = Directory.CreateTempSubdirectory("tertius-423-deck-").FullName;
         try
         {
-            float[] on = SettleDeck(contactOcclusion: true, out Quaternion look, dumpRoot: dumpRoot);
-            float[] off = SettleDeck(contactOcclusion: false, out _);
+            Quaternion look = default;
+            float[] on = SettleScene(
+                contactOcclusion: true,
+                buildScene: r => GrazingDeckScene(r, out look),
+                dumpRoot: dumpRoot
+            );
+            float[] off = SettleScene(contactOcclusion: false, buildScene: r => GrazingDeckScene(r, out _));
 
-            const float floorY = -2.2f;
-            const float crateFrontZ = -26f;
-
-            List<(int X, int Y)> footPixels = [];
-            foreach (float dz in new[] { 0.45f, 0.85f, 1.25f })
-            foreach (float x in new[] { -0.45f, 0f, 0.45f })
-            {
-                Vector2 p = Gpu.Project(
-                    point: new(x, floorY, crateFrontZ + dz),
-                    cameraRotation: look,
-                    width: Width,
-                    height: Height
-                );
-                footPixels.Add(((int)p.X, (int)p.Y));
-            }
-
-            List<(int X, int Y)> openPixels = [];
-            foreach (float dz in new[] { 6.5f, 8.0f, 9.5f })
-            foreach (float x in new[] { -0.45f, 0f, 0.45f })
-            {
-                Vector2 p = Gpu.Project(
-                    point: new(x, floorY, crateFrontZ + dz),
-                    cameraRotation: look,
-                    width: Width,
-                    height: Height
-                );
-                openPixels.Add(((int)p.X, (int)p.Y));
-            }
-
-            double[] rays = new double[6 * (footPixels.Count + openPixels.Count)];
-            int cursor = 0;
-            foreach ((int x, int y) in footPixels.Concat(openPixels))
-            {
-                Vector3 d = CameraRay(x, y, look);
-                rays[cursor++] = 0;
-                rays[cursor++] = 0;
-                rays[cursor++] = 0;
-                rays[cursor++] = d.X;
-                rays[cursor++] = d.Y;
-                rays[cursor++] = d.Z;
-            }
-
-            string dump = SceneDump.FolderOf(root: dumpRoot, renderer: 0, frame: SettlingFrames - 1);
-            byte[] raw = PathTracer.Run(dump: dump, mode: "ray", input: rays, samples: 1024);
-            float[] traced = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(raw).ToArray();
-
-            float MeanLuminance(float[] image, List<(int X, int Y)> pixels) =>
-                pixels.Average(p => Luminance(image, p.Y * Width + p.X));
+            List<(int X, int Y)> footPixels = FloorPatch(look, [0.45f, 0.85f, 1.25f], [-0.45f, 0f, 0.45f]);
+            List<(int X, int Y)> openPixels = FloorPatch(look, [6.5f, 8.0f, 9.5f], [-0.45f, 0f, 0.45f]);
+            float[] traced = TracePixels(dumpRoot, [.. footPixels, .. openPixels], look);
 
             float ptFoot = Enumerable.Range(0, footPixels.Count).Average(i => Luminance(traced, i));
-            float ptOpen = Enumerable
-                .Range(footPixels.Count, openPixels.Count)
-                .Average(i => Luminance(traced, i));
+            float ptOpen = Enumerable.Range(footPixels.Count, openPixels.Count).Average(i => Luminance(traced, i));
             float onFoot = MeanLuminance(on, footPixels);
             float onOpen = MeanLuminance(on, openPixels);
             float offFoot = MeanLuminance(off, footPixels);
@@ -277,6 +303,33 @@ public sealed class FlushPropContactOcclusionRenderTests
         }
     }
 
+    private static RenderSnapshot WallFloorJunctionScene(
+        VulkanRenderer renderer,
+        MaterialDesc floorMaterial,
+        MaterialDesc wallMaterial,
+        Quaternion look,
+        Vector3 skyColor
+    )
+    {
+        const float floorTop = -1.5f;
+        const float wallFace = 1.5f;
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        MaterialId floor = renderer.CreateMaterial(floorMaterial);
+        MaterialId wall = renderer.CreateMaterial(wallMaterial);
+        RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY);
+        scene.Lights.Clear();
+        scene.Ambient = new() { SkyColor = skyColor, GroundColor = skyColor, Intensity = 1 };
+        scene.Instances.Add(
+            Slab(box: box, material: floor, min: new(-10, floorTop - 0.2f, -30), max: new(10, floorTop, 4), entity: 1)
+        );
+        scene.Instances.Add(
+            Slab(box: box, material: wall, min: new(wallFace, floorTop, -30), max: new(wallFace + 0.2f, floorTop + 3, 4), entity: 2)
+        );
+        scene.Camera.Rotation = look;
+        scene.Camera.PreviousRotation = look;
+        return scene;
+    }
+
     /// <summary>
     /// Under a uniform white sky (a white furnace), a 90-degree junction between a white wall and a rough specular
     /// white floor must keep its light at every pixel along the crease: specular and diffuse bent-cone occlusion must
@@ -285,60 +338,34 @@ public sealed class FlushPropContactOcclusionRenderTests
     [Fact]
     public void AWhiteFurnaceCornerWithRoughSpecularFloorKeepsItsLight()
     {
-        const float floorTop = -1.5f;
-        const float wallFace = 1.5f;
         Quaternion look =
             Quaternion.CreateFromAxisAngle(Vector3.UnitY, -20 * MathF.PI / 180) * Gpu.PitchDown(12 * MathF.PI / 180);
-
-        float[] RenderJunction(bool contactOcclusion)
-        {
-            VulkanRenderer renderer = CreateRenderer(contactOcclusion);
-            try
-            {
-                MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
-                MaterialId floor = renderer.CreateMaterial(WhiteRoughFloorMaterial);
-                MaterialId wall = renderer.CreateMaterial(WhiteMatteMaterial);
-                RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY);
-                scene.Lights.Clear();
-                scene.Ambient = new() { SkyColor = Vector3.One, GroundColor = Vector3.One, Intensity = 1 };
-                scene.Instances.Add(
-                    Slab(box: box, material: floor, min: new(-10, floorTop - 0.2f, -30), max: new(10, floorTop, 4), entity: 1)
-                );
-                scene.Instances.Add(
-                    Slab(
-                        box: box,
-                        material: wall,
-                        min: new(wallFace, floorTop, -30),
-                        max: new(wallFace + 0.2f, floorTop + 3, 4),
-                        entity: 2
-                    )
-                );
-                scene.Camera.Rotation = look;
-                scene.Camera.PreviousRotation = look;
-                for (int frame = 0; frame < SettlingFrames; frame++)
-                {
-                    scene.Time += 1.0 / 60;
-                    renderer.Render(scene, 1f);
-                }
-                return renderer.ReadHdr();
-            }
-            finally
-            {
-                Gpu.DisposeAndAssertClean(renderer);
-            }
-        }
-
-        float[] on = RenderJunction(contactOcclusion: true);
-        float[] off = RenderJunction(contactOcclusion: false);
+        float[] on = SettleScene(
+            contactOcclusion: true,
+            buildScene: r =>
+                WallFloorJunctionScene(
+                    renderer: r,
+                    floorMaterial: WhiteRoughFloorMaterial,
+                    wallMaterial: WhiteMatteMaterial,
+                    look: look,
+                    skyColor: Vector3.One
+                )
+        );
+        float[] off = SettleScene(
+            contactOcclusion: false,
+            buildScene: r =>
+                WallFloorJunctionScene(
+                    renderer: r,
+                    floorMaterial: WhiteRoughFloorMaterial,
+                    wallMaterial: WhiteMatteMaterial,
+                    look: look,
+                    skyColor: Vector3.One
+                )
+        );
         List<string> dark = [];
         for (float ahead = 1.5f; ahead <= 4; ahead += 0.25f)
         {
-            Vector2 pixel = Gpu.Project(
-                point: new(wallFace, floorTop, -ahead),
-                cameraRotation: look,
-                width: Width,
-                height: Height
-            );
+            Vector2 pixel = Gpu.Project(point: new(1.5f, -1.5f, -ahead), cameraRotation: look, width: Width, height: Height);
             for (int y = (int)pixel.Y - 4; y <= (int)pixel.Y + 4; y++)
             {
                 int at = y * Width + (int)pixel.X;
@@ -354,6 +381,199 @@ public sealed class FlushPropContactOcclusionRenderTests
     }
 
     /// <summary>
+    /// Under a uniform white sky, a flush white matte crate on a rough white metallic floor (100 % specular) must keep
+    /// its full furnace radiance at the crate foot: the blocker bounce must include both the probe's upper-hemisphere
+    /// irradiance and the floor's own leaving radiance over the blocker's lower hemisphere (#423).
+    /// </summary>
+    [Fact]
+    public void AWhiteFurnaceRoughMetallicFloorAtAFlushWhiteCrateKeepsItsLight()
+    {
+        Quaternion look = PitchToward(DeckFloorY + 0.6f, -CrateFrontZ);
+        RenderSnapshot BuildFurnace(VulkanRenderer renderer)
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId floor = renderer.CreateMaterial(WhiteRoughMetalMaterial);
+            MaterialId crate = renderer.CreateMaterial(WhiteMatteMaterial);
+            RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY);
+            scene.Lights.Clear();
+            scene.Ambient = new() { SkyColor = Vector3.One, GroundColor = Vector3.One, Intensity = 1 };
+            scene.Instances.Add(
+                Slab(box: box, material: floor, min: new(-25, DeckFloorY - 0.2f, -45), max: new(25, DeckFloorY, 5), entity: 1)
+            );
+            scene.Instances.Add(
+                Slab(
+                    box: box,
+                    material: crate,
+                    min: new(-0.9f, DeckFloorY, CrateFrontZ - 1.8f),
+                    max: new(0.9f, DeckFloorY + 1.8f, CrateFrontZ),
+                    entity: 2
+                )
+            );
+            scene.Camera.Rotation = look;
+            scene.Camera.PreviousRotation = look;
+            return scene;
+        }
+
+        float[] on = SettleScene(contactOcclusion: true, buildScene: BuildFurnace);
+        float[] off = SettleScene(contactOcclusion: false, buildScene: BuildFurnace);
+        List<(int X, int Y)> footPixels = FloorPatch(look, [0.45f, 0.85f, 1.25f], [-0.45f, 0f, 0.45f]);
+        float ratio = MeanLuminance(on, footPixels) / MeanLuminance(off, footPixels);
+        TestReport.Write($"white-furnace rough metallic crate foot on/off: {ratio:F3}");
+        ratio
+            .Should()
+            .BeGreaterThan(
+                0.90f,
+                "two-hemisphere blocker bounce must preserve white-furnace radiance on a rough metallic floor"
+            );
+    }
+
+    /// <summary>
+    /// At a close dark wall-floor junction on a rough metallic floor, screen probes already see the dark wall blocking
+    /// the grazing reflection. Normalizing rough-specular contact occlusion by per-probe specOpen packed in the fourth
+    /// fp16 slot prevents double-darkening the junction (#423).
+    /// </summary>
+    [Fact]
+    public void ACloseDarkWallOnARoughMetallicFloorDoesNotDoubleDarkenWhatProbesAlreadySee()
+    {
+        Quaternion look = Gpu.PitchDown(10 * MathF.PI / 180);
+        const float floorTop = -0.55f;
+        const float wallZ = -2.8f;
+        RenderSnapshot BuildCloseWall(VulkanRenderer renderer)
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId floor = renderer.CreateMaterial(WhiteRoughMetalMaterial);
+            MaterialId wall = renderer.CreateMaterial(DarkWallMaterial);
+            RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY);
+            scene.Lights.Clear();
+            scene.Ambient = new() { SkyColor = new(4, 4, 4), GroundColor = new(4, 4, 4), Intensity = 1 };
+            scene.Instances.Add(
+                Slab(box: box, material: floor, min: new(-10, floorTop - 0.2f, -12), max: new(10, floorTop, 4), entity: 1)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: wall, min: new(-10, floorTop, wallZ - 0.2f), max: new(10, floorTop + 3, wallZ), entity: 2)
+            );
+            scene.Camera.Rotation = look;
+            scene.Camera.PreviousRotation = look;
+            return scene;
+        }
+
+        float[] on = SettleScene(contactOcclusion: true, buildScene: BuildCloseWall);
+        float[] off = SettleScene(contactOcclusion: false, buildScene: BuildCloseWall);
+        List<(int X, int Y)> foot = [];
+        foreach (float dz in new[] { 0.05f, 0.09f, 0.13f })
+        foreach (float x in new[] { -0.3f, 0f, 0.3f })
+        {
+            Vector2 p = Gpu.Project(point: new(x, floorTop, wallZ + dz), cameraRotation: look, width: Width, height: Height);
+            foot.Add(((int)p.X, (int)p.Y));
+        }
+        float ratio = MeanLuminance(on, foot) / MeanLuminance(off, foot);
+        TestReport.Write($"close dark wall on rough metal foot on/off: {ratio:F3}");
+        ratio
+            .Should()
+            .BeGreaterThan(0.45f, "per-probe specOpen normalization must stop contact occlusion from double-darkening a probe-seen wall");
+    }
+
+    private static RenderSnapshot EnvDeckScene(VulkanRenderer renderer, Quaternion look)
+    {
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        MaterialId floor = renderer.CreateMaterial(WhiteRoughMetalMaterial);
+        MaterialId crate = renderer.CreateMaterial(DarkWallMaterial);
+        RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY);
+        scene.Lights.Clear();
+        scene.Ambient = new() { SkyColor = new(6, 6, 6), GroundColor = new(1, 1, 1), Intensity = 1 };
+        scene.Instances.Add(
+            Slab(box: box, material: floor, min: new(-25, DeckFloorY - 0.2f, -45), max: new(25, DeckFloorY, 5), entity: 1)
+        );
+        scene.Instances.Add(
+            Slab(
+                box: box,
+                material: crate,
+                min: new(-0.9f, DeckFloorY, CrateFrontZ - 1.8f),
+                max: new(0.9f, DeckFloorY + 1.8f, CrateFrontZ),
+                entity: 2
+            )
+        );
+        scene.Camera.Rotation = look;
+        scene.Camera.PreviousRotation = look;
+        return scene;
+    }
+
+    /// <summary>
+    /// With screen probes off, the composite fallback must still apply bent-cone rough-specular occlusion to the
+    /// environment reflection at a flush crate's base (#423).
+    /// </summary>
+    [Fact]
+    public void AFlushCrateWithScreenProbesOffStillDarkensRoughGrazingReflection()
+    {
+        Quaternion look = PitchToward(DeckFloorY + 0.6f, -CrateFrontZ);
+        float[] on = SettleScene(
+            contactOcclusion: true,
+            buildScene: r => EnvDeckScene(r, look),
+            frames: 30,
+            screenProbes: false
+        );
+        float[] off = SettleScene(
+            contactOcclusion: false,
+            buildScene: r => EnvDeckScene(r, look),
+            frames: 30,
+            screenProbes: false
+        );
+        List<(int X, int Y)> footPixels = FloorPatch(look, [0.45f, 0.85f, 1.25f], [-0.45f, 0f, 0.45f]);
+        float ratio = MeanLuminance(on, footPixels) / MeanLuminance(off, footPixels);
+        TestReport.Write($"probe-off rough metallic crate foot on/off: {ratio:F3}");
+        ratio
+            .Should()
+            .BeLessThan(0.65f, "composite fallback must darken rough indirect specular when screen probes are off");
+    }
+
+    /// <summary>
+    /// On a settled grazing deck, ReadOpenShare must return the packed history length in channel G (> 1 frame) and
+    /// temporal bent-normal reprojection must keep the rough-specular crate foot temporally calm across frames (#423).
+    /// </summary>
+    [Fact]
+    public void AStillFlushCrateFootStaysTemporallyCalmAndRecordsHistoryLength()
+    {
+        Quaternion look = PitchToward(DeckFloorY + 0.6f, -CrateFrontZ);
+        VulkanRenderer renderer = CreateRenderer(contactOcclusion: true, screenProbes: false);
+        try
+        {
+            RenderSnapshot scene = EnvDeckScene(renderer, look);
+            for (int frame = 0; frame < 30; frame++)
+            {
+                scene.Time += 1.0 / 60;
+                renderer.Render(scene, 1f);
+            }
+            List<(int X, int Y)> footPixels = FloorPatch(look, [0.45f, 0.85f, 1.25f], [-0.45f, 0f, 0.45f]);
+            float[] openShare = renderer.ReadOpenShare()!;
+            float meanHistory = footPixels.Average(p => openShare[2 * (p.Y * Width + p.X) + 1]);
+            meanHistory
+                .Should()
+                .BeGreaterThan(4.0f, "ReadOpenShare must extract the accumulated history length from channel G");
+
+            float[] last = renderer.ReadHdr();
+            float meanChange = 0;
+            const int sampleFrames = 16;
+            for (int frame = 0; frame < sampleFrames; frame++)
+            {
+                scene.Time += 1.0 / 60;
+                renderer.Render(scene, 1f);
+                float[] next = renderer.ReadHdr();
+                meanChange += footPixels.Average(p => MathF.Abs(Luminance(next, p.Y * Width + p.X) - Luminance(last, p.Y * Width + p.X)));
+                last = next;
+            }
+            float relativeChange = (meanChange / sampleFrames) / MathF.Max(MeanLuminance(last, footPixels), 1e-4f);
+            TestReport.Write($"still crate foot history={meanHistory:F2}, relative frame change={relativeChange:F4}");
+            relativeChange
+                .Should()
+                .BeLessThan(0.06f, "temporal bent-normal reprojection must prevent rough-specular flicker at the crate foot");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
     /// A solid foreground block floating far in front of a distant rough floor must not cast a dark screen-space halo
     /// onto the distant floor pixels bordering its silhouette, even when contact occlusion widens its world reach on
     /// distant grazing surfaces.
@@ -361,59 +581,35 @@ public sealed class FlushPropContactOcclusionRenderTests
     [Fact]
     public void AForegroundPropOverADistantRoughFloorLeavesNoDarkSilhouetteHalo()
     {
-        const float floorY = -2.2f;
-        Quaternion look = PitchToward(floorY + 0.4f, 26);
-
-        float[] RenderSilhouette(bool contactOcclusion)
+        Quaternion look = PitchToward(DeckFloorY + 0.4f, 26);
+        RenderSnapshot BuildSilhouette(VulkanRenderer renderer)
         {
-            VulkanRenderer renderer = CreateRenderer(contactOcclusion);
-            try
-            {
-                MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
-                MaterialId floor = renderer.CreateMaterial(DeckFloorMaterial);
-                MaterialId blocker = renderer.CreateMaterial(DimBayWallMaterial);
-                RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY);
-                scene.Lights.Clear();
-                scene.Ambient = new() { SkyColor = new(10, 10, 10), GroundColor = new(2, 2, 2), Intensity = 1 };
-                scene.Instances.Add(
-                    Slab(box: box, material: floor, min: new(-25, floorY - 0.2f, -45), max: new(25, floorY, 5), entity: 1)
-                );
-                // Foreground solid block at z = -8..-9 m, floating 0.8 m above the floor in front of the z = -26 m background floor.
-                scene.Instances.Add(
-                    Slab(
-                        box: box,
-                        material: blocker,
-                        min: new(-0.5f, floorY + 0.8f, -9f),
-                        max: new(0.5f, floorY + 2.0f, -8f),
-                        entity: 2
-                    )
-                );
-                scene.Camera.Rotation = look;
-                scene.Camera.PreviousRotation = look;
-                for (int frame = 0; frame < 30; frame++)
-                {
-                    scene.Time += 1.0 / 60;
-                    renderer.Render(scene, 1f);
-                }
-                return renderer.ReadHdr();
-            }
-            finally
-            {
-                Gpu.DisposeAndAssertClean(renderer);
-            }
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId floor = renderer.CreateMaterial(DeckFloorMaterial);
+            MaterialId blocker = renderer.CreateMaterial(DimBayWallMaterial);
+            RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY);
+            scene.Lights.Clear();
+            scene.Ambient = new() { SkyColor = new(10, 10, 10), GroundColor = new(2, 2, 2), Intensity = 1 };
+            scene.Instances.Add(
+                Slab(box: box, material: floor, min: new(-25, DeckFloorY - 0.2f, -45), max: new(25, DeckFloorY, 5), entity: 1)
+            );
+            scene.Instances.Add(
+                Slab(box: box, material: blocker, min: new(-0.5f, DeckFloorY + 0.8f, -9f), max: new(0.5f, DeckFloorY + 2.0f, -8f), entity: 2)
+            );
+            scene.Camera.Rotation = look;
+            scene.Camera.PreviousRotation = look;
+            return scene;
         }
 
-        float[] on = RenderSilhouette(contactOcclusion: true);
-        float[] off = RenderSilhouette(contactOcclusion: false);
-        // Sample the distant floor at z = -26 m just outside the foreground block's projected left/right silhouette.
-        Vector2 edge = Gpu.Project(point: new(0.5f, floorY + 1.1f, -8f), cameraRotation: look, width: Width, height: Height);
+        float[] on = SettleScene(contactOcclusion: true, buildScene: BuildSilhouette, frames: 30);
+        float[] off = SettleScene(contactOcclusion: false, buildScene: BuildSilhouette, frames: 30);
+        Vector2 edge = Gpu.Project(point: new(0.5f, DeckFloorY + 1.1f, -8f), cameraRotation: look, width: Width, height: Height);
         List<string> halos = [];
         for (int dx = 2; dx <= 8; dx++)
         {
             int x = (int)edge.X + dx;
             int y = (int)edge.Y + 2;
-            int at = y * Width + x;
-            float ratio = Luminance(on, at) / MathF.Max(Luminance(off, at), 1e-6f);
+            float ratio = Luminance(on, y * Width + x) / MathF.Max(Luminance(off, y * Width + x), 1e-6f);
             if (ratio < 0.94f)
                 halos.Add($"({x}, {y}) keeps {ratio:F3}");
         }
