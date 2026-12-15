@@ -79,32 +79,74 @@ internal readonly record struct MaterialSample(Double3 BaseColor, double Metalli
     /// <summary>
     /// The light of a tube light toward <paramref name="toView"/> per unit of its face radiance, the C# copy of tubeResponse
     /// in lighting.glsl (ARCHITECTURE.md, "Tube lights"): c_diff / π · (n · <see cref="TubeView.CosineVector"/>), and the
-    /// compensated lobe toward its representative point, normalized, times n·l and <see cref="TubeView.SolidAngle"/>.
-    /// Nothing where the cosine vector points below the surface.
+    /// compensated specular albedo times the lobe's LTC share over the capsule's silhouette, blended with lobe strips in
+    /// the grazing tail (#355). Nothing where the cosine vector points below the surface.
     /// </summary>
     public DirectTerms TubeTerms(Double3 normal, Double3 toView, TubeView tube, BrdfTables tables)
     {
         double cosine = Double3.Dot(normal, tube.CosineVector);
         if (cosine <= 0)
             return default;
-        double lobeAlbedo = tables.SampleDfg(nDotV: ViewCosine(normal, toView), roughness: Lobe.Roughness).LobeAlbedo;
-        (Double3 toPoint, double crossSine, double alongSine) = tube.Representative(
-            2 * Double3.Dot(normal, toView) * normal - toView
-        );
-        double nDotPoint = Double3.Dot(normal, toPoint);
-        Double3 specular = Double3.Zero;
-        if (nDotPoint > 0)
-        {
-            Double3 lobe = SingleScatteringLobe(normal: normal, toView: toView, toLight: toPoint);
-            double normalization = Lobe.TubeNormalization(
-                crossSine: crossSine,
-                alongSine: alongSine,
-                vDotH: Double3.Dot(toView, (toView + toPoint).Normalized())
-            );
-            specular = lobe * normalization * EnergyCompensation(lobeAlbedo) * (nDotPoint * tube.SolidAngle);
-        }
+        Double3 diffuse = DiffuseColor / Math.PI * cosine;
+        if (TubePointSpecular(normal: normal, toView: toView, tube: tube, tables: tables) is { } pointSpecular)
+            return new(Diffuse: diffuse, Specular: pointSpecular);
 
-        return new(Diffuse: DiffuseColor / Math.PI * cosine, Specular: specular);
+        (LobeStrips.Strips strips, Double3 stripDir) = LobeStrips.OverTube(
+            normal: normal,
+            toView: toView,
+            tube: tube,
+            alpha: Lobe.Alpha
+        );
+        double weight = LobeStrips.Weight(strips: strips, clearance: 1);
+        Double3 specular = Double3.Zero;
+        if (weight < 1)
+        {
+            double share = tube.LtcShare(
+                normal: normal,
+                toView: toView,
+                inverse: LtcTable.Shared.Sample(roughness: Lobe.Roughness, nDotV: ViewCosine(normal, toView))
+            );
+            specular =
+                CompensatedSpecularAlbedo(normal: normal, toView: toView, tables: tables) * (share * (1 - weight));
+        }
+        if (weight > 0)
+        {
+            specular +=
+                StripsSpecular(
+                    normal: normal,
+                    toView: toView,
+                    toLight: stripDir,
+                    integral: strips.Integral,
+                    tables: tables
+                ) * weight;
+        }
+        return new(Diffuse: diffuse, Specular: specular);
+    }
+
+    private Double3? TubePointSpecular(Double3 normal, Double3 toView, TubeView tube, BrdfTables tables)
+    {
+        double distanceSquared = tube.ToCenter.LengthSquared;
+        if (
+            distanceSquared <= 1e-12
+            || Double3.Dot(normal, tube.ToCenter) <= Math.Abs(Double3.Dot(normal, tube.HalfSegment)) + 2 * tube.Radius
+        )
+            return null;
+        double distance = Math.Sqrt(distanceSquared);
+        Double3 toCenter = tube.ToCenter / distance;
+        if (
+            !LobeStrips.IsPoint(
+                normal: normal,
+                toView: toView,
+                toLight: toCenter,
+                angularRadius: (tube.HalfSegment.Length + tube.Radius) / distance,
+                alpha: Lobe.Alpha
+            )
+        )
+            return null;
+        double lobeAlbedo = tables.SampleDfg(nDotV: ViewCosine(normal, toView), roughness: Lobe.Roughness).LobeAlbedo;
+        return SingleScatteringLobe(normal: normal, toView: toView, toLight: toCenter)
+            * EnergyCompensation(lobeAlbedo)
+            * (Double3.Dot(normal, toCenter) * tube.SolidAngle);
     }
 
     /// <summary>

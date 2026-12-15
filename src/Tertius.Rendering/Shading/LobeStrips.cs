@@ -135,6 +135,187 @@ internal static class LobeStrips
     }
 
     /// <summary>
+    /// ∫ D Vis n · l dω over a tube's silhouette in strips (#355), and the unit direction toward the image's middle for
+    /// Fresnel evaluation: the near end sphere's disk when looking end-on or for a zero-length tube, or the capsule's
+    /// tapered stadium integrated with the exact 3-point stadium Gaussian quadrature (reducing to Gauss–Chebyshev for a
+    /// circle at s = 0 and Gauss–Legendre for a rectangle at s = 1).
+    /// </summary>
+    public static (Strips Strips, Double3 Direction) OverTube(
+        Double3 normal,
+        Double3 toView,
+        TubeView tube,
+        double alpha
+    )
+    {
+        var frame = TubeView.CapsuleSilhouette.Of(
+            toCenter: tube.ToCenter,
+            halfSegment: tube.HalfSegment,
+            radius: tube.Radius
+        );
+        if (frame.Inside)
+            return (Strips.None, frame.Center.NormalizedOr(normal));
+        if (frame.SingleDisk)
+        {
+            (Double3 dir, double sine) = frame.NearDisk();
+            return (OverDisk(normal: normal, toView: toView, toLight: dir, sine: sine, alpha: alpha), dir);
+        }
+
+        (Double3 dcMinus, Double3 eMinus, double rMinus, _) = frame.CapGeometry(-1);
+        (Double3 dcPlus, Double3 ePlus, double rPlus, _) = frame.CapGeometry(1);
+        Double3 tipMinus = dcMinus + eMinus * rMinus,
+            tipPlus = dcPlus + ePlus * rPlus;
+        Double3 center = (tipMinus.NormalizedOr(Double3.Zero) + tipPlus.NormalizedOr(Double3.Zero)).NormalizedOr(
+            frame.Center.NormalizedOr(normal)
+        );
+        return (
+            OverStadium(
+                normal: normal,
+                toView: toView,
+                center: center,
+                vHat: frame.VHat,
+                dcMinus: dcMinus,
+                tipMinus: tipMinus,
+                rMinus: rMinus,
+                dcPlus: dcPlus,
+                tipPlus: tipPlus,
+                rPlus: rPlus,
+                alpha: alpha
+            ),
+            center
+        );
+    }
+
+    private static Strips OverStadium(
+        Double3 normal,
+        Double3 toView,
+        Double3 center,
+        Double3 vHat,
+        Double3 dcMinus,
+        Double3 tipMinus,
+        double rMinus,
+        Double3 dcPlus,
+        Double3 tipPlus,
+        double rPlus,
+        double alpha
+    )
+    {
+        var lens = Lens.At(normal: normal, toView: toView, center: center);
+        if (!lens.Valid)
+            return Strips.None;
+        double dTipM = Double3.Dot(tipMinus, center),
+            dTipP = Double3.Dot(tipPlus, center),
+            dDcM = Double3.Dot(dcMinus, center),
+            dDcP = Double3.Dot(dcPlus, center);
+        if (
+            dTipM <= 1e-2 * tipMinus.Length
+            || dTipP <= 1e-2 * tipPlus.Length
+            || dDcM <= 1e-2 * dcMinus.Length
+            || dDcP <= 1e-2 * dcPlus.Length
+        )
+            return Strips.None;
+
+        Flat Project(Double3 p, double depth)
+        {
+            Double3 q = p / depth;
+            return new(Double3.Dot(q, lens.First), Double3.Dot(q, lens.Second));
+        }
+
+        Flat qTipM = Project(tipMinus, dTipM),
+            qTipP = Project(tipPlus, dTipP);
+        double aM = rMinus / dDcM,
+            aP = rPlus / dDcP;
+        double spanDc = Math.Sqrt((Project(dcPlus, dDcP) - Project(dcMinus, dDcM)).LengthSquared);
+        double s = Math.Clamp((spanDc - Math.Abs(aM - aP)) / Math.Max(spanDc + aM + aP, 1e-12), 0, 1);
+        double aMax = Math.Max(aM, aP);
+        double wM = aMax + s * (aM - aMax),
+            wP = aMax + s * (aP - aMax);
+        Flat qV = new(Double3.Dot(vHat, lens.First), Double3.Dot(vHat, lens.Second));
+
+        Flat middle = (qTipM + qTipP) * 0.5,
+            length = (qTipP - qTipM) * 0.5,
+            width = qV * (0.5 * (wM + wP)),
+            twist = qV * (0.5 * (wP - wM));
+        bool alongLength = lens.RateLengthSquared(length) >= lens.RateLengthSquared(width);
+        Axes axes = alongLength
+            ? lens.AxesFor(middle: middle, along: length, across: width, twist: twist, alpha: alpha)
+            : lens.AxesFor(middle: middle, along: width, across: length, twist: twist, alpha: alpha);
+
+        (double node, double half1, double w0, double sideWeight) = StadiumQuadrature(s: s, alongLength: alongLength);
+        double sum = 0;
+        for (int i = -1; i <= 1; i++)
+        {
+            double halfChord = i == 0 ? 1 : half1;
+            sum +=
+                (i == 0 ? w0 : sideWeight)
+                * lens.Along(
+                    axes: axes,
+                    chord: lens.CutAtHorizon(
+                        axes: axes,
+                        chord: new(Offset: i * node, Least: -halfChord, Most: halfChord)
+                    ),
+                    alpha: alpha
+                );
+        }
+        return new(Integral: sum, Width: axes.Width, Tail: axes.Tail);
+    }
+
+    /// <summary>
+    /// Exact 3-point Gaussian quadrature on [−1, 1] for a stadium of cylinder fraction <paramref name="s"/>:
+    /// Gauss–Chebyshev at s = 0 (disk) and Gauss–Legendre at s = 1 (quad).
+    /// </summary>
+    private static (double Node, double Half1, double CenterWeight, double SideWeight) StadiumQuadrature(
+        double s,
+        bool alongLength
+    )
+    {
+        double cap = 1 - s;
+        double m0,
+            m2,
+            m4,
+            node,
+            half1;
+        if (alongLength)
+        {
+            m0 = 2 * s + cap * (Math.PI * 0.5);
+            m2 = 2.0 / 3 * s + cap * (Math.PI / 8);
+            m4 = 0.4 * s + cap * (Math.PI / 16);
+            node = Math.Sqrt(m4 / m2);
+            half1 = s + cap * Math.Sqrt(Math.Max(1 - node * node, 0));
+        }
+        else
+        {
+            double s2 = s * s,
+                c2 = cap * cap;
+            const double i0 = Math.PI / 4,
+                i1 = 1.0 / 3,
+                i2 = Math.PI / 16,
+                i3 = 2.0 / 15,
+                i4 = Math.PI / 32;
+            m0 = 2 * (s + cap * i0);
+            m2 = 2 * (s2 * s / 3 + cap * (s2 * i0 + 2 * s * cap * i1 + c2 * i2));
+            m4 =
+                2
+                * (
+                    s2 * s2 * s * 0.2
+                    + cap
+                        * (
+                            s2 * s2 * i0
+                            + 4 * s2 * s * cap * i1
+                            + 6 * s2 * c2 * i2
+                            + 4 * s * c2 * cap * i3
+                            + c2 * c2 * i4
+                        )
+                );
+            node = Math.Sqrt(m4 / m2);
+            double u = node > s && cap > 1e-12 ? Math.Min((node - s) / cap, 1) : 0;
+            half1 = Math.Sqrt(Math.Max(1 - u * u, 1e-12));
+        }
+        double side = m2 * m2 / (2 * m4);
+        double center = m0 - 2 * side;
+        return (node, half1, center, side / half1);
+    }
+
+    /// <summary>
     /// The strips' share of the shine against the LTC's, from 0 to 1. The strips hold wherever the image is narrow
     /// next to the lobe and small, 1 / (1 + (width / <see cref="HalfWayWidth"/>)³). On a floor of the least roughness
     /// the LTC misses the Sun's disk by up to 11 %, where the strips miss it by 3 %. Where the image is wide, the LTC takes the rest
