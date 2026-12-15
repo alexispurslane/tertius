@@ -1,0 +1,13 @@
+GPU frame span without the capture pass, ms, per run:
+  branch: median 8.795, runs 8.832, 8.816, 8.782, 8.795, 8.749, spread 0.083
+  main: median 8.430, runs 8.557, 8.430, 8.434, 8.400, 8.388, spread 0.169
+
+branch against main: +0.364 ms (+4.3%), every run differs.
+  screen probes: 4.123 -> 4.493 ms (+0.370)
+  composite: 0.180 -> 0.164 ms (-0.016)
+  leaving light: 0.243 -> 0.236 ms (-0.007)
+  back faces: 0.190 -> 0.191 ms (+0.001)
+  screen trace resolve: 0.206 -> 0.205 ms (-0.001)
+  ray scene: 0.305 -> 0.304 ms (-0.001)
+  reflection rays: 0.283 -> 0.284 ms (+0.001)
+  direct light: 0.386 -> 0.386 ms (-0.001)

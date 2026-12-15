@@ -119,9 +119,6 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// </summary>
     public const uint ScreenProbeSetBlockerAlbedoBinding = ScreenProbeSetOpenShareBinding + 1;
 
-    /// <summary>The binding of the probes' kept shares in the screen probe set: a texel per probe's tile.</summary>
-    public const uint ScreenProbeSetKeptSharesBinding = ScreenProbeSetBlockerAlbedoBinding + 1;
-
     /// <summary>The binding of the open share in the light set (<see cref="ContactOcclusionPass.OpenShare"/>), after its images.</summary>
     public const uint LightSetOpenShareBinding = LightSetImages;
 
@@ -1253,8 +1250,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         return CreateLayout(bindings: faceSurface, name: "face surface set");
     }
 
-    // The screen probes' set: the surface test image, the motion target, and contact occlusion's open share, blockers'
-    // albedo and the probes' kept shares (#308).
+    // The screen probes' set: the surface test image, the motion target, and contact occlusion's open share and
+    // blockers' albedo (#308, #411).
     private DescriptorSetLayout CreateScreenProbeSetLayout()
     {
         Span<DescriptorSetLayoutBinding> probes =
@@ -1263,7 +1260,6 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             StorageImage(binding: 1),
             StorageImage(binding: ScreenProbeSetOpenShareBinding),
             StorageImage(binding: ScreenProbeSetBlockerAlbedoBinding),
-            StorageImage(binding: ScreenProbeSetKeptSharesBinding),
         ];
         return CreateLayout(bindings: probes, name: "screen probe set");
     }

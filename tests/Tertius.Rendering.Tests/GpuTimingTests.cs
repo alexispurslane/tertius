@@ -191,6 +191,7 @@ public sealed class GpuTimingTests
     private static readonly string[] ScreenProbeSteps =
     [
         "placement",
+        "adaptive placement",
         "rays",
         "cache sweep",
         "cache update",

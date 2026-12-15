@@ -1,0 +1,1 @@
+boil (180/180 interior frames, vmax=8.00): mean 0.5974 -> 0.5949 (-0.42%), p95 0.9262 -> 0.9079 (-1.98%), saved docs/research/issue-411/media/deck-walk-boil.png

@@ -1,0 +1,134 @@
+#version 460
+// Deterministic prefix-sum allocation for adaptive corner probes (#411): one 256-lane workgroup scans every base tile's
+// candidate (at most one per tile), applies uniform deterministic Bresenham thinning if total demand exceeds
+// probe.maxOverflow (25 % of base probes), writes each admitted tile's global probe index into tileAdaptiveCurrent (0
+// when none), packs allocated overflow pixels into adaptivePixels, and fills indirect dispatch counts for the unified
+// probe pipeline.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+#include "screen_probe.glsl"
+
+layout(local_size_x = 256) in;
+
+shared uint demandSum[256];
+shared uint chunkScan[256];
+shared uint slotScan[256];
+shared uint rankBase;
+shared uint slotBase;
+
+// Selects `budget` ranks uniformly from 0 .. total - 1 without 32-bit multiplication overflow at any resolution.
+bool admitCandidate(uint need, uint rank, uint budget, uint total)
+{
+    if (need == 0u || budget == 0u || total == 0u)
+        return false;
+    if (budget >= total)
+        return true;
+    if (total <= 65535u)
+        return ((rank + 1u) * budget) / total > (rank * budget) / total;
+    uint hi, lo;
+    umulExtended(rank, budget, hi, lo);
+    uint rem = hi % total;
+    for (uint bit = 32u; bit > 0u; bit--)
+    {
+        rem = (rem << 1u) | (lo >> 31u);
+        lo <<= 1u;
+        if (rem >= total)
+            rem -= total;
+    }
+    return rem >= total - budget;
+}
+
+void main()
+{
+    uint tid = gl_LocalInvocationIndex;
+    uint baseCount = probe.probes.x * probe.probes.y;
+    uint cap = probe.maxOverflow;
+    ProbeUints candidates = adaptiveCandidates();
+    ProbeUints tileMap = tileAdaptiveCurrent();
+    ProbeUints pixels = adaptivePixels();
+
+    // Pass 1: count total adaptive probe demand across the screen.
+    uint localNeed = 0u;
+    for (uint t = tid; t < baseCount; t += 256u)
+        localNeed += candidates.u[t] != ProbeNone ? 1u : 0u;
+    demandSum[tid] = localNeed;
+    barrier();
+    for (uint stride = 128u; stride > 0u; stride >>= 1u)
+    {
+        if (tid < stride)
+            demandSum[tid] += demandSum[tid + stride];
+        barrier();
+    }
+
+    uint total = demandSum[0];
+    uint budget = min(total, cap);
+
+    if (tid == 0u)
+    {
+        rankBase = 0u;
+        slotBase = 0u;
+    }
+    barrier();
+
+    // Pass 2: chunked deterministic exclusive prefix sum assigning contiguous overflow indices per tile.
+    for (uint chunk = 0u; chunk < baseCount; chunk += 256u)
+    {
+        uint t = chunk + tid;
+        bool inRange = t < baseCount;
+        uint cand = inRange ? candidates.u[t] : ProbeNone;
+        uint need = cand != ProbeNone ? 1u : 0u;
+
+        chunkScan[tid] = need;
+        barrier();
+        for (uint off = 1u; off < 256u; off <<= 1u)
+        {
+            uint prevVal = tid >= off ? chunkScan[tid - off] : 0u;
+            barrier();
+            chunkScan[tid] += prevVal;
+            barrier();
+        }
+        uint excRank = rankBase + (tid > 0u ? chunkScan[tid - 1u] : 0u);
+
+        bool take = admitCandidate(need, excRank, budget, total);
+        uint admitted = take ? 1u : 0u;
+
+        slotScan[tid] = admitted;
+        barrier();
+        for (uint off = 1u; off < 256u; off <<= 1u)
+        {
+            uint prevVal = tid >= off ? slotScan[tid - off] : 0u;
+            barrier();
+            slotScan[tid] += prevVal;
+            barrier();
+        }
+        uint startSlot = slotBase + (tid > 0u ? slotScan[tid - 1u] : 0u);
+
+        if (inRange)
+        {
+            if (take && startSlot < cap)
+            {
+                tileMap.u[t] = baseCount + startSlot;
+                pixels.u[startSlot] = cand;
+            }
+            else
+                tileMap.u[t] = 0u;
+        }
+
+        barrier();
+        if (tid == 0u)
+        {
+            rankBase += chunkScan[255];
+            slotBase += slotScan[255];
+        }
+        barrier();
+    }
+
+    if (tid == 0u)
+    {
+        uint overflowCount = min(slotBase, cap);
+        uint totalProbes = baseCount + overflowCount;
+        AdaptiveHeader hdr = adaptiveHeader();
+        hdr.probeDispatch = uvec4(totalProbes, 1u, 1u, overflowCount);
+        hdr.youngDispatch = uvec4((totalProbes + 63u) / 64u, 1u, 1u, totalProbes);
+    }
+}

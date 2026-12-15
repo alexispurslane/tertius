@@ -1,0 +1,13 @@
+{
+  "scene": "demo-surface",
+  "window": {
+    "width": 1280,
+    "height": 720
+  },
+  "steps": [
+    { "do": "run", "ticks": 983 },
+    { "do": "camera", "entity": "follow-camera" },
+    { "do": "run", "ticks": 60 },
+    { "do": "film", "name": "cabin-walk", "frames": 240, "every": 1 }
+  ]
+}

@@ -319,7 +319,7 @@ float hitChange(uint index, vec3 hit, float t, vec3 position)
 
 void main()
 {
-    uint index = gl_WorkGroupID.y * probe.probes.x + gl_WorkGroupID.x;
+    uint index = gl_WorkGroupID.x;
     uint cell = gl_LocalInvocationIndex;
     ProbeRecord r = readProbe(probe.probeRecords, index);
     ProbeVectors cells = ProbeVectors(probe.filtered);
@@ -357,8 +357,9 @@ void main()
     if (cell == 0u)
     {
         bandChange = 0u;
-        // The probe's own slot in the claims follows the slots of all the probes' rays.
-        uint claimSlot = probe.probes.x * probe.probes.y * CellCount + index;
+        // The probe's own slot in the claims follows the slots of all the probes' rays (base + max overflow).
+        uint maxProbes = probe.probes.x * probe.probes.y + probe.maxOverflow;
+        uint claimSlot = maxProbes * CellCount + index;
         readInstanceUnder(r.position, claimSlot);
         guideAt = (probe.flags & ProbeGuiding) != 0u && probe.cache != uvec2(0u)
             ? guideCell(r.position, r.normal, claimSlot) : CacheNone;

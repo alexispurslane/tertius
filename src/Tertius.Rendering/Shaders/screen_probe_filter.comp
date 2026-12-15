@@ -84,6 +84,11 @@ const float ProbeRoom = 8.0;
 // falls (THE BESIDE ROOM).
 const float BesideRoom = 8.0;
 
+// Maximum parallax shift of `r`'s hit when viewed from neighbor `q`: 60 deg (cos = 0.5), keeping valid flat-floor
+// neighbors on near-wall walks while rejecting near-contact forward parallax where `q` sits between `r` and a wall
+// (`dot <= 0`, #411).
+const float CellParallaxCos = 0.5;
+
 shared float cellLevels[CellCount];
 shared float ownLevels[CellCount];
 
@@ -99,10 +104,10 @@ float foundLevel(vec3 light, uint n)
 
 void main()
 {
-    ivec2 tile = ivec2(gl_WorkGroupID.xy);
-    uint index = probeIndex(tile);
+    uint index = gl_WorkGroupID.x;
     uint cell = gl_LocalInvocationIndex;
     ProbeRecord r = readProbe(probe.probeRecords, index);
+    ivec2 tile = probeTileOf(index, r);
     ProbeVectors source = ProbeVectors(probe.radiance);
     ProbeVectors target = ProbeVectors(probe.filtered);
     vec4 own = source.v[index * CellCount + cell];
@@ -138,6 +143,7 @@ void main()
     // The cell's samples, its own first, with their weights by place and hit, the luminances that their rays found,
     // and the two brightest of those.
     vec3 middle = cellMiddle(cell);
+    vec3 ownDir = pointDirection(ProbeUints(probe.points).u[index * CellCount + cell]);
     float ownShare = shareAbove(middle, r.normal);
     vec3 lights[9];
     float counts[9];
@@ -150,6 +156,7 @@ void main()
     found[0] = foundLevel(own.rgb, index * CellCount + cell);
     float brightest = found[0];
     float second = 0.0;
+    ProbeUints tileMap = tileAdaptiveCurrent();
     for (int dy = -1; dy <= 1; dy++)
         for (int dx = -1; dx <= 1; dx++)
         {
@@ -157,18 +164,26 @@ void main()
             if ((dx == 0 && dy == 0) || any(lessThan(other, ivec2(0)))
                 || any(greaterThanEqual(uvec2(other), probe.probes)))
                 continue;
-            uint n = probeIndex(other);
-            ProbeRecord q = readProbe(probe.probeRecords, n);
-            if (q.distance <= 0.0)
+            uint n;
+            ProbeRecord q;
+            float place = findBestProbeInTile(probeIndex(other), index, r, PlaneWidth, tileMap, n, q);
+            if (place <= 0.0)
                 continue;
-            float plane = dot(q.position - r.position, r.normal) / (PlaneWidth * r.distance);
-            float place = exp(-0.5 * plane * plane);
             vec4 theirs = source.v[n * CellCount + cell];
             uint point = ProbeUints(probe.points).u[n * CellCount + cell];
-            vec3 hit = q.position + pointDirection(point) * min(theirs.a, own.a);
+            float sharedDist = min(theirs.a, own.a);
+            vec3 hit = q.position + pointDirection(point) * sharedDist;
             vec3 seen = hit - r.position;
             float seenLength = length(seen);
-            if (seenLength <= 0.0 || cellOf(seen / seenLength) != cell || place <= 0.0)
+            if (seenLength <= 0.0 || cellOf(seen / seenLength) != cell)
+                continue;
+            // Symmetric seam-free parallax check: verify this probe's hit at sharedDist stays within one cell width of
+            // ownDir when viewed from `q`, rejecting near-contact wall probes that sit between `r` and the hit without
+            // dropping valid flat-floor neighbors or introducing octahedral cell-seam variance (#411).
+            vec3 ownHit = r.position + ownDir * sharedDist;
+            vec3 seenFromNeighbor = ownHit - q.position;
+            float seenFromNeighborLen = length(seenFromNeighbor);
+            if (seenFromNeighborLen <= 0.0 || dot(seenFromNeighbor, ownDir) < seenFromNeighborLen * CellParallaxCos)
                 continue;
             lights[samples] = theirs.rgb;
             counts[samples] = place;
