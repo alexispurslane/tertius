@@ -41,6 +41,10 @@ layout(set = 2, binding = 11) uniform texture2DArray shadowBounds;    // RG32F: 
 layout(set = 2, binding = 12, rgba16f) uniform readonly image2D gbufferMotion; // RGBA16F: G-buffer motion target,
                                                                                // fragment-only storage image (#401)
 #endif
+#ifdef TERTIUS_GBUFFER_SURFACE_TEST
+layout(set = 2, binding = 13, r16ui) uniform readonly uimage2D gbufferSurfaceTest; // R16UI: surface test words,
+                                                                                   // fragment-only storage image (#413)
+#endif
 
 // The tile records of key and fill (key_fill.glsl), which only the direct pass under key and fill reads; partially
 // bound, empty without it.

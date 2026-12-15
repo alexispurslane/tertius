@@ -14,17 +14,20 @@ namespace Tertius.Rendering;
 internal sealed class SurfaceHistory : IDisposable
 {
     /// <summary>
-    /// The surface history: x unused, because the device depth holds the view depth, then the geometric normal in
-    /// octahedral code in world axes, and roughness.
+    /// The surface history: x is the consecutive frames this surface has stayed visible at its reprojected place (1 to
+    /// 15, 0 for sky, #413), then the geometric normal in octahedral code in world axes, and roughness.
     /// </summary>
     public const Format HistoryFormat = Format.R16G16B16A16Sfloat;
 
     /// <summary>
-    /// The surface test image: bit i for tap i of the surface test, bit 4 + i of the specular test, and above them the
-    /// pixel's two motion facts, bit 8 whether its surface moved since the last draw and bit 9 whether its point moves on
-    /// screen (signals.glsl, ticket t0-89zi).
+    /// The surface test image: bit i for tap i of the surface test, bit 4 + i of the specular test, bit 8 whether its
+    /// surface moved since the last draw, bit 9 whether its point moves on screen (signals.glsl, ticket t0-89zi), and
+    /// bits 10 to 13 the pixel's consecutive surface age (1 to 15, 0 for sky, #413).
     /// </summary>
     public const Format TestFormat = Format.R16Uint;
+
+    /// <summary>Binding of <see cref="Test"/> in <see cref="DescriptorLayouts.GBufferSet"/> (fragment-only storage image, #413).</summary>
+    public const uint TestBinding = 13;
 
     /// <summary>The pass bits of a surface test word, bits 0 to 7: the surface test's and the specular test's taps.</summary>
     public const ushort PassBits = 0xFF;
@@ -107,6 +110,7 @@ internal sealed class SurfaceHistory : IDisposable
         // Sampled, for the next frame's surface test and for FSR.
         deviceDepths[0] = CreateImage(extent: extent, format: DeviceDepthFormat, name: "device depth 0", sampled: true);
         deviceDepths[1] = CreateImage(extent: extent, format: DeviceDepthFormat, name: "device depth 1", sampled: true);
+        layouts.WriteStorageImage(set: targets.GBufferSet, binding: TestBinding, image: Test);
         for (int parity = 0; parity < Sets.Length; parity++)
         {
             DescriptorSet set = Sets[parity];

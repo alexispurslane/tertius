@@ -8,6 +8,7 @@
 
 #include "gbuffer_inputs.glsl"
 #include "octahedral.glsl"
+#include "surface_thinness.glsl"
 #include "lighting.glsl"
 #include "exposure.glsl"
 #include "screen.glsl"
@@ -83,5 +84,44 @@ ShadingInput withAmbientFootprint(ShadingInput s, ivec2 pixel)
         s.reflectionFootprint = reflectionFootprintAt(pixel);
     return s;
 }
+
+#ifdef TERTIUS_GBUFFER_SURFACE_TEST
+#include "signals.glsl"
+
+// Consecutive frames a thin surface must stay visible before direct specular restores its full sharpness.
+// Wide surfaces (>= 3 render pixels) keep full roughness immediately; thin features (<= 2 render pixels) ramp smoothly
+// across both 1-row and 2-row jitter phases until age reaches StableSurfaceAge (#413).
+const uint StableSurfaceAge = 8u;
+
+// The surface s of the pixel for direct light (#413): under subpixel camera jitter, a surface at most two render pixels
+// thick along X or Y with age below StableSurfaceAge is a thin or intermittent feature such as a grazing window sill.
+// Widening roughness toward 1 as a linear ramp by age filters grazing specular spikes without adding a cliff on
+// steady >= 1 px features (age >= 8), wide newly disoccluded surfaces (>= 3 px), hair, or unjittered native renders.
+ShadingInput withDirectSpecularAA(ShadingInput s, ivec2 pixel, float distanceToEye)
+{
+    if (any(notEqual(frame.renderParams.yz, vec2(0.0))) && s.model != ShadingHair && s.roughness < 1.0)
+    {
+        uint age = surfaceAgeOf(imageLoad(gbufferSurfaceTest, pixel).r);
+        if (age < StableSurfaceAge)
+        {
+            ivec2 last = ivec2(frame.viewport.xy) - 1;
+            if (thinSurfaceAt(
+                    gbufferDistance,
+                    gbufferNormal,
+                    pixel,
+                    last,
+                    s.position,
+                    distanceToEye,
+                    s.normal,
+                    s.geometricNormal))
+            {
+                float stable = float(max(age, 1u) - 1u) / float(StableSurfaceAge - 1u);
+                s.roughness = mix(1.0, s.roughness, stable);
+            }
+        }
+    }
+    return s;
+}
+#endif
 
 #endif

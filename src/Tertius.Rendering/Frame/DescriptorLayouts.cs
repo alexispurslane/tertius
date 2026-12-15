@@ -302,7 +302,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         GBufferSet = CreateGBufferSetLayout(ShadowSampler);
         PostSet = CreatePostSetLayout(LinearClampSampler);
         GlowSourceSet = CreateImagesLayout(images: 1, sampler: LinearClampSampler, name: "glow source set");
-        GlowHistorySet = CreateImagesLayout(images: 5, sampler: LinearClampSampler, name: "glow history set");
+        GlowHistorySet = CreateImagesLayout(images: 6, sampler: LinearClampSampler, name: "glow history set");
         AtlasSampler = CreateTrilinearClampSampler("impostor atlas sampler");
         AtlasSet = CreateImagesLayout(images: 2, sampler: AtlasSampler, name: "impostor atlas set");
         FaceSurfaceSet = CreateFaceSurfaceSetLayout();
@@ -906,9 +906,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// The layout of the G-buffer set: five G-buffer images, the shadow cascades, <paramref name="shadowSampler"/> as an
     /// immutable sampler, the local shadow atlas, partially bound, the shading target, the sixth
     /// G-buffer image, at binding 10, the atlas's bounds, partially bound, the tile records of key and fill, a storage
-    /// buffer, partially bound, at binding 9 the shares of the ray shadows (#325), partially bound, and at binding 12 the
-    /// motion target as a fragment-only storage image for transparent motion-mismatch reactivity (#401). The sampler
-    /// is immutable because portability implementations may not allow updating comparison sampler descriptors
+    /// buffer, partially bound, at binding 9 the shares of the ray shadows (#325), partially bound, at binding 12 the
+    /// motion target as a fragment-only storage image for transparent motion-mismatch reactivity (#401), and at binding 13
+    /// the surface test image as a fragment-only storage image for direct specular surface age (#413), partially bound.
+    /// The sampler is immutable because portability implementations may not allow updating comparison sampler descriptors
     /// (VkPhysicalDevicePortabilitySubsetFeaturesKHR::mutableComparisonSamplers).
     /// </summary>
     private DescriptorSetLayout CreateGBufferSetLayout(Sampler shadowSampler)
@@ -941,6 +942,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             Image(binding: SunShadowPass.SharesBinding, stages: shading),
             // Forward transparent shaders read background motion as a fragment-only storage image (#401).
             StorageImage(binding: RenderTargets.MotionBinding, stages: ShaderStageFlags.FragmentBit),
+            // Direct lighting reads consecutive surface age from the surface test image (#413).
+            StorageImage(binding: SurfaceHistory.TestBinding, stages: ShaderStageFlags.FragmentBit),
         ];
         // The flags follow the bindings' order in the list.
         Span<DescriptorBindingFlags> flags = stackalloc DescriptorBindingFlags[gbuffer.Length];
@@ -951,6 +954,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                     or ShadowAtlas.BoundsBinding
                     or KeyFillImages.TilesBinding
                     or SunShadowPass.SharesBinding
+                    or SurfaceHistory.TestBinding
             )
                 flags[i] = DescriptorBindingFlags.PartiallyBoundBit;
         return CreateLayout(bindings: gbuffer, name: "g-buffer set", bindingFlags: flags);

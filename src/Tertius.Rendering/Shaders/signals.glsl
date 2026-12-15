@@ -22,6 +22,16 @@ const float RoughnessStep = 0.1;
 const uint SurfaceMoved = 0x100u;          // the pixel's surface moved since the last draw (motion.glsl, movedSurface)
 const uint SurfaceMovesOnScreen = 0x200u;  // its point moves on screen by LeastMotion or more (movesOnScreen)
 
+// Consecutive surface-visibility age packed into bits 10..13 of a surface test word (1..15, 0 for sky, #413).
+const uint SurfaceAgeShift = 10u;
+const uint SurfaceAgeMask = 0xFu;
+const float MaxSurfaceAge = 15.0;
+
+uint surfaceAgeOf(uint word)
+{
+    return (word >> SurfaceAgeShift) & SurfaceAgeMask;
+}
+
 // The taps that pass the surface test, bits 0 to 3 of a surface test word: bit i for tap i.
 uint surfacePassBits(uint word)
 {

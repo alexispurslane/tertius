@@ -4,6 +4,7 @@
 #extension GL_GOOGLE_include_directive : require
 // A cascaded light under ray shadows takes the filtered ray shadow at the pixel (#325, sunRayShadow in lighting.glsl).
 #define TERTIUS_SCREEN_SUN_SHADOWS
+#define TERTIUS_GBUFFER_SURFACE_TEST
 #include "frame.glsl"
 #include "gbuffer_surface.glsl"
 #include "temporal.glsl"
@@ -25,7 +26,7 @@ void main()
     }
 
     sunShadowPixel = pixel;
-    ShadingInput s = materialAt(pixel);
+    ShadingInput s = withDirectSpecularAA(materialAt(pixel), pixel, distanceToEye);
     vec3 V = -normalize(s.position);
     SurfaceLobes lobes = lobesOf(s, V);
     DirectTerms direct = keyFillLight(s, lobes, V, pixel);
