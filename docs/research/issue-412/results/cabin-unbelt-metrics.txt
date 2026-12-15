@@ -1,0 +1,4 @@
+main-full 0..49 (50f): max_d1=63.25 p995_d1=17.15 max_val=116.62
+main-full all   (240f): max_d1=63.25 p995_d1=11.26 max_val=136.47
+branch-full 0..49 (50f): max_d1=50.67 p995_d1=13.93 max_val=100.99
+branch-full all   (240f): max_d1=104.62 p995_d1=10.41 max_val=182.33
