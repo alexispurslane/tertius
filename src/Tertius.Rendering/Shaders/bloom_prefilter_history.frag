@@ -115,7 +115,8 @@ bool emittedSource(ivec2 texel, float distanceThere)
 bool thinSurface(ivec2 texel, ivec2 lastTexel, float distanceThere)
 {
     vec4 norms = texelFetch(normalImage, texel, 0);
-    return thinSurfaceAt(distanceImage, normalImage, texel, lastTexel, distanceThere,
+    vec3 P0 = normalize(viewRayThrough(vec2(texel) + 0.5)) * distanceThere;
+    return thinSurfaceAt(distanceImage, normalImage, texel, lastTexel, P0, distanceThere,
         octDecode(norms.rg), octDecode(norms.ba));
 }
 
@@ -269,6 +270,7 @@ void main()
     vec3 result = light;
     float dark = 0.0;
     float age = 1.0;
+    bool keptHistory = false;
     if (bloom.keepHistory != 0u)
     {
         vec2 lastPlace = here + motion;
@@ -318,23 +320,17 @@ void main()
         // Each draw that the history holds weighs alike, until it holds a whole jitter cycle: then each phase does.
         if (keep)
         {
+            keptHistory = true;
             age = min(lastAge + 1.0, AgeLimit);
             result = mix(last, light, max(bloom.historyWeight, 1.0 / age));
         }
         else
-        {
             dark = 0.0;
-            if (thin)
-            {
-                // A subpixel non-emitted hit with no prior history represents only one jitter phase of a thin surface,
-                // so enter the history at historyWeight instead of flashing 100 % for one frame (#413).
-                result = light * bloom.historyWeight;
-                age = min(ceil(1.0 / max(bloom.historyWeight, 1e-4)), AgeLimit);
-            }
-        }
     }
-    else if (thin)
+    if (!keptHistory && thin)
     {
+        // A subpixel non-emitted hit with no prior history represents only one jitter phase of a thin surface,
+        // so enter the history at historyWeight instead of flashing 100 % for one frame (#413).
         result = light * bloom.historyWeight;
         age = min(ceil(1.0 / max(bloom.historyWeight, 1e-4)), AgeLimit);
     }

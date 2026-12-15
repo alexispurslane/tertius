@@ -906,9 +906,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// The layout of the G-buffer set: five G-buffer images, the shadow cascades, <paramref name="shadowSampler"/> as an
     /// immutable sampler, the local shadow atlas, partially bound, the shading target, the sixth
     /// G-buffer image, at binding 10, the atlas's bounds, partially bound, the tile records of key and fill, a storage
-    /// buffer, partially bound, at binding 9 the shares of the ray shadows (#325), partially bound, and at binding 12 the
-    /// motion target as a fragment-only storage image for transparent motion-mismatch reactivity (#401). The sampler
-    /// is immutable because portability implementations may not allow updating comparison sampler descriptors
+    /// buffer, partially bound, at binding 9 the shares of the ray shadows (#325), partially bound, at binding 12 the
+    /// motion target as a fragment-only storage image for transparent motion-mismatch reactivity (#401), and at binding 13
+    /// the surface test image as a fragment-only storage image for direct specular surface age (#413), partially bound.
+    /// The sampler is immutable because portability implementations may not allow updating comparison sampler descriptors
     /// (VkPhysicalDevicePortabilitySubsetFeaturesKHR::mutableComparisonSamplers).
     /// </summary>
     private DescriptorSetLayout CreateGBufferSetLayout(Sampler shadowSampler)

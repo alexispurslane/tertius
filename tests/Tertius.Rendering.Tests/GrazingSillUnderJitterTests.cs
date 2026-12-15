@@ -222,6 +222,154 @@ public sealed class GrazingSillUnderJitterTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void AFreshlyVisibleOnePointTwoPixelGrazingSillRampsSmoothlyWithoutTwoRowPops() =>
+        NoisePhases.Read(
+            seed =>
+            {
+                VulkanRenderer renderer = Headless(temporal: true, bloom: false, seed: seed);
+                try
+                {
+                    MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f, 0.5f, 0.5f)));
+                    MaterialId hull = renderer.CreateMaterial(
+                        new(BaseColor: new(x: 0.8f, y: 0.8f, z: 0.82f, w: 1), Roughness: 0.38f, Reflectance: 0.5f)
+                    );
+                    const float nearWall = 11.5f;
+                    // Draw 0 is empty so draws 1..7 exercise the freshly visible ramp (surface age 1..7) where jitter
+                    // alternates between 1-row and 2-row hits on a 1.2-px sill. Moderate irradiance (40 W/m²) with no
+                    // ambient keeps roughness 1.0 dim while un-widened roughness 0.38 saturates to 255.
+                    RenderSnapshot empty = SunSnapshot(draw: 0, wallDistance: nearWall, irradiance: 40f);
+                    empty.Ambient.Intensity = 0;
+                    _ = Gpu.RenderAndCapture(renderer: renderer, snapshot: empty, name: "cut");
+                    int row = SillRow(nearWall);
+                    double[] lumas = new double[7];
+                    double draw1Peak = 0;
+                    for (int draw = 1; draw <= 7; draw++)
+                    {
+                        RenderSnapshot snap = SillSnapshot(
+                            box: box,
+                            hull: hull,
+                            draw: draw,
+                            wallDistance: nearWall,
+                            irradiance: 40f
+                        );
+                        snap.Ambient.Intensity = 0;
+                        Capture frame = Gpu.RenderAndCapture(
+                            renderer: renderer,
+                            snapshot: snap,
+                            name: "fresh-near-sill"
+                        );
+                        lumas[draw - 1] = 255.0 * BoxLuma(frame: frame, x: Width / 2, y: row);
+                        if (draw == 1)
+                            for (int dy = -2; dy <= 2; dy++)
+                                draw1Peak = Math.Max(draw1Peak, 255.0 * frame.Luma(Width / 2, row + dy));
+                    }
+
+                    double maxDrop = 0;
+                    for (int i = 2; i < lumas.Length; i++)
+                        maxDrop = Math.Max(maxDrop, lumas[i - 1] - lumas[i]);
+                    output.WriteLine(
+                        $"fresh 1.2px sill seed {seed}: draw1Peak={draw1Peak:F1} box=[{string.Join(", ", lumas.Select(v => v.ToString("F1")))}] maxDrop2to7={maxDrop:F2}"
+                    );
+                    draw1Peak
+                        .Should()
+                        .BeLessThan(
+                            200.0,
+                            "a freshly visible 1.2-px sill must stay roughness-widened on draw 1 even when jitter hits two rows"
+                        );
+                    maxDrop
+                        .Should()
+                        .BeLessThan(
+                            10.0,
+                            "a freshly visible 1.2-px sill must ramp smoothly across draws 2..7 without 2-row specular pops"
+                        );
+                    return draw1Peak;
+                }
+                finally
+                {
+                    Gpu.DisposeAndAssertClean(renderer);
+                }
+            },
+            setting: "all"
+        );
+
+    [Fact]
+    public void ASlidingGlintOnAWideGrazingFloorLeavesNoBloomTrail()
+    {
+        // A wide grazing floor (N dot V = 0.033 at the far horizon) must be classified as a wide surface in bloom's
+        // source history via 3D point-to-plane continuity, so a specular glint sliding across it leaves no bloom trail.
+        VulkanRenderer renderer = Headless(temporal: true, bloom: true, seed: 0);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f, 0.5f, 0.5f)));
+            MaterialId floor = renderer.CreateMaterial(
+                new(BaseColor: new(x: 0.8f, y: 0.8f, z: 0.82f, w: 1), Roughness: 0.15f, Reflectance: 0.5f)
+            );
+            const int totalDraws = 30;
+            Capture last = default!;
+            for (int draw = 0; draw < totalDraws; draw++)
+            {
+                // Sweep the Sun horizontally across the grazing floor from left to right.
+                float azimuth = -0.35f + draw * 0.015f;
+                Vector3 sunDir = Vector3.Normalize(
+                    new(MathF.Sin(azimuth), SillDrop / WallDistance, -MathF.Cos(azimuth))
+                );
+                RenderSnapshot snapshot = Gpu.Snapshot(starDirection: sunDir, starIrradiance: SunIrradiance);
+                snapshot.Ambient = new()
+                {
+                    SkyColor = Vector3.Zero,
+                    GroundColor = Vector3.Zero,
+                    Intensity = 0,
+                };
+                snapshot.Time = draw / 60d;
+                snapshot.Instances.Add(
+                    Gpu.Instance(
+                        mesh: box,
+                        material: floor,
+                        position: new(0, -SillDrop - 0.5f, -WallDistance),
+                        scale: new(60, 1, 60),
+                        chainDepth: TestChains.CamerasFrame,
+                        radius: 45,
+                        entity: 1
+                    )
+                );
+                last = Gpu.RenderAndCapture(renderer: renderer, snapshot: snapshot, name: "grazing-glint");
+            }
+
+            // Locate the brightest pixel of the glint along the grazing floor row and compare bloom 48 px behind vs ahead.
+            int row = SillRow();
+            int peakX = Width / 2;
+            double peakLuma = -1;
+            for (int x = 100; x < Width - 100; x++)
+            {
+                double v = last.Luma(x, row);
+                if (v > peakLuma)
+                {
+                    peakLuma = v;
+                    peakX = x;
+                }
+            }
+            double behind = 255.0 * BoxLuma(frame: last, x: peakX - 48, y: row);
+            double ahead = 255.0 * BoxLuma(frame: last, x: peakX + 48, y: row);
+            output.WriteLine(
+                $"Grazing floor sliding glint at ({peakX}, {row}): peak={255.0 * peakLuma:F1}, behind48={behind:F2}, ahead48={ahead:F2}"
+            );
+            (255.0 * peakLuma)
+                .Should()
+                .BeGreaterThan(240.0, "the sliding glint must be bright on the wide grazing floor");
+            (behind - ahead)
+                .Should()
+                .BeLessThan(
+                    4.0,
+                    "a wide grazing floor must stay out of bloom source history so a sliding glint leaves no bloom trail"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
     public void AThinGrazingSunlitSillStaysSmoothUnderKeyAndFillAndSubpixelJitter()
     {
         SillMetrics metrics = MeasureSill(temporal: true, bloom: true, seed: 0, lightPairs: KeyAndFill.Default);
@@ -304,9 +452,15 @@ public sealed class GrazingSillUnderJitterTests(ITestOutputHelper output)
     /// A shadowed front wall with a 6 m × 2 m opening at <paramref name="wallDistance"/> m whose 0.5 m-deep bottom sill
     /// lies <see cref="SillDrop"/> m below the eye and catches the grazing Sun directly ahead.
     /// </summary>
-    private static RenderSnapshot SillSnapshot(MeshId box, MaterialId hull, int draw, float wallDistance = WallDistance)
+    private static RenderSnapshot SillSnapshot(
+        MeshId box,
+        MaterialId hull,
+        int draw,
+        float wallDistance = WallDistance,
+        float irradiance = SunIrradiance
+    )
     {
-        RenderSnapshot snapshot = SunSnapshot(draw: draw, wallDistance: wallDistance);
+        RenderSnapshot snapshot = SunSnapshot(draw: draw, wallDistance: wallDistance, irradiance: irradiance);
         float wallZ = -wallDistance - WallThickness * 0.5f;
         AddBox(
             snapshot: snapshot,
