@@ -6,8 +6,9 @@
 //   f = c_diff / π + D · Vis · F · c,   c_diff = b (1 − m),   F0 = (1 − m) · 0.16 ρ² + m · b
 // Each light of the one light list adds f · E · (N·L), where E is its irradiance (https://github.com/alexispurslane/tertius/wiki/local-light-shadows, "The
 // shaders"), and its specular part sees the light as a sphere of its radius (https://github.com/alexispurslane/tertius/wiki/pbr-brdf, "Sized lights").
-// A tube light is a capsule, whose diffuse part takes its vector irradiance and whose specular part its representative
-// point (ARCHITECTURE.md, "Tube lights"). A rectangle light is a one-sided face, whose E is its face radiance: its diffuse
+// A tube light is a capsule, whose diffuse part takes its vector irradiance and whose specular part takes the LTC of
+// the lobe over the capsule's silhouette, blended with lobe strips in the grazing tail (ARCHITECTURE.md, "Tube lights").
+// A rectangle light is a one-sided face, whose E is its face radiance: its diffuse
 // part takes the edge sum cut at the horizon and its specular part the LTC of the lobe (ARCHITECTURE.md, "Rectangle
 // lights").
 // A hair pixel takes each light's response of a fiber instead (hair.glsl), from either side of its card, and its
@@ -215,21 +216,6 @@ vec3 specularResponse(SurfaceLobes lobes, vec3 N, vec3 V, vec3 L)
     vec3 H = halfVectorOf(L, V, N);
     float VdotH = dot(V, H);
     float distribution = ggxDistribution(N, H, lobes.alpha);
-    float visibility = smithVisibility(NdotL, lobes.NdotV, lobes.alpha);
-    vec3 lobe = schlickFresnel(lobes.f0, VdotH) * (distribution * visibility) * energyCompensation(lobes);
-    return lobe * NdotL;
-}
-
-// D · Vis · F · c · (N·l) toward the representative point l of a tube light, with D times the normalization of the lobe
-// that the ellipse of half-widths crossSine and alongSine widens (tubeNormalization).
-vec3 tubeSpecularResponse(SurfaceLobes lobes, vec3 N, vec3 V, vec3 l, float crossSine, float alongSine)
-{
-    float NdotL = dot(N, l);
-    if (NdotL <= 0.0)
-        return vec3(0.0);
-    vec3 H = halfVectorOf(l, V, N);
-    float VdotH = dot(V, H);
-    float distribution = ggxDistribution(N, H, lobes.alpha) * tubeNormalization(lobes.alpha, crossSine, alongSine, VdotH);
     float visibility = smithVisibility(NdotL, lobes.NdotV, lobes.alpha);
     vec3 lobe = schlickFresnel(lobes.f0, VdotH) * (distribution * visibility) * energyCompensation(lobes);
     return lobe * NdotL;
@@ -575,27 +561,53 @@ float stripWeight(float width, float tailVal, float clearance)
     return clamp((weight - StripWeightCut) / (1.0 - 2.0 * StripWeightCut), 0.0, 1.0);
 }
 
-// LobeStrips.OverDisk and OverQuad: ∫ D Vis n·l dω over the image, 3 chords across it. A disk takes Gauss–Chebyshev
-// nodes of the second kind, ±√½ of weight π / 8 and 0 of weight π / 4, and a rectangle Gauss–Legendre nodes, ±√0.6 of
-// weight 5 / 9 and 0 of weight 8 / 9.
+// LobeStrips.OverDisk, OverQuad and OverTube: ∫ D Vis n·l dω over the image, 3 chords across it. A disk takes
+// Gauss–Chebyshev nodes of the second kind, a rectangle Gauss–Legendre nodes, and a tube's tapered stadium the exact
+// 3-point stadium Gaussian quadrature between them.
 float stripsIntegral3(vec3 N, vec3 V, vec3 center, vec3 middle, vec3 along, vec3 across, vec3 twist,
-    float nv, float alpha, bool disk)
+    float nv, float alpha, float node, float half1, float w0, float sideWeight)
 {
-    float node = disk ? 0.70710678 : 0.77459667;
     float sum = 0.0;
     [[dont_unroll]]
     for (int i = -1; i <= 1; i++)
     {
         float offset = float(i) * node;
-        float halfLength = disk ? sqrt(1.0 - offset * offset) : 1.0;
+        float halfLength = i == 0 ? 1.0 : half1;
         vec2 range = stripCut(vec2(-halfLength, halfLength),
             dot(N, along + twist * offset),
             dot(N, middle + across * offset));
         float chordVal = stripAlong3(N, V, center, middle, along, across, twist, offset, range, nv, alpha);
-        float weight = disk ? (i == 0 ? PI / 4.0 : (PI / 8.0) / 0.70710678) : (i == 0 ? 8.0 / 9.0 : 5.0 / 9.0);
+        float weight = i == 0 ? w0 : sideWeight;
         sum += weight * chordVal;
     }
     return sum;
+}
+
+// LobeStrips.Lens.Singular: aligns a disk of `radius` around `dir` with the fast and slow singular vectors of the
+// half-vector Jacobian J, shared by stripsOverDisk and stripsOverTube's singleDisk branch.
+void stripDiskAxes(vec3 N, vec3 V, vec3 dir, float radius,
+    out vec3 along, out vec3 across, out vec3 alongRate, out vec3 acrossRate)
+{
+    vec3 first;
+    vec3 second;
+    stripBasis(dir, first, second);
+    vec3 r1 = stripRate3(N, V, dir, first);
+    vec3 r2 = stripRate3(N, V, dir, second);
+    float rateScale = max(max(length(r1), length(r2)), 1e-12);
+    vec3 u1 = r1 / rateScale;
+    vec3 u2 = r2 / rateScale;
+    float a = dot(u1, u1);
+    float b = dot(u1, u2);
+    float c = dot(u2, u2);
+    float diff = a - c;
+    float disc = sqrt(diff * diff + 4.0 * b * b);
+    vec2 v = a >= c ? vec2(0.5 * (diff + disc), b) : vec2(b, 0.5 * (-diff + disc));
+    float lenSq = dot(v, v);
+    vec2 fast = lenSq > 1e-24 ? v * inversesqrt(lenSq) : vec2(1.0, 0.0);
+    along = (first * fast.x + second * fast.y) * radius;
+    across = (-first * fast.y + second * fast.x) * radius;
+    alongRate = (r1 * fast.x + r2 * fast.y) * radius;
+    acrossRate = (-r1 * fast.y + r2 * fast.x) * radius;
 }
 
 // LobeStrips.OverDisk: computes (weight, integral) in one pass with no StripLens live before or after.
@@ -610,29 +622,17 @@ void stripsOverDisk(vec3 N, vec3 V, vec3 L, float radius, float nv, float alpha,
         integral = 0.0;
         return;
     }
-    vec3 first;
-    vec3 second;
-    stripBasis(L, first, second);
-    vec3 r1 = stripRate3(N, V, L, first);
-    vec3 r2 = stripRate3(N, V, L, second);
-    float rateScale = max(max(length(r1), length(r2)), 1e-12);
-    vec3 u1 = r1 / rateScale;
-    vec3 u2 = r2 / rateScale;
-    float a = dot(u1, u1);
-    float b = dot(u1, u2);
-    float c = dot(u2, u2);
-    float diff = a - c;
-    float disc = sqrt(diff * diff + 4.0 * b * b);
-    vec2 v = a >= c ? vec2(0.5 * (diff + disc), b) : vec2(b, 0.5 * (-diff + disc));
-    float lenSq = dot(v, v);
-    vec2 fast = lenSq > 1e-24 ? v * inversesqrt(lenSq) : vec2(1.0, 0.0);
-    vec3 along = (first * fast.x + second * fast.y) * radius;
-    vec3 across = (-first * fast.y + second * fast.x) * radius;
-    vec3 alongRate = (r1 * fast.x + r2 * fast.y) * radius;
-    vec3 acrossRate = (-r1 * fast.y + r2 * fast.x) * radius;
+    vec3 along;
+    vec3 across;
+    vec3 alongRate;
+    vec3 acrossRate;
+    stripDiskAxes(N, V, L, radius, along, across, alongRate, acrossRate);
     vec2 metrics = stripMetricsFromRates3(N, V, L, along, across, alongRate, acrossRate, alpha);
     weight = stripWeight(metrics.x, metrics.y, clearance);
-    integral = weight > 0.0 ? stripsIntegral3(N, V, L, L, along, across, vec3(0.0), nv, alpha, true) : 0.0;
+    integral = weight > 0.0
+        ? stripsIntegral3(N, V, L, L, along, across, vec3(0.0), nv, alpha,
+            0.70710678, 0.70710678, PI / 4.0, (PI / 8.0) / 0.70710678)
+        : 0.0;
 }
 
 // LobeStrips.OverQuad: computes (weight, integral) in one pass; consumes c, w, h at the top so they are dead across chords.
@@ -647,10 +647,14 @@ void stripsOverQuad(vec3 N, vec3 V, vec3 center, vec3 c, vec3 w, vec3 h,
         integral = 0.0;
         return;
     }
-    vec3 p0 = c - w - h; float d0 = dot(p0, center);
-    vec3 p1 = c - w + h; float d1 = dot(p1, center);
-    vec3 p2 = c + w + h; float d2 = dot(p2, center);
-    vec3 p3 = c + w - h; float d3 = dot(p3, center);
+    vec3 p0 = c - w - h;
+    vec3 p1 = c - w + h;
+    vec3 p2 = c + w + h;
+    vec3 p3 = c + w - h;
+    float d0 = dot(p0, center);
+    float d1 = dot(p1, center);
+    float d2 = dot(p2, center);
+    float d3 = dot(p3, center);
     if (d0 <= 1e-2 * length(p0) || d1 <= 1e-2 * length(p1) || d2 <= 1e-2 * length(p2) || d3 <= 1e-2 * length(p3))
     {
         weight = 0.0;
@@ -671,7 +675,181 @@ void stripsOverQuad(vec3 N, vec3 V, vec3 center, vec3 c, vec3 w, vec3 h,
     vec3 acrossRate = alongWidth ? hr : wr;
     vec2 metrics = stripMetricsFromRates3(N, V, middle, along, across, alongRate, acrossRate, alpha);
     weight = stripWeight(metrics.x, metrics.y, 1.0);
-    integral = weight > 0.0 ? stripsIntegral3(N, V, center, middle, along, across, twist, nv, alpha, false) : 0.0;
+    integral = weight > 0.0
+        ? stripsIntegral3(N, V, center, middle, along, across, twist, nv, alpha, 0.77459667, 1.0, 8.0 / 9.0, 5.0 / 9.0)
+        : 0.0;
+}
+
+// TubeView.CapStep, FullDiskRadiusScale, ChordDot, ShortSegmentRatio (#355).
+const float TubeCapStep = PI / 16.0;
+const float TubeFullDiskRadiusScale = 1.0032189;
+const float TubeChordDot = 0.85;
+const float TubeShortSegmentRatio = 1e-6;
+
+// TubeView.CapsuleSilhouette.CapGeometry: cap disk center, outer tip and projected radius for stripsOverTube.
+void tubeEndCap(vec3 pEnd, float zEnd, float sigma, vec3 axis, vec3 uHat, float axisDist, float radius,
+    out vec3 diskCenter, out vec3 tip, out float rEnd)
+{
+    float dEnd = max(length(pEnd), 1e-6);
+    float sinE = min(radius / dEnd, SphereMaxSine);
+    float cosE = sqrt(1.0 - sinE * sinE);
+    rEnd = radius * cosE;
+    diskCenter = pEnd * (cosE * cosE);
+    vec3 eHat = (axis * axisDist - uHat * zEnd) * (sigma / dEnd);
+    tip = diskCenter + eHat * rEnd;
+}
+
+// LobeStrips.StadiumQuadrature: exact 3-point Gaussian quadrature on [-1, 1] for a stadium of cylinder fraction `s`.
+void stadiumQuadrature(float s, bool alongLength, out float node, out float half1, out float w0, out float sideWeight)
+{
+    float cap = 1.0 - s;
+    float m0;
+    float m2;
+    float m4;
+    if (alongLength)
+    {
+        m0 = 2.0 * s + cap * (0.5 * PI);
+        m2 = (2.0 / 3.0) * s + cap * (PI / 8.0);
+        m4 = 0.4 * s + cap * (PI / 16.0);
+        node = sqrt(m4 / m2);
+        half1 = s + cap * sqrt(max(1.0 - node * node, 0.0));
+    }
+    else
+    {
+        float s2 = s * s;
+        float c2 = cap * cap;
+        const float i0 = PI / 4.0;
+        const float i1 = 1.0 / 3.0;
+        const float i2 = PI / 16.0;
+        const float i3 = 2.0 / 15.0;
+        const float i4 = PI / 32.0;
+        m0 = 2.0 * (s + cap * i0);
+        m2 = 2.0 * (s2 * s / 3.0 + cap * (s2 * i0 + 2.0 * s * cap * i1 + c2 * i2));
+        m4 = 2.0 * (s2 * s2 * s * 0.2
+            + cap * (s2 * s2 * i0 + 4.0 * s2 * s * cap * i1 + 6.0 * s2 * c2 * i2
+                + 4.0 * s * c2 * cap * i3 + c2 * c2 * i4));
+        node = sqrt(m4 / m2);
+        float u = node > s && cap > 1e-12 ? min((node - s) / cap, 1.0) : 0.0;
+        half1 = sqrt(max(1.0 - u * u, 1e-12));
+    }
+    float side = m2 * m2 / (2.0 * m4);
+    w0 = m0 - 2.0 * side;
+    sideWeight = side / half1;
+}
+
+// LobeStrips.OverTube: computes (weight, integral, stripDir) for a tube light's capsule silhouette (#355), sharing a
+// single stripsIntegral3 call between end-on/short disks and side-on tapered stadiums to keep shader code and VGPRs low.
+void stripsOverTube(vec3 N, vec3 V, vec3 toCenter, vec3 halfSegment, float radius, float nv, float alpha,
+    out float weight, out float integral, out vec3 stripDir)
+{
+    weight = 0.0;
+    integral = 0.0;
+    float scale = 1.0 / max(max(max(length(toCenter), length(halfSegment)), radius), 1e-6);
+    vec3 c = toCenter * scale;
+    vec3 h = halfSegment * scale;
+    float r = radius * scale;
+    float halfLength = length(h);
+    vec3 axis = halfLength > 0.0 ? h / halfLength : vec3(0.0, 1.0, 0.0);
+    float along = dot(c, axis);
+    vec3 across = c - along * axis;
+    float axisDist = length(across);
+    bool beside = (along - halfLength) * (along + halfLength) <= 0.0;
+    vec3 pMinus = c - h;
+    vec3 pPlus = c + h;
+    float nearestSq = beside ? axisDist * axisDist : min(dot(pMinus, pMinus), dot(pPlus, pPlus));
+    if (nearestSq <= r * r)
+    {
+        stripDir = normalizedOr(c, N);
+        return;
+    }
+
+    vec3 middle;
+    vec3 stripAlong;
+    vec3 stripAcross;
+    vec3 twistAxis;
+    vec3 alongRate;
+    vec3 acrossRate;
+    float s;
+    bool alongLength;
+    if (halfLength <= TubeShortSegmentRatio * r || (!beside && axisDist <= r * (1.0 + 1e-6)))
+    {
+        vec3 nearP = halfLength <= TubeShortSegmentRatio * r ? c
+            : (dot(pMinus, pMinus) <= dot(pPlus, pPlus) ? pMinus : pPlus);
+        float d = max(length(nearP), 1e-6);
+        stripDir = nearP / d;
+        vec3 sum = V + stripDir;
+        float sumSq = dot(sum, sum);
+        if (sumSq <= 1e-12 || dot(sum, N) <= 1e-6 * sqrt(sumSq))
+            return;
+        float sine = min(r / d, SphereMaxSine);
+        float diskRadius = sine / sqrt(max(1.0 - sine * sine, 1e-12));
+        stripDiskAxes(N, V, stripDir, diskRadius, stripAlong, stripAcross, alongRate, acrossRate);
+        middle = stripDir;
+        twistAxis = vec3(0.0);
+        s = 0.0;
+        alongLength = true;
+    }
+    else
+    {
+        vec3 uHat = across / axisDist;
+        vec3 vHat = cross(axis, uHat);
+        vec3 dcMinus;
+        vec3 tipMinus;
+        float rMinus;
+        tubeEndCap(pMinus, along - halfLength, -1.0, axis, uHat, axisDist, r, dcMinus, tipMinus, rMinus);
+        vec3 dcPlus;
+        vec3 tipPlus;
+        float rPlus;
+        tubeEndCap(pPlus, along + halfLength, 1.0, axis, uHat, axisDist, r, dcPlus, tipPlus, rPlus);
+        stripDir = normalizedOr(normalizedOr(tipMinus, vec3(0.0)) + normalizedOr(tipPlus, vec3(0.0)), normalizedOr(c, N));
+        vec3 sum = V + stripDir;
+        float sumSq = dot(sum, sum);
+        if (sumSq <= 1e-12 || dot(sum, N) <= 1e-6 * sqrt(sumSq))
+            return;
+        float dTipM = dot(tipMinus, stripDir);
+        float dTipP = dot(tipPlus, stripDir);
+        float dDcM = dot(dcMinus, stripDir);
+        float dDcP = dot(dcPlus, stripDir);
+        if (dTipM <= 1e-2 * length(tipMinus) || dTipP <= 1e-2 * length(tipPlus)
+            || dDcM <= 1e-2 * length(dcMinus) || dDcP <= 1e-2 * length(dcPlus))
+            return;
+        vec3 qTipM = tipMinus / dTipM;
+        vec3 qTipP = tipPlus / dTipP;
+        vec3 qDcM = dcMinus / dDcM;
+        vec3 qDcP = dcPlus / dDcP;
+        float aM = rMinus / dDcM;
+        float aP = rPlus / dDcP;
+        float spanDc = length(qDcP - qDcM);
+        s = clamp((spanDc - abs(aM - aP)) / max(spanDc + aM + aP, 1e-12), 0.0, 1.0);
+        float aMax = max(aM, aP);
+        float wM = mix(aMax, aM, s);
+        float wP = mix(aMax, aP, s);
+
+        middle = 0.5 * (qTipM + qTipP);
+        vec3 lengthAxis = 0.5 * (qTipP - qTipM);
+        vec3 widthAxis = 0.5 * (wM + wP) * vHat;
+        twistAxis = 0.5 * (wP - wM) * vHat;
+        vec3 lr = stripRate3(N, V, stripDir, lengthAxis);
+        vec3 wr = stripRate3(N, V, stripDir, widthAxis);
+        alongLength = dot(lr, lr) >= dot(wr, wr);
+        stripAlong = alongLength ? lengthAxis : widthAxis;
+        stripAcross = alongLength ? widthAxis : lengthAxis;
+        alongRate = alongLength ? lr : wr;
+        acrossRate = alongLength ? wr : lr;
+    }
+
+    vec2 metrics = stripMetricsFromRates3(N, V, middle, stripAlong, stripAcross, alongRate, acrossRate, alpha);
+    weight = stripWeight(metrics.x, metrics.y, 1.0);
+    if (weight > 0.0)
+    {
+        float node;
+        float half1;
+        float w0;
+        float sideWeight;
+        stadiumQuadrature(s, alongLength, node, half1, w0, sideWeight);
+        integral = stripsIntegral3(N, V, stripDir, middle, stripAlong, stripAcross, twistAxis,
+            nv, alpha, node, half1, w0, sideWeight);
+    }
 }
 
 // MaterialSample.StripsSpecular: the strips' ∫ D Vis n·l dω times F and the energy compensation toward L.
@@ -796,29 +974,6 @@ TubeView tubeView(vec3 toCenter, vec3 halfSegment, float radius)
     return view;
 }
 
-// TubeView.Representative: the unit direction toward Karis's representative point of a tube light's capsule (Karis
-// 2013, p. 17), the point of the segment nearest the mirror ray R, then the point of the sphere of `radius` around it
-// nearest the ray, with the sines of the half-widths of the widened lobe's ellipse: crossSine across the tube, and
-// alongSine along it, which makes the ellipse's solid angle the capsule's solidAngle. toCenter and halfSegment as in
-// tubeView.
-vec3 tubeLightDirection(vec3 toCenter, vec3 halfSegment, float radius, float solidAngle, vec3 R,
-    out float crossSine, out float alongSine)
-{
-    vec3 start = toCenter - halfSegment;
-    vec3 segment = 2.0 * halfSegment;
-    float mirrorAlong = dot(R, segment);
-    float segmentSq = dot(segment, segment);
-    float denominator = segmentSq - mirrorAlong * mirrorAlong;
-    // A ray along the segment is as near to every point of it: the middle stands for them.
-    float share = denominator > 1e-6 * segmentSq
-        ? clamp((dot(R, start) * mirrorAlong - dot(start, segment)) / denominator, 0.0, 1.0)
-        : 0.5;
-    vec3 closest = start + share * segment;
-    crossSine = min(radius / max(length(closest), 1e-6), 1.0);
-    alongSine = min(solidAngle / (PI * crossSine), 1.0);
-    return sphereLightDirection(normalizedOr(closest, normalizedOr(toCenter, R)), R, crossSine);
-}
-
 // RectView.SolidAngle: Ω, the solid angle in sr of a rectangle light's face centered toCenter from the shaded point with
 // the half sides halfWidth and halfHeight, whose cross product points to its front, or 0 behind the face. Only a lit puff
 // takes it: a surface's and a fiber's sums integrate the face radiance over the face themselves. The triangles
@@ -909,6 +1064,210 @@ float cutCosine(vec3 q[4])
     return max(0.5 * sum, 0.0);
 }
 
+// TubeView.Clip: streaming Lambert edge sum over a convex spherical polygon in LTC space, clipped to z >= 0 (#355).
+// Horizon crossings lie on z = 0, so exitPoint and entryPoint store only xy. A single edge-clipping site keeps code
+// size and VGPRs low so direct.frag stays at 96 VGPRs (16 waves/SIMD on RADV).
+struct TubeClip
+{
+    vec3 first;
+    vec3 prev;
+    vec2 exitPoint;
+    vec2 entryPoint;
+    float sum;
+    bool hasFirst;
+    bool cut;
+};
+
+void tubeClipEdge(inout TubeClip clip, vec3 a, vec3 b)
+{
+    bool aAbove = a.z >= 0.0;
+    bool bAbove = b.z >= 0.0;
+    if (!aAbove && !bAbove)
+        return;
+    vec3 e0 = a;
+    vec3 e1 = b;
+    if (aAbove != bAbove)
+    {
+        vec3 crossing = normalizedOr(mix(a, b, a.z / (a.z - b.z)), vec3(0.0));
+        clip.cut = true;
+        if (aAbove)
+        {
+            e1 = crossing;
+            clip.exitPoint = crossing.xy;
+        }
+        else
+        {
+            e0 = crossing;
+            clip.entryPoint = crossing.xy;
+        }
+    }
+    clip.sum += edgeVector(e0, e1).z;
+}
+
+// TubeView.LtcShare: ∫ D dω of the lobe's LTC over the capsule's silhouette, cut at the LTC's own horizon (#355).
+// Reads the tube from lights[index] inside each cap iteration and fetches ltcAt per cap so cLoc, hLoc, r and inverse
+// stay dead across the inner arc loop, keeping direct.frag at 96 VGPRs (16 waves/SIMD on RADV).
+float tubeLtcShare(uint index, vec3 position, vec3 N, vec3 V, float nv, float roughness)
+{
+    bool singleDisk;
+    {
+        GpuLight light = lights[index];
+        vec3 toCenter = light.positionReach.xyz - position;
+        vec3 halfSegment = light.directionCosOuter.xyz;
+        float radius = max(light.spotRadius.y, NearestDistance);
+        float scale = 1.0 / max(max(max(length(toCenter), length(halfSegment)), radius), 1e-6);
+        vec3 c = toCenter * scale;
+        vec3 h = halfSegment * scale;
+        float r = radius * scale;
+        float halfLength = length(h);
+        vec3 axis = halfLength > 0.0 ? h / halfLength : vec3(0.0, 1.0, 0.0);
+        float along = dot(c, axis);
+        vec3 across = c - along * axis;
+        float axisDist = length(across);
+        bool beside = (along - halfLength) * (along + halfLength) <= 0.0;
+        vec3 pMinus = c - h;
+        vec3 pPlus = c + h;
+        float nearestSq = beside ? axisDist * axisDist : min(dot(pMinus, pMinus), dot(pPlus, pPlus));
+        if (nearestSq <= r * r)
+            return 1.0;
+        singleDisk = halfLength <= TubeShortSegmentRatio * r || (!beside && axisDist <= r * (1.0 + 1e-6));
+    }
+
+    TubeClip clip;
+    clip.first = vec3(0.0);
+    clip.prev = vec3(0.0);
+    clip.exitPoint = vec2(0.0);
+    clip.entryPoint = vec2(0.0);
+    clip.sum = 0.0;
+    clip.hasFirst = false;
+    clip.cut = false;
+
+    int capCount = singleDisk ? 1 : 2;
+    [[dont_unroll]]
+    for (int cap = 0; cap < capCount; cap++)
+    {
+        vec3 center;
+        vec3 axisA;
+        vec3 axisB;
+        float phiStart;
+        float span;
+        {
+            GpuLight light = lights[index];
+            vec3 toCenter = light.positionReach.xyz - position;
+            vec3 halfSegment = light.directionCosOuter.xyz;
+            float radius = max(light.spotRadius.y, NearestDistance);
+            float scale = 1.0 / max(max(max(length(toCenter), length(halfSegment)), radius), 1e-6);
+            vec3 first;
+            vec3 second;
+            ltcFrame(N, V, first, second);
+            vec3 cLoc = vec3(dot(toCenter, first), dot(toCenter, second), dot(toCenter, N)) * scale;
+            vec3 hLoc = vec3(dot(halfSegment, first), dot(halfSegment, second), dot(halfSegment, N)) * scale;
+            float r = radius * scale;
+            vec4 inverse = ltcAt(nv, roughness);
+            float halfLength = length(hLoc);
+            if (singleDisk)
+            {
+                vec3 pMinus = cLoc - hLoc;
+                vec3 pPlus = cLoc + hLoc;
+                vec3 nearP = halfLength <= TubeShortSegmentRatio * r ? cLoc
+                    : (dot(pMinus, pMinus) <= dot(pPlus, pPlus) ? pMinus : pPlus);
+                float d = max(length(nearP), 1e-6);
+                vec3 dir = nearP / d;
+                float sine = min(r / d, SphereMaxSine);
+                float cosine = sqrt(1.0 - sine * sine);
+                vec3 uAx;
+                vec3 vAx;
+                stripBasis(dir, uAx, vAx);
+                float diskScale = sine * cosine * TubeFullDiskRadiusScale;
+                center = ltcMap(inverse, dir * (cosine * cosine));
+                axisA = ltcMap(inverse, uAx * diskScale);
+                axisB = ltcMap(inverse, vAx * diskScale);
+                phiStart = 0.0;
+                span = 2.0 * PI;
+            }
+            else
+            {
+                vec3 axis = hLoc / halfLength;
+                float along = dot(cLoc, axis);
+                vec3 across = cLoc - along * axis;
+                float axisDist = length(across);
+                vec3 uHat = across / axisDist;
+                vec3 vHat = cross(axis, uHat);
+                float sinAxis = r / axisDist;
+                float cosAxis = sqrt(max(1.0 - sinAxis * sinAxis, 0.0));
+                float sigma = cap == 0 ? 1.0 : -1.0;
+                vec3 pEnd = cLoc + sigma * hLoc;
+                float zEnd = along + sigma * halfLength;
+                float dEnd = max(length(pEnd), 1e-6);
+                float sinE = min(r / dEnd, SphereMaxSine);
+                float cosE = sqrt(1.0 - sinE * sinE);
+                float rEnd = r * cosE;
+                vec3 eHat = (axis * axisDist - uHat * zEnd) * (sigma / dEnd);
+                float alpha = stripAtanPos(cosAxis, sigma * sinAxis * (zEnd / dEnd));
+                center = ltcMap(inverse, pEnd * (cosE * cosE));
+                axisA = ltcMap(inverse, eHat * rEnd);
+                axisB = ltcMap(inverse, vHat * rEnd);
+                phiStart = cap == 0 ? alpha : -alpha;
+                span = -2.0 * phiStart;
+            }
+        }
+
+        int segments = clamp(int(ceil(abs(span) / TubeCapStep)), 2, 32);
+        int seg = -1;
+        float curT = 0.0;
+        [[dont_unroll]]
+        for (int iter = 0; iter < 96; iter++)
+        {
+            vec3 uNext;
+            if (seg < 0)
+            {
+                uNext = normalizedOr(center + cos(phiStart) * axisA + sin(phiStart) * axisB, vec3(0.0));
+                seg = 0;
+            }
+            else
+            {
+                if (seg >= segments)
+                    break;
+                float aPhi = phiStart + span * (float(seg) / float(segments));
+                float bPhi = phiStart + span * (float(seg + 1) / float(segments));
+                float dt = 1.0 - curT;
+                float phi = aPhi + (bPhi - aPhi) * (curT + dt);
+                uNext = normalizedOr(center + cos(phi) * axisA + sin(phi) * axisB, vec3(0.0));
+                [[dont_unroll]]
+                for (int halve = 0; halve < 6 && dt > 1.0 / 64.0 && dot(clip.prev, uNext) < TubeChordDot; halve++)
+                {
+                    dt *= 0.5;
+                    phi = aPhi + (bPhi - aPhi) * (curT + dt);
+                    uNext = normalizedOr(center + cos(phi) * axisA + sin(phi) * axisB, vec3(0.0));
+                }
+                curT += dt;
+                if (curT >= 1.0 - 1e-6)
+                {
+                    seg++;
+                    curT = 0.0;
+                }
+            }
+            if (!clip.hasFirst)
+            {
+                clip.first = uNext;
+                clip.prev = uNext;
+                clip.hasFirst = true;
+            }
+            else
+            {
+                tubeClipEdge(clip, clip.prev, uNext);
+                clip.prev = uNext;
+            }
+        }
+    }
+    if (!clip.hasFirst)
+        return 0.0;
+    tubeClipEdge(clip, clip.prev, clip.first);
+    if (clip.cut)
+        clip.sum += edgeVector(vec3(clip.exitPoint, 0.0), vec3(clip.entryPoint, 0.0)).z;
+    return max(0.5 * clip.sum, 0.0) / PI;
+}
+
 // The path from a surface point to a light of the list, before its shadows. lightIrradiance gives its first part: the
 // light's irradiance there, or a rectangle's face radiance, the direction of its diffuse light with that light's share and
 // a tube's solid angle, L the unit direction toward the light's center and d its distance, and the inputs of a tube's or a
@@ -925,9 +1284,6 @@ struct LightPath
     float d;
     // From the shaded point to the light's center, in m.
     vec3 toCenter;
-    // A tube's half segment and its radius, in m, at least NearestDistance. Only a tube with some irradiance sets them.
-    vec3 halfSegment;
-    float tubeRadius;
     // A rectangle's half width and half height, in m. Only a rectangle with some irradiance sets them.
     vec3 halfWidth;
     vec3 halfHeight;
@@ -1008,14 +1364,13 @@ void lightIrradiance(uint index, bool tinted, uint shape, vec3 position, out Lig
             return;
         float ratio = nearestSq / (segmentReach * segmentReach);
         float window = clamp(1.0 - ratio * ratio, 0.0, 1.0);
-        p.halfSegment = halfSegment;
-        p.tubeRadius = max(radius, NearestDistance);
-        TubeView view = tubeView(p.toCenter, halfSegment, p.tubeRadius);
+        float tubeRadius = max(radius, NearestDistance);
+        TubeView view = tubeView(p.toCenter, halfSegment, tubeRadius);
         p.solidAngle = view.solidAngle;
         p.cosine = view.cosineVector / max(view.solidAngle, 1e-30);
         // The peak intensity over the area that the capsule shows across its segment is its face radiance.
         falloff = window * window * view.solidAngle
-            / (4.0 * p.tubeRadius * halfLength + PI * p.tubeRadius * p.tubeRadius);
+            / (4.0 * tubeRadius * halfLength + PI * tubeRadius * tubeRadius);
     }
     else
     {
@@ -1216,10 +1571,42 @@ float pathVisibility(uint index, LightPath p, vec3 position, uint shadowMaps)
     return lightVisibility(lights[index], position, p.L, p.d, p.shadowNormal, p.sinTheta, shadowMaps);
 }
 
+// MaterialSample.TubeTerms specular part per unit of the tube's scalar irradiance (#355): the lobe integrated over
+// the capsule's silhouette via its LTC, blended with lobe strips in the grazing tail, each divided by p.solidAngle.
+vec3 tubeSpecular(uint index, ShadingInput s, SurfaceLobes lobes, vec3 V, LightPath p)
+{
+    vec3 N = s.normal;
+    float weight;
+    float integral;
+    vec3 stripDir;
+    {
+        GpuLight light = lights[index];
+        vec3 halfSegment = light.directionCosOuter.xyz;
+        float tubeRadius = max(light.spotRadius.y, NearestDistance);
+        float halfLength = length(halfSegment);
+        if (p.d > 1e-6 && dot(N, p.toCenter) > abs(dot(N, halfSegment)) + 2.0 * tubeRadius)
+        {
+            float extent = (halfLength + tubeRadius) / p.d;
+            if (stripIsPoint(N, V, p.L, extent, lobes.alpha))
+                return specularResponse(lobes, N, V, p.L);
+        }
+        stripsOverTube(N, V, p.toCenter, halfSegment, tubeRadius, lobes.NdotV, lobes.alpha,
+            weight, integral, stripDir);
+    }
+    vec3 result = weight > 0.0 ? stripsSpecular(lobes, N, V, stripDir, integral) * weight : vec3(0.0);
+    if (weight < 1.0)
+    {
+        float share = tubeLtcShare(index, s.position, N, V, lobes.NdotV, flooredRoughness(s.roughness));
+        result += specularWeight(lobes) * (share * (1.0 - weight));
+    }
+    return result / max(p.solidAngle, 1e-30);
+}
+
 // MaterialSample.TubeTerms per unit of the tube's scalar irradiance: c_diff / π · (N · cosine), and the specular
-// response toward the representative point (ARCHITECTURE.md, "Tube lights"). Nothing where the cosine points below the
-// shading normal. A fiber shades the tube as a point light along its cosine, dimmed by the cosine's length.
-DirectTerms tubeResponse(bool fiber, ShadingInput s, SurfaceLobes lobes, vec3 V, LightPath p)
+// response through the lobe's LTC blended with lobe strips (ARCHITECTURE.md, "Tube lights"). Nothing where the cosine
+// points below the shading normal. A fiber shades the tube as a point light along its cosine, dimmed by the cosine's
+// length.
+DirectTerms tubeResponse(uint index, bool fiber, ShadingInput s, SurfaceLobes lobes, vec3 V, LightPath p)
 {
     if (fiber)
     {
@@ -1236,12 +1623,8 @@ DirectTerms tubeResponse(bool fiber, ShadingInput s, SurfaceLobes lobes, vec3 V,
     terms.specular = vec3(0.0);
     if (cosine <= 0.0)
         return terms;
+    terms.specular = tubeSpecular(index, s, lobes, V, p);
     terms.diffuse = lobes.diffuseColor / PI * cosine;
-    float crossSine;
-    float alongSine;
-    vec3 l = tubeLightDirection(p.toCenter, p.halfSegment, p.tubeRadius, p.solidAngle, reflect(-V, N), crossSine,
-        alongSine);
-    terms.specular = tubeSpecularResponse(lobes, N, V, l, crossSine, alongSine);
     return terms;
 }
 
@@ -1374,7 +1757,7 @@ DirectTerms pathLight(uint index, bool fiber, uint shape, ShadingInput s, Surfac
     if (shape == RectShape)
         terms = rectResponse(fiber, s, lobes, V, p);
     else if (shape == TubeShape)
-        terms = tubeResponse(fiber, s, lobes, V, p);
+        terms = tubeResponse(index, fiber, s, lobes, V, p);
     else
         terms = respond(fiber, s, lobes, V, p.L, lightSineAt(lights[index], p.d));
     terms.diffuse *= p.irradiance;
