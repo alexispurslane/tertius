@@ -72,12 +72,8 @@ public sealed class ProbeCameraCutBlotchRenderTests(ITestOutputHelper output)
         scene.Instances.Add(
             Block(box: box, material: wall, center: new(-2.6f, 1.5f, -2f), size: new(0.2f, 3.2f, 8.4f))
         );
-        scene.Instances.Add(
-            Block(box: box, material: wall, center: new(2.6f, 1.5f, -2f), size: new(0.2f, 3.2f, 8.4f))
-        );
-        scene.Instances.Add(
-            Block(box: box, material: wall, center: new(0f, 1.5f, 2.1f), size: new(5.4f, 3.2f, 0.2f))
-        );
+        scene.Instances.Add(Block(box: box, material: wall, center: new(2.6f, 1.5f, -2f), size: new(0.2f, 3.2f, 8.4f)));
+        scene.Instances.Add(Block(box: box, material: wall, center: new(0f, 1.5f, 2.1f), size: new(5.4f, 3.2f, 0.2f)));
 
         // Front bulkhead at z = -6.0 leaving a small high cockpit window opening: x in [-0.7, 0.7], y in [1.7, 2.6].
         scene.Instances.Add(
@@ -123,10 +119,7 @@ public sealed class ProbeCameraCutBlotchRenderTests(ITestOutputHelper output)
         (new(0f, 2.5f, -12f), Quaternion.CreateFromYawPitchRoll(yaw: 0.35f, pitch: 0.08f, roll: 0f));
 
     private static (Vector3 Position, Quaternion Rotation) InsideCabinPose() =>
-        (
-            new(0.4f, 2.0f, 1.2f),
-            Quaternion.CreateFromYawPitchRoll(yaw: 0.22f, pitch: -0.32f, roll: 0f)
-        );
+        (new(0.4f, 2.0f, 1.2f), Quaternion.CreateFromYawPitchRoll(yaw: 0.22f, pitch: -0.32f, roll: 0f));
 
     private static float[] DisplayLumaOf(Capture capture)
     {
@@ -308,7 +301,8 @@ public sealed class ProbeCameraCutBlotchRenderTests(ITestOutputHelper output)
                 MathF.Max(m.NocutBoil * MaxBoilRatioToNocut, 1.0f),
                 $"cabin {label} 0..14 temporal boil after a cut must match the quiet no-cut control"
             );
-        MathF.Abs(m.Frame0Signed)
+        MathF
+            .Abs(m.Frame0Signed)
             .Should()
             .BeLessThanOrEqualTo(
                 MaxFrame0SignedBiasLevels,
@@ -327,8 +321,8 @@ public sealed class ProbeCameraCutBlotchRenderTests(ITestOutputHelper output)
     {
         Vector3 exteriorGlow = new(x: 240f, y: 240f, z: 240f);
         IReadOnlyList<int> seeds = NoisePhases.Seeds;
-        var cutBySeed = new float[seeds.Count][][];
-        var nocutBySeed = new float[seeds.Count][][];
+        float[][][] cutBySeed = new float[seeds.Count][][];
+        float[][][] nocutBySeed = new float[seeds.Count][][];
 
         for (int i = 0; i < seeds.Count; i++)
         {
@@ -355,7 +349,7 @@ public sealed class ProbeCameraCutBlotchRenderTests(ITestOutputHelper output)
     }
 
     private static string FormatMetrics(string label, CutMetrics m) =>
-        $"{label,-5} spread mean/p99={m.SpreadMean:F2}/{m.SpreadP99:F2} | cut-vs-nocut={m.CutMean:F2}/{m.CutP99:F2} spatialP99={m.CutSpatialP99:F2} | boil cut={m.CutBoil:F2} nc={m.NocutBoil:F2} | f0 signed={m.Frame0Signed:+0.00;-0.00}";
+        $"{label, -5} spread mean/p99={m.SpreadMean:F2}/{m.SpreadP99:F2} | cut-vs-nocut={m.CutMean:F2}/{m.CutP99:F2} spatialP99={m.CutSpatialP99:F2} | boil cut={m.CutBoil:F2} nc={m.NocutBoil:F2} | f0 signed={m.Frame0Signed:+0.00;-0.00}";
 
     /// <summary>
     /// Verifies that camera-cut probe warm-up stays bit-deterministic across repeated runs with the same noise seed.
@@ -367,9 +361,7 @@ public sealed class ProbeCameraCutBlotchRenderTests(ITestOutputHelper output)
         float[][] runA = FilmFrames(seed: 0, cut: true, exposure: AutoExposure.Default, exteriorGlow: exteriorGlow);
         float[][] runB = FilmFrames(seed: 0, cut: true, exposure: AutoExposure.Default, exteriorGlow: exteriorGlow);
 
-        runA[0]
-            .Should()
-            .Equal(runB[0], "camera-cut probe warm-up must produce bit-identical frame 0 on repeated runs");
+        runA[0].Should().Equal(runB[0], "camera-cut probe warm-up must produce bit-identical frame 0 on repeated runs");
         runA[MeasureFrames - 1]
             .Should()
             .Equal(runB[MeasureFrames - 1], "post-cut frames must stay bit-identical across runs");
@@ -401,7 +393,10 @@ public sealed class ProbeCameraCutBlotchRenderTests(ITestOutputHelper output)
             );
         resetMeanFrames
             .Should()
-            .BeGreaterThanOrEqualTo(10f, "cut warm-up must accumulate multi-frame pixel temporal history before frame 0");
+            .BeGreaterThanOrEqualTo(
+                10f,
+                "cut warm-up must accumulate multi-frame pixel temporal history before frame 0"
+            );
         rawCutMeanFrames
             .Should()
             .BeGreaterThanOrEqualTo(10f, "pixel history warm-up must hold when previous camera pose is not cleared");
