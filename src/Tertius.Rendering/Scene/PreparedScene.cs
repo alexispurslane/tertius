@@ -945,6 +945,7 @@ internal sealed class PreparedScene
         AirSunLight = null;
         SoftLocalRayLightCount = 0;
         LocalRayLightCount = 0;
+
         PlacedCount = 0;
         OutlineCount = 0;
         OccluderCount = 0;

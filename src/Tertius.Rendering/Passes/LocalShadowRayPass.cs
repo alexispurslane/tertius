@@ -118,6 +118,24 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
         uint groupsX = (extent.Width + GroupSize - 1) / GroupSize;
         uint groupsY = (extent.Height + GroupSize - 1) / GroupSize;
 
+        RecordCoarseAndTrace(
+            context: context,
+            softCount: softCount,
+            hardCount: hardCount,
+            groupsX: groupsX,
+            groupsY: groupsY
+        );
+        if (softCount > 0)
+            RecordSoftFilter(context: context, softCount: softCount, groupsX: groupsX, groupsY: groupsY);
+
+        // For the corner pass of key and fill and the direct pass, which read both as fragment-only storage images.
+        barriers.Image(shares, ImageUse.StorageFragment);
+        barriers.Image(mask, ImageUse.StorageFragment);
+    }
+
+    private void RecordCoarseAndTrace(FrameContext context, int softCount, int hardCount, uint groupsX, uint groupsY)
+    {
+        BarrierBatch barriers = context.Barriers;
         LocalShadowRayPush push = default;
         for (int i = 0; i < softCount; i++)
             push.LightIndices[i] = context.Scene.SoftLocalRayLights[i];
@@ -156,26 +174,23 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
             groupCountZ: 1
         );
         context.TimeStep("trace");
+    }
 
-        if (softCount > 0)
-        {
-            barriers.Image(hits, ImageUse.StorageCompute);
-            barriers.Image(shares, ImageUse.StorageCompute);
-            barriers.Image(tiles, ImageUse.StorageCompute);
-            barriers.Flush(context.Vk, context.CommandBuffer);
-            context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Compute, softFilter);
-            context.Vk.CmdDispatch(
-                commandBuffer: context.CommandBuffer,
-                groupCountX: groupsX,
-                groupCountY: groupsY,
-                groupCountZ: (uint)softCount
-            );
-            context.TimeStep("filter");
-        }
-
-        // For the corner pass of key and fill and the direct pass, which read both as fragment-only storage images.
-        barriers.Image(shares, ImageUse.StorageFragment);
-        barriers.Image(mask, ImageUse.StorageFragment);
+    private void RecordSoftFilter(FrameContext context, int softCount, uint groupsX, uint groupsY)
+    {
+        BarrierBatch barriers = context.Barriers;
+        barriers.Image(hits, ImageUse.StorageCompute);
+        barriers.Image(shares, ImageUse.StorageCompute);
+        barriers.Image(tiles, ImageUse.StorageCompute);
+        barriers.Flush(context.Vk, context.CommandBuffer);
+        context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Compute, softFilter);
+        context.Vk.CmdDispatch(
+            commandBuffer: context.CommandBuffer,
+            groupCountX: groupsX,
+            groupCountY: groupsY,
+            groupCountZ: (uint)softCount
+        );
+        context.TimeStep("filter");
     }
 
     /// <summary>

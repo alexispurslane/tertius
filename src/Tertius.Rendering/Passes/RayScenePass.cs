@@ -283,6 +283,7 @@ internal sealed unsafe class RayScenePass : RenderPass
         // The renderer waited for the slot's fence, so every frame up to the slot's last submitted one has finished. A
         // retried frame keeps its number, so the levels that it retired wait for its submission.
         retired.Collect(context.Frame.Number);
+
         slot.Rays.Clear();
         slot.Tops.Clear();
         slot.Deformed.Clear();
@@ -1177,6 +1178,7 @@ internal sealed unsafe class RayScenePass : RenderPass
             size: Align(slot.TopSizes.BuildScratchSize),
             alignment: ScratchAlignment
         );
+
         info.PGeometries = &geometry;
         info.DstAccelerationStructure = top.Handle;
         info.ScratchData = new DeviceOrHostAddressKHR { DeviceAddress = scratch };

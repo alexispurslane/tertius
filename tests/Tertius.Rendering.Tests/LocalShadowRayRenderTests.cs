@@ -621,14 +621,14 @@ public sealed class LocalShadowRayRenderTests
     [Fact]
     public void ASizedLocalLightProducesADeterministicPenumbraWithZeroBoilAcrossSeeds()
     {
-        RenderSnapshot BuildScene(VulkanRenderer renderer)
+        RenderSnapshot BuildScene(VulkanRenderer renderer, float radius, bool withWall)
         {
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             MaterialId white = renderer.CreateMaterial(White);
             Quaternion cam = Gpu.PitchDown(22f * MathF.PI / 180f);
             RenderSnapshot scene = Dark(cam);
             scene.Lights.Add(
-                ShadowingPoint(position: new(3.5f, 1.8f, -4.5f), intensity: 250f, radius: 0.25f, entity: 100)
+                ShadowingPoint(position: new(3.5f, 1.8f, -4.5f), intensity: 250f, radius: radius, entity: 100)
             );
             // Floor at y = -2.
             scene.Instances.Add(
@@ -642,27 +642,30 @@ public sealed class LocalShadowRayRenderTests
                     entity: 1
                 )
             );
-            // Vertical wall casting a shadow across the floor toward -X.
-            scene.Instances.Add(
-                Gpu.Instance(
-                    mesh: box,
-                    material: white,
-                    position: new(1.2f, -0.5f, -5.2f),
-                    scale: new(0.15f, 3f, 1.6f),
-                    flags: Caster,
-                    chainDepth: TestChains.CamerasFrame,
-                    entity: 2
-                )
-            );
+            if (withWall)
+            {
+                // Vertical wall casting a shadow across the floor toward -X.
+                scene.Instances.Add(
+                    Gpu.Instance(
+                        mesh: box,
+                        material: white,
+                        position: new(1.2f, -0.5f, -5.2f),
+                        scale: new(0.15f, 3f, 1.6f),
+                        flags: Caster,
+                        chainDepth: TestChains.CamerasFrame,
+                        entity: 2
+                    )
+                );
+            }
             return scene;
         }
 
-        float[] RenderWithSeed(uint seed)
+        float[] RenderScene(uint seed, float radius, bool withWall)
         {
             VulkanRenderer renderer = Renderer(noiseSeed: seed);
             try
             {
-                renderer.Render(BuildScene(renderer), 1f);
+                renderer.Render(BuildScene(renderer, radius, withWall), 1f);
                 return renderer.ReadHdr();
             }
             finally
@@ -671,27 +674,38 @@ public sealed class LocalShadowRayRenderTests
             }
         }
 
-        float[] seed1 = RenderWithSeed(1);
-        float[] seed99 = RenderWithSeed(99);
+        float[] unshadowed = RenderScene(seed: 1, radius: 0.25f, withWall: false);
+        float[] hard = RenderScene(seed: 1, radius: 0f, withWall: true);
+        float[] seed1 = RenderScene(seed: 1, radius: 0.25f, withWall: true);
+        float[] seed99 = RenderScene(seed: 99, radius: 0.25f, withWall: true);
         seed1.Should().Equal(seed99, "the local penumbra filter is deterministic with zero temporal boil");
 
-        // Verify partial penumbra values exist between fully shadowed and fully lit on the floor.
-        float maxLuma = 0f;
-        int partialPixels = 0;
+        // Compare per-pixel shadow share (shadowed / unshadowed) on lit floor pixels: a zero-radius light casts a
+        // binary hard edge while a 25 cm sized light produces a wide smooth penumbra band.
+        int hardPartial = 0;
+        int softPartial = 0;
         for (int i = 0; i < Width * Height; i++)
         {
-            float luma = 0.2126f * seed1[4 * i] + 0.7152f * seed1[4 * i + 1] + 0.0722f * seed1[4 * i + 2];
-            if (luma > maxLuma)
-                maxLuma = luma;
+            float baseLuma =
+                0.2126f * unshadowed[4 * i] + 0.7152f * unshadowed[4 * i + 1] + 0.0722f * unshadowed[4 * i + 2];
+            if (baseLuma <= 0.1f)
+                continue;
+            float hardShare =
+                (0.2126f * hard[4 * i] + 0.7152f * hard[4 * i + 1] + 0.0722f * hard[4 * i + 2]) / baseLuma;
+            float softShare =
+                (0.2126f * seed1[4 * i] + 0.7152f * seed1[4 * i + 1] + 0.0722f * seed1[4 * i + 2]) / baseLuma;
+            if (hardShare is > 0.15f and < 0.85f)
+                hardPartial++;
+            if (softShare is > 0.15f and < 0.85f)
+                softPartial++;
         }
-        maxLuma.Should().BeGreaterThan(0.1f);
-        for (int i = 0; i < Width * Height; i++)
-        {
-            float luma = 0.2126f * seed1[4 * i] + 0.7152f * seed1[4 * i + 1] + 0.0722f * seed1[4 * i + 2];
-            if (luma > 0.05f * maxLuma && luma < 0.75f * maxLuma)
-                partialPixels++;
-        }
-        partialPixels.Should().BeGreaterThan(20, "a sized local light produces a smooth penumbra band");
+        hardPartial.Should().BeLessThan(10, "a zero-radius local light casts a sharp binary shadow edge");
+        softPartial
+            .Should()
+            .BeGreaterThan(
+                hardPartial + 40,
+                "a 25 cm sized local light produces a genuine soft penumbra band wider than a hard ray"
+            );
     }
 
     /// <summary>
@@ -782,14 +796,16 @@ public sealed class LocalShadowRayRenderTests
     }
 
     /// <summary>
-    /// Visibility culling edge case: a narrow vertical slit (5 mm, 1 cm, and 2 cm wide) in a blocking wall lets light
-    /// through cleanly without being chopped by the 4×4 Latin-square coarse pre-trace.
+    /// Visibility culling edge case: a narrow vertical slit (5 mm, 1 cm, and 2 cm wide, centered and shifted off the
+    /// 4-pixel block column grid) in a blocking wall lets light through cleanly without being chopped by the 4×4
+    /// Latin-square coarse pre-trace.
     /// </summary>
     [Theory]
-    [InlineData(0.005f)]
-    [InlineData(0.01f)]
-    [InlineData(0.02f)]
-    public void ANarrowVerticalSlitPassesLightThroughWithoutBeingCulled(float slitWidthMeters)
+    [InlineData(0.005f, 0f)]
+    [InlineData(0.01f, 0f)]
+    [InlineData(0.02f, 0f)]
+    [InlineData(0.02f, 0.066f)]
+    public void ANarrowVerticalSlitPassesLightThroughWithoutBeingCulled(float slitWidthMeters, float slitCenterX)
     {
         VulkanRenderer renderer = Renderer();
         try
@@ -797,9 +813,9 @@ public sealed class LocalShadowRayRenderTests
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             MaterialId white = renderer.CreateMaterial(White);
             RenderSnapshot scene = Dark();
-            // Light behind the slotted wall at z = -6.5, shining toward the back receiver wall at z = -4.0.
-            // Wait: camera is at origin looking down -Z. Put receiver wall at z = -7, slotted wall at z = -5.5, light at z = -4.
-            scene.Lights.Add(ShadowingPoint(position: new(0f, 0f, -4f), intensity: 200f, radius: 0f, entity: 100));
+            scene.Lights.Add(
+                ShadowingPoint(position: new(slitCenterX, 0f, -4f), intensity: 200f, radius: 0f, entity: 100)
+            );
             // Receiver wall at z = -7.
             scene.Instances.Add(
                 Gpu.Instance(
@@ -812,24 +828,37 @@ public sealed class LocalShadowRayRenderTests
                     entity: 1
                 )
             );
-            // Slotted wall at z = -5.5 with a narrow vertical gap around x = 0.
+            // Slotted wall at z = -5.5 with a narrow vertical gap around x = slitCenterX.
             float halfGap = slitWidthMeters * 0.5f;
             scene.Instances.Add(
-                Slab(box: box, material: white, min: new(-6f, -4f, -5.6f), max: new(-halfGap, 4f, -5.4f), entity: 2)
+                Slab(
+                    box: box,
+                    material: white,
+                    min: new(-6f, -4f, -5.6f),
+                    max: new(slitCenterX - halfGap, 4f, -5.4f),
+                    entity: 2
+                )
             );
             scene.Instances.Add(
-                Slab(box: box, material: white, min: new(halfGap, -4f, -5.6f), max: new(6f, 4f, -5.4f), entity: 3)
+                Slab(
+                    box: box,
+                    material: white,
+                    min: new(slitCenterX + halfGap, -4f, -5.6f),
+                    max: new(6f, 4f, -5.4f),
+                    entity: 3
+                )
             );
 
             renderer.Render(scene, 1f);
             float[] hdr = renderer.ReadHdr();
 
+            Vector2 projected = Gpu.Project(point: new(slitCenterX, 0f, -7f), width: Width, height: Height);
+            int centerX = (int)MathF.Round(projected.X);
             int litOnSlit = 0;
-            int centerX = Width / 2;
             for (int y = Height / 4; y < 3 * Height / 4; y++)
             {
                 bool rowLit = false;
-                for (int x = centerX - 4; x <= centerX + 4; x++)
+                for (int x = Math.Max(0, centerX - 4); x <= Math.Min(Width - 1, centerX + 4); x++)
                 {
                     int idx = (y * Width + x) * 4;
                     float luma = 0.2126f * hdr[idx] + 0.7152f * hdr[idx + 1] + 0.0722f * hdr[idx + 2];
@@ -847,8 +876,97 @@ public sealed class LocalShadowRayRenderTests
                 .Should()
                 .BeGreaterThan(
                     Height / 4,
-                    "a {0:F3} m slit must remain continuously lit vertically with zero coarse-cull chops",
-                    slitWidthMeters
+                    "a {0:F3} m slit at x={1:F3} must remain continuously lit vertically with zero coarse-cull chops",
+                    slitWidthMeters,
+                    slitCenterX
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A sub-4-pixel-wide vertical light stripe projected onto a shadowed wall off the 4-pixel block column grid
+    /// (column mod 4 = 2, with the slotted occluder behind the camera so no lit occluder face appears in frame)
+    /// must be caught by the 4×4 Latin-square coarse pre-trace rather than culled away.
+    /// </summary>
+    [Fact]
+    public void ASubBlockVerticalLightStripeOffTheFourPixelGridIsCaughtByTheLatinSquareCoarseTrace()
+    {
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+            RenderSnapshot scene = Dark();
+            // Receiver wall at z = -2.5 (pixel width = 2 * 2.5 * tan(30 deg) / 360 = 0.00802 m).
+            // Place the light behind the camera at z = +2.0 and the slotted wall behind the camera at z = +1.0
+            // so the camera sees only the shadowed receiver wall with one narrow ~1-pixel vertical stripe at x = 0.020 m
+            // (pixel column 322, strictly between column 320 and column 324, so column % 4 == 2).
+            const float stripeX = 0.020f;
+            const float slitWidth = 0.002f;
+            scene.Lights.Add(ShadowingPoint(position: new(stripeX, 0f, 2f), intensity: 400f, radius: 0f, entity: 100));
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: box,
+                    material: white,
+                    position: new(0f, 0f, -2.6f),
+                    scale: new(12f, 8f, 0.2f),
+                    flags: Caster,
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 1
+                )
+            );
+            float halfGap = slitWidth * 0.5f;
+            scene.Instances.Add(
+                Slab(
+                    box: box,
+                    material: white,
+                    min: new(-6f, -4f, 0.95f),
+                    max: new(stripeX - halfGap, 4f, 1.05f),
+                    entity: 2
+                )
+            );
+            scene.Instances.Add(
+                Slab(
+                    box: box,
+                    material: white,
+                    min: new(stripeX + halfGap, -4f, 0.95f),
+                    max: new(6f, 4f, 1.05f),
+                    entity: 3
+                )
+            );
+
+            renderer.Render(scene, 1f);
+            float[] hdr = renderer.ReadHdr();
+
+            Vector2 projected = Gpu.Project(point: new(stripeX, 0f, -2.5f), width: Width, height: Height);
+            int centerX = (int)MathF.Round(projected.X);
+            int litRows = 0;
+            for (int y = Height / 4; y < 3 * Height / 4; y++)
+            {
+                bool rowLit = false;
+                for (int x = centerX - 2; x <= centerX + 2; x++)
+                {
+                    int idx = (y * Width + x) * 4;
+                    float luma = 0.2126f * hdr[idx] + 0.7152f * hdr[idx + 1] + 0.0722f * hdr[idx + 2];
+                    if (luma > 0.05f)
+                    {
+                        rowLit = true;
+                        break;
+                    }
+                }
+                if (rowLit)
+                    litRows++;
+            }
+
+            litRows
+                .Should()
+                .BeGreaterThan(
+                    Height / 4,
+                    "a 1-pixel vertical light stripe at column % 4 == 2 must stay lit under the 4x4 Latin-square coarse trace"
                 );
         }
         finally

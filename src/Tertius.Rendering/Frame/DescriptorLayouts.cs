@@ -1101,16 +1101,19 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         Plan(PostSet, 1);
         Plan(AtlasSet, 1);
         Plan(FaceSurfaceSet, 1);
+
         Plan(MeterSet, 1);
         Plan(ExposureSet, 1);
         Plan(ScatterSet, 1);
         Plan(ShadowBoundsSet, 1);
         Plan(KeyFillTilesSet, 1);
         Plan(LightSet, 1);
+
         Plan(GlowSourceSet, glowSourceSets);
         Plan(GlowHistorySet, GlowHistorySets);
         Plan(EnvironmentPrefilterSet, EnvironmentPrefilterSets);
         Plan(EnvironmentLevelsSet, EnvironmentLevelsSets);
+
         Plan(PixelSlabSet, 1);
         Plan(SurfaceTestSet, SurfaceTestSets);
         Plan(ContactOcclusionSet, ContactOcclusionSets);
