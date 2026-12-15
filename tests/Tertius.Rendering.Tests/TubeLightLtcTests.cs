@@ -127,6 +127,47 @@ public sealed class TubeLightLtcTests
     }
 
     [Fact]
+    public void APointInsideATubeLightsCapsuleTakesFullLtcShare()
+    {
+        var tube = new TubeView(toCenter: new(0.02, 0.01, 0.03), halfSegment: new(0, 0.4, 0), radius: 0.1);
+        LtcMatrix inverse = LtcTable.Shared.Sample(roughness: 0.3, nDotV: 0.8);
+        tube.LtcShare(normal: Double3.UnitZ, toView: Direction(zenithDegrees: 35, azimuthDegrees: 0), inverse: inverse)
+            .Should()
+            .Be(1, "a shaded point inside a tube's capsule sees the glowing surface in every direction");
+    }
+
+    [Fact]
+    public void AShortTubeJustAboveTheZeroLengthThresholdMatchesASphereLight()
+    {
+        // halfLength = 1.5e-6 m with radius 0.08 m enters OverStadium (above ShortSegmentRatio * radius) and must match
+        // the sphere's disk integral without the 4% rectangle jump.
+        MaterialSample metal = new(BaseColor: new(1, 1, 1), Metallic: 1, Roughness: 0.2, Reflectance: 0.5);
+        Double3 toCenter = new(0, 0.3, 1.5);
+        const double radius = 0.08;
+        double sine = radius / toCenter.Length;
+        var tube = new TubeView(toCenter: toCenter, halfSegment: new(1.5e-6, 0, 0), radius: radius);
+        double tubeShine = metal
+            .TubeTerms(normal: Double3.UnitZ, toView: Double3.UnitZ, tube: tube, tables: BrdfTables.Shared)
+            .Specular.X;
+        double sphereShine =
+            metal
+                .ReflectedTerms(
+                    normal: Double3.UnitZ,
+                    toView: Double3.UnitZ,
+                    toLight: toCenter.Normalized(),
+                    tables: BrdfTables.Shared,
+                    lightSine: sine
+                )
+                .Specular.X
+            * Math.PI
+            * sine
+            * sine;
+        (tubeShine / sphereShine)
+            .Should()
+            .BeApproximately(1, 0.01, "stadium quadrature matches the sphere's disk continuously as halfLength -> 0");
+    }
+
+    [Fact]
     public void ATubeLightGrazingSweepMatchesTheLobeOverTheCapsule()
     {
         ConcurrentBag<string> misses = [];
@@ -144,53 +185,47 @@ public sealed class TubeLightLtcTests
             from size in new[] { (Radius: 0.02, HalfLength: 0.15), (Radius: 0.05, HalfLength: 0.25) }
             select (axis.Name, axis.Axis, roughness, viewZenith, size.Radius, size.HalfLength);
 
-        Parallel.ForEach(
-            sweeps,
-            sweep =>
-            {
-                MaterialSample floor = new(
-                    BaseColor: new(1, 1, 1),
-                    Metallic: 1,
-                    Roughness: sweep.Roughness,
-                    Reflectance: 0.5
-                );
-                Double3 toView = Direction(zenithDegrees: sweep.ViewZenith, azimuthDegrees: 0);
-                Double3 halfSegment = sweep.Axis * sweep.HalfLength;
-                foreach (double offset in new[] { 0.0, 0.05, 0.15, 0.35 })
-                {
-                    Double3 toLight = Direction(
-                        zenithDegrees: sweep.ViewZenith - offset * 180 / Math.PI,
-                        azimuthDegrees: 180
-                    );
-                    if (toLight.Z < 0.05)
-                        continue;
-                    Double3 toCenter = toLight * 1.5;
-                    if (toCenter.Z - Math.Abs(halfSegment.Z) - sweep.Radius < 0.02)
-                        continue;
-                    var tube = new TubeView(toCenter: toCenter, halfSegment: halfSegment, radius: sweep.Radius);
-                    double shine = floor
-                        .TubeTerms(normal: Double3.UnitZ, toView: toView, tube: tube, tables: BrdfTables.Shared)
-                        .Specular.X;
-                    double lobe = OverTheCapsule(
-                        material: floor,
-                        toView: toView,
-                        toCenter: toCenter,
-                        halfSegment: halfSegment,
-                        radius: sweep.Radius
-                    );
-                    if (lobe < 1e-9)
-                        continue;
-                    double share = shine / lobe;
-                    if (!double.IsFinite(share) || share is < 0.60 or > 1.35)
-                        misses.Add(
-                            $"{sweep.Name} r={sweep.Roughness} v={sweep.ViewZenith} R={sweep.Radius} Lh={sweep.HalfLength} off={offset}: ratio {share:F3}"
-                        );
-                }
-            }
-        );
+        Parallel.ForEach(sweeps, sweep => CheckGrazingSweep(sweep, misses));
         foreach (string miss in misses.Order())
             TestReport.Write(miss);
         misses.Should().BeEmpty("the tube's grazing core and tail match the GGX lobe integrated over the capsule");
+    }
+
+    private static void CheckGrazingSweep(
+        (string Name, Double3 Axis, double Roughness, double ViewZenith, double Radius, double HalfLength) sweep,
+        ConcurrentBag<string> misses
+    )
+    {
+        MaterialSample floor = new(BaseColor: new(1, 1, 1), Metallic: 1, Roughness: sweep.Roughness, Reflectance: 0.5);
+        Double3 toView = Direction(zenithDegrees: sweep.ViewZenith, azimuthDegrees: 0);
+        Double3 halfSegment = sweep.Axis * sweep.HalfLength;
+        foreach (double offset in new[] { 0.0, 0.05, 0.15, 0.35 })
+        {
+            Double3 toLight = Direction(zenithDegrees: sweep.ViewZenith - offset * 180 / Math.PI, azimuthDegrees: 180);
+            if (toLight.Z < 0.05)
+                continue;
+            Double3 toCenter = toLight * 1.5;
+            if (toCenter.Z - Math.Abs(halfSegment.Z) - sweep.Radius < 0.02)
+                continue;
+            var tube = new TubeView(toCenter: toCenter, halfSegment: halfSegment, radius: sweep.Radius);
+            double shine = floor
+                .TubeTerms(normal: Double3.UnitZ, toView: toView, tube: tube, tables: BrdfTables.Shared)
+                .Specular.X;
+            double lobe = OverTheCapsule(
+                material: floor,
+                toView: toView,
+                toCenter: toCenter,
+                halfSegment: halfSegment,
+                radius: sweep.Radius
+            );
+            if (lobe < 1e-9)
+                continue;
+            double share = shine / lobe;
+            if (!double.IsFinite(share) || share is < 0.60 or > 1.35)
+                misses.Add(
+                    $"{sweep.Name} r={sweep.Roughness} v={sweep.ViewZenith} R={sweep.Radius} Lh={sweep.HalfLength} off={offset}: ratio {share:F3}"
+                );
+        }
     }
 
     private readonly record struct CapsuleDraw(
@@ -273,56 +308,88 @@ public sealed class TubeLightLtcTests
         double axisDist = across.Length;
         Double3 pMinus = toCenter - halfSegment,
             pPlus = toCenter + halfSegment;
-        List<Double3> pts = [];
-
         if (halfLength <= 1e-9 * radius || axisDist <= radius * (1 + 1e-7))
-        {
-            Double3 near = pMinus.LengthSquared <= pPlus.LengthSquared ? pMinus : pPlus;
-            double d = near.Length;
-            Double3 dir = near / d;
-            double s = Math.Min(radius / d, 0.9999);
-            double c = Math.Sqrt(1 - s * s);
-            (Double3 first, Double3 second) = RectView.Basis(dir);
-            Double3 center = dir * (c * c);
-            double rad = s * c;
-            int total = 2 * OracleCapSegments;
-            for (int i = 0; i < total; i++)
-            {
-                double phi = 2 * Math.PI * i / total;
-                pts.Add(center + rad * (Math.Cos(phi) * first + Math.Sin(phi) * second));
-            }
-            return pts;
-        }
+            return DiskSilhouette(pMinus.LengthSquared <= pPlus.LengthSquared ? pMinus : pPlus, radius);
 
         Double3 uHat = across / axisDist;
         var vHat = Double3.Cross(axis, uHat);
-        double sinAxis = radius / axisDist;
-        double cosAxis = Math.Sqrt(Math.Max(1 - sinAxis * sinAxis, 0));
+        double cosAxis = Math.Sqrt(Math.Max(1 - radius * radius / (axisDist * axisDist), 0));
+        List<Double3> pts = [];
+        AppendOracleCap(
+            pts: pts,
+            end: pPlus,
+            zEnd: along + halfLength,
+            sigma: +1,
+            reverse: true,
+            axis: axis,
+            uHat: uHat,
+            vHat: vHat,
+            axisDist: axisDist,
+            radius: radius,
+            cosAxis: cosAxis
+        );
+        AppendOracleCap(
+            pts: pts,
+            end: pMinus,
+            zEnd: along - halfLength,
+            sigma: -1,
+            reverse: false,
+            axis: axis,
+            uHat: uHat,
+            vHat: vHat,
+            axisDist: axisDist,
+            radius: radius,
+            cosAxis: cosAxis
+        );
+        return pts;
+    }
 
-        (int Sigma, Double3 End, double Z, bool Reverse)[] caps =
-        [
-            (+1, pPlus, along + halfLength, true),
-            (-1, pMinus, along - halfLength, false),
-        ];
-        foreach ((int sigma, Double3 end, double zEnd, bool reverse) in caps)
+    private static List<Double3> DiskSilhouette(Double3 near, double radius)
+    {
+        double d = near.Length;
+        Double3 dir = near / d;
+        double s = Math.Min(radius / d, 0.9999),
+            c = Math.Sqrt(1 - s * s);
+        (Double3 first, Double3 second) = RectView.Basis(dir);
+        Double3 center = dir * (c * c);
+        double rad = s * c;
+        int total = 2 * OracleCapSegments;
+        List<Double3> pts = new(total);
+        for (int i = 0; i < total; i++)
         {
-            double dEnd = end.Length;
-            double sinE = Math.Min(radius / dEnd, 0.9999);
-            double cosE = Math.Sqrt(1 - sinE * sinE);
-            double rEnd = radius * cosE;
-            Double3 diskCenter = end * (cosE * cosE);
-            Double3 eHat = (axis * axisDist - uHat * zEnd) * (sigma / dEnd);
-            double sinA = radius * cosAxis / rEnd;
-            double cosA = sigma * radius * zEnd / (axisDist * dEnd * cosE);
-            double alpha = Math.Atan2(sinA, cosA);
-            for (int j = 0; j <= OracleCapSegments; j++)
-            {
-                double t = (double)j / OracleCapSegments;
-                double phi = reverse ? alpha - 2 * alpha * t : -alpha + 2 * alpha * t;
-                pts.Add(diskCenter + rEnd * (Math.Cos(phi) * eHat + Math.Sin(phi) * vHat));
-            }
+            double phi = 2 * Math.PI * i / total;
+            pts.Add(center + rad * (Math.Cos(phi) * first + Math.Sin(phi) * second));
         }
         return pts;
+    }
+
+    private static void AppendOracleCap(
+        List<Double3> pts,
+        Double3 end,
+        double zEnd,
+        int sigma,
+        bool reverse,
+        Double3 axis,
+        Double3 uHat,
+        Double3 vHat,
+        double axisDist,
+        double radius,
+        double cosAxis
+    )
+    {
+        double dEnd = end.Length;
+        double sinE = Math.Min(radius / dEnd, 0.9999),
+            cosE = Math.Sqrt(1 - sinE * sinE);
+        double rEnd = radius * cosE;
+        Double3 diskCenter = end * (cosE * cosE);
+        Double3 eHat = (axis * axisDist - uHat * zEnd) * (sigma / dEnd);
+        double alpha = Math.Atan2(radius * cosAxis / rEnd, sigma * radius * zEnd / (axisDist * dEnd * cosE));
+        for (int j = 0; j <= OracleCapSegments; j++)
+        {
+            double t = (double)j / OracleCapSegments;
+            double phi = reverse ? alpha - 2 * alpha * t : -alpha + 2 * alpha * t;
+            pts.Add(diskCenter + rEnd * (Math.Cos(phi) * eHat + Math.Sin(phi) * vHat));
+        }
     }
 
     private static List<Double3> CutAtHorizon(List<Double3> polygon)
@@ -370,17 +437,10 @@ public sealed class TubeLightLtcTests
     {
         double halfLength = halfSegment.Length;
         Double3 axis = halfLength > 0 ? halfSegment / halfLength : Double3.UnitY;
-        double alongCenter = Double3.Dot(toCenter, axis);
-        Double3 across = toCenter - alongCenter * axis;
-        Double3 u1,
-            u2;
-        if (across.Length > 1e-9)
-        {
-            u1 = -across.Normalized();
-            u2 = Double3.Cross(axis, u1);
-        }
-        else
-            (u1, u2) = RectView.Basis(axis);
+        Double3 across = toCenter - Double3.Dot(toCenter, axis) * axis;
+        (Double3 u1, Double3 u2) = across.Length > 1e-9
+            ? (-across.Normalized(), Double3.Cross(axis, -across.Normalized()))
+            : RectView.Basis(axis);
 
         double dNear = Math.Max(toCenter.Length - halfLength - radius, radius);
         double halfCosine = Math.Max(Double3.Dot(toView, (toView + toCenter.Normalized()).Normalized()), 0.1);
@@ -388,40 +448,98 @@ public sealed class TubeLightLtcTests
         int turnSteps = (int)Math.Clamp(Math.Ceiling(Math.PI * radius / (dNear * angularStep)), 96, 512);
         int lengthSteps = (int)Math.Clamp(Math.Ceiling(2 * halfLength / (dNear * angularStep)), 160, 768);
         int capSteps = (int)Math.Clamp(Math.Ceiling(0.5 * Math.PI * radius / (dNear * angularStep)), 32, 128);
-        double total = 0;
 
-        void AddElement(Double3 place, Double3 outward, double area)
-        {
-            double d2 = place.LengthSquared;
-            double d = Math.Sqrt(d2);
-            Double3 toLight = place / d;
-            double facing = -Double3.Dot(outward, toLight);
-            if (facing <= 0 || toLight.Z <= 0)
-                return;
-            double solidAngle = facing * area / d2;
-            total += SphereLobeOracle.Shine(material: material, toView: toView, toLight: toLight, sine: 0) * solidAngle;
-        }
+        double total = SumCapsuleSide(
+            material: material,
+            toView: toView,
+            toCenter: toCenter,
+            axis: axis,
+            u1: u1,
+            u2: u2,
+            halfLength: halfLength,
+            radius: radius,
+            lengthSteps: lengthSteps,
+            turnSteps: turnSteps
+        );
+        total += SumCapsuleCaps(
+            material: material,
+            toView: toView,
+            toCenter: toCenter,
+            halfSegment: halfSegment,
+            axis: axis,
+            u1: u1,
+            u2: u2,
+            radius: radius,
+            capSteps: capSteps,
+            capTurnSteps: Math.Min(turnSteps, 256)
+        );
+        return total;
+    }
 
-        if (halfLength > 0)
+    private static double ElementShine(MaterialSample material, Double3 toView, Double3 place, Double3 outward, double area)
+    {
+        double d2 = place.LengthSquared;
+        Double3 toLight = place / Math.Sqrt(d2);
+        double facing = -Double3.Dot(outward, toLight);
+        return facing <= 0 || toLight.Z <= 0
+            ? 0
+            : SphereLobeOracle.Shine(material: material, toView: toView, toLight: toLight, sine: 0) * (facing * area / d2);
+    }
+
+    private static double SumCapsuleSide(
+        MaterialSample material,
+        Double3 toView,
+        Double3 toCenter,
+        Double3 axis,
+        Double3 u1,
+        Double3 u2,
+        double halfLength,
+        double radius,
+        int lengthSteps,
+        int turnSteps
+    )
+    {
+        if (halfLength <= 0)
+            return 0;
+        double dPhi = Math.PI / turnSteps,
+            dAlong = 2 * halfLength / lengthSteps;
+        double cellArea = radius * dPhi * dAlong,
+            total = 0;
+        for (int i = 0; i < lengthSteps; i++)
         {
-            // Only the front semicircle toward the shaded point can face it.
-            double dPhi = Math.PI / turnSteps;
-            double dAlong = 2 * halfLength / lengthSteps;
-            double cellArea = radius * dPhi * dAlong;
-            for (int i = 0; i < lengthSteps; i++)
+            double along = -halfLength + (i + 0.5) * dAlong;
+            for (int j = 0; j < turnSteps; j++)
             {
-                double along = -halfLength + (i + 0.5) * dAlong;
-                for (int j = 0; j < turnSteps; j++)
-                {
-                    double phi = -0.5 * Math.PI + (j + 0.5) * dPhi;
-                    Double3 outward = Math.Cos(phi) * u1 + Math.Sin(phi) * u2;
-                    AddElement(place: toCenter + along * axis + radius * outward, outward: outward, area: cellArea);
-                }
+                double phi = -0.5 * Math.PI + (j + 0.5) * dPhi;
+                Double3 outward = Math.Cos(phi) * u1 + Math.Sin(phi) * u2;
+                total += ElementShine(
+                    material: material,
+                    toView: toView,
+                    place: toCenter + along * axis + radius * outward,
+                    outward: outward,
+                    area: cellArea
+                );
             }
         }
-        int capTurnSteps = Math.Min(turnSteps, 256);
-        double dCapPhi = 2 * Math.PI / capTurnSteps;
-        double dPolar = Math.PI / 2 / capSteps;
+        return total;
+    }
+
+    private static double SumCapsuleCaps(
+        MaterialSample material,
+        Double3 toView,
+        Double3 toCenter,
+        Double3 halfSegment,
+        Double3 axis,
+        Double3 u1,
+        Double3 u2,
+        double radius,
+        int capSteps,
+        int capTurnSteps
+    )
+    {
+        double dCapPhi = 2 * Math.PI / capTurnSteps,
+            dPolar = Math.PI / 2 / capSteps,
+            total = 0;
         foreach (double end in new[] { -1.0, 1.0 })
             for (int i = 0; i < capSteps; i++)
             {
@@ -433,7 +551,9 @@ public sealed class TubeLightLtcTests
                 {
                     double phi = (j + 0.5) * dCapPhi;
                     Double3 outward = cosP * end * axis + sinP * (Math.Cos(phi) * u1 + Math.Sin(phi) * u2);
-                    AddElement(
+                    total += ElementShine(
+                        material: material,
+                        toView: toView,
                         place: toCenter + end * halfSegment + radius * outward,
                         outward: outward,
                         area: cellArea

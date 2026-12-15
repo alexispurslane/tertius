@@ -88,36 +88,9 @@ internal readonly record struct MaterialSample(Double3 BaseColor, double Metalli
         if (cosine <= 0)
             return default;
         Double3 diffuse = DiffuseColor / Math.PI * cosine;
-        double distanceSquared = tube.ToCenter.LengthSquared;
-        if (
-            distanceSquared > 1e-12
-            && Double3.Dot(normal, tube.ToCenter)
-                > Math.Abs(Double3.Dot(normal, tube.HalfSegment)) + 2 * tube.Radius
-        )
-        {
-            double distance = Math.Sqrt(distanceSquared);
-            Double3 toCenter = tube.ToCenter / distance;
-            double extent = (tube.HalfSegment.Length + tube.Radius) / distance;
-            if (
-                LobeStrips.IsPoint(
-                    normal: normal,
-                    toView: toView,
-                    toLight: toCenter,
-                    angularRadius: extent,
-                    alpha: Lobe.Alpha
-                )
-            )
-            {
-                double lobeAlbedo = tables
-                    .SampleDfg(nDotV: ViewCosine(normal, toView), roughness: Lobe.Roughness)
-                    .LobeAlbedo;
-                Double3 pointSpecular =
-                    SingleScatteringLobe(normal: normal, toView: toView, toLight: toCenter)
-                    * EnergyCompensation(lobeAlbedo)
-                    * (Double3.Dot(normal, toCenter) * tube.SolidAngle);
-                return new(Diffuse: diffuse, Specular: pointSpecular);
-            }
-        }
+        if (TubePointSpecular(normal: normal, toView: toView, tube: tube, tables: tables) is { } pointSpecular)
+            return new(Diffuse: diffuse, Specular: pointSpecular);
+
         (LobeStrips.Strips strips, Double3 stripDir) = LobeStrips.OverTube(
             normal: normal,
             toView: toView,
@@ -147,6 +120,32 @@ internal readonly record struct MaterialSample(Double3 BaseColor, double Metalli
                 ) * weight;
         }
         return new(Diffuse: diffuse, Specular: specular);
+    }
+
+    private Double3? TubePointSpecular(Double3 normal, Double3 toView, TubeView tube, BrdfTables tables)
+    {
+        double distanceSquared = tube.ToCenter.LengthSquared;
+        if (
+            distanceSquared <= 1e-12
+            || Double3.Dot(normal, tube.ToCenter) <= Math.Abs(Double3.Dot(normal, tube.HalfSegment)) + 2 * tube.Radius
+        )
+            return null;
+        double distance = Math.Sqrt(distanceSquared);
+        Double3 toCenter = tube.ToCenter / distance;
+        if (
+            !LobeStrips.IsPoint(
+                normal: normal,
+                toView: toView,
+                toLight: toCenter,
+                angularRadius: (tube.HalfSegment.Length + tube.Radius) / distance,
+                alpha: Lobe.Alpha
+            )
+        )
+            return null;
+        double lobeAlbedo = tables.SampleDfg(nDotV: ViewCosine(normal, toView), roughness: Lobe.Roughness).LobeAlbedo;
+        return SingleScatteringLobe(normal: normal, toView: toView, toLight: toCenter)
+            * EnergyCompensation(lobeAlbedo)
+            * (Double3.Dot(normal, toCenter) * tube.SolidAngle);
     }
 
     /// <summary>
