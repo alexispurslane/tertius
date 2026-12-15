@@ -8,6 +8,7 @@
 #include "gbuffer_inputs.glsl"
 #include "lighting.glsl"
 #include "octahedral.glsl"
+#include "surface_thinness.glsl"
 #include "screen.glsl"
 #include "exposure.glsl"
 
@@ -37,10 +38,6 @@ vec3 demodulated(vec3 radiance, vec3 factor, float k)
 {
     return exposed(radiance / max(factor, vec3(LeastFactor)), k);
 }
-
-// The bounds of sameSurface: a view depth within 10 % and normals within 25°.
-const float SameDepthShare = 0.1;
-const float SameNormalCosine = 0.906307787;
 
 // What sameSurface compares at a pixel: its view depth in m, 0 for sky, its geometric normal and its shading model.
 struct SurfaceKey

@@ -3,13 +3,15 @@
 #extension GL_GOOGLE_include_directive : require
 #include "bloom.glsl"
 #include "bloom_threshold.glsl"
+#include "surface_thinness.glsl"
 
 // The prefilter under temporal upscaling (ARCHITECTURE.md, "Bloom", issue #6). Each of Jimenez's 13 taps maps output
 // coordinates into this draw's jittered source and interpolates four thresholded texels. One draw sees a source under a
 // render pixel only in some phases of the jitter cycle, and the jitter changes how many render pixels a wider source's
 // edges cover. So the level blends this draw into the source history, the last draw's level 0 before the up chain,
-// moved by the motion of its light's source. The motion target gives the motion of a surface, so the history follows
-// only light that its surface emits. A history texel's alpha holds how many draws in a row saw almost none of its light
+// moved by the motion of its light's source. The motion target gives the motion of a surface, so on wide surfaces the
+// history follows only light that its surface emits; geometrically thin non-emitted surfaces (such as grazing sills,
+// #413) enter the history too. A history texel's alpha holds how many draws in a row saw almost none of its light
 // and how many draws it holds. Its source image holds where that light's source is: rg the source's motion, b its
 // distance from the eye, and a the offset from the texel to it and whether the source is wide.
 
@@ -18,6 +20,7 @@ layout(set = 2, binding = 1) uniform texture2D motionImage;
 layout(set = 2, binding = 2) uniform texture2D lastSource;
 layout(set = 2, binding = 3) uniform texture2D distanceImage; // the G-buffer distance to the eye, 0 for sky
 layout(set = 2, binding = 4) uniform texture2D emissiveImage; // the G-buffer emission, scene-referred as the HDR image
+layout(set = 2, binding = 5) uniform texture2D normalImage;   // the G-buffer normals: rg shading, ba geometric
 
 layout(location = 1) out vec4 outHistory;
 layout(location = 2) out vec4 outSource;
@@ -42,8 +45,9 @@ const float MotionShare = 0.125;
 const float HiddenShare = 0.9;
 
 // A texel's light is its surface's own when the surface's emission is at least this share of it. Only that light moves
-// with the surface's motion. A reflection, a glint, the light on a lit surface and an emissive transparent move
-// differently, and a history that follows the surface's motion would leave a trail of them.
+// with the surface's motion on a wide surface. A reflection or glint on a wide surface moves differently, so wide
+// non-emitted surfaces stay out of the history. A geometrically thin non-emitted surface (at most two render pixels
+// across on one axis, such as a grazing window sill) can still be missed by jitter, so it enters the history (#413).
 const float EmittedShare = 0.5;
 
 // The source offset in half output pixels per axis, packed as x + OffsetCodes * y from -8 to 7.5 px, plus WideCode
@@ -105,6 +109,15 @@ bool emittedSource(ivec2 texel, float distanceThere)
 {
     return distanceThere <= 0.0 || brightnessOf(texelFetch(emissiveImage, texel, 0).rgb)
         >= EmittedShare * brightnessOf(texelFetch(source, texel, 0).rgb);
+}
+
+// Whether an opaque surface at `texel` is at most two render pixels thick along at least one screen axis.
+bool thinSurface(ivec2 texel, ivec2 lastTexel, float distanceThere)
+{
+    vec4 norms = texelFetch(normalImage, texel, 0);
+    vec3 P0 = normalize(viewRayThrough(vec2(texel) + 0.5)) * distanceThere;
+    return thinSurfaceAt(distanceImage, normalImage, texel, lastTexel, P0, distanceThere,
+        octDecode(norms.rg), octDecode(norms.ba));
 }
 
 // Whether the source of the brightest texel is wide: three of its four neighbours hold the same source. The width
@@ -240,14 +253,16 @@ void main()
     vec2 here = gl_FragCoord.xy / vec2(levelSize);
     float sourceDistance = seen ? texelFetch(distanceImage, brightestTexel, 0).r : 0.0;
     bool emitted = seen && emittedSource(brightestTexel, sourceDistance);
+    bool thin = seen && !emitted && sourceDistance > 0.0 && thinSurface(brightestTexel, lastTexel, sourceDistance);
+    bool tracked = emitted || thin;
     bool wide = emitted && wideSource(brightestTexel);
 
-    // This draw's source: the brightest texel's place and distance, or none where no light or no emitted light is seen,
-    // so that no later draw's history follows light that its surface does not emit.
+    // This draw's source: the brightest texel's place and distance for emitted sources (#6) and geometrically thin
+    // non-emitted surfaces (#413), or none elsewhere so wide sliding glints leave no trail.
     // A texel on the active rectangle's border can hold light of a source that the edge cuts, so its source lies one
     // render pixel past the edge: a dark draw after that source has left finds it out of view.
     vec2 outward = vec2(equal(brightestTexel, lastTexel)) - vec2(equal(brightestTexel, ivec2(0)));
-    vec4 sourceRecord = emitted
+    vec4 sourceRecord = tracked
         ? vec4(motion, sourceDistance,
             packedSource(outputPlaceOf(brightestTexel) + outward / vec2(bloom.scaleX, bloom.scaleY) - center, wide))
         : vec4(motion, 0.0, NoSource);
@@ -255,6 +270,7 @@ void main()
     vec3 result = light;
     float dark = 0.0;
     float age = 1.0;
+    bool keptHistory = false;
     if (bloom.keepHistory != 0u)
     {
         vec2 lastPlace = here + motion;
@@ -304,11 +320,19 @@ void main()
         // Each draw that the history holds weighs alike, until it holds a whole jitter cycle: then each phase does.
         if (keep)
         {
+            keptHistory = true;
             age = min(lastAge + 1.0, AgeLimit);
             result = mix(last, light, max(bloom.historyWeight, 1.0 / age));
         }
         else
             dark = 0.0;
+    }
+    if (!keptHistory && thin)
+    {
+        // A subpixel non-emitted hit with no prior history represents only one jitter phase of a thin surface,
+        // so enter the history at historyWeight instead of flashing 100 % for one frame (#413).
+        result = light * bloom.historyWeight;
+        age = min(ceil(1.0 / max(bloom.historyWeight, 1e-4)), AgeLimit);
     }
     outColor = vec4(result, 1.0);
     outHistory = vec4(result, dark + DarkCodes * age);
