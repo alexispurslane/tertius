@@ -173,7 +173,7 @@ public sealed class TubeLightLtcTests
         // A near-touching capsule at a grazing mirror view forces adaptive chord halving (dot < 0.85) on a cap arc
         // whose LTC image crosses the z = 0 horizon. Every subdivided cap vertex must stay strictly convex so TubeClip
         // sees at most one exit and one entry crossing.
-        var toView = Direction(zenithDegrees: 72, azimuthDegrees: 0);
+        Double3 toView = Direction(zenithDegrees: 72, azimuthDegrees: 0);
         LtcMatrix inverse = LtcTable.Shared.Sample(roughness: 0.06, nDotV: toView.Z);
         foreach (double height in new[] { 0.02, 0.06, 0.12, 0.18 })
         {
@@ -202,7 +202,7 @@ public sealed class TubeLightLtcTests
     {
         // halfLength / radius = 1e14 (within ARCHITECTURE.md's 2^63 m legal segment length): cancelling r and cosE in
         // CapGeometry keeps atan2's arguments in [-1, 1] instead of clamping against 1e-12.
-        var toView = Direction(zenithDegrees: 45, azimuthDegrees: 0);
+        Double3 toView = Direction(zenithDegrees: 45, azimuthDegrees: 0);
         LtcMatrix inverse = LtcTable.Shared.Sample(roughness: 0.25, nDotV: toView.Z);
         var toCenter = new Double3(0, 0, 100);
         var halfSegment = new Double3(1e12, 0, 0);
@@ -362,8 +362,22 @@ public sealed class TubeLightLtcTests
             b2 = -b2;
 
         List<(double X, double Y)> projected = [with(2 * OracleCapSegments)];
-        AppendSphereTangentCircle(projected: projected, center: toCenter - halfSegment, radius: radius, refDir: refDir, b1: b1, b2: b2);
-        AppendSphereTangentCircle(projected: projected, center: toCenter + halfSegment, radius: radius, refDir: refDir, b1: b1, b2: b2);
+        AppendSphereTangentCircle(
+            projected: projected,
+            center: toCenter - halfSegment,
+            radius: radius,
+            refDir: refDir,
+            b1: b1,
+            b2: b2
+        );
+        AppendSphereTangentCircle(
+            projected: projected,
+            center: toCenter + halfSegment,
+            radius: radius,
+            refDir: refDir,
+            b1: b1,
+            b2: b2
+        );
 
         List<(double X, double Y)> hull = ConvexHull2D(projected);
         List<Double3> pts = [with(hull.Count)];
