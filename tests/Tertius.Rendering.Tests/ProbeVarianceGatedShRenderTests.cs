@@ -381,11 +381,11 @@ public sealed class ProbeVarianceGatedShRenderTests(ITestOutputHelper output)
             top: FloorTop,
             bottom: FloorBottom
         );
-        (List<float[]> cut, _) = FilmRamp(
+        (List<float[]> cut, float cutFrames) = FilmRamp(
             seed: 0,
             buildScene: MatteFloorWithCloseLamp,
             emitterIndex: 1,
-            rampPerFrame: 0.06f,
+            rampPerFrame: RampPerFrame,
             left: FloorLeft,
             right: FloorRight,
             top: FloorTop,
@@ -394,18 +394,31 @@ public sealed class ProbeVarianceGatedShRenderTests(ITestOutputHelper output)
         float calmPeak = TopDecileMean(calm[^1]);
         float calmOuter = BottomHalfMean(calm[^1]);
         float cutPeak = TopDecileMean(cut[^1]);
+        float cutOuter = BottomHalfMean(cut[^1]);
         output.WriteLine(
-            $"close lamp: calmFrames={calmFrames:F1}, calmPeak={calmPeak:0.0000}, calmOuter={calmOuter:0.0000}, cutPeak={cutPeak:0.0000}"
+            $"close lamp: calmFrames={calmFrames:F1}, cutFrames={cutFrames:F1}, calmPeak={calmPeak:0.0000}, calmOuter={calmOuter:0.0000}, cutPeak={cutPeak:0.0000}, cutOuter={cutOuter:0.0000}"
         );
         calmFrames.Should().BeGreaterThanOrEqualTo(47f, "the calm close-lamp floor keeps full LongCap history");
+        cutFrames
+            .Should()
+            .BeLessThan(
+                36f,
+                "the dimming surrounding window must cut diffuse history below LongCap so variance-gated smoothing engages around the close lamp"
+            );
         calmPeak
             .Should()
             .BeGreaterThan(2.5f * calmOuter, "the close lamp forms a sharp bright pool over the outer floor");
         cutPeak
             .Should()
             .BeGreaterThan(
-                0.95f * calmPeak,
-                "variance-gated smoothing must not collapse a sharp close-lamp pool when surrounding light rises"
+                2.5f * cutOuter,
+                "luminance edge-stopping must keep the close-lamp pool crisp above the dimmed outer floor during a history cut"
+            );
+        (cutPeak - cutOuter)
+            .Should()
+            .BeGreaterThanOrEqualTo(
+                0.90f * (calmPeak - calmOuter),
+                "variance-gated smoothing must not collapse the close-lamp pool contrast above the surrounding floor"
             );
     }
 
@@ -475,6 +488,12 @@ public sealed class ProbeVarianceGatedShRenderTests(ITestOutputHelper output)
         output.WriteLine(
             $"box-cut corner: frames={diffuseFrames:F1}, wallMean={wallMean:0.0000}, floorMean={floorMean:0.0000}"
         );
+        diffuseFrames
+            .Should()
+            .BeLessThanOrEqualTo(
+                MaxCutHistoryFrames,
+                "the dimming ramp must cut diffuse history so variance-gated smoothing exercises the 90-degree crease"
+            );
         wallMean.Should().BeGreaterThan(0.05f, "the white wall receives ramped indirect light");
         (wallMean / MathF.Max(floorMean, 1e-6f))
             .Should()

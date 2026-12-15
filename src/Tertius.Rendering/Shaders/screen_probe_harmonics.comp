@@ -46,9 +46,10 @@ const float SparkleRoom = 2.0;
 const float DarkOpeningRoom = 4.0;
 const float ProbeRoom = 8.0;
 const float BesideRoom = 8.0;
-// Calm excess display-level RMS standard error below which cut diffuse histories stay unsmoothed (#412):
-// 0.007 (~1.8 display levels out of 255) keeps calm settled views (deck, orbit ceiling, close lamps, mirrors) at the
-// LongCap early-out while engaging smoothly when THE BOX or THE MOTION cuts noisy diffuse histories.
+// Calm excess relative display-level RMS standard error below which cut diffuse histories stay unsmoothed (#412):
+// 0.007 (0.7 % relative to shortLevel, at most ~1.8 display levels out of 255 at full display level 1.0 and ~0.9 at
+// mid-tone 0.5) keeps calm settled views (deck, orbit ceiling, close lamps, mirrors) at the LongCap early-out while
+// engaging smoothly when THE BOX or THE MOTION cuts noisy diffuse histories.
 const float ExcessSigmaDeadband = 0.007;
 const float ExcessVarDeadband = ExcessSigmaDeadband * ExcessSigmaDeadband;
 

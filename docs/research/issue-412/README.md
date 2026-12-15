@@ -5,13 +5,16 @@
 This change extends `#377`'s overlapped probe-space separable degree-1 local linear SH filter (`screen_probe_harmonics.comp` and `screen_probe_harmonics_young.comp`) to engage when `THE BOX` or `THE MOTION` cuts diffuse long-history frames on noisy surfaces while pixel `age` remains at `LongCap` (48 frames).
 
 - Zero new render targets, buffers, passes, or `ScreenProbePush` fields (`ScreenProbePush` remains 248 bytes).
-- Five-seed `scripts/hallway-walk.json` (`-2.0` stops, frames 100..900) ceiling 61-frame boil drops by `11.32%` (`2.5875 -> 2.2945`) and whole-frame boil drops by `2.79%` (`4.0485 -> 3.9354`), while five-seed standing orbit hallway drift and boil stay identical to `main` `a8311f426` to four decimal places.
-- Cooked BC7/BC5 ship interiors (`1280 x 720`, 240 frames) keep `#417` firefly suppression intact and calm moving surfaces further: `demo-surface` `cabin-walk` lower-center floor `max_d2` drops `31.4%` over frames 0..49 (`2.42 -> 1.66`) and `5.7%` over all 240 frames (`2.61 -> 2.46`), `demo-exit` `cabin-unbelt` right handrail `p995_d1` drops `18.8%` over frames 0..49 (`17.15 -> 13.93`) and `7.5%` over all 240 frames (`11.26 -> 10.41`), and `demo-exit` `deck-walk` boil stays unchanged (`0.5982 -> 0.5982`, `+0.01%`).
+- Five-seed `scripts/hallway-walk.json` (`-2.0` stops, frames 100..900) ceiling 61-frame boil drops by `11.32%` (`2.5875 -> 2.2945`), and whole-frame boil drops by `2.79%` (`4.0485 -> 3.9354`). On five-seed standing orbit hallway runs, the five-seed mean boil (`0.5279 -> 0.5279`), ceiling boil (`0.5096 -> 0.5096`), and far-wall drift (`1.337% -> 1.337%`) stay identical to `main` `a8311f426` to four decimal places, with seed `37` whole-frame boil shifting by `-0.0001` (`0.5268 -> 0.5267`).
+- Cooked BC7/BC5 ship interiors (`1280 x 720`, 240 frames) keep `#417` firefly suppression intact and calm moving surfaces further:
+  - `demo-surface` `cabin-walk`: lower-center floor `max_d2` drops `31.4%` over frames 0..49 (`2.42 -> 1.66`) and `5.7%` over all 240 frames (`2.61 -> 2.46`).
+  - `demo-exit` `cabin-unbelt`: right handrail `p995_d1` drops `18.8%` over frames 0..49 (`17.15 -> 13.93`) and `7.5%` over all 240 frames (`11.26 -> 10.41`).
+  - `demo-exit` `deck-walk`: whole-frame boil stays unchanged (`0.5982 -> 0.5982`, `+0.01%`).
 - `airlock-close.json` (`-7.953238` stops, `fall.py`) adds zero lag (`182 -> 182` frames to stay under 2%, `+120: 0.114 -> 0.114`, `+240: 0.002 -> 0.002`).
 - Matched 5-run interleaved A/B timings on `aleph` (RX 9060 XT, RADV, `1920 x 1080` at 2/3 render scale, `--video none`, against `main` `a8311f426`):
   - Blue Danube deck (`scripts/temporal-upscale-timing.json`): `8.457 -> 8.436 ms` (`-0.021 ms`, `-0.3%`, within noise).
   - Exit cabin (`scripts/ter-kh4g-cabin-timing.json`): `9.875 -> 9.874 ms` (`-0.000 ms`, `-0.0%`, within noise, `+0.002 ms` in `screen probes: filter`).
-- RADV shader statistics (`MESA_SHADER_CACHE_DISABLE=1 RADV_DEBUG=nocache,shaderstats`) confirm zero VGPR spills and unchanged occupancy across all 65 compiled pipelines (`screen_probe_harmonics.comp`: `48` VGPRs, `32` subgroups per SIMD, `1024` bytes LDS, `10` VMEM clauses, `85` branches; `screen_probe_harmonics_young.comp` unchanged).
+- RADV shader statistics (`MESA_SHADER_CACHE_DISABLE=1 RADV_DEBUG=nocache,shaderstats`) confirm zero VGPR spills and unchanged occupancy across all 65 compiled pipelines. `screen_probe_harmonics.comp` stays at `48` VGPRs, `32` subgroups per SIMD, `1024` bytes LDS, `10` VMEM clauses, and `85` branches, and `screen_probe_harmonics_young.comp` is unchanged.
 
 ## Calibration and unified model
 
@@ -47,7 +50,7 @@ return min(age, varAge);
 ```
 
 - When `frames == LongCap`, `excessVar` is identically `0`, so calm settled surfaces stay at the `LongCap - 1` early-out regardless of relative noise on dark albedos or mirrors.
-- When `excessVar` stays at or below `ExcessVarDeadband = 0.007^2` (about 1.8 display levels out of 255), gentle calm box trims stay untouched (`deck-walk` direct active probes stay within `+0.1%` of `#377`).
+- When `excessVar` stays at or below `ExcessVarDeadband = 0.007^2` (`0.7%` relative display-level RMS standard error, at most `~1.8` display levels out of 255 at full display level `1.0` and `~0.9` at mid-tone `0.5`), gentle calm box trims stay untouched (`deck-walk` direct active probes stay within `+0.1%` of `#377`).
 - Above `ExcessVarDeadband`, `varAge` drops continuously from `LongCap - 1` down toward `frames` with zero discontinuity at `LongCap - 1`, matching `#377`'s `sqrt(LongCap / (minAge + 1) - 1)` reach curve.
 - Flooring `varAge` at `frames` ensures uncut young histories (`frames == age`) remain identical to `#377` and prevents mildly trimmed dark crevices from jumping to full blur reach.
 
@@ -70,7 +73,9 @@ All user-facing videos are plain 60 fps `h264`/`yuv420p` side-by-side MP4 files 
 | `cabin-walk` `TERTIUS_PROBE_VIEW=1`, frames 0..49 | Lower-center floor `max_d2` / `mean_d2` | `3.05` / `0.86` | `2.51` / `0.80` | `-17.7%` / `-7.0%` |
 | `cabin-walk` `TERTIUS_PROBE_VIEW=1`, all 240 frames | Lower-center floor `max_d2` / `mean_d2` | `4.70` / `0.85` | `5.25` / `0.86` | `+11.7%` / `+1.2%` |
 | `cabin-unbelt` full render, frames 0..49 | Right handrail `max_d1` / `p995_d1` | `63.25` / `17.15` | `50.67` / `13.93` | `-19.9%` / `-18.8%` |
-| `cabin-unbelt` full render, all 240 frames | Right handrail `p995_d1` | `11.26` | `10.41` | `-7.5%` |
+| `cabin-unbelt` full render, all 240 frames | Right handrail `max_d1` / `p995_d1` | `63.25` / `11.26` | `104.62` / `10.41` | `+65.4%` / `-7.5%` |
+
+Note on `cabin-unbelt` all-240-frames `max_d1`: a single-pixel handrail spike around frame 116 reaches `max_d1 = 104.62` (`max_val = 182.33`, matching `#417`'s `108.69` / `183.12` baseline in `docs/research/issue-417/README.md`), while `p995_d1` improves from `11.26` to `10.41` (`-7.5%`) over all 240 frames and from `17.15` to `13.93` (`-18.8%`) over frames 0..49.
 
 ## Five-seed orbit hallway checks (`-2.0` stops, internal quantitative)
 
