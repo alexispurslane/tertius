@@ -322,7 +322,23 @@ void main()
     // The holds of the diffuse light and of the reflection from the last frames (THE HOLD).
     vec3 lightHold = vec3(0.0);
     vec3 reflectionHold = vec3(0.0);
-    if (holdsHistory(r))
+    if (probeIsCutWarmup())
+    {
+        // Same-frame cut warm-up sub-frame (#402): read the preceding sub-frame at the exact same pixel and exposure.
+        vec4 record = lastHistory.v[at];
+        Counts counts = unpackCounts(floatBitsToUint(lastCounts.v[at]));
+        light = Light(record.rgb, counts.lightShort, counts.noise.x, counts.frames.x);
+        reflection = Light(unpackSharedExponent(floatBitsToUint(record.a)), counts.reflectionShort, counts.noise.y,
+            counts.frames.y);
+        age = counts.age;
+        if (counts.held)
+        {
+            uint holds = lastHolds.u[at];
+            lightHold = holdOf(holds, 0u);
+            reflectionHold = holdOf(holds, 3u * HoldBits);
+        }
+    }
+    else if (holdsHistory(r))
     {
         float weights = 0.0;
         for (uint tap = 0u; tap < 4u; tap++)

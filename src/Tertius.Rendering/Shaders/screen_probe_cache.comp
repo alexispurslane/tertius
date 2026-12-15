@@ -121,7 +121,18 @@ void main()
         vec3 sum = vec3(0.0);
         for (uint ray = 0u; ray < CacheWarmUpRays; ray++)
             sum += traceAnchoredRay(position, origin, normal, tangent, bitangent, h, shift, guide, first + ray, reader);
-        cells.cells[at].light[cacheWriteParity()] = vec4(sum / float(CacheWarmUpRays), CacheMaxSamples);
+        vec3 irradiance = sum / float(CacheWarmUpRays);
+        // Early warm-up steps (filterPass == 0) replace each cell's light so every step adds one whole bounce; final
+        // smoothing steps (filterPass != 0) blend into the running mean so 4-ray warm-up noise does not freeze at
+        // CacheMaxSamples across the first post-cut frames (#402).
+        if (probe.filterPass != 0u)
+        {
+            vec4 last = cells.cells[at].light[1u - cacheWriteParity()];
+            float samples = min(last.a + 1.0, CacheMaxSamples);
+            cells.cells[at].light[cacheWriteParity()] = vec4(mix(last.rgb, irradiance, 1.0 / samples), samples);
+        }
+        else
+            cells.cells[at].light[cacheWriteParity()] = vec4(irradiance, 1.0);
     }
     else
     {

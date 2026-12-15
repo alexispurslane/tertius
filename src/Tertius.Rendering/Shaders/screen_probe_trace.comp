@@ -339,7 +339,7 @@ void main()
     // that held this cell's direction (#241); under ProbeSelfSteer, warm-up cells already lie in this frame's axes.
     vec2 center = (vec2(cellPlace(cell)) + 0.5) / float(ProbeCells);
     bool selfSteer = (probe.flags & ProbeSelfSteer) != 0u;
-    uint lastCell = (selfSteer || frame.previousTurn.xyz == vec3(0.0))
+    uint lastCell = (selfSteer || !probeHasTurn())
         ? cell
         : cellOf(inLastAxes(equalAreaDirection(center)));
     uint rawPrev = ProbeUints(probe.reprojected).u[index];
@@ -429,7 +429,9 @@ void main()
     // A ray whose light changes fast marks the cell where it ends (MOVED CELLS in screen_probe.glsl). When the ray
     // belongs to a merged 2 x 2 block, its light spreads across all 4 cells of the block (THE BLOCK'S SPREAD), so all
     // 4 cells carry the same moved mark.
-    float change = h.hit ? hitChange(h.instance, origin + direction * h.t, h.t, r.position) : 0.0;
+    float change = (h.hit && !probeSuppressesMotion())
+        ? hitChange(h.instance, origin + direction * h.t, h.t, r.position)
+        : 0.0;
     if (LongCap * change >= FollowFrom)
     {
         bool fast = LongCap * change >= FollowFull;
