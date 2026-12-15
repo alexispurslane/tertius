@@ -103,7 +103,10 @@ public sealed class ProbeCacheContinuityRenderTests
                     "the lit room's 0.5 m floor cells carry multi-bounce cache light"
                 );
             dark.Should()
-                .BeLessThan(1e-3f, "neither tangent jitter nor coplanar pooling crosses the 2 cm wall into the dark room");
+                .BeLessThan(
+                    1e-3f,
+                    "neither tangent jitter nor coplanar pooling crosses the 2 cm wall into the dark room"
+                );
         }
         finally
         {
