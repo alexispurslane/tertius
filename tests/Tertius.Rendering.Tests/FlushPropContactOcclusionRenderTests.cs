@@ -56,11 +56,7 @@ public sealed class FlushPropContactOcclusionRenderTests
         Reflectance: 0
     );
 
-    private static readonly MaterialDesc WhiteMatteMaterial = new(
-        BaseColor: Vector4.One,
-        Roughness: 1,
-        Reflectance: 0
-    );
+    private static readonly MaterialDesc WhiteMatteMaterial = new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0);
 
     private static VulkanRenderer CreateRenderer(bool contactOcclusion, bool screenProbes = true) =>
         Gpu.Headless(
@@ -98,7 +94,7 @@ public sealed class FlushPropContactOcclusionRenderTests
         float halfWidth = halfHeight * Width / Height;
         float u = (x + 0.5f) / Width * 2 - 1;
         float v = 1 - (y + 0.5f) / Height * 2;
-        Vector3 local = Vector3.Normalize(new(u * halfWidth, v * halfHeight, -1));
+        var local = Vector3.Normalize(new(u * halfWidth, v * halfHeight, -1));
         return Vector3.Transform(local, look);
     }
 
@@ -179,7 +175,13 @@ public sealed class FlushPropContactOcclusionRenderTests
     )
     {
         scene.Instances.Add(
-            Slab(box: box, material: floor, min: new(-25, DeckFloorY - 0.2f, -45), max: new(25, DeckFloorY, 5), entity: 1)
+            Slab(
+                box: box,
+                material: floor,
+                min: new(-25, DeckFloorY - 0.2f, -45),
+                max: new(25, DeckFloorY, 5),
+                entity: 1
+            )
         );
         scene.Instances.Add(
             Slab(
@@ -191,13 +193,31 @@ public sealed class FlushPropContactOcclusionRenderTests
             )
         );
         scene.Instances.Add(
-            Slab(box: box, material: wall, min: new(-25, DeckFloorY, -45.2f), max: new(25, DeckFloorY + 12, -45), entity: 3)
+            Slab(
+                box: box,
+                material: wall,
+                min: new(-25, DeckFloorY, -45.2f),
+                max: new(25, DeckFloorY + 12, -45),
+                entity: 3
+            )
         );
         scene.Instances.Add(
-            Slab(box: box, material: wall, min: new(-25.2f, DeckFloorY, -45), max: new(-25, DeckFloorY + 12, 5), entity: 4)
+            Slab(
+                box: box,
+                material: wall,
+                min: new(-25.2f, DeckFloorY, -45),
+                max: new(-25, DeckFloorY + 12, 5),
+                entity: 4
+            )
         );
         scene.Instances.Add(
-            Slab(box: box, material: wall, min: new(25, DeckFloorY, -45), max: new(25.2f, DeckFloorY + 12, 5), entity: 5)
+            Slab(
+                box: box,
+                material: wall,
+                min: new(25, DeckFloorY, -45),
+                max: new(25.2f, DeckFloorY + 12, 5),
+                entity: 5
+            )
         );
     }
 
@@ -286,7 +306,9 @@ public sealed class FlushPropContactOcclusionRenderTests
                     + $"contact occlusion on {onRatio:F3} ({onFoot:F3}/{onOpen:F3}), off {offRatio:F3} ({offFoot:F3}/{offOpen:F3})"
             );
 
-            ptRatio.Should().BeLessThan(0.55f, "the path trace shows a strong grazing contact shadow at the crate base");
+            ptRatio
+                .Should()
+                .BeLessThan(0.55f, "the path trace shows a strong grazing contact shadow at the crate base");
             onRatio
                 .Should()
                 .BeLessThan(0.65f, "bent-cone horizon occlusion must ground the flush bright crate on the rough floor");
@@ -318,12 +340,23 @@ public sealed class FlushPropContactOcclusionRenderTests
         MaterialId wall = renderer.CreateMaterial(wallMaterial);
         RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY);
         scene.Lights.Clear();
-        scene.Ambient = new() { SkyColor = skyColor, GroundColor = skyColor, Intensity = 1 };
+        scene.Ambient = new()
+        {
+            SkyColor = skyColor,
+            GroundColor = skyColor,
+            Intensity = 1,
+        };
         scene.Instances.Add(
             Slab(box: box, material: floor, min: new(-10, floorTop - 0.2f, -30), max: new(10, floorTop, 4), entity: 1)
         );
         scene.Instances.Add(
-            Slab(box: box, material: wall, min: new(wallFace, floorTop, -30), max: new(wallFace + 0.2f, floorTop + 3, 4), entity: 2)
+            Slab(
+                box: box,
+                material: wall,
+                min: new(wallFace, floorTop, -30),
+                max: new(wallFace + 0.2f, floorTop + 3, 4),
+                entity: 2
+            )
         );
         scene.Camera.Rotation = look;
         scene.Camera.PreviousRotation = look;
@@ -365,7 +398,12 @@ public sealed class FlushPropContactOcclusionRenderTests
         List<string> dark = [];
         for (float ahead = 1.5f; ahead <= 4; ahead += 0.25f)
         {
-            Vector2 pixel = Gpu.Project(point: new(1.5f, -1.5f, -ahead), cameraRotation: look, width: Width, height: Height);
+            Vector2 pixel = Gpu.Project(
+                point: new(1.5f, -1.5f, -ahead),
+                cameraRotation: look,
+                width: Width,
+                height: Height
+            );
             for (int y = (int)pixel.Y - 4; y <= (int)pixel.Y + 4; y++)
             {
                 int at = y * Width + (int)pixel.X;
@@ -396,9 +434,20 @@ public sealed class FlushPropContactOcclusionRenderTests
             MaterialId crate = renderer.CreateMaterial(WhiteMatteMaterial);
             RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY);
             scene.Lights.Clear();
-            scene.Ambient = new() { SkyColor = Vector3.One, GroundColor = Vector3.One, Intensity = 1 };
+            scene.Ambient = new()
+            {
+                SkyColor = Vector3.One,
+                GroundColor = Vector3.One,
+                Intensity = 1,
+            };
             scene.Instances.Add(
-                Slab(box: box, material: floor, min: new(-25, DeckFloorY - 0.2f, -45), max: new(25, DeckFloorY, 5), entity: 1)
+                Slab(
+                    box: box,
+                    material: floor,
+                    min: new(-25, DeckFloorY - 0.2f, -45),
+                    max: new(25, DeckFloorY, 5),
+                    entity: 1
+                )
             );
             scene.Instances.Add(
                 Slab(
@@ -445,12 +494,29 @@ public sealed class FlushPropContactOcclusionRenderTests
             MaterialId wall = renderer.CreateMaterial(DarkWallMaterial);
             RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY);
             scene.Lights.Clear();
-            scene.Ambient = new() { SkyColor = new(4, 4, 4), GroundColor = new(4, 4, 4), Intensity = 1 };
+            scene.Ambient = new()
+            {
+                SkyColor = new(4, 4, 4),
+                GroundColor = new(4, 4, 4),
+                Intensity = 1,
+            };
             scene.Instances.Add(
-                Slab(box: box, material: floor, min: new(-10, floorTop - 0.2f, -12), max: new(10, floorTop, 4), entity: 1)
+                Slab(
+                    box: box,
+                    material: floor,
+                    min: new(-10, floorTop - 0.2f, -12),
+                    max: new(10, floorTop, 4),
+                    entity: 1
+                )
             );
             scene.Instances.Add(
-                Slab(box: box, material: wall, min: new(-10, floorTop, wallZ - 0.2f), max: new(10, floorTop + 3, wallZ), entity: 2)
+                Slab(
+                    box: box,
+                    material: wall,
+                    min: new(-10, floorTop, wallZ - 0.2f),
+                    max: new(10, floorTop + 3, wallZ),
+                    entity: 2
+                )
             );
             scene.Camera.Rotation = look;
             scene.Camera.PreviousRotation = look;
@@ -463,14 +529,22 @@ public sealed class FlushPropContactOcclusionRenderTests
         foreach (float dz in new[] { 0.05f, 0.09f, 0.13f })
         foreach (float x in new[] { -0.3f, 0f, 0.3f })
         {
-            Vector2 p = Gpu.Project(point: new(x, floorTop, wallZ + dz), cameraRotation: look, width: Width, height: Height);
+            Vector2 p = Gpu.Project(
+                point: new(x, floorTop, wallZ + dz),
+                cameraRotation: look,
+                width: Width,
+                height: Height
+            );
             foot.Add(((int)p.X, (int)p.Y));
         }
         float ratio = MeanLuminance(on, foot) / MeanLuminance(off, foot);
         TestReport.Write($"close dark wall on rough metal foot on/off: {ratio:F3}");
         ratio
             .Should()
-            .BeGreaterThan(0.45f, "per-probe specOpen normalization must stop contact occlusion from double-darkening a probe-seen wall");
+            .BeGreaterThan(
+                0.45f,
+                "per-probe specOpen normalization must stop contact occlusion from double-darkening a probe-seen wall"
+            );
     }
 
     private static RenderSnapshot EnvDeckScene(VulkanRenderer renderer, Quaternion look)
@@ -480,9 +554,20 @@ public sealed class FlushPropContactOcclusionRenderTests
         MaterialId crate = renderer.CreateMaterial(DarkWallMaterial);
         RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY);
         scene.Lights.Clear();
-        scene.Ambient = new() { SkyColor = new(6, 6, 6), GroundColor = new(1, 1, 1), Intensity = 1 };
+        scene.Ambient = new()
+        {
+            SkyColor = new(6, 6, 6),
+            GroundColor = new(1, 1, 1),
+            Intensity = 1,
+        };
         scene.Instances.Add(
-            Slab(box: box, material: floor, min: new(-25, DeckFloorY - 0.2f, -45), max: new(25, DeckFloorY, 5), entity: 1)
+            Slab(
+                box: box,
+                material: floor,
+                min: new(-25, DeckFloorY - 0.2f, -45),
+                max: new(25, DeckFloorY, 5),
+                entity: 1
+            )
         );
         scene.Instances.Add(
             Slab(
@@ -558,14 +643,19 @@ public sealed class FlushPropContactOcclusionRenderTests
                 scene.Time += 1.0 / 60;
                 renderer.Render(scene, 1f);
                 float[] next = renderer.ReadHdr();
-                meanChange += footPixels.Average(p => MathF.Abs(Luminance(next, p.Y * Width + p.X) - Luminance(last, p.Y * Width + p.X)));
+                meanChange += footPixels.Average(p =>
+                    MathF.Abs(Luminance(next, p.Y * Width + p.X) - Luminance(last, p.Y * Width + p.X))
+                );
                 last = next;
             }
-            float relativeChange = (meanChange / sampleFrames) / MathF.Max(MeanLuminance(last, footPixels), 1e-4f);
+            float relativeChange = meanChange / sampleFrames / MathF.Max(MeanLuminance(last, footPixels), 1e-4f);
             TestReport.Write($"still crate foot history={meanHistory:F2}, relative frame change={relativeChange:F4}");
             relativeChange
                 .Should()
-                .BeLessThan(0.06f, "temporal bent-normal reprojection must prevent rough-specular flicker at the crate foot");
+                .BeLessThan(
+                    0.06f,
+                    "temporal bent-normal reprojection must prevent rough-specular flicker at the crate foot"
+                );
         }
         finally
         {
@@ -589,12 +679,29 @@ public sealed class FlushPropContactOcclusionRenderTests
             MaterialId blocker = renderer.CreateMaterial(DimBayWallMaterial);
             RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY);
             scene.Lights.Clear();
-            scene.Ambient = new() { SkyColor = new(10, 10, 10), GroundColor = new(2, 2, 2), Intensity = 1 };
+            scene.Ambient = new()
+            {
+                SkyColor = new(10, 10, 10),
+                GroundColor = new(2, 2, 2),
+                Intensity = 1,
+            };
             scene.Instances.Add(
-                Slab(box: box, material: floor, min: new(-25, DeckFloorY - 0.2f, -45), max: new(25, DeckFloorY, 5), entity: 1)
+                Slab(
+                    box: box,
+                    material: floor,
+                    min: new(-25, DeckFloorY - 0.2f, -45),
+                    max: new(25, DeckFloorY, 5),
+                    entity: 1
+                )
             );
             scene.Instances.Add(
-                Slab(box: box, material: blocker, min: new(-0.5f, DeckFloorY + 0.8f, -9f), max: new(0.5f, DeckFloorY + 2.0f, -8f), entity: 2)
+                Slab(
+                    box: box,
+                    material: blocker,
+                    min: new(-0.5f, DeckFloorY + 0.8f, -9f),
+                    max: new(0.5f, DeckFloorY + 2.0f, -8f),
+                    entity: 2
+                )
             );
             scene.Camera.Rotation = look;
             scene.Camera.PreviousRotation = look;
@@ -603,7 +710,12 @@ public sealed class FlushPropContactOcclusionRenderTests
 
         float[] on = SettleScene(contactOcclusion: true, buildScene: BuildSilhouette, frames: 30);
         float[] off = SettleScene(contactOcclusion: false, buildScene: BuildSilhouette, frames: 30);
-        Vector2 edge = Gpu.Project(point: new(0.5f, DeckFloorY + 1.1f, -8f), cameraRotation: look, width: Width, height: Height);
+        Vector2 edge = Gpu.Project(
+            point: new(0.5f, DeckFloorY + 1.1f, -8f),
+            cameraRotation: look,
+            width: Width,
+            height: Height
+        );
         List<string> halos = [];
         for (int dx = 2; dx <= 8; dx++)
         {
