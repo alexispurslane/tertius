@@ -306,32 +306,13 @@ void accumulateHarmonics(
     }
 }
 
-// Evaluates one probe's unclamped SH irradiance along `dir` for blocker bounce estimation (#423).
+// Evaluates one probe's clamped SH irradiance along `dir` for blocker bounce estimation (#423).
 vec3 probeIrradianceAlong(uint n, vec3 dir)
 {
-    ProbeVectors h = ProbeVectors(probe.harmonics);
-    uint base = 7u * n;
-    float y[9];
-    harmonicsAt(dir, y);
-    vec4 v0 = h.v[base + 0u];
-    vec4 v1 = h.v[base + 1u];
-    vec4 v2 = h.v[base + 2u];
-    vec3 c0 = v0.xyz;
-    vec3 c1 = vec3(v0.w, v1.xy);
-    vec3 c2 = vec3(v1.zw, v2.x);
-    vec3 c3 = v2.yzw;
-    vec3 e = c0 * y[0] + (2.0 / 3.0) * (c1 * y[1] + c2 * y[2] + c3 * y[3]);
-    vec4 v3 = h.v[base + 3u];
-    vec4 v4 = h.v[base + 4u];
-    vec4 v5 = h.v[base + 5u];
-    vec4 v6 = h.v[base + 6u];
-    vec3 c4 = v3.xyz;
-    vec3 c5 = vec3(v3.w, v4.xy);
-    vec3 c6 = vec3(v4.zw, v5.x);
-    vec3 c7 = v5.yzw;
-    vec3 c8 = v6.xyz;
-    e += 0.25 * (c4 * y[4] + c5 * y[5] + c6 * y[6] + c7 * y[7] + c8 * y[8]);
-    return max(e, vec3(0.0));
+    vec3 irradiance = vec3(0.0);
+    vec3 unused = vec3(0.0);
+    accumulateHarmonics(n, 1.0, dir, vec3(0.0), false, irradiance, unused);
+    return max(irradiance, vec3(0.0));
 }
 
 // THE OWN BODY (#366). The share of the pixel's diffuse lobe that its own body leaves open, by the rule of the direct

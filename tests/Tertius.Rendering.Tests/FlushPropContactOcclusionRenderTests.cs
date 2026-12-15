@@ -58,7 +58,11 @@ public sealed class FlushPropContactOcclusionRenderTests
 
     private static readonly MaterialDesc WhiteMatteMaterial = new(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0);
 
-    private static VulkanRenderer CreateRenderer(bool contactOcclusion, bool screenProbes = true) =>
+    private static VulkanRenderer CreateRenderer(
+        bool contactOcclusion,
+        bool screenProbes = true,
+        int contactOcclusionSlices = 2
+    ) =>
         Gpu.Headless(
             width: Width,
             height: Height,
@@ -66,6 +70,7 @@ public sealed class FlushPropContactOcclusionRenderTests
             screenTrace: ScreenTrace.Default,
             screenProbes: screenProbes,
             contactOcclusion: contactOcclusion,
+            contactOcclusionSlices: contactOcclusionSlices,
             cascadedLights: 0
         );
 
@@ -729,5 +734,117 @@ public sealed class FlushPropContactOcclusionRenderTests
             halos.Count == 0,
             $"distant floor pixels beside a foreground silhouette darkened into a halo: {string.Join(", ", halos)}"
         );
+    }
+
+    private static Vector3 OctDecode(float x, float y)
+    {
+        float z = 1f - MathF.Abs(x) - MathF.Abs(y);
+        if (z < 0f)
+        {
+            float ox = (1f - MathF.Abs(y)) * (x >= 0f ? 1f : -1f);
+            float oy = (1f - MathF.Abs(x)) * (y >= 0f ? 1f : -1f);
+            x = ox;
+            y = oy;
+        }
+        return Vector3.Normalize(new(x, y, z));
+    }
+
+    private static float[] ReadAlcoveOpenShareRgba(int slices, bool occluded)
+    {
+        VulkanRenderer renderer = CreateRenderer(
+            contactOcclusion: true,
+            screenProbes: false,
+            contactOcclusionSlices: slices
+        );
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId floor = renderer.CreateMaterial(WhiteMatteMaterial);
+            MaterialId wall = renderer.CreateMaterial(DarkWallMaterial);
+            RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY);
+            scene.Lights.Clear();
+            scene.Instances.Add(
+                Slab(box: box, material: floor, min: new(-12, -1.2f, -20), max: new(16, -1.0f, 4), entity: 1)
+            );
+            if (occluded)
+            {
+                // Low roof 0.10 m above the floor (y = -0.90..-0.40, z = -8.2..-11.5) over the right-edge floor pixel
+                // (x = 7.5, y = -1.0, z = -8.9, u ~= 0.82, v ~= -0.19): the camera ray passes underneath at y = -0.921
+                // while the overhang saturates slice horizons across the pixel's upper hemisphere.
+                scene.Instances.Add(
+                    Slab(
+                        box: box,
+                        material: wall,
+                        min: new(5.0f, -0.90f, -11.5f),
+                        max: new(10.0f, -0.4f, -8.2f),
+                        entity: 2
+                    )
+                );
+                scene.Instances.Add(
+                    Slab(
+                        box: box,
+                        material: wall,
+                        min: new(5.0f, -1.0f, -9.25f),
+                        max: new(10.0f, -0.90f, -9.05f),
+                        entity: 3
+                    )
+                );
+            }
+            for (int frame = 0; frame < 24; frame++)
+            {
+                scene.Time += 1.0 / 60;
+                renderer.Render(scene, 1f);
+            }
+            return renderer.ReadOpenShareRgba()!;
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// Near a 16:9 viewport corner, both heavily occluded grazing pixels and open flat pixels must keep bentNormal in
+    /// the upper hemisphere (dot(bentNormal, normal) >= 0) at 1 and 2 slices, and open flat pixels must match normal
+    /// (#423 review finding).
+    /// </summary>
+    [Theory]
+    [InlineData(2)]
+    [InlineData(1)]
+    public void AnOccludedGrazingCornerAtOneOrTwoSlicesKeepsBentNormalInTheUpperHemisphereAndOpenFloorMatchesNormal(
+        int slices
+    )
+    {
+        float[] occluded = ReadAlcoveOpenShareRgba(slices, occluded: true);
+        float[] open = ReadAlcoveOpenShareRgba(slices, occluded: false);
+        Vector2 p = Gpu.Project(
+            point: new(7.5f, -1.0f, -8.95f),
+            cameraRotation: Quaternion.Identity,
+            width: Width,
+            height: Height
+        );
+        int cx = Math.Clamp((int)p.X, 1, Width - 2);
+        int cy = Math.Clamp((int)p.Y, 1, Height - 2);
+        float minOccludedOpen = float.PositiveInfinity;
+        float minOccludedDot = float.PositiveInfinity;
+        float minOpenDot = float.PositiveInfinity;
+        for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            int at = 4 * ((cy + dy) * Width + (cx + dx));
+            minOccludedOpen = MathF.Min(minOccludedOpen, occluded[at]);
+            minOccludedDot = MathF.Min(minOccludedDot, OctDecode(occluded[at + 2], occluded[at + 3]).Y);
+            minOpenDot = MathF.Min(minOpenDot, OctDecode(open[at + 2], open[at + 3]).Y);
+        }
+        TestReport.Write(
+            $"slices={slices}: min occluded open={minOccludedOpen:F3}, min occluded dot(bent, N)={minOccludedDot:F4}, min open dot(bent, N)={minOpenDot:F4}"
+        );
+        minOccludedOpen.Should().BeLessThan(0.20f, "the test slot must heavily occlude the grazing floor pixel");
+        minOccludedDot
+            .Should()
+            .BeGreaterThanOrEqualTo(0f, "bentNormal must never invert into the lower hemisphere near viewport edges");
+        minOpenDot
+            .Should()
+            .BeGreaterThan(0.999f, "open flat surfaces must keep bentNormal aligned with the geometric normal");
     }
 }

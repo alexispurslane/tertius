@@ -7,10 +7,11 @@
 //   on open flat surfaces at any viewing angle and slice count.
 //
 // ADAPTIVE WORLD REACH (#423). Close up, screen probes resolve blockers beyond 0.25 m, so the reach stays at MinRadius
-// (0.25 m). On distant or grazing surfaces where a 16 x 16 screen-probe tile spans more than 0.5 m along the surface,
-// the world reach scales smoothly with half the probe tile's surface footprint up to MaxRadius (2.5 m), capped in screen
-// space at MaxRadiusPixels, closing the occlusion gap between ContactOcclusionPass and ScreenProbePass without haloing
-// foreground silhouettes (pixelSlabs carry real back-face thickness).
+// (0.25 m). Along distant or grazing slices where a 16-pixel screen-probe tile spans more than 1.0 m along the surface
+// tangent, the slice's world reach scales with a quarter of the tile's directional footprint (FootprintRadiusShare =
+// 0.25) up to MaxRadius (2.5 m), capped on screen at max(MinRadius / pixelWorld, MaxRadiusPixels). This closes the
+// occlusion gap between ContactOcclusionPass and ScreenProbePass without haloing foreground silhouettes (pixelSlabs
+// carry real back-face thickness).
 //
 // THE BLOCKERS' OWN LIGHT (#308). A blocker reflects light too, so the first dispatch also writes the diffuse albedo of
 // the pixel that set the horizon of the side blocking the largest share of its slice (sideShare).
@@ -179,8 +180,8 @@ float openShareAt(
     float maxSlicePixels = max(minRadiusPixels, MaxRadiusPixels);
     float tolerance = PlaneTolerance * viewDepth;
     float open = 0.0, unblocked = 0.0;
-    vec3 blockedBent = vec3(0.0);
-    float validSlices = 0.0;
+    vec3 openBent = vec3(0.0);
+    vec3 unbBent = vec3(0.0);
     uint mostTexel = packTexel(center);
     float most = 0.0;
     for (int slice = 0; slice < contactOcclusionSlices; slice++)
@@ -194,7 +195,6 @@ float openShareAt(
         float projectedLength = length(projected);
         if (projectedLength <= 1e-4)
             continue;
-        validSlices += 1.0;
         float cosN = clamp(dot(projected, toEye) / projectedLength, -1.0, 1.0);
         float n = (dot(ortho, projected) < 0.0 ? -1.0 : 1.0) * acos(cosN);
         float sliceFootprint = ProbeTilePixels * pixelWorld / max(abs(cosN), MinFootprintCosine);
@@ -220,11 +220,15 @@ float openShareAt(
         h1 = n + clamp(h1 - n, -HalfPi, HalfPi);
         open += sliceShare(h0, h1, n, projectedLength);
         unblocked += sliceShare(unb0, unb1, n, projectedLength);
-        // Subtract the occluded slice direction integral from the exact unoccluded normal integral (2/3 * validSlices *
-        // normal) so any open flat surface yields bentNormal == normal to machine precision at any slice count or FOV.
-        float dv = projectedLength * ((bentViewPart(unb0, n) + bentViewPart(unb1, n)) - (bentViewPart(h0, n) + bentViewPart(h1, n)));
-        float do_ = projectedLength * ((bentOrthoPart(unb0, n) + bentOrthoPart(unb1, n)) - (bentOrthoPart(h0, n) + bentOrthoPart(h1, n)));
-        blockedBent += dv * toEye + do_ * ortho;
+        // Integrate the unoccluded slice interval directly so dot(openBent, normal) >= 0 for every slice, FOV, and
+        // slice count, while also integrating the full unblocked slice to subtract its tangent discretization offset
+        // without ever crossing into the lower hemisphere (#423).
+        float ov = projectedLength * (bentViewPart(h0, n) + bentViewPart(h1, n));
+        float oo = projectedLength * (bentOrthoPart(h0, n) + bentOrthoPart(h1, n));
+        float uv = projectedLength * (bentViewPart(unb0, n) + bentViewPart(unb1, n));
+        float uo = projectedLength * (bentOrthoPart(unb0, n) + bentOrthoPart(unb1, n));
+        openBent += ov * toEye + oo * ortho;
+        unbBent += uv * toEye + uo * ortho;
         float blocked1 = sideShare(unb1, n, projectedLength) - sideShare(h1, n, projectedLength);
         float blocked0 = sideShare(unb0, n, projectedLength) - sideShare(h0, n, projectedLength);
         mostTexel = blocked1 > most ? packTexel(center + screenStep * reach1) : mostTexel;
@@ -233,10 +237,14 @@ float openShareAt(
         most = max(most, blocked0);
     }
     albedo = diffuseAlbedoAt(ivec2(mostTexel & 0xFFFFu, mostTexel >> 16));
-    vec3 rawBent = (2.0 / 3.0) * validSlices * normal - blockedBent;
+    float share = unblocked > 0.0 ? clamp(open / unblocked, 0.0, 1.0) : 1.0;
+    float openNormal = max(dot(openBent, normal), 0.0);
+    vec3 openTangent = openBent - openNormal * normal;
+    vec3 unbTangent = unbBent - dot(unbBent, normal) * normal;
+    vec3 rawBent = openNormal * normal + (openTangent - share * unbTangent);
     float bentLen = length(rawBent);
     bentNormal = bentLen > 1e-5 ? rawBent / bentLen : normal;
-    return unblocked > 0.0 ? clamp(open / unblocked, 0.0, 1.0) : 1.0;
+    return share;
 }
 
 // Reprojects last frame's open share, history length, and 3D unit bent normal across the 4 passing surface taps,

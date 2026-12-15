@@ -1592,15 +1592,21 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     internal float[] ReadHdr() => ReadLevel(image: targets.Hdr, layer: 0, mip: 0).Values;
 
     /// <summary>
+    /// The raw RGBA16F visibility image (<see cref="ContactOcclusionPass.OpenShare"/>): R open share, G history length,
+    /// and BA octahedral world-space bent normal, four floats per pixel. A test hook.
+    /// </summary>
+    internal float[]? ReadOpenShareRgba() =>
+        contactOcclusion is { } pass ? ReadLevel(image: pass.OpenShare, layer: 0, mip: 0).Values : null;
+
+    /// <summary>
     /// The open share of the last frame, (share, history length) per pixel, row by row from the top, or null without
     /// contact occlusion (<see cref="ContactOcclusionPass.OpenShare"/>). A test hook: it waits for the device to be idle
     /// and submits its own copy.
     /// </summary>
     internal float[]? ReadOpenShare()
     {
-        if (contactOcclusion is not { } pass)
+        if (ReadOpenShareRgba() is not { } rgba)
             return null;
-        float[] rgba = ReadLevel(image: pass.OpenShare, layer: 0, mip: 0).Values;
         float[] rg = new float[rgba.Length / 2];
         for (int i = 0, j = 0; i < rgba.Length; i += 4, j += 2)
         {
