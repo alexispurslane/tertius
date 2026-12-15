@@ -43,10 +43,6 @@ internal sealed class SurfaceHistory : IDisposable
     /// </summary>
     public const ushort MovesOnScreenBit = 0x200;
 
-    /// <summary>The bit shift and mask of the consecutive surface age in a surface test word (bits 10 to 13, #413).</summary>
-    public const int AgeShift = 10;
-    public const ushort AgeMask = 0x3C00;
-
     /// <summary>FSR's device depth: reversed and infinite, <see cref="SurfaceTestPass.DeviceDepthNear"/> over the view depth, 0 for sky.</summary>
     public const Format DeviceDepthFormat = Format.R32Sfloat;
 

@@ -138,26 +138,42 @@ public sealed class GrazingSillUnderJitterTests(ITestOutputHelper output)
             MaterialId hull = renderer.CreateMaterial(
                 new(BaseColor: new(x: 0.8f, y: 0.8f, z: 0.82f, w: 1), Roughness: 0.38f, Reflectance: 0.5f)
             );
-            Capture image = default!;
-            for (int draw = 0; draw < WarmUpDraws; draw++)
-            {
-                RenderSnapshot snapshot = SunSnapshot(draw: draw);
-                snapshot.Instances.Add(
-                    Gpu.Instance(
-                        mesh: box,
-                        material: hull,
-                        position: new(0, -SillDrop - 0.5f, -WallDistance),
-                        scale: new(40, 1, 40),
-                        chainDepth: TestChains.CamerasFrame,
-                        radius: 30,
-                        entity: 1
-                    )
-                );
-                image = Gpu.RenderAndCapture(renderer: renderer, snapshot: snapshot, name: "wide-grazing-floor");
-            }
             int sillY = SillRow();
+            Capture firstImage = default!;
+            Capture image = default!;
+            // Render an empty frame first so draw 1 is a normal 1/60 s step (not a still warm-up) where the wide
+            // grazing floor appears fresh with surface age 1, directly exercising point-to-plane continuity.
+            for (int draw = 0; draw <= WarmUpDraws; draw++)
+            {
+                RenderSnapshot snapshot = SunSnapshot(draw: draw, irradiance: 40f);
+                snapshot.Ambient.Intensity = 0;
+                if (draw >= 1)
+                    snapshot.Instances.Add(
+                        Gpu.Instance(
+                            mesh: box,
+                            material: hull,
+                            position: new(0, -SillDrop - 0.5f, -WallDistance),
+                            scale: new(40, 1, 40),
+                            chainDepth: TestChains.CamerasFrame,
+                            radius: 30,
+                            entity: 1
+                        )
+                    );
+                image = Gpu.RenderAndCapture(renderer: renderer, snapshot: snapshot, name: "wide-grazing-floor");
+                if (draw == 1)
+                    firstImage = image;
+            }
+            double firstLuma = 255.0 * firstImage.Luma(Width / 2, sillY);
             double floorLuma = 255.0 * image.Luma(Width / 2, sillY);
-            output.WriteLine($"Wide grazing sunlit floor luma under FSR at ({Width / 2}, {sillY}): {floorLuma:F1}");
+            output.WriteLine(
+                $"Wide grazing sunlit floor luma under FSR at ({Width / 2}, {sillY}): draw1={firstLuma:F1}, steady={floorLuma:F1}"
+            );
+            firstLuma
+                .Should()
+                .BeGreaterThan(
+                    240.0,
+                    "a newly visible wide grazing sunlit floor must keep its direct specular highlight on its first draw"
+                );
             floorLuma
                 .Should()
                 .BeGreaterThan(240.0, "a wide grazing sunlit floor must keep its full direct specular highlight");
@@ -208,17 +224,17 @@ public sealed class GrazingSillUnderJitterTests(ITestOutputHelper output)
     [Fact]
     public void AThinGrazingSunlitSillStaysSmoothUnderKeyAndFillAndSubpixelJitter()
     {
-        SillMetrics metrics = MeasureSill(temporal: true, bloom: false, seed: 0, lightPairs: KeyAndFill.Default);
+        SillMetrics metrics = MeasureSill(temporal: true, bloom: true, seed: 0, lightPairs: KeyAndFill.Default);
         output.WriteLine(
-            $"key-and-fill no-bloom+fsr: halo5x5={metrics.HaloStep:F2} core5x5={metrics.CoreStep:F2} "
+            $"key-and-fill bloom+fsr: halo5x5={metrics.HaloStep:F2} core5x5={metrics.CoreStep:F2} "
                 + $"maxJump={metrics.MaxPixelJump:F1} maxPxRms={metrics.MaxPixelRms:F2}"
         );
         metrics
+            .HaloStep.Should()
+            .BeLessThan(MaxBloomHaloStep, "key-and-fill direct shading must not flash a bloom halo on a grazing sill");
+        metrics
             .CoreStep.Should()
             .BeLessThan(MaxSillCoreStep, "key-and-fill direct shading must filter subpixel grazing sill spikes too");
-        metrics
-            .MaxPixelJump.Should()
-            .BeLessThan(MaxNoBloomPixelJump, "key-and-fill direct shading must not pop bright dots on hit phases");
     }
 
     private SillMetrics MeasureSill(bool temporal, bool bloom, int seed, LightPairSetting? lightPairs = null)
@@ -266,10 +282,14 @@ public sealed class GrazingSillUnderJitterTests(ITestOutputHelper output)
             }
         );
 
-    private static RenderSnapshot SunSnapshot(int draw, float wallDistance = WallDistance)
+    private static RenderSnapshot SunSnapshot(
+        int draw,
+        float wallDistance = WallDistance,
+        float irradiance = SunIrradiance
+    )
     {
         Vector3 sunDirection = Vector3.Normalize(new(0, SillDrop / wallDistance, -1));
-        RenderSnapshot snapshot = Gpu.Snapshot(starDirection: sunDirection, starIrradiance: SunIrradiance);
+        RenderSnapshot snapshot = Gpu.Snapshot(starDirection: sunDirection, starIrradiance: irradiance);
         snapshot.Ambient = new()
         {
             SkyColor = new(16),
