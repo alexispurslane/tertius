@@ -580,7 +580,7 @@ public sealed class ProbeCameraCutBlotchRenderTests(ITestOutputHelper output)
         const long RootFrame = 1;
         const long ExteriorFrame = 2;
         const long CabinFrame = 3;
-        DQuaternion quarterTurn = DQuaternion.FromAxisAngle(new Double3(0, 1, 0), Math.PI / 2);
+        var quarterTurn = DQuaternion.FromAxisAngle(new Double3(0, 1, 0), Math.PI / 2);
 
         VulkanRenderer renderer = Demo(seed: 0, exposure: new FixedExposure(2f));
         try
