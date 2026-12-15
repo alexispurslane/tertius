@@ -1,0 +1,1 @@
+boil (180/180 interior frames, vmax=4.00): mean 1.0960 -> 1.0951 (-0.08%), p95 2.6977 -> 2.7199 (+0.82%), saved docs/research/issue-412/media/cabin-unbelt-boil.png

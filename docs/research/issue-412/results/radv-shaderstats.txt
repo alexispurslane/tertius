@@ -1,0 +1,32 @@
+--- /dev/fd/63	2026-12-15 01:47:07.941520243 -0500
++++ /dev/fd/62	2026-12-15 01:47:07.941520243 -0500
+@@ -339,23 +339,23 @@
+ VMEM Clause: 13
+ --
+ *** SHADER STATS ***
+-Driver pipeline hash: 1582974287698880879
++Driver pipeline hash: 4595159121848254794
+ SGPRs: 108
+ VGPRs: 48
+ Spilled SGPRs: 0
+ Spilled VGPRs: 0
+-Code size: 9824
++Code size: 9960
+ LDS size: 1024
+ Scratch size: 0
+ Subgroups per SIMD: 32
+ Combined inputs: 0
+ Combined outputs: 0
+-Hash: 1090683356
+-Instructions: 1793
++Hash: 1668752852
++Instructions: 1819
+ Copies: 247
+ Branches: 85
+-Latency: 13717
+-Inverse Throughput: 1788
++Latency: 13727
++Inverse Throughput: 1789
+ VMEM Clause: 10
+ --
+ *** SHADER STATS ***
