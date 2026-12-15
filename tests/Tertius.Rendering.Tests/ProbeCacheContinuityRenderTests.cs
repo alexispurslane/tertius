@@ -101,11 +101,7 @@ public sealed class ProbeCacheContinuityRenderTests
                     1.05f * CoarseGlowingRoomWithoutCache(),
                     "the lit room's 0.5 m floor cells carry multi-bounce cache light"
                 );
-            dark.Should()
-                .BeLessThan(
-                    1e-3f,
-                    "coplanar pooling never crosses the 2 cm wall into the dark room"
-                );
+            dark.Should().BeLessThan(1e-3f, "coplanar pooling never crosses the 2 cm wall into the dark room");
         }
         finally
         {
