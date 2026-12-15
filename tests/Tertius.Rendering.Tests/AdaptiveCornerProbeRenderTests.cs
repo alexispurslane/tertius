@@ -572,7 +572,7 @@ public sealed class AdaptiveCornerProbeRenderTests(ITestOutputHelper output)
                 for (int dy = -3; dy <= 3; dy++)
                 for (int dx = -1; dx <= 1; dx++)
                 {
-                    sum += Luminance(hdr, (cy + dy) * Width + (cx + dx));
+                    sum += Luminance(hdr, (cy + dy) * Width + cx + dx);
                     count++;
                 }
                 frameMeans.Add(sum / count);
