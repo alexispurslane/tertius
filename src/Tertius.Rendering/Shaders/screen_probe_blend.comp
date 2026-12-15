@@ -1,0 +1,219 @@
+#version 460
+// 64-cell octahedral temporal radiance blend for screen probes (GI-1.0 style, Boisse et al. 2022, Capsaicin MIT, #410).
+//
+// Runs one 64-invocation workgroup per placed probe after screen_probe_trace.comp and before harmonics and spatial
+// filtering. Each cell blends this frame's raw traced radiance and coverage with the motion-reprojected previous
+// probe's rotated cell up to ProbeHistoryCap frames, and updates the cell's representative direction and hit distance
+// as the luminance-weighted centroid of previous and new samples.
+//
+// Strict per-cell motion clamping mirrors screen_probe_temporal.comp's THE HOLD (MovedHold - 1 = 3 frames after a fast
+// mark) in the signed half-float state word (cellMeta.y):
+//  - Values 0..ProbeRevealWarmup - 1 count calm frames since a brand-new off-screen reveal (prevProbe == ProbeNone),
+//    keeping alpha = 1 so screen_probe_temporal.comp's 1 / (age + 1) startup ramp does not double-weight frame 1.
+//  - Values ProbeRevealWarmup..ProbeRevealWarmup + ProbeHistoryCap store the mature accumulated frame count.
+//  - Negative values -3..-1 store the remaining held frames after a fast-moved cell.
+//  - A cell flagged in fastMaskOf takes alpha = 1 and writes -3 so the cell stays fresh through its 3-frame hold,
+//    preventing trailing edges behind sliding reflections and matching ProbeLightsApartRenderTests.
+//  - A cell in the FollowFrom..FollowFull band scales its kept history smoothly by (1 - motionSpeed)^4.
+//  - A 5 x 5 coplanar neighborhood irradiance check (1,600 rays across 25 probes) resets history on genuine non-moving
+//    light switches (doorway off, lamp off, pitch-black to lit, airlock close) without reacting to single-probe noise.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+#include "screen_probe.glsl"
+#include "meter.glsl"
+
+layout(local_size_x = 64) in;
+
+// Frames after a fast-moved cell during which the cell stays fresh (matching MovedHold - 1 in screen_probe_temporal.comp).
+const float ProbeMovedHold = 3.0;
+// Plane tolerance for pooling 5 x 5 coplanar neighborhood irradiance.
+const float HoodPlaneLimit = 0.03;
+const float HoodNormalCosine = 0.906307787;
+// Neighborhood raw-to-previous irradiance ratio thresholds for non-moving light-off switches (airlock close, lamp off).
+const float HoodDropStart = 0.20;
+const float HoodDropFull = 0.05;
+
+shared vec3 prevNormal;
+shared vec3 prevPos;
+shared vec2 hoodIrr[25];
+shared float blendedIrrReduce[CellCount];
+
+void main()
+{
+    ivec2 tile = ivec2(gl_WorkGroupID.xy);
+    uint index = probeIndex(tile);
+    uint cell = gl_LocalInvocationIndex;
+    uint at = index * CellCount + cell;
+    ProbeRecord r = readProbe(probe.probeRecords, index);
+    ProbeVectors dst = ProbeVectors(probe.filtered);
+    ProbeUints dstPoints = ProbeUints(probe.points);
+    ProbeUints dstMeta = ProbeUints(probe.coverage);
+    if (r.distance <= 0.0)
+    {
+        dst.v[at] = vec4(0.0);
+        dstPoints.u[at] = packPoint(vec3(0.0, 0.0, 1.0));
+        dstMeta.u[at] = 0u;
+        if (cell == 0u)
+            ProbeUints(probe.probeIrr).u[2u * index + 1u] = 0u;
+        return;
+    }
+
+    vec4 raw = ProbeVectors(probe.radiance).v[at];
+    uint rawPoint = dstPoints.u[at];
+    float rawCov = uintBitsToFloat(dstMeta.u[at]);
+    bool isFast = cellMoved(fastMaskOf(index), cell);
+    bool isMoved = cellMoved(movedMaskOf(index), cell);
+    float motionSpeed = isFast
+        ? 1.0
+        : (isMoved ? smoothstep(FollowFrom, FollowFull, LongCap * bandChangeOf(index)) : 0.0);
+
+    vec3 middle = cellMiddle(cell);
+    float facing = max(dot(middle, r.normal), 0.0);
+    uint rawPrev = ProbeUints(probe.reprojected).u[index];
+    uint prevProbe = (rawPrev == ProbeNone || (rawPrev & ProbeSteerOnlyBit) != 0u) ? ProbeNone : rawPrev;
+    if (prevProbe == ProbeNone)
+    {
+        // A newly revealed probe had no previous history on its first frame: emit its fresh sample now,
+        // and store state = 0 so frame 1 does not double-count frame 0 on top of the pixel temporal filter.
+        float initialState = isFast ? -ProbeMovedHold : 0.0;
+        dst.v[at] = raw;
+        dstMeta.u[at] = packHalf2x16(vec2(min(rawCov, 65000.0), initialState));
+        if (cell == 0u)
+            ProbeUints(probe.probeIrr).u[2u * index + 1u] = ProbeUints(probe.probeIrr).u[2u * index];
+        return;
+    }
+
+    bool turned = frame.previousTurn.xyz != vec3(0.0);
+    if (cell == 0u)
+    {
+        ProbeRecord q = readProbe(probe.lastRecords, prevProbe);
+        prevNormal = turned ? fromLastAxes(q.normal) : q.normal;
+        prevPos = (turned ? fromLastAxes(q.position) : q.position) + frame.previousEye.xyz;
+    }
+    // Pool 5 x 5 coplanar neighborhood raw vs previous irradiance across lanes 0..24 in parallel.
+    if (cell < 25u)
+    {
+        int dx = int(cell % 5u) - 2;
+        int dy = int(cell / 5u) - 2;
+        ivec2 other = tile + ivec2(dx, dy);
+        vec2 pair = vec2(0.0);
+        if (all(greaterThanEqual(other, ivec2(0))) && all(lessThan(uvec2(other), probe.probes)))
+        {
+            uint n = probeIndex(other);
+            uint nPrevRaw = ProbeUints(probe.reprojected).u[n];
+            if (nPrevRaw != ProbeNone && (nPrevRaw & ProbeSteerOnlyBit) == 0u)
+            {
+                uint nPrev = nPrevRaw;
+                ProbeRecord q = readProbe(probe.probeRecords, n);
+                if (q.distance > 0.0 && dot(q.normal, r.normal) >= HoodNormalCosine)
+                {
+                    vec3 diff = q.position - r.position;
+                    float scale = max(min(r.distance, q.distance), 1e-4);
+                    float planeDist = max(abs(dot(diff, r.normal)), abs(dot(diff, q.normal))) / scale;
+                    if (planeDist <= HoodPlaneLimit)
+                    {
+                        float nRaw = uintBitsToFloat(ProbeUints(probe.probeIrr).u[2u * n]);
+                        float nPrevIrr = uintBitsToFloat(ProbeUints(probe.lastProbeIrr).u[2u * nPrev + 1u]);
+                        pair = vec2(nRaw, nPrevIrr);
+                    }
+                }
+            }
+        }
+        hoodIrr[cell] = pair;
+    }
+    barrier();
+
+    vec2 hoodSum = vec2(0.0);
+    for (uint k = 0u; k < 25u; k++)
+        hoodSum += hoodIrr[k];
+
+    float switchReset = 0.0;
+    if (hoodSum.y > 0.0)
+        switchReset = smoothstep(HoodDropStart, HoodDropFull, hoodSum.x / hoodSum.y);
+    else if (hoodSum.x > 0.0)
+    {
+        // Transition from pitch-black neighborhood to lit: start fresh immediately.
+        switchReset = 1.0;
+    }
+
+    uint lastCell = turned ? cellOf(inLastAxes(middle)) : cell;
+    uint prevAt = prevProbe * CellCount + lastCell;
+    vec4 prev = ProbeVectors(probe.lastCellHistory).v[prevAt];
+    uint prevPointPacked = ProbeUints(probe.lastPoints).u[prevAt];
+    vec2 prevMeta = unpackHalf2x16(ProbeUints(probe.lastMeta).u[prevAt]);
+    float prevCov = prevMeta.x;
+    float prevState = prevMeta.y;
+
+    float ownShare = shareAbove(middle, r.normal);
+    float prevShare = shareAbove(middle, prevNormal);
+    bool horizonCompatible = ownShare <= 1e-3 || prevShare >= 0.5 * ownShare;
+    vec3 prevDir = turned ? fromLastAxes(pointDirection(prevPointPacked)) : pointDirection(prevPointPacked);
+    // Reject temporal reuse across near contact hits where probe tile jitter shifts the hit by more than half a cell
+    // angle, keeping rough contact edges sharp without discontinuous cell-seam flips on far geometry (#410).
+    bool parallaxCompatible = distance(r.position, prevPos) <= 0.5 * CellAngle * min(prev.a, raw.a);
+    bool cellCompatible = horizonCompatible && parallaxCompatible;
+
+    bool held = prevState < 0.0;
+    bool warming = !held && horizonCompatible && prevState < ProbeRevealWarmup;
+    float prevFrames = cellCompatible && !held && !warming
+        ? min(prevState - ProbeRevealWarmup, ProbeHistoryCap)
+        : 0.0;
+    float m = 1.0 - motionSpeed;
+    float calmMotion = m * m;
+    calmMotion *= calmMotion;
+    float keptPrev = prevFrames * min(calmMotion, 1.0 - switchReset);
+    float frames = min(keptPrev + 1.0, ProbeHistoryCap);
+    float alpha = 1.0 / frames;
+
+    vec3 blendedLight = alpha >= 1.0 ? raw.rgb : mix(prev.rgb, raw.rgb, alpha);
+    float blendedCov = alpha >= 1.0 ? rawCov : mix(prevCov, rawCov, alpha);
+
+    // Radiance-weighted centroid direction and hit distance: converges smoothly to the cell's light centroid instead of
+    // freezing a discrete reservoir sample across ProbeHistoryCap frames (which degraded directional variance by ~Cap x).
+    uint blendedPoint = rawPoint;
+    float blendedDist = raw.a;
+    if (alpha < 1.0)
+    {
+        float wPrev = (1.0 - alpha) * luminance(prev.rgb);
+        float wRaw = alpha * luminance(raw.rgb);
+        float wSum = wPrev + wRaw;
+        if (wSum > 0.0)
+        {
+            float tRaw = wRaw / wSum;
+            vec3 rawDir = pointDirection(rawPoint);
+            vec3 avgDir = mix(prevDir, rawDir, tRaw);
+            float avgLen = length(avgDir);
+            blendedPoint = avgLen > 1e-6 ? packPoint(avgDir / avgLen) : rawPoint;
+        }
+        blendedDist = mix(min(prev.a, raw.a), raw.a, alpha);
+    }
+
+    float outState;
+    if (isFast)
+        outState = -ProbeMovedHold;
+    else if (held)
+    {
+        float nextHold = prevState + 1.0;
+        outState = nextHold < 0.0 ? nextHold : ProbeRevealWarmup;
+    }
+    else if (warming)
+        outState = prevState + 1.0;
+    else
+        outState = ProbeRevealWarmup + frames * calmMotion;
+
+    dst.v[at] = vec4(blendedLight, blendedDist);
+    dstPoints.u[at] = blendedPoint;
+    dstMeta.u[at] = packHalf2x16(vec2(min(blendedCov, 65000.0), outState));
+
+    // Record this probe's blended cosine-weighted hemisphere luminance for next frame's neighborhood check.
+    blendedIrrReduce[cell] = luminance(blendedLight) * facing;
+    barrier();
+    for (uint span = CellCount / 2u; span > 0u; span /= 2u)
+    {
+        if (cell < span)
+            blendedIrrReduce[cell] += blendedIrrReduce[cell + span];
+        barrier();
+    }
+    if (cell == 0u)
+        ProbeUints(probe.probeIrr).u[2u * index + 1u] = floatBitsToUint(blendedIrrReduce[0]);
+}

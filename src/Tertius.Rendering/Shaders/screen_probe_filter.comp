@@ -93,7 +93,7 @@ float foundLevel(vec3 light, uint n)
 {
     if (probe.filterPass != 0u)
         return luminance(light);
-    float coverage = uintBitsToFloat(ProbeUints(probe.coverage).u[n]);
+    float coverage = cellCoverageOf(probe.coverage, n);
     return coverage > 0.0 ? luminance(light) / coverage : 0.0;
 }
 
