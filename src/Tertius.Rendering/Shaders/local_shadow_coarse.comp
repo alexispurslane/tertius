@@ -1,0 +1,165 @@
+#version 460
+// Coarse visibility pre-trace for local light ray shadows (#15):
+// 4x4 Latin-square stride (1/16 rays): an 8x8 workgroup covers 4x4 tiles (32x32 px) with offset (block.y & 3, block.x & 3).
+// Writes per-8x8-tile 128-bit visibility masks into localTileVisOut (RGBA32UI).
+#extension GL_GOOGLE_include_directive : require
+#include "local_shadow_common.glsl"
+#include "shadow_rays.glsl"
+
+layout(set = 3, binding = 4, rgba32ui) uniform writeonly uimage2D localTileVisOut;
+
+layout(push_constant, std430) uniform LocalShadowRayPush
+{
+    uint lightIndices[MaxSoftLayers];
+    uint softCount;
+    uint hardCount;
+} push;
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+const uint TilesPerGroupSide = 4u;
+const uint TilesPerGroup = 16u;
+
+shared uint tileVis[TilesPerGroup][4];
+shared uint groupMinU[3];
+shared uint groupMaxU[3];
+shared uint groupHasSurface;
+
+void main()
+{
+    if (gl_LocalInvocationIndex < TilesPerGroup)
+    {
+        tileVis[gl_LocalInvocationIndex][0] = 0u;
+        tileVis[gl_LocalInvocationIndex][1] = 0u;
+        tileVis[gl_LocalInvocationIndex][2] = 0u;
+        tileVis[gl_LocalInvocationIndex][3] = 0u;
+    }
+    if (gl_LocalInvocationIndex < 3u)
+    {
+        groupMinU[gl_LocalInvocationIndex] = 0xffffffffu;
+        groupMaxU[gl_LocalInvocationIndex] = 0u;
+    }
+    if (gl_LocalInvocationIndex == 0u)
+        groupHasSurface = 0u;
+    barrier();
+
+    ivec2 viewport = ivec2(frame.viewport.xy);
+    ivec2 block = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 offsetInBlock = ivec2(block.y & 3, block.x & 3);
+    ivec2 pixel = min(block * 4 + offsetInBlock, viewport - 1);
+
+    bool inBounds = all(lessThan(block * 4, viewport));
+    float distanceToEye = inBounds ? texelFetch(gbufferDistance, pixel, 0).r : 0.0;
+    bool surface = inBounds && distanceToEye > 0.0 && texelFetch(gbufferBaseColor, pixel, 0).a != 0.0;
+    if (!surface && inBounds)
+    {
+        ivec2 alt = min(block * 4 + ivec2((offsetInBlock.x + 2) & 3, (offsetInBlock.y + 2) & 3), viewport - 1);
+        float altDist = texelFetch(gbufferDistance, alt, 0).r;
+        if (altDist > 0.0 && texelFetch(gbufferBaseColor, alt, 0).a != 0.0)
+        {
+            pixel = alt;
+            distanceToEye = altDist;
+            surface = true;
+        }
+    }
+
+    vec3 position = vec3(0.0);
+    vec3 shadingNormal = vec3(0.0);
+    vec3 normal = vec3(0.0);
+    bool fiber = false;
+    float offset = 0.0;
+    if (surface)
+    {
+        position = normalize(viewRayThrough(vec2(pixel) + 0.5)) * distanceToEye;
+        vec4 normals = texelFetch(gbufferNormal, pixel, 0);
+        shadingNormal = octDecode(normals.rg);
+        normal = octDecode(normals.ba);
+        fiber = modelOfWord(texelFetch(gbufferShading, pixel, 0).a) == ShadingHair;
+        offset = originOffsetAt(position);
+        atomicOr(groupHasSurface, 1u);
+        atomicMin(groupMinU[0], floatToOrderedUint(position.x));
+        atomicMin(groupMinU[1], floatToOrderedUint(position.y));
+        atomicMin(groupMinU[2], floatToOrderedUint(position.z));
+        atomicMax(groupMaxU[0], floatToOrderedUint(position.x));
+        atomicMax(groupMaxU[1], floatToOrderedUint(position.y));
+        atomicMax(groupMaxU[2], floatToOrderedUint(position.z));
+    }
+    barrier();
+
+    uvec4 vis = uvec4(0u);
+    if (groupHasSurface != 0u)
+    {
+        vec3 gMin = vec3(orderedUintToFloat(groupMinU[0]), orderedUintToFloat(groupMinU[1]), orderedUintToFloat(groupMinU[2]));
+        vec3 gMax = vec3(orderedUintToFloat(groupMaxU[0]), orderedUintToFloat(groupMaxU[1]), orderedUintToFloat(groupMaxU[2]));
+
+        for (uint layer = 0u; layer < push.softCount; layer++)
+        {
+            GpuLight light = lights[push.lightIndices[layer]];
+            if (!tileLightReaches(light, gMin, gMax))
+                continue;
+            if (!surface)
+                continue;
+            vec3 L;
+            float d;
+            bool takes;
+            if (!localLightReaches(light, position, shadingNormal, normal, fiber, L, d, takes) || !takes)
+                continue;
+            vec3 turned = dot(normal, L) < 0.0 ? -normal : normal;
+            float reach = d * 0.999 - light.spotRadius.y - offset;
+            bool clear = reach <= 0.0
+                || rayIsClearIn(frame.rayScene.xy, frame.rayScene.zw, position + turned * offset, L, reach, RayCasterMask);
+            if (clear)
+                vis[layer >> 5u] |= 1u << (layer & 31u);
+        }
+
+        if (push.hardCount > 0u)
+        {
+            for (uint i = 0u; i < frame.counts.x; i++)
+            {
+                GpuLight light = lights[i];
+                if (light.shadow.x != LocalRayShadowSlot || light.shadow.z != 0u)
+                    continue;
+                uint bit = light.shadow.y;
+                uint visBit = push.softCount + bit;
+                if (bit >= 128u || visBit >= 128u)
+                    continue;
+                if (!tileLightReaches(light, gMin, gMax))
+                    continue;
+                if (!surface)
+                    continue;
+                vec3 L;
+                float d;
+                bool takes;
+                if (!localLightReaches(light, position, shadingNormal, normal, fiber, L, d, takes) || !takes)
+                    continue;
+                vec3 turned = dot(normal, L) < 0.0 ? -normal : normal;
+                float reach = d * 0.999 - light.spotRadius.y - offset;
+                bool clear = reach <= 0.0
+                    || rayIsClearIn(frame.rayScene.xy, frame.rayScene.zw, position + turned * offset, L, reach, RayCasterMask);
+                if (clear)
+                    vis[visBit >> 5u] |= 1u << (visBit & 31u);
+            }
+        }
+    }
+
+    uvec2 localTile = gl_LocalInvocationID.xy >> 1u;
+    uint tIdx = localTile.y * TilesPerGroupSide + localTile.x;
+    if (vis.x != 0u) atomicOr(tileVis[tIdx][0], vis.x);
+    if (vis.y != 0u) atomicOr(tileVis[tIdx][1], vis.y);
+    if (vis.z != 0u) atomicOr(tileVis[tIdx][2], vis.z);
+    if (vis.w != 0u) atomicOr(tileVis[tIdx][3], vis.w);
+    barrier();
+
+    ivec2 tileGrid = (viewport + 7) / 8;
+    if (gl_LocalInvocationIndex < TilesPerGroup)
+    {
+        ivec2 tileCoord = ivec2(gl_WorkGroupID.xy * TilesPerGroupSide)
+            + ivec2(int(gl_LocalInvocationIndex % TilesPerGroupSide), int(gl_LocalInvocationIndex / TilesPerGroupSide));
+        if (all(lessThan(tileCoord, tileGrid)))
+        {
+            imageStore(localTileVisOut, tileCoord,
+                uvec4(tileVis[gl_LocalInvocationIndex][0], tileVis[gl_LocalInvocationIndex][1],
+                      tileVis[gl_LocalInvocationIndex][2], tileVis[gl_LocalInvocationIndex][3]));
+        }
+    }
+}

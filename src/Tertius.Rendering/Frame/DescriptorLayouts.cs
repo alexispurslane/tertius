@@ -22,8 +22,10 @@ namespace Tertius.Rendering;
 /// immutable), which the vertex stage also reads for the lit puffs, the local shadow atlas (binding 8, partially bound),
 /// which the comparison sampler also reads and which stays empty without the atlas, the ray shadows' shares (binding 9,
 /// partially bound), the shading target (binding 10), the atlas's bounds (binding 11, partially bound), empty without
-/// the atlas, the motion target as a fragment-only storage image (binding 12, #401), and the tile records of key and
-/// fill (binding 7, partially bound), empty without <see cref="KeyAndFill"/>. One.</description></item>
+/// the atlas, the motion target as a fragment-only storage image (binding 12, #401), the surface test image as a
+/// fragment-only storage image (binding 13, #413), the local ray shadow hard mask and soft shares as fragment-only
+/// storage images (bindings 14 and 15, #15), and the tile records of key and fill (binding 7, partially bound), empty
+/// without <see cref="KeyAndFill"/>. One.</description></item>
 /// <item><term>set 3, impostor atlas</term><description>the impostor atlas's color and depth-offset arrays and their
 /// sampler (immutable), for the billboards in the G-buffer pass. One, written once.</description></item>
 /// <item><term>post</term><description>the HDR image for tone mapping, the summed bloom levels (binding 1) with the
@@ -319,6 +321,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         SurfaceTestSet = CreateSurfaceTestSetLayout();
         ContactOcclusionSet = CreateContactOcclusionSetLayout();
         SunShadowSet = CreateStorageImagesLayout(images: SunShadowStorageImages, name: "sun shadow set");
+        LocalShadowRaySet = CreateStorageImagesLayout(
+            images: LocalShadowRayPass.StorageImageCount,
+            name: "local shadow ray set"
+        );
         ScreenProbeSet = CreateScreenProbeSetLayout();
         (SignalSet, LightSet) = CreateTemporalSetLayouts();
         ScreenTraceSet = CreateScreenTraceSetLayout();
@@ -346,6 +352,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         SunShadowLayout = ComputeLayout<uint>(
             sets: [FrameSet, TextureSet, GBufferSet, SunShadowSet],
             name: "sun shadow layout"
+        );
+        LocalShadowRayLayout = ComputeLayout<LocalShadowRayPush>(
+            sets: [FrameSet, TextureSet, GBufferSet, LocalShadowRaySet],
+            name: "local shadow ray layout"
         );
 
         (pool, texturePool) = CreatePools(framesInFlight: (uint)framesInFlight, glowSourceSets: (uint)glowLevels + 1);
@@ -570,6 +580,12 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// <summary>Sets 0 to 2 of <see cref="SceneLayout"/> and the sun shadow set, for the trace and the filter of ray shadows.</summary>
     public PipelineLayout SunShadowLayout { get; }
 
+    /// <summary>Set 3 of <see cref="LocalShadowRayLayout"/> (#15): local ray shadow storage images.</summary>
+    public DescriptorSetLayout LocalShadowRaySet { get; }
+
+    /// <summary>Sets 0 to 2 of <see cref="SceneLayout"/> and the local shadow ray set.</summary>
+    public PipelineLayout LocalShadowRayLayout { get; }
+
     /// <summary>
     /// One part of a signal's images for its accumulation, all storage images for the compute stage: 0 the sample, 1 the
     /// slow history, 2 the last frame's fast history, 3 this frame's, 4 the scratch, 5 the surface test image and 6 the
@@ -653,6 +669,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     public DescriptorSet AllocateContactOcclusionSet() => AllocateShared(ContactOcclusionSet);
 
     public DescriptorSet AllocateSunShadowSet() => AllocateShared(SunShadowSet);
+
+    public DescriptorSet AllocateLocalShadowRaySet() => AllocateShared(LocalShadowRaySet);
 
     /// <summary>
     /// Set 3 of <see cref="ScreenProbeLayout"/> (issue #223): the surface test image (binding 0) and the motion target
@@ -907,8 +925,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
     /// immutable sampler, the local shadow atlas, partially bound, the shading target, the sixth
     /// G-buffer image, at binding 10, the atlas's bounds, partially bound, the tile records of key and fill, a storage
     /// buffer, partially bound, at binding 9 the shares of the ray shadows (#325), partially bound, at binding 12 the
-    /// motion target as a fragment-only storage image for transparent motion-mismatch reactivity (#401), and at binding 13
-    /// the surface test image as a fragment-only storage image for direct specular surface age (#413), partially bound.
+    /// motion target as a fragment-only storage image for transparent motion-mismatch reactivity (#401), at binding 13
+    /// the surface test image as a fragment-only storage image for direct specular surface age (#413), partially bound,
+    /// and at bindings 14 and 15 the local ray shadow hard mask and soft shares as fragment-only storage images (#15),
+    /// partially bound.
     /// The sampler is immutable because portability implementations may not allow updating comparison sampler descriptors
     /// (VkPhysicalDevicePortabilitySubsetFeaturesKHR::mutableComparisonSamplers).
     /// </summary>
@@ -944,6 +964,10 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             StorageImage(binding: RenderTargets.MotionBinding, stages: ShaderStageFlags.FragmentBit),
             // Direct lighting reads consecutive surface age from the surface test image (#413).
             StorageImage(binding: SurfaceHistory.TestBinding, stages: ShaderStageFlags.FragmentBit),
+            // Direct lighting and key-fill corners read each pixel's hard local ray shadow mask (#15).
+            StorageImage(binding: LocalShadowRayPass.MaskBinding, stages: ShaderStageFlags.FragmentBit),
+            // Direct lighting and key-fill corners read each pixel's filtered soft local ray shadow shares (#15).
+            StorageImage(binding: LocalShadowRayPass.SharesBinding, stages: ShaderStageFlags.FragmentBit),
         ];
         // The flags follow the bindings' order in the list.
         Span<DescriptorBindingFlags> flags = stackalloc DescriptorBindingFlags[gbuffer.Length];
@@ -955,6 +979,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                     or KeyFillImages.TilesBinding
                     or SunShadowPass.SharesBinding
                     or SurfaceHistory.TestBinding
+                    or LocalShadowRayPass.MaskBinding
+                    or LocalShadowRayPass.SharesBinding
             )
                 flags[i] = DescriptorBindingFlags.PartiallyBoundBit;
         return CreateLayout(bindings: gbuffer, name: "g-buffer set", bindingFlags: flags);
@@ -1079,20 +1105,24 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         Plan(PostSet, 1);
         Plan(AtlasSet, 1);
         Plan(FaceSurfaceSet, 1);
+
         Plan(MeterSet, 1);
         Plan(ExposureSet, 1);
         Plan(ScatterSet, 1);
         Plan(ShadowBoundsSet, 1);
         Plan(KeyFillTilesSet, 1);
         Plan(LightSet, 1);
+
         Plan(GlowSourceSet, glowSourceSets);
         Plan(GlowHistorySet, GlowHistorySets);
         Plan(EnvironmentPrefilterSet, EnvironmentPrefilterSets);
         Plan(EnvironmentLevelsSet, EnvironmentLevelsSets);
+
         Plan(PixelSlabSet, 1);
         Plan(SurfaceTestSet, SurfaceTestSets);
         Plan(ContactOcclusionSet, ContactOcclusionSets);
         Plan(SunShadowSet, 1);
+        Plan(LocalShadowRaySet, 1);
         Plan(ScreenProbeSet, ScreenProbeSets);
         Plan(SignalSet, SignalSets);
         Plan(ScreenTraceSet, ScreenTraceSets);

@@ -125,7 +125,7 @@ public sealed class BatcherLightTests
         {
             CascadeSet { Occluders: var range } => scene.Occluders.AsSpan(range.Start, range.Count).ToArray(),
             FarShadowsOnly(var range) => scene.Occluders.AsSpan(range.Start, range.Count).ToArray(),
-            AtlasTiles or null => [],
+            AtlasTiles or LocalRayShadow or null => [],
         };
 
     // ---- Interpolation ----------------------------------------------------------------------------------------------
@@ -688,6 +688,39 @@ public sealed class BatcherLightTests
         scene
             .Constants.Counts.W.Should()
             .Be(GpuLight.PointShape | GpuLight.RectShape, "the list holds no tube, so the tubes' loop does not run");
+    }
+
+    [Fact]
+    public void AZeroRadiusSubMicronTubeLightMatchesGpuLightPointShapeAndTakesHardMask()
+    {
+        RenderSnapshot snapshot = Dark();
+        snapshot.Lights.Add(
+            Tube(
+                position: new(0, 1, -5),
+                previousPosition: new(0, 1, -5),
+                axis: Vector3.UnitX,
+                previousAxis: Vector3.UnitX,
+                length: 1e-6f
+            ) with
+            {
+                Radius = 0,
+                CastsShadow = true,
+            }
+        );
+
+        var localRayBatcher = new SceneBatcher(
+            cascadedLights: 1,
+            shadowMapSize: ShadowMap.DefaultSize,
+            depthRangeScale: 16f,
+            localRayShadows: true
+        );
+        PreparedScene scene = Prepare(snapshot: snapshot, batcher: localRayBatcher);
+
+        GpuLight.ShapeOf(scene.Lights[0]).Should().Be(GpuLight.PointShape);
+        scene
+            .SoftLocalRayLightCount.Should()
+            .Be(0, "a zero-radius tube that GpuLight encodes as a point must not take a soft penumbra layer");
+        scene.LocalRayLightCount.Should().Be(1, "the sub-micron zero-radius tube takes a hard mask bit instead");
     }
 
     [Fact]

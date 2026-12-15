@@ -165,8 +165,8 @@ public sealed class DescriptorLayoutsTests
             .DescriptorsOf(layouts.SceneLayout)
             .StorageImages.Fragment.Should()
             .Be(
-                2,
-                "the G-buffer set binds the motion target (#401) and the surface test image (#413) as fragment-only storage images"
+                4,
+                "the G-buffer set binds the motion target (#401), the surface test image (#413), the local shadow mask (#15) and the local shadow shares (#15) as fragment-only storage images"
             );
     }
 

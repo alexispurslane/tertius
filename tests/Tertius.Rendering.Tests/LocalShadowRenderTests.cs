@@ -47,7 +47,9 @@ public sealed partial class LocalShadowRenderTests
             height: Height,
             localShadows: setting ?? LocalShadowAtlas.Default,
             environmentMap: environmentMap,
-            upscaling: upscaling
+            upscaling: upscaling,
+            // These tests pin the local shadow atlas fallback path (#15).
+            rayShadows: false
         );
 
     /// <summary>A snapshot with no light at all, and the camera turned by <paramref name="camera"/>.</summary>
@@ -184,7 +186,8 @@ public sealed partial class LocalShadowRenderTests
             height: Height,
             localShadows: LocalShadowAtlas.Default,
             upscaling: new Fsr3Upscaling(new FixedRenderScale(2f / 3), 0),
-            warmUpFrames: 0
+            warmUpFrames: 0,
+            rayShadows: false
         );
         try
         {

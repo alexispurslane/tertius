@@ -106,7 +106,9 @@ void proceedThrough(rayQueryEXT q, uvec2 instances)
     {
         if (rayQueryGetIntersectionTypeEXT(q, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
             continue;
-        RayInstance instance = rayInstanceIn(instances, rayQueryGetIntersectionInstanceCustomIndexEXT(q, false));
+        uint instanceIndex = rayQueryGetIntersectionInstanceCustomIndexEXT(q, false)
+            + rayQueryGetIntersectionGeometryIndexEXT(q, false);
+        RayInstance instance = rayInstanceIn(instances, instanceIndex);
         if (coversTexel(instance, rayQueryGetIntersectionPrimitiveIndexEXT(q, false),
                 rayQueryGetIntersectionBarycentricsEXT(q, false)))
             rayQueryConfirmIntersectionEXT(q);

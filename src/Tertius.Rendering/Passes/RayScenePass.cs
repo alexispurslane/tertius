@@ -146,18 +146,33 @@ internal sealed unsafe class RayScenePass : RenderPass
     private readonly KhrAccelerationStructure api;
 
     /// <summary>
-    /// The bottom level of each static mesh that the pass has recorded a build of, with the anchor of the mesh's vertices
-    /// then (<see cref="MeshInfo.Anchor"/>), and whether the frame of the build was submitted.
+    /// The bottom level of each static geometry group that the pass has recorded a build of, keyed by its exact member
+    /// meshes, anchors and relative transforms, with whether the frame of the build was submitted.
     /// </summary>
-    private readonly Dictionary<int, StaticLevel> statics = [];
+    private readonly Dictionary<GroupKey, StaticLevel> statics = [with(GroupKeyComparer.Instance)];
 
     /// <summary>
-    /// The bottom levels of rebased meshes that a frame replaced, under that frame's number. The frames before it may
-    /// still read them, so each one waits until its frame has finished.
+    /// The bottom levels of rebased or replaced static groups that a frame retired, under that frame's number. The frames
+    /// before it may still read them, so each one waits until its frame has finished.
     /// </summary>
     private readonly DeferredReleases retired = new();
     private readonly Slot[] slots;
-    private readonly List<int> pendingStatics = [];
+    private readonly List<PendingStaticBuild> pendingStatics = [];
+    private readonly HashSet<GroupKey> pendingKeys = [with(GroupKeyComparer.Instance)];
+    private readonly List<GroupKey> staleKeys = [];
+    private readonly Dictionary<MergeBucketKey, (int Head, int Tail)> bucketRanges = [];
+    private readonly List<int> bucketHeads = [];
+    private readonly List<int> nextMember = [];
+    private readonly List<int> memberScratch = [];
+    private readonly List<GeometrySpec> specScratch = [];
+    private readonly List<GroupMember> keyMemberScratch = [];
+    private AccelerationStructureGeometryKHR[] buildGeometries = [];
+    private AccelerationStructureBuildGeometryInfoKHR[] buildInfos = [];
+    private AccelerationStructureBuildRangeInfoKHR[] buildRanges = [];
+    private int[] buildGeomOffsets = [];
+    private ulong[] buildScratchSizes = [];
+    private Level[] buildTargets = [];
+    private uint[] buildPrimCounts = [];
     private readonly bool shadows;
     private readonly ulong staticScratchBudget;
 
@@ -275,14 +290,17 @@ internal sealed unsafe class RayScenePass : RenderPass
         // The renderer waited for the slot's fence, so every frame up to the slot's last submitted one has finished. A
         // retried frame keeps its number, so the levels that it retired wait for its submission.
         retired.Collect(context.Frame.Number);
+
         slot.Rays.Clear();
         slot.Tops.Clear();
         slot.Deformed.Clear();
+        slot.DeformedGeometries.Clear();
         pendingStatics.Clear();
+        pendingKeys.Clear();
         CollectPlacedInstances(context: context, slot: slot, scene: scene);
 
         InstanceCount = slot.Tops.Count;
-        (GpuBuffer table, _) = slot.EnsureHostBuffers(device, allocator, Math.Max(InstanceCount, 1));
+        (GpuBuffer table, _) = slot.EnsureHostBuffers(device, allocator);
         CollectionsMarshal.AsSpan(slot.Rays).CopyTo(new Span<GpuRayInstance>(table.Mapped, slot.Rays.Count));
         Instances = table.Address;
         // Here and not in Record, so that the frame constants, which every shading pass reads, hold the top level's address.
@@ -300,6 +318,8 @@ internal sealed unsafe class RayScenePass : RenderPass
     {
         ReadOnlySpan<PreparedInstance> placed = scene.PlacedSpan;
         ReadOnlySpan<MeshInfo> meshes = scene.Meshes;
+        slot.Collected.Clear();
+
         foreach (ref readonly PreparedInstance p in placed)
         {
             if (!Traces(p))
@@ -318,35 +338,324 @@ internal sealed unsafe class RayScenePass : RenderPass
                 deformed: isDeformed,
                 back: StepBackOf(p: p, rows: rows, scene: scene)
             );
-            slot.Rays.Add(ray);
-            // Culling stays off: the shaders read each hit's side themselves, and a back-face hit returns black.
-            uint instanceFlags = 1u | (cutout ? 8u : 4u);
-            int deformed = -1;
-            if (isDeformed)
+            slot.Collected.Add(
+                new CollectedItem(
+                    Mesh: p.Mesh,
+                    Anchor: mesh.Anchor,
+                    Entity: p.Entity,
+                    OriginInHome: OriginInHomeOf(p: p, anchor: mesh.Anchor),
+                    Rotation: p.Rotation,
+                    Scale: p.Scale,
+                    Row0: rows.Row0,
+                    Row1: rows.Row1,
+                    Row2: rows.Row2,
+                    Mask: MaskOf(p),
+                    Cutout: cutout,
+                    Deformed: isDeformed,
+                    Ray: ray
+                )
+            );
+        }
+
+        EmitMerged(slot: slot, frame: context.Number);
+        RetireStaleStatics(meshes: meshes, frame: context.Number);
+    }
+
+    /// <summary>
+    /// Groups collected primitives into per-entity multi-geometry BLAS instances (#15): deformed primitives sharing
+    /// (Mask, Cutout, Row0..2) merge with no transform data (M1); static primitives sharing (Entity, Mask, Cutout) merge
+    /// with zero transform data when every member shares one transform (M1) or with per-geometry 3×4 transforms relative
+    /// to member 0 (M2), falling back to single-member instances when entity is default or member 0 is non-invertible.
+    /// </summary>
+    private void EmitMerged(Slot slot, long frame)
+    {
+        bucketRanges.Clear();
+        bucketHeads.Clear();
+        nextMember.Clear();
+
+        for (int i = 0; i < slot.Collected.Count; i++)
+        {
+            nextMember.Add(-1);
+            MergeBucketKey bucket = BucketFor(item: slot.Collected[i], index: i);
+            if (!bucketRanges.TryGetValue(bucket, out (int Head, int Tail) range))
             {
-                deformed = slot.Deformed.Count;
-                slot.Deformed.Add(p.Mesh);
+                bucketRanges[bucket] = (Head: i, Tail: i);
+                bucketHeads.Add(i);
             }
-            else if (
-                !pendingStatics.Contains(p.Mesh) && !Built(mesh: p.Mesh, anchor: mesh.Anchor, frame: context.Number)
-            )
-                pendingStatics.Add(p.Mesh);
-            slot.Tops.Add(
-                (
-                    new GpuTopInstance
-                    {
-                        Row0 = ray.Row0,
-                        Row1 = ray.Row1,
-                        Row2 = ray.Row2,
-                        CustomIndexAndMask = (uint)(slot.Rays.Count - 1) | (MaskOf(p) << 24),
-                        OffsetAndFlags = instanceFlags << 24,
-                    },
-                    p.Mesh,
-                    deformed
+            else
+            {
+                nextMember[range.Tail] = i;
+                bucketRanges[bucket] = (range.Head, Tail: i);
+            }
+        }
+
+        foreach (int head in bucketHeads)
+        {
+            memberScratch.Clear();
+            for (int cursor = head; cursor >= 0; cursor = nextMember[cursor])
+                memberScratch.Add(cursor);
+            EmitGroup(slot: slot, members: memberScratch, frame: frame);
+        }
+    }
+
+    private void EmitGroup(Slot slot, List<int> members, long frame)
+    {
+        CollectedItem first = slot.Collected[members[0]];
+        if (members.Count == 1)
+        {
+            EmitSingleMember(slot: slot, item: first, frame: frame);
+            return;
+        }
+
+        bool needsEntityTransforms = !first.Deformed && !AllShareTransform(slot.Collected, members);
+        Matrix4x4 invH0 = Matrix4x4.Identity;
+        if (needsEntityTransforms)
+        {
+            (Vector4 h0, Vector4 h1, Vector4 h2) = GpuInstance.RowsOf(Vector3.Zero, first.Rotation, first.Scale);
+            if (InvertLinear(GpuMotion.MatrixOf(h0, h1, h2)) is not { } inverse)
+            {
+                foreach (int idx in members)
+                    EmitSingleMember(slot: slot, item: slot.Collected[idx], frame: frame);
+                return;
+            }
+            invH0 = inverse;
+        }
+
+        int baseRayIndex = slot.Rays.Count;
+        CollectGroupGeometries(
+            slot: slot,
+            first: first,
+            members: members,
+            needsEntityTransforms: needsEntityTransforms,
+            invH0: invH0
+        );
+        EmitResolvedGroup(
+            slot: slot,
+            first: first,
+            specs: CollectionsMarshal.AsSpan(specScratch),
+            members: CollectionsMarshal.AsSpan(keyMemberScratch),
+            baseRayIndex: baseRayIndex,
+            hasTransforms: needsEntityTransforms,
+            frame: frame
+        );
+    }
+
+    private void CollectGroupGeometries(
+        Slot slot,
+        in CollectedItem first,
+        List<int> members,
+        bool needsEntityTransforms,
+        in Matrix4x4 invH0
+    )
+    {
+        specScratch.Clear();
+        keyMemberScratch.Clear();
+        for (int g = 0; g < members.Count; g++)
+        {
+            CollectedItem member = slot.Collected[members[g]];
+            slot.Rays.Add(member.Ray);
+            bool hasTransform = needsEntityTransforms && g > 0 && !SameTransform(first, member);
+            GpuTransform3x4 localXform = hasTransform
+                ? RelativeTransform(first: first, member: member, invH0: invH0)
+                : default;
+            specScratch.Add(new GeometrySpec(Mesh: member.Mesh, HasTransform: hasTransform, Transform: localXform));
+            keyMemberScratch.Add(
+                new GroupMember(
+                    Mesh: member.Mesh,
+                    Anchor: member.Anchor,
+                    HasTransform: hasTransform,
+                    Row0: localXform.Row0,
+                    Row1: localXform.Row1,
+                    Row2: localXform.Row2
                 )
             );
         }
     }
+
+    private void EmitSingleMember(Slot slot, in CollectedItem item, long frame)
+    {
+        int rayIndex = slot.Rays.Count;
+        slot.Rays.Add(item.Ray);
+        GeometrySpec singleSpec = new(Mesh: item.Mesh, HasTransform: false, Transform: default);
+        GroupMember singleMember = new(
+            Mesh: item.Mesh,
+            Anchor: item.Anchor,
+            HasTransform: false,
+            Row0: default,
+            Row1: default,
+            Row2: default
+        );
+        EmitResolvedGroup(
+            slot: slot,
+            first: item,
+            specs: MemoryMarshal.CreateReadOnlySpan(ref singleSpec, 1),
+            members: MemoryMarshal.CreateReadOnlySpan(ref singleMember, 1),
+            baseRayIndex: rayIndex,
+            hasTransforms: false,
+            frame: frame
+        );
+    }
+
+    private void EmitResolvedGroup(
+        Slot slot,
+        in CollectedItem first,
+        ReadOnlySpan<GeometrySpec> specs,
+        ReadOnlySpan<GroupMember> members,
+        int baseRayIndex,
+        bool hasTransforms,
+        long frame
+    )
+    {
+        // Culling stays off: the shaders read each hit's side themselves, and a back-face hit returns black.
+        uint instanceFlags = 1u | (first.Cutout ? 8u : 4u);
+        int deformed = -1;
+        ulong staticAddress = 0;
+        GroupKey? pendingStaticKey = null;
+        if (first.Deformed)
+        {
+            deformed = slot.Deformed.Count;
+            int start = slot.DeformedGeometries.Count;
+            slot.DeformedGeometries.AddRange(specs);
+            slot.Deformed.Add(new DeformedBuild(Start: start, Count: specs.Length));
+        }
+        else
+        {
+            (staticAddress, pendingStaticKey) = ResolveStaticGroup(
+                members: members,
+                specs: specs,
+                hasTransforms: hasTransforms,
+                frame: frame
+            );
+        }
+
+        slot.Tops.Add(
+            new TopEntry(
+                Top: new GpuTopInstance
+                {
+                    Row0 = first.Row0,
+                    Row1 = first.Row1,
+                    Row2 = first.Row2,
+                    CustomIndexAndMask = (uint)baseRayIndex | (first.Mask << 24),
+                    OffsetAndFlags = instanceFlags << 24,
+                },
+                StaticAddress: staticAddress,
+                PendingStaticKey: pendingStaticKey,
+                Deformed: deformed
+            )
+        );
+    }
+
+    /// <summary>
+    /// Resolves a static geometry group against the submitted cache or this frame's pending builds without allocating on
+    /// steady-state cache hits.
+    /// </summary>
+    private (ulong StaticAddress, GroupKey? PendingStaticKey) ResolveStaticGroup(
+        ReadOnlySpan<GroupMember> members,
+        ReadOnlySpan<GeometrySpec> specs,
+        bool hasTransforms,
+        long frame
+    )
+    {
+        Dictionary<GroupKey, StaticLevel>.AlternateLookup<ReadOnlySpan<GroupMember>> staticsLookup =
+            statics.GetAlternateLookup<ReadOnlySpan<GroupMember>>();
+        if (staticsLookup.TryGetValue(members, out GroupKey? cachedKey, out StaticLevel built))
+        {
+            if (built.Submitted)
+            {
+                statics[cachedKey] = built with { LastUsedFrame = frame };
+                return (StaticAddress: built.Level.Address, PendingStaticKey: null);
+            }
+            Destroy(built.Level);
+            statics.Remove(cachedKey);
+        }
+
+        HashSet<GroupKey>.AlternateLookup<ReadOnlySpan<GroupMember>> pendingLookup = pendingKeys.GetAlternateLookup<
+            ReadOnlySpan<GroupMember>
+        >();
+        if (pendingLookup.TryGetValue(members, out GroupKey? existingPending))
+            return (StaticAddress: 0, PendingStaticKey: existingPending);
+
+        var key = GroupKey.Create(members.ToArray());
+        pendingKeys.Add(key);
+        pendingStatics.Add(new PendingStaticBuild(Key: key, Geometries: specs.ToArray(), HasTransforms: hasTransforms));
+        return (StaticAddress: 0, PendingStaticKey: key);
+    }
+
+    private static MergeBucketKey BucketFor(in CollectedItem item, int index)
+    {
+        if (item.Deformed)
+            return new MergeBucketKey(
+                Mask: item.Mask,
+                Cutout: item.Cutout,
+                Deformed: true,
+                Entity: default,
+                Row0: item.Row0,
+                Row1: item.Row1,
+                Row2: item.Row2,
+                FallbackIndex: 0
+            );
+        return new MergeBucketKey(
+            Mask: item.Mask,
+            Cutout: item.Cutout,
+            Deformed: false,
+            Entity: item.Entity,
+            Row0: default,
+            Row1: default,
+            Row2: default,
+            FallbackIndex: item.Entity == default ? index + 1 : 0
+        );
+    }
+
+    private static bool AllShareTransform(List<CollectedItem> collected, List<int> members)
+    {
+        CollectedItem first = collected[members[0]];
+        for (int i = 1; i < members.Count; i++)
+            if (!SameTransform(first, collected[members[i]]))
+                return false;
+        return true;
+    }
+
+    private static bool SameTransform(in CollectedItem a, in CollectedItem b) =>
+        a.OriginInHome == b.OriginInHome && a.Rotation == b.Rotation && a.Scale == b.Scale;
+
+    private static GpuTransform3x4 RelativeTransform(
+        in CollectedItem first,
+        in CollectedItem member,
+        in Matrix4x4 invH0
+    )
+    {
+        var localPos = (member.OriginInHome - first.OriginInHome).ToVector3();
+        (Vector4 r0, Vector4 r1, Vector4 r2) = GpuInstance.RowsOf(localPos, member.Rotation, member.Scale);
+        var local = Matrix4x4.Multiply(invH0, GpuMotion.MatrixOf(r0, r1, r2));
+        return new GpuTransform3x4
+        {
+            Row0 = new(x: local.M11, y: local.M12, z: local.M13, w: local.M14),
+            Row1 = new(x: local.M21, y: local.M22, z: local.M23, w: local.M24),
+            Row2 = new(x: local.M31, y: local.M32, z: local.M33, w: local.M34),
+        };
+    }
+
+    private static Double3 OriginInHomeOf(in PreparedInstance p, Double3? anchor)
+    {
+        if (anchor is not { } a)
+            return p.PositionInHome;
+        (Vector4 r0, Vector4 r1, Vector4 r2) = GpuInstance.RowsOf(Vector3.Zero, p.Rotation, p.Scale);
+        return p.PositionInHome + SceneBatcher.Turned(row0: r0, row1: r1, row2: r2, v: a);
+    }
+
+    private static Matrix4x4? InvertLinear(in Matrix4x4 m)
+    {
+        if (!Matrix4x4.Invert(m, out Matrix4x4 inverse))
+            return null;
+        bool finite =
+            IsFiniteRow(inverse.M11, inverse.M12, inverse.M13)
+            && IsFiniteRow(inverse.M21, inverse.M22, inverse.M23)
+            && IsFiniteRow(inverse.M31, inverse.M32, inverse.M33);
+        return finite ? inverse : null;
+    }
+
+    private static bool IsFiniteRow(float a, float b, float c) =>
+        float.IsFinite(a) && float.IsFinite(b) && float.IsFinite(c);
 
     public override void Record(FrameContext context)
     {
@@ -387,24 +696,33 @@ internal sealed unsafe class RayScenePass : RenderPass
     }
 
     /// <summary>
-    /// Whether the pass holds a bottom level of static mesh <paramref name="mesh"/> built from its vertices relative to
-    /// <paramref name="anchor"/>. A level built from another anchor, before a rebase of the mesh (#97), goes to
-    /// the retired levels under frame <paramref name="frame"/>, which the pass destroys when that frame has finished. A
-    /// level whose frame threw before its submission was never built, and no submitted frame names it, so the pass
-    /// destroys it at once.
+    /// Destroys unsubmitted static levels from thrown frames (#368) and retires static levels whose member meshes were
+    /// rebased (#97) or whose multi-transform group has gone unused past the frames-in-flight window.
     /// </summary>
-    private bool Built(int mesh, Double3? anchor, long frame)
+    private void RetireStaleStatics(ReadOnlySpan<MeshInfo> meshes, long frame)
     {
-        if (!statics.TryGetValue(mesh, out StaticLevel built))
-            return false;
-        if (!built.Submitted)
-            Destroy(built.Level);
-        else if (built.Anchor == anchor)
-            return true;
-        else
-            retired.Retire(new Retirement(this, built.Level), frame);
-        statics.Remove(mesh);
-        return false;
+        staleKeys.Clear();
+        foreach (KeyValuePair<GroupKey, StaticLevel> pair in statics)
+        {
+            StaticLevel built = pair.Value;
+            if (!built.Submitted)
+            {
+                Destroy(built.Level);
+                staleKeys.Add(pair.Key);
+                continue;
+            }
+
+            bool rebased = pair.Key.HasRebasedMember(meshes);
+            bool staleTransformGroup = built.HasTransforms && frame - built.LastUsedFrame >= slots.Length;
+            if (rebased || staleTransformGroup)
+            {
+                retired.Retire(new Retirement(this, built.Level), frame);
+                staleKeys.Add(pair.Key);
+            }
+        }
+
+        foreach (GroupKey key in staleKeys)
+            statics.Remove(key);
     }
 
     /// <summary>
@@ -413,8 +731,8 @@ internal sealed unsafe class RayScenePass : RenderPass
     /// </summary>
     public override void Drew()
     {
-        foreach (int mesh in pendingStatics)
-            statics[mesh] = statics[mesh] with { Submitted = true };
+        foreach (PendingStaticBuild pending in pendingStatics)
+            statics[pending.Key] = statics[pending.Key] with { Submitted = true };
     }
 
     /// <summary>Whether the probe rays see an instance: it draws, and it is no glass, which lets light through.</summary>
@@ -432,13 +750,12 @@ internal sealed unsafe class RayScenePass : RenderPass
             return;
         }
 
-        (
-            AccelerationStructureGeometryKHR[] geometries,
-            AccelerationStructureBuildGeometryInfoKHR[] infos,
-            AccelerationStructureBuildRangeInfoKHR[] ranges,
-            ulong[] scratchSizes,
-            Level[] targets
-        ) = PrepareBottomLevelBuilds(context: context, slot: slot, meshes: scene.Meshes, builds: builds);
+        BottomLevelBatch batch = PrepareBottomLevelBuilds(
+            context: context,
+            slot: slot,
+            meshes: scene.Meshes,
+            builds: builds
+        );
 
         // The static levels are built once, in batches sharing one one-frame scratch buffer bounded by
         // staticScratchBudget (ARCHITECTURE.md, "Screen probes").
@@ -447,23 +764,27 @@ internal sealed unsafe class RayScenePass : RenderPass
         Span<(int Start, int Count)> staticBatches = stackalloc (int Start, int Count)[staticCount];
         int batchCount = PlaceStaticScratch(
             slot: slot,
-            sizes: scratchSizes.AsSpan(0, staticCount),
+            sizes: batch.ScratchSizes.AsSpan(0, staticCount),
             addresses: scratches[..staticCount],
             batches: staticBatches
         );
-        PlaceDeformedScratch(slot: slot, sizes: scratchSizes.AsSpan(staticCount), addresses: scratches[staticCount..]);
-        fixed (AccelerationStructureGeometryKHR* geometryPointer = geometries)
-        fixed (AccelerationStructureBuildGeometryInfoKHR* infoPointer = infos)
-        fixed (AccelerationStructureBuildRangeInfoKHR* rangePointer = ranges)
+        PlaceDeformedScratch(
+            slot: slot,
+            sizes: batch.ScratchSizes.AsSpan(staticCount, slot.Deformed.Count),
+            addresses: scratches[staticCount..]
+        );
+        fixed (AccelerationStructureGeometryKHR* geometryPointer = batch.Geometries)
+        fixed (AccelerationStructureBuildGeometryInfoKHR* infoPointer = batch.Infos)
+        fixed (AccelerationStructureBuildRangeInfoKHR* rangePointer = batch.Ranges)
         {
             AccelerationStructureBuildRangeInfoKHR** rangePointers =
                 stackalloc AccelerationStructureBuildRangeInfoKHR*[builds];
             for (int i = 0; i < builds; i++)
             {
-                infoPointer[i].PGeometries = geometryPointer + i;
-                infoPointer[i].DstAccelerationStructure = targets[i].Handle;
+                infoPointer[i].PGeometries = geometryPointer + batch.GeomOffsets[i];
+                infoPointer[i].DstAccelerationStructure = batch.Targets[i].Handle;
                 infoPointer[i].ScratchData = new DeviceOrHostAddressKHR { DeviceAddress = scratches[i] };
-                rangePointers[i] = rangePointer + i;
+                rangePointers[i] = rangePointer + batch.GeomOffsets[i];
             }
 
             RecordBottomLevelBatches(
@@ -479,27 +800,79 @@ internal sealed unsafe class RayScenePass : RenderPass
         ResolveReferences(slot);
     }
 
-    private (
-        AccelerationStructureGeometryKHR[] Geometries,
-        AccelerationStructureBuildGeometryInfoKHR[] Infos,
-        AccelerationStructureBuildRangeInfoKHR[] Ranges,
-        ulong[] ScratchSizes,
-        Level[] Targets
-    ) PrepareBottomLevelBuilds(FrameContext context, Slot slot, ReadOnlySpan<MeshInfo> meshes, int builds)
+    private BottomLevelBatch PrepareBottomLevelBuilds(
+        FrameContext context,
+        Slot slot,
+        ReadOnlySpan<MeshInfo> meshes,
+        int builds
+    )
     {
-        var geometries = new AccelerationStructureGeometryKHR[builds];
-        var infos = new AccelerationStructureBuildGeometryInfoKHR[builds];
-        var ranges = new AccelerationStructureBuildRangeInfoKHR[builds];
-        ulong[] scratchSizes = new ulong[builds];
-        var targets = new Level[builds];
+        int totalGeoms = 0;
+        int totalTransforms = 0;
+        for (int i = 0; i < builds; i++)
+        {
+            ReadOnlySpan<GeometrySpec> specs = BuildGeometriesOf(slot: slot, build: i);
+            totalGeoms += specs.Length;
+            foreach (ref readonly GeometrySpec spec in specs)
+                if (spec.HasTransform)
+                    totalTransforms++;
+        }
 
+        ulong transformBase = 0;
+        GpuTransform3x4* transformDest = null;
+        if (totalTransforms > 0)
+        {
+            (ulong baseAddress, nint mapped) = slot.OneFrameTransforms(
+                device: device,
+                allocator: allocator,
+                count: totalTransforms
+            );
+            transformBase = baseAddress;
+            transformDest = (GpuTransform3x4*)mapped;
+        }
+
+        AccelerationStructureGeometryKHR[] geometries = EnsureCapacity(ref buildGeometries, totalGeoms);
+        AccelerationStructureBuildGeometryInfoKHR[] infos = EnsureCapacity(ref buildInfos, builds);
+        AccelerationStructureBuildRangeInfoKHR[] ranges = EnsureCapacity(ref buildRanges, totalGeoms);
+        int[] geomOffsets = EnsureCapacity(ref buildGeomOffsets, builds);
+        ulong[] scratchSizes = EnsureCapacity(ref buildScratchSizes, builds);
+        Level[] targets = EnsureCapacity(ref buildTargets, builds);
+
+        int gCursor = 0;
+        int tCursor = 0;
         for (int i = 0; i < builds; i++)
         {
             bool isStatic = i < pendingStatics.Count;
-            int mesh = isStatic ? pendingStatics[i] : slot.Deformed[i - pendingStatics.Count];
-            MeshInfo info = meshes[mesh];
-            (ulong indices, ulong vertices) = context.Geometry.AddressesOf(mesh: info);
-            geometries[i] = TrianglesOf(info, indices, vertices);
+            ReadOnlySpan<GeometrySpec> specs = BuildGeometriesOf(slot: slot, build: i);
+            int gStart = gCursor;
+            geomOffsets[i] = gStart;
+            uint[] primCounts = EnsureCapacity(ref buildPrimCounts, specs.Length);
+
+            for (int g = 0; g < specs.Length; g++)
+            {
+                GeometrySpec spec = specs[g];
+                MeshInfo info = meshes[spec.Mesh];
+                (ulong indices, ulong vertices) = context.Geometry.AddressesOf(mesh: info);
+                ulong xformAddress = 0;
+                if (spec.HasTransform)
+                {
+                    transformDest[tCursor] = spec.Transform;
+                    xformAddress = transformBase + (ulong)(tCursor * Unsafe.SizeOf<GpuTransform3x4>());
+                    tCursor++;
+                }
+
+                geometries[gCursor] = TrianglesOf(
+                    mesh: info,
+                    indices: indices,
+                    vertices: vertices,
+                    transformAddress: xformAddress
+                );
+                uint primitives = info.IndexCount / 3;
+                primCounts[g] = primitives;
+                ranges[gCursor] = new AccelerationStructureBuildRangeInfoKHR { PrimitiveCount = primitives };
+                gCursor++;
+            }
+
             infos[i] = new AccelerationStructureBuildGeometryInfoKHR
             {
                 SType = StructureType.AccelerationStructureBuildGeometryInfoKhr,
@@ -508,17 +881,41 @@ internal sealed unsafe class RayScenePass : RenderPass
                     ? BuildAccelerationStructureFlagsKHR.PreferFastTraceBitKhr
                     : BuildAccelerationStructureFlagsKHR.PreferFastBuildBitKhr,
                 Mode = BuildAccelerationStructureModeKHR.BuildKhr,
-                GeometryCount = 1,
+                GeometryCount = (uint)specs.Length,
             };
 
-            uint primitives = info.IndexCount / 3;
-            ranges[i] = new AccelerationStructureBuildRangeInfoKHR { PrimitiveCount = primitives };
-            AccelerationStructureBuildSizesInfoKHR sizes = SizesOf(ref infos[i], ref geometries[i], primitives);
+            AccelerationStructureBuildSizesInfoKHR sizes = SizesOf(
+                info: ref infos[i],
+                geometries: geometries.AsSpan(gStart, specs.Length),
+                primitives: primCounts.AsSpan(0, specs.Length)
+            );
             scratchSizes[i] = sizes.BuildScratchSize;
-            targets[i] = TargetOf(slot: slot, build: i, mesh: mesh, info: info, size: sizes.AccelerationStructureSize);
+            targets[i] = TargetOf(slot: slot, build: i, size: sizes.AccelerationStructureSize, frame: context.Number);
         }
 
-        return (geometries, infos, ranges, scratchSizes, targets);
+        return new BottomLevelBatch(
+            Geometries: geometries,
+            Infos: infos,
+            Ranges: ranges,
+            GeomOffsets: geomOffsets,
+            ScratchSizes: scratchSizes,
+            Targets: targets
+        );
+    }
+
+    private static T[] EnsureCapacity<T>(ref T[] buffer, int needed)
+    {
+        if (buffer.Length < needed)
+            buffer = new T[Math.Max(needed, buffer.Length * 2)];
+        return buffer;
+    }
+
+    private ReadOnlySpan<GeometrySpec> BuildGeometriesOf(Slot slot, int build)
+    {
+        if (build < pendingStatics.Count)
+            return pendingStatics[build].Geometries;
+        DeformedBuild deformed = slot.Deformed[build - pendingStatics.Count];
+        return CollectionsMarshal.AsSpan(slot.DeformedGeometries).Slice(deformed.Start, deformed.Count);
     }
 
     /// <summary>
@@ -682,29 +1079,48 @@ internal sealed unsafe class RayScenePass : RenderPass
 
     /// <summary>
     /// The level that build <paramref name="build"/> of the frame writes, of <paramref name="size"/> bytes: a new static
-    /// level of <paramref name="mesh"/>, which the pass keeps with the anchor of the mesh's vertices, or the slot's
-    /// deformed level.
+    /// group level or the slot's deformed level.
     /// </summary>
-    private Level TargetOf(Slot slot, int build, int mesh, MeshInfo info, ulong size)
+    private Level TargetOf(Slot slot, int build, ulong size, long frame)
     {
         if (build >= pendingStatics.Count)
             return slot.DeformedLevel(this, build - pendingStatics.Count, size);
-        Level level = CreateLevel(size, AccelerationStructureTypeKHR.BottomLevelKhr, $"static level {mesh}");
-        statics[mesh] = new(Level: level, Anchor: info.Anchor, Submitted: false);
+        PendingStaticBuild pending = pendingStatics[build];
+        Level level = CreateLevel(
+            size,
+            AccelerationStructureTypeKHR.BottomLevelKhr,
+            $"static group {pending.Geometries.Length}"
+        );
+        statics[pending.Key] = new(
+            Level: level,
+            Submitted: false,
+            HasTransforms: pending.HasTransforms,
+            LastUsedFrame: frame
+        );
         return level;
     }
 
     /// <summary>Fills each top-level instance's reference with the address of its bottom level.</summary>
     private void ResolveReferences(Slot slot)
     {
-        (_, GpuBuffer topBuffer) = slot.EnsureHostBuffers(device, allocator, Math.Max(slot.Tops.Count, 1));
+        (_, GpuBuffer topBuffer) = slot.EnsureHostBuffers(device, allocator);
         var tops = new Span<GpuTopInstance>(topBuffer.Mapped, slot.Tops.Count);
         for (int i = 0; i < slot.Tops.Count; i++)
         {
-            (GpuTopInstance top, int mesh, int deformed) = slot.Tops[i];
-            top.Reference = deformed >= 0 ? slot.DeformedLevels[deformed].Address : statics[mesh].Level.Address;
+            TopEntry entry = slot.Tops[i];
+            GpuTopInstance top = entry.Top;
+            top.Reference = ReferenceOf(slot: slot, entry: entry);
             tops[i] = top;
         }
+    }
+
+    private ulong ReferenceOf(Slot slot, in TopEntry entry)
+    {
+        if (entry.StaticAddress != 0)
+            return entry.StaticAddress;
+        if (entry.PendingStaticKey is { } pendingKey)
+            return statics[pendingKey].Level.Address;
+        return slot.DeformedLevels[entry.Deformed].Address;
     }
 
     /// <summary>The geometry and the build info of a top level over the instances in <paramref name="topBuffer"/>.</summary>
@@ -743,7 +1159,7 @@ internal sealed unsafe class RayScenePass : RenderPass
     /// </summary>
     private Level PrepareTopLevel(Slot slot)
     {
-        (_, GpuBuffer topBuffer) = slot.EnsureHostBuffers(device, allocator, Math.Max(slot.Tops.Count, 1));
+        (_, GpuBuffer topBuffer) = slot.EnsureHostBuffers(device, allocator);
         (AccelerationStructureGeometryKHR geometry, AccelerationStructureBuildGeometryInfoKHR info) = TopLevelBuild(
             topBuffer
         );
@@ -754,7 +1170,7 @@ internal sealed unsafe class RayScenePass : RenderPass
     private void BuildTopLevel(FrameContext context, Slot slot)
     {
         uint count = (uint)slot.Tops.Count;
-        (_, GpuBuffer topBuffer) = slot.EnsureHostBuffers(device, allocator, Math.Max(slot.Tops.Count, 1));
+        (_, GpuBuffer topBuffer) = slot.EnsureHostBuffers(device, allocator);
         (AccelerationStructureGeometryKHR geometry, AccelerationStructureBuildGeometryInfoKHR info) = TopLevelBuild(
             topBuffer
         );
@@ -765,6 +1181,7 @@ internal sealed unsafe class RayScenePass : RenderPass
             size: Align(slot.TopSizes.BuildScratchSize),
             alignment: ScratchAlignment
         );
+
         info.PGeometries = &geometry;
         info.DstAccelerationStructure = top.Handle;
         info.ScratchData = new DeviceOrHostAddressKHR { DeviceAddress = scratch };
@@ -778,7 +1195,12 @@ internal sealed unsafe class RayScenePass : RenderPass
         );
     }
 
-    private static AccelerationStructureGeometryKHR TrianglesOf(in MeshInfo mesh, ulong indices, ulong vertices) =>
+    private static AccelerationStructureGeometryKHR TrianglesOf(
+        in MeshInfo mesh,
+        ulong indices,
+        ulong vertices,
+        ulong transformAddress
+    ) =>
         new()
         {
             SType = StructureType.AccelerationStructureGeometryKhr,
@@ -796,21 +1218,23 @@ internal sealed unsafe class RayScenePass : RenderPass
                     MaxVertex = Math.Max(mesh.VertexCount, 1) - 1,
                     IndexType = IndexType.Uint32,
                     IndexData = new DeviceOrHostAddressConstKHR { DeviceAddress = indices },
+                    TransformData = new DeviceOrHostAddressConstKHR { DeviceAddress = transformAddress },
                 },
             },
         };
 
     private AccelerationStructureBuildSizesInfoKHR SizesOf(
         ref AccelerationStructureBuildGeometryInfoKHR info,
-        ref AccelerationStructureGeometryKHR geometry,
-        uint primitives
+        ReadOnlySpan<AccelerationStructureGeometryKHR> geometries,
+        ReadOnlySpan<uint> primitives
     )
     {
         var sizes = new AccelerationStructureBuildSizesInfoKHR
         {
             SType = StructureType.AccelerationStructureBuildSizesInfoKhr,
         };
-        fixed (AccelerationStructureGeometryKHR* g = &geometry)
+        fixed (AccelerationStructureGeometryKHR* g = geometries)
+        fixed (uint* p = primitives)
         fixed (AccelerationStructureBuildGeometryInfoKHR* i = &info)
         {
             i->PGeometries = g;
@@ -818,7 +1242,7 @@ internal sealed unsafe class RayScenePass : RenderPass
                 device: device.Device,
                 buildType: AccelerationStructureBuildTypeKHR.DeviceKhr,
                 pBuildInfo: i,
-                pMaxPrimitiveCounts: &primitives,
+                pMaxPrimitiveCounts: p,
                 pSizeInfo: &sizes
             );
             i->PGeometries = null;
@@ -826,6 +1250,17 @@ internal sealed unsafe class RayScenePass : RenderPass
 
         return sizes;
     }
+
+    private AccelerationStructureBuildSizesInfoKHR SizesOf(
+        ref AccelerationStructureBuildGeometryInfoKHR info,
+        ref AccelerationStructureGeometryKHR geometry,
+        uint primitives
+    ) =>
+        SizesOf(
+            info: ref info,
+            geometries: MemoryMarshal.CreateReadOnlySpan(ref geometry, 1),
+            primitives: [primitives]
+        );
 
     private static ulong Align(ulong size) => (size + ScratchAlignment - 1) / ScratchAlignment * ScratchAlignment;
 
@@ -908,10 +1343,140 @@ internal sealed unsafe class RayScenePass : RenderPass
     private sealed record Level(AccelerationStructureKHR Handle, GpuBuffer Buffer, ulong Size, ulong Address);
 
     /// <summary>
-    /// The bottom level of a static mesh, the anchor of the mesh's vertices that its build read, and whether the frame
-    /// that recorded the build was submitted.
+    /// The bottom level of a static geometry group, whether the frame that recorded its build was submitted, whether it
+    /// uses per-geometry relative transforms, and the latest frame number that referenced it.
     /// </summary>
-    private readonly record struct StaticLevel(Level Level, Double3? Anchor, bool Submitted);
+    private readonly record struct StaticLevel(Level Level, bool Submitted, bool HasTransforms, long LastUsedFrame);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GpuTransform3x4
+    {
+        public Vector4 Row0;
+        public Vector4 Row1;
+        public Vector4 Row2;
+    }
+
+    private readonly record struct GeometrySpec(int Mesh, bool HasTransform, GpuTransform3x4 Transform);
+
+    private readonly record struct PendingStaticBuild(GroupKey Key, GeometrySpec[] Geometries, bool HasTransforms);
+
+    private readonly record struct BottomLevelBatch(
+        AccelerationStructureGeometryKHR[] Geometries,
+        AccelerationStructureBuildGeometryInfoKHR[] Infos,
+        AccelerationStructureBuildRangeInfoKHR[] Ranges,
+        int[] GeomOffsets,
+        ulong[] ScratchSizes,
+        Level[] Targets
+    );
+
+    private readonly record struct DeformedBuild(int Start, int Count);
+
+    private readonly record struct TopEntry(
+        GpuTopInstance Top,
+        ulong StaticAddress,
+        GroupKey? PendingStaticKey,
+        int Deformed
+    );
+
+    private readonly record struct CollectedItem(
+        int Mesh,
+        Double3? Anchor,
+        Entity Entity,
+        Double3 OriginInHome,
+        Quaternion Rotation,
+        Vector3 Scale,
+        Vector4 Row0,
+        Vector4 Row1,
+        Vector4 Row2,
+        uint Mask,
+        bool Cutout,
+        bool Deformed,
+        GpuRayInstance Ray
+    );
+
+    private readonly record struct MergeBucketKey(
+        uint Mask,
+        bool Cutout,
+        bool Deformed,
+        Entity Entity,
+        Vector4 Row0,
+        Vector4 Row1,
+        Vector4 Row2,
+        int FallbackIndex
+    );
+
+    private readonly record struct GroupMember(
+        int Mesh,
+        Double3? Anchor,
+        bool HasTransform,
+        Vector4 Row0,
+        Vector4 Row1,
+        Vector4 Row2
+    );
+
+    private sealed class GroupKey : IEquatable<GroupKey>
+    {
+        private readonly GroupMember[] members;
+        private readonly int hash;
+
+        private GroupKey(GroupMember[] members, int hash)
+        {
+            this.members = members;
+            this.hash = hash;
+        }
+
+        public static GroupKey Create(GroupMember[] members) => new(members, ComputeHash(members));
+
+        public static int ComputeHash(ReadOnlySpan<GroupMember> members)
+        {
+            var hc = new HashCode();
+            hc.Add(members.Length);
+            foreach (ref readonly GroupMember m in members)
+                hc.Add(m);
+            return hc.ToHashCode();
+        }
+
+        public bool HasRebasedMember(ReadOnlySpan<MeshInfo> meshes)
+        {
+            foreach (GroupMember m in members)
+                if ((uint)m.Mesh < (uint)meshes.Length && meshes[m.Mesh].Anchor != m.Anchor)
+                    return true;
+            return false;
+        }
+
+        public bool Equals(ReadOnlySpan<GroupMember> other)
+        {
+            if (members.Length != other.Length)
+                return false;
+            for (int i = 0; i < members.Length; i++)
+                if (members[i] != other[i])
+                    return false;
+            return true;
+        }
+
+        public bool Equals(GroupKey? other) => other is not null && hash == other.hash && Equals(other.members);
+
+        public override bool Equals(object? obj) => obj is GroupKey other && Equals(other);
+
+        public override int GetHashCode() => hash;
+    }
+
+    private sealed class GroupKeyComparer
+        : IEqualityComparer<GroupKey>,
+            IAlternateEqualityComparer<ReadOnlySpan<GroupMember>, GroupKey>
+    {
+        public static readonly GroupKeyComparer Instance = new();
+
+        public bool Equals(GroupKey? x, GroupKey? y) => ReferenceEquals(x, y) || (x is not null && x.Equals(y));
+
+        public int GetHashCode(GroupKey obj) => obj.GetHashCode();
+
+        public bool Equals(ReadOnlySpan<GroupMember> alternate, GroupKey other) => other.Equals(alternate);
+
+        public int GetHashCode(ReadOnlySpan<GroupMember> alternate) => GroupKey.ComputeHash(alternate);
+
+        public GroupKey Create(ReadOnlySpan<GroupMember> alternate) => GroupKey.Create(alternate.ToArray());
+    }
 
     /// <summary>A retired bottom level, which the pass destroys when <see cref="DeferredReleases"/> releases it.</summary>
     private sealed class Retirement(RayScenePass pass, Level level) : IDisposable
@@ -922,16 +1487,21 @@ internal sealed unsafe class RayScenePass : RenderPass
     /// <summary>The resources of one frame slot.</summary>
     private sealed class Slot
     {
+        public readonly List<CollectedItem> Collected = [];
         public readonly List<GpuRayInstance> Rays = [];
-        public readonly List<(GpuTopInstance Top, int Mesh, int Deformed)> Tops = [];
-        public readonly List<int> Deformed = [];
+        public readonly List<TopEntry> Tops = [];
+        public readonly List<DeformedBuild> Deformed = [];
+        public readonly List<GeometrySpec> DeformedGeometries = [];
         public readonly List<Level> DeformedLevels = [];
         public GpuBuffer? RayTable { get; private set; }
         public GpuBuffer? TopBuffer { get; private set; }
         private GpuBuffer? scratch;
 
-        /// <summary>The buffers that the slot's last frame used for the last time, which it frees after its fence.</summary>
+        /// <summary>The scratch buffers that the slot's last frame used for the last time, which it frees after its fence.</summary>
         private readonly List<GpuBuffer> retired = [];
+
+        /// <summary>The one-frame BLAS transform upload buffers that the slot frees after its fence.</summary>
+        private readonly List<GpuBuffer> retiredTransforms = [];
         private Level? top;
 
         /// <summary>The sizes of this frame's top level build, which <see cref="PrepareTopLevel"/> found.</summary>
@@ -947,15 +1517,15 @@ internal sealed unsafe class RayScenePass : RenderPass
             foreach (GpuBuffer buffer in retired)
                 buffer.Dispose();
             retired.Clear();
+            foreach (GpuBuffer buffer in retiredTransforms)
+                buffer.Dispose();
+            retiredTransforms.Clear();
         }
 
-        /// <summary>The ray table and the top level's instances, grown to hold at least <paramref name="count"/> instances.</summary>
-        public (GpuBuffer Table, GpuBuffer Tops) EnsureHostBuffers(
-            VulkanDevice device,
-            DeviceAllocator allocator,
-            int count
-        )
+        /// <summary>The ray table and the top level's instances, sized for this frame's rays and top-level instances.</summary>
+        public (GpuBuffer Table, GpuBuffer Tops) EnsureHostBuffers(VulkanDevice device, DeviceAllocator allocator)
         {
+            int count = Math.Max(Math.Max(Rays.Count, Tops.Count), 1);
             if (count <= capacity && RayTable is { } table && TopBuffer is { } tops)
                 return (table, tops);
             RayTable?.Dispose();
@@ -1020,6 +1590,32 @@ internal sealed unsafe class RayScenePass : RenderPass
             );
             retired.Add(buffer);
             return (buffer.Address + alignment - 1) / alignment * alignment;
+        }
+
+        /// <summary>
+        /// A retired upload buffer of <paramref name="count"/> 16-byte-aligned 3×4 transform matrices for this frame's
+        /// static BLAS builds (VUID-vkCmdBuildAccelerationStructuresKHR-pInfos-03810).
+        /// </summary>
+        public (ulong BaseAddress, nint Mapped) OneFrameTransforms(
+            VulkanDevice device,
+            DeviceAllocator allocator,
+            int count
+        )
+        {
+            const ulong TransformAlignment = 16;
+            var buffer = GpuBuffer.Create(
+                device: device,
+                allocator: allocator,
+                size: (ulong)(count * Unsafe.SizeOf<GpuTransform3x4>()) + TransformAlignment,
+                usage: BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr
+                    | BufferUsageFlags.ShaderDeviceAddressBit,
+                memoryUsage: MemoryUsage.Upload,
+                name: "ray scene blas transforms"
+            );
+            retiredTransforms.Add(buffer);
+            ulong aligned = (buffer.Address + TransformAlignment - 1) / TransformAlignment * TransformAlignment;
+            ulong pad = aligned - buffer.Address;
+            return (aligned, (nint)((byte*)buffer.Mapped + pad));
         }
 
         public Level DeformedLevel(RayScenePass pass, int index, ulong size)

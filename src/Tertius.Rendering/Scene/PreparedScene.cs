@@ -602,6 +602,15 @@ internal sealed class PreparedScene
     /// </summary>
     public int? AirSunLight;
 
+    /// <summary>How many main-view near lights take soft penumbra layers in <see cref="LocalShadowRayPass"/> this frame.</summary>
+    public int SoftLocalRayLightCount;
+
+    /// <summary>The light-list indices of the frame's soft-filtered local ray lights, in layer order.</summary>
+    public readonly uint[] SoftLocalRayLights = new uint[LocalShadowRayPass.MaxSoftLights];
+
+    /// <summary>How many main-view near lights take bits in <see cref="LocalShadowRayPass"/>'s hard mask this frame.</summary>
+    public int LocalRayLightCount;
+
     /// <summary>
     /// The far shadows: xyz camera-relative center, w the radius of the caster's bounding sphere (see
     /// <see cref="Eclipse.Visibility"/>). Each far light with a slot has its own run of them, which its slot names.
@@ -934,6 +943,9 @@ internal sealed class PreparedScene
         CommandCount = 0;
         LightCount = 0;
         AirSunLight = null;
+        SoftLocalRayLightCount = 0;
+        LocalRayLightCount = 0;
+
         PlacedCount = 0;
         OutlineCount = 0;
         OccluderCount = 0;
