@@ -24,10 +24,12 @@ void main()
     uint rays = entry.x >> 18u;
     uint first = entry.y;
     CacheCells_ cells = cacheCells();
-    vec4 last = cells.cells[at].light[1u - cacheWriteParity()];
+    uint writeParity = cacheWriteParity();
+    uint lastParity = 1u - writeParity;
+    vec4 last = cells.cells[at].light[lastParity];
     if (rays == 0u)
     {
-        cells.cells[at].light[cacheWriteParity()] = last;
+        cells.cells[at].light[writeParity] = last;
         return;
     }
     ProbeVectors lights = cacheRayLights();
@@ -36,5 +38,9 @@ void main()
         sum += lights.v[first + k].rgb;
     vec3 irradiance = sum / float(rays);
     float samples = min(last.a + 1.0, CacheMaxSamples);
-    cells.cells[at].light[cacheWriteParity()] = vec4(mix(last.rgb, irradiance, 1.0 / samples), samples);
+    vec4 raw = vec4(mix(last.rgb, irradiance, 1.0 / samples), samples);
+    cells.cells[at].light[writeParity] = raw;
+    // Pool this updating cell's raw irradiance with its 8 coplanar tangent neighbors from the settled parity (read-only
+    // during reduce, so bit-identical across runs) into cachePooled without feeding back into light[2] (issue #404).
+    cachePooled().v[at] = poolCoplanarIrradiance(at, raw, lastParity, true);
 }

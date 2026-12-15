@@ -125,8 +125,8 @@ void main()
     }
     else
     {
-        uint first = ((probe.frameIndex >> 1u) + probe.noiseSeed) * CacheMaxRays;
-        vec3 light = traceAnchoredRay(position, origin, normal, tangent, bitangent, h, shift, guide, first + k, reader);
+        uint index = ((probe.frameIndex >> 1u) + probe.noiseSeed) * CacheMaxRays + k;
+        vec3 light = traceAnchoredRay(position, origin, normal, tangent, bitangent, h, shift, guide, index, reader);
         cacheRayLights().v[idx] = vec4(light, 0.0);
     }
 }

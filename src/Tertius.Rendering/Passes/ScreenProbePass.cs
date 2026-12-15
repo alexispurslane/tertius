@@ -138,6 +138,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private const ulong CacheUpdateListBytes = 8 * (ulong)CacheCells;
     private const ulong CacheRayJobsBytes = 4 * CacheMaxPlannedRays;
     private const ulong CacheRayLightsBytes = 16 * CacheMaxPlannedRays;
+    private const ulong CachePooledBytes = 16 * (ulong)CacheCells;
 
     // Offsets into CacheHeader for demand and the flat update's indirect dispatches (probe_cache.glsl).
     private const ulong CacheDemandOffset = 48;
@@ -234,6 +235,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private readonly Pipeline cachePlan;
     private readonly Pipeline cacheUpdate;
     private readonly Pipeline cacheReduce;
+    private readonly Pipeline cachePool;
     private readonly Pipeline cacheWarmUpdate;
     private GpuBuffer claims;
 
@@ -326,12 +328,18 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         cachePlan = Kernel("probe cache plan", "screen_probe_cache_plan.comp");
         cacheUpdate = Kernel("probe cache update", "screen_probe_cache.comp");
         cacheReduce = Kernel("probe cache reduce", "screen_probe_cache_reduce.comp");
+        cachePool = Kernel("probe cache pool", "screen_probe_cache_pool.comp");
         cacheWarmUpdate = Kernel("probe cache warm-up update", "screen_probe_cache.comp", cacheWarmUp: true);
 
         CacheTable = GpuBuffer.Create(
             device: device,
             allocator: allocator,
-            size: CacheCellsOffset + CacheCellsBytes + CacheUpdateListBytes + CacheRayJobsBytes + CacheRayLightsBytes,
+            size: CacheCellsOffset
+                + CacheCellsBytes
+                + CacheUpdateListBytes
+                + CacheRayJobsBytes
+                + CacheRayLightsBytes
+                + CachePooledBytes,
             usage: BufferUsageFlags.StorageBufferBit
                 | BufferUsageFlags.ShaderDeviceAddressBit
                 | BufferUsageFlags.TransferDstBit
@@ -540,6 +548,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                 Dispatch(context: context, pipeline: trace, push: ref push, x: probesX, y: probesY);
             Dispatch(context: context, pipeline: cacheSweep, push: ref push, x: CacheCells / 64, y: 1);
             DispatchIndirect(context: context, pipeline: cacheWarmUpdate, push: ref push, offset: 0);
+            DispatchIndirect(context: context, pipeline: cachePool, push: ref push, offset: 0);
             EmptyCacheList(context);
             frame.FrameIndex++;
             push.FrameIndex = frame.FrameIndex;
@@ -553,7 +562,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private void EmptyCacheList(FrameContext context)
     {
         uint* dispatch = stackalloc uint[4] { 0, 1, 1, 0 };
-        uint demand = 0;
+        uint* demand = stackalloc uint[2] { 0, 0 };
         TransferBarrier(context);
         context.Vk.CmdUpdateBuffer(
             commandBuffer: context.CommandBuffer,
@@ -566,8 +575,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             commandBuffer: context.CommandBuffer,
             dstBuffer: CacheTable.Handle,
             dstOffset: CacheDemandOffset,
-            dataSize: sizeof(uint),
-            pData: &demand
+            dataSize: 2 * sizeof(uint),
+            pData: demand
         );
         TransferBarrier(context);
     }

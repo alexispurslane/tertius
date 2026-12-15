@@ -32,6 +32,7 @@ void main()
         cells.cells[at].head = uvec4(0u);
         cells.cells[at].light[0] = vec4(0.0);
         cells.cells[at].light[1] = vec4(0.0);
+        cachePooled().v[at] = vec4(0.0);
         for (uint k = 0u; k < GuideLobes; k++)
         {
             cells.cells[at].guide[k] = vec4(0.0);
@@ -40,20 +41,24 @@ void main()
         return;
     }
     uint demand = head.z;
-    if ((head.w & CacheAnchored) == 0u)
+    uint headW = head.w;
+    if ((headW & CacheAnchored) == 0u)
     {
         if (head.z == 0u)
             return;
-        cells.cells[at].anchor = ProbeVectors(probe.claims).v[~head.z];
+        vec4 anchor = ProbeVectors(probe.claims).v[~head.z];
+        cells.cells[at].anchor = anchor;
         cells.cells[at].head.z = 0u;
-        cells.cells[at].head.w = head.w | CacheAnchored;
+        headW = CacheAnchored | cacheMetaOf(anchor, keys.words[at]);
+        cells.cells[at].head.w = headW;
         demand = 0u;
     }
     CacheHeader header = cacheHeader();
     uint place = atomicAdd(header.dispatch.w, 1u);
     cacheList().words[place] = at;
     atomicMax(header.dispatch.x, place / 64u + 1u);
-    atomicAdd(header.demand.x, demand);
+    atomicAdd(header.demand.x, cacheDemandWeight(headW, demand));
+    atomicAdd(header.demand.y, cacheFloorUnits(headW, head.x));
     if ((probe.flags & ProbeGuiding) != 0u)
         foldGuide(at);
 }

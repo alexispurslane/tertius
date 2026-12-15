@@ -102,6 +102,7 @@ uint probeNoiseIndex()
 {
     return probe.frameIndex + probe.noiseSeed;
 }
+#define RAY_SCENE_NOISE_INDEX probeNoiseIndex()
 
 // The bits of probe.flags. ProbeSteering: the probes steer their rays (THE RAYS' SHARE in screen_probe_trace.comp), else
 // one ray per cell. ProbeGuiding: the probe and cache rays aim part of their count by their cell's guide

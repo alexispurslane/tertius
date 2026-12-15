@@ -61,11 +61,26 @@ const float CacheMinCell = 1.0 / 8.0;
 // in 163 frames, against 119 on main with 4. A mean of 16 kept a closed room's light for 261 frames (#243, README
 // "The cache's noise").
 const float CacheMaxSamples = 8.0;
+// The minimum sample count at which a cell is considered warm; younger or unanchored cells fall back to parent level
+// L + 1 while still claiming and building demand on level L (issue #404).
+const float CacheWarmSamples = 4.0;
+// Mixes the ray index and noise index for deterministic tangent-plane jitter before cell lookup (issue #404).
+const uint CacheJitterSalt = 0x9e3779b9u;
 // How far a read's guard ray runs above the two surfaces, as a share of the cell's side. A ray that grazes a floor
 // walks the boxes of all its triangles; this one passes over them, and a wall still blocks it.
 const float CacheGuardLift = 0.25;
-// The flag of a cell whose anchor is set. Written only by the sweep between pipeline barriers.
+// head.w bits (written only by screen_probe_cache_sweep.comp between pipeline barriers):
+// bit 0 marks an anchored cell, bit 1 holds slot (0..1), bits 2..6 hold side (0..26), bits 8..15 hold level.
 const uint CacheAnchored = 1u;
+const uint CacheSlotShift = 1u;
+const uint CacheSideShift = 2u;
+const uint CacheSideMask = 0x1Fu;
+const uint CacheLevelShift = 8u;
+const uint CacheLevelMask = 0xFFu;
+
+#ifndef RAY_SCENE_NOISE_INDEX
+#define RAY_SCENE_NOISE_INDEX RAY_SCENE_PUSH.frameIndex
+#endif
 
 // The lobes of a cell's guide (THE GUIDE in probe_guide.glsl).
 const uint GuideLobes = 4u;
@@ -110,11 +125,16 @@ const uint CacheWordsBytes = 4u * CacheCells;
 const uint CacheCellBytes = 64u + 32u * GuideLobes;
 // The most update rays that one cell may trace in a single frame (THE RAYS BY DEMAND).
 const uint CacheMaxRays = 64u;
+// Minimum cosine between a cell's anchor normal and a pooled coplanar neighbor's anchor normal (~25.8 deg).
+const float CachePoolMinNormalDot = 0.9;
+// Maximum out-of-plane distance between two pooled coplanar anchors, as a share of the cell's side.
+const float CachePoolMaxPlaneOffset = 0.25;
 // Capacity of the flat ray list: every active cell traces at most floor(share) + 1 rays, and the shares sum to the
 // active cell count, so total planned rays never exceed 2 * active <= 2 * CacheCells.
 const uint CacheMaxPlannedRays = 2u * CacheCells;
 const uint CacheUpdateListBytes = 8u * CacheCells;
 const uint CacheRayJobsBytes = 4u * CacheMaxPlannedRays;
+const uint CacheRayLightsBytes = 16u * CacheMaxPlannedRays;
 
 CacheHeader cacheHeader()
 {
@@ -157,6 +177,13 @@ CacheWords cacheRayJobs()
 ProbeVectors cacheRayLights()
 {
     return ProbeVectors(cacheAt(CacheHeaderBytes + 2u * CacheWordsBytes + CacheCellBytes * CacheCells + CacheUpdateListBytes + CacheRayJobsBytes));
+}
+
+// Non-fed-back spatially pooled irradiance per cell (vec4(pooledRgb, rawSamples)), written by
+// screen_probe_cache_pool.comp from light[writeParity] without feeding back into light[2] (issue #404).
+ProbeVectors cachePooled()
+{
+    return ProbeVectors(cacheAt(CacheHeaderBytes + 2u * CacheWordsBytes + CacheCellBytes * CacheCells + CacheUpdateListBytes + CacheRayJobsBytes + CacheRayLightsBytes));
 }
 
 // A direction in world axes, in the cache's axes.
@@ -208,25 +235,120 @@ uint cacheSide(vec3 n)
     return s.x + 3u * s.y + 9u * s.z;
 }
 
+// The power-of-two exponent of a cell's side at a camera-relative place.
+int cacheLevelExp(vec3 position)
+{
+    float wanted = max(length(position) * CacheCellPerMeter, CacheMinCell);
+    return int(floor(log2(wanted)));
+}
+
 // The side of a cell at a camera-relative place, in m.
 float cacheCellSize(vec3 position)
 {
-    float wanted = max(length(position) * CacheCellPerMeter, CacheMinCell);
-    return exp2(floor(log2(wanted)));
+    return exp2(float(cacheLevelExp(position)));
+}
+
+// The key's two hashes for integer cell coordinate `coord` at `level` (exp + 64), `side` (0..26), and `slot` (0..1):
+// x picks the bucket, y is the fingerprint that the table stores (never 0, the empty cell).
+uvec2 cacheKeyAt(ivec3 coord, uint level, uint side, uint slot)
+{
+    uvec3 c = uvec3(coord);
+    uint v = probeHash(level + probeHash(c.x + probeHash(c.y + probeHash(c.z + probeHash(side * 2u + slot)))));
+    uint w = probeHash(v ^ 0x9e3779b9u) ^ (c.x * 73856093u) ^ (c.y * 19349663u) ^ (c.z * 83492791u)
+        ^ ((side * 2u + slot) << 24) ^ (level << 16);
+    return uvec2(v, max(w, 1u));
 }
 
 // The key's two hashes: x picks the bucket, y is the fingerprint that the table stores (never 0, the empty cell).
 uvec2 cacheKey(vec3 position, vec3 normal, uint slot)
 {
-    float size = cacheCellSize(position);
+    int expL = cacheLevelExp(position);
+    float size = exp2(float(expL));
     vec3 place = cachePlace(position);
-    uvec3 c = uvec3(ivec3(floor(place / size)));
-    uint level = uint(int(log2(size)) + 64);
+    ivec3 coord = ivec3(floor(place / size));
+    uint level = uint(expL + 64);
     uint side = cacheSide(cacheDirection(normal));
-    uint v = probeHash(level + probeHash(c.x + probeHash(c.y + probeHash(c.z + probeHash(side * 2u + slot)))));
-    uint w = probeHash(v ^ 0x9e3779b9u) ^ (c.x * 73856093u) ^ (c.y * 19349663u) ^ (c.z * 83492791u)
-        ^ ((side * 2u + slot) << 24) ^ (level << 16);
-    return uvec2(v, max(w, 1u));
+    return cacheKeyAt(coord, level, side, slot);
+}
+
+// Recovers packed (level, side, slot) bits for head.w when screen_probe_cache_sweep.comp anchors a claimed cell,
+// matching the stored key fingerprint so float rounding on a power-of-two shell boundary never picks the wrong level.
+uint cacheMetaOf(vec4 anchor, uint key)
+{
+    vec3 rel = anchor.xyz - cacheHeader().offset.xyz;
+    int baseExp = int(floor(log2(max(length(rel) * CacheCellPerMeter, CacheMinCell))));
+    uint side = cacheSide(unpackCacheNormal(anchor.w));
+    int offsets[3] = int[3](0, -1, 1);
+    for (int oi = 0; oi < 3; oi++)
+    {
+        int expL = baseExp + offsets[oi];
+        float size = exp2(float(expL));
+        ivec3 coord = ivec3(floor(anchor.xyz / size));
+        uint level = uint(expL + 64);
+        for (uint slot = 0u; slot < 2u; slot++)
+        {
+            if (cacheKeyAt(coord, level, side, slot).y == key)
+                return ((level & CacheLevelMask) << CacheLevelShift)
+                    | ((side & CacheSideMask) << CacheSideShift)
+                    | ((slot & 1u) << CacheSlotShift);
+        }
+    }
+    uint fallbackLevel = uint(baseExp + 64);
+    return ((fallbackLevel & CacheLevelMask) << CacheLevelShift) | ((side & CacheSideMask) << CacheSideShift);
+}
+
+uint cacheHeadLevel(uint headW)
+{
+    return (headW >> CacheLevelShift) & CacheLevelMask;
+}
+
+uint cacheHeadSide(uint headW)
+{
+    return (headW >> CacheSideShift) & CacheSideMask;
+}
+
+// Floor update-ray share, in hundredths of a ray, summed into CacheHeader.demand.y during sweep:
+// directly seen near cells (< 1 m, read by probe rays in the last frame) keep 0.60 rays/update so near light switches
+// stay crisp; seen >= 1 m indoor cells keep 0.20; unseen indoor cells keep 0.15; macro-scale exterior cells
+// (>= 16 m, >= 256 m away) keep 0.05 (issue #404).
+uint cacheFloorUnits(uint headW, uint lastProbeFrame)
+{
+    int expL = int(cacheHeadLevel(headW)) - 64;
+    if (expL >= 4)
+        return 5u;
+    bool seen = RAY_SCENE_PUSH.frameIndex - lastProbeFrame <= 1u;
+    if (expL <= -1 && seen)
+        return 60u;
+    return seen ? 20u : 15u;
+}
+
+// Area- and Neyman-weighted demand for a cell: allocates rays proportional to sqrt(demand) (optimal variance
+// minimization across grazing and head-on surfaces) scaled toward large indoor/corridor cells (up to 192 at 2..4 m,
+// 32..128 m from the eye), while keeping macro-scale exterior cells (>= 16 m, >= 256 m away) at weight 1 so they cannot
+// steal indoor multi-bounce rays (issue #404). Capped so summing over all CacheCells never overflows uint32.
+uint cacheDemandWeight(uint headW, uint demand)
+{
+    if (demand == 0u)
+        return 0u;
+    int expL = int(cacheHeadLevel(headW)) - 64;
+    uint scale = expL <= -3 ? 1u
+        : expL == -2 ? 2u
+        : expL == -1 ? 6u
+        : expL == 0 ? 16u
+        : expL <= 2 ? 192u
+        : expL == 3 ? 16u
+        : 1u;
+    uint root = min(uint(sqrt(float(demand)) * 4.0 + 0.5), 80u);
+    return root * scale;
+}
+
+// Expected update rays per update for a cell with `headW`, `lastProbeFrame`, and unhalved `demand`, conserving total
+// budget = active cells.
+float cacheRayShare(CacheHeader header, uint headW, uint lastProbeFrame, uint demand)
+{
+    float floorRays = float(cacheFloorUnits(headW, lastProbeFrame)) * 0.01;
+    float remaining = max(float(header.dispatch.w) - float(header.demand.y) * 0.01, 0.0);
+    return floorRays + remaining * float(cacheDemandWeight(headW, demand)) / float(max(header.demand.x, 1u));
 }
 
 // The reader of a read that is not a probe ray: CacheKeep for the update ray of a cell that a probe ray read lately,
@@ -262,10 +384,10 @@ uint cacheFind(uvec2 key, bool insert)
 }
 
 // Whether the segment between two surface points is clear, each lifted off its surface by the rays' origin offset and
-// CacheGuardLift of the cell's side. A wall or a step lower than the lift does not block it.
-bool cacheSees(vec3 position, vec3 normal, vec3 anchor, vec3 anchorNormal)
+// CacheGuardLift of `cellSize`. A wall or a step lower than the lift does not block it.
+bool cacheSeesAt(vec3 position, vec3 normal, vec3 anchor, vec3 anchorNormal, float cellSize)
 {
-    float lift = CacheGuardLift * cacheCellSize(position);
+    float lift = CacheGuardLift * cellSize;
     vec3 from = position + normal * (originOffsetAt(position) + lift);
     vec3 to = anchor + anchorNormal * (originOffsetAt(anchor) + lift);
     vec3 d = to - from;
@@ -273,49 +395,240 @@ bool cacheSees(vec3 position, vec3 normal, vec3 anchor, vec3 anchorNormal)
     return reach < 1.0e-4 || rayIsClearOf(from, d / reach, reach, RaySeenMask);
 }
 
+bool cacheSees(vec3 position, vec3 normal, vec3 anchor, vec3 anchorNormal)
+{
+    return cacheSeesAt(position, normal, anchor, anchorNormal, cacheCellSize(position));
+}
+
+// Pools `selfLight` of active cell `at` with its coplanar tangent neighbors (4 axial for directly seen near cells
+// < 0.5 m, full 8-neighbor 3x3 ring for cells >= 0.5 m) from raw parity `neighborParity`, gated by CacheAnchored,
+// update cadence (when `gateByCadence` is true on normal frames, so a fast cell never pools from a slower or unseen
+// neighbor), matching normal, coplanar plane offset, and cacheSees visibility so thin walls, steps, and 90-degree
+// creases never bleed (issue #404).
+vec4 poolCoplanarIrradiance(uint at, vec4 selfLight, uint neighborParity, bool gateByCadence)
+{
+    if (selfLight.a <= 0.0)
+        return vec4(0.0);
+    CacheHeader header = cacheHeader();
+    CacheCells_ cells = cacheCells();
+    uvec4 selfHead = cells.cells[at].head;
+    uint headW = selfHead.w;
+    uint level = cacheHeadLevel(headW);
+    uint side = cacheHeadSide(headW);
+    int expL = int(level) - 64;
+    bool selfSeen = RAY_SCENE_PUSH.frameIndex - selfHead.x <= 1u;
+    float selfRate = min(1.0, cacheRayShare(header, headW, selfHead.x, selfHead.z * 2u));
+    if (gateByCadence && expL < -1 && (!selfSeen || selfRate < 0.75))
+        return selfLight;
+
+    float cellSize = exp2(float(expL));
+    vec4 selfAnchor = cells.cells[at].anchor;
+    vec3 n = unpackCacheNormal(selfAnchor.w);
+    vec3 selfPos = placeOfCache(selfAnchor.xyz);
+    vec3 selfWorldNormal = directionOfCache(n);
+
+    vec3 sideDir = abs(vec3(side % 3u, (side / 3u) % 3u, side / 9u) - 1.0);
+    vec3 axisN;
+    vec3 axisU;
+    vec3 axisV;
+    if (sideDir.x >= sideDir.y && sideDir.x >= sideDir.z)
+    {
+        axisN = vec3(1.0, 0.0, 0.0);
+        axisU = vec3(0.0, 1.0, 0.0);
+        axisV = vec3(0.0, 0.0, 1.0);
+    }
+    else if (sideDir.y >= sideDir.z)
+    {
+        axisN = vec3(0.0, 1.0, 0.0);
+        axisU = vec3(1.0, 0.0, 0.0);
+        axisV = vec3(0.0, 0.0, 1.0);
+    }
+    else
+    {
+        axisN = vec3(0.0, 0.0, 1.0);
+        axisU = vec3(1.0, 0.0, 0.0);
+        axisV = vec3(0.0, 1.0, 0.0);
+    }
+    float nDotAxisN = dot(axisN, n);
+    float uSlope = abs(nDotAxisN) > 0.25 ? dot(axisU, n) / nDotAxisN : 0.0;
+    float vSlope = abs(nDotAxisN) > 0.25 ? dot(axisV, n) / nDotAxisN : 0.0;
+
+    ivec3 selfCoord = ivec3(floor(selfAnchor.xyz / cellSize));
+    float weightSum = selfLight.a;
+    vec3 sum = selfLight.rgb * weightSum;
+
+    const ivec2 offsets[8] = ivec2[8](
+        ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1),
+        ivec2(-1, -1), ivec2(-1, 1), ivec2(1, -1), ivec2(1, 1));
+    int neighborCount = expL >= -1 ? 8 : 4;
+    for (int k = 0; k < neighborCount; k++)
+    {
+        float fdu = float(offsets[k].x);
+        float fdv = float(offsets[k].y);
+        vec3 onPlane = selfAnchor.xyz
+            + cellSize * (fdu * axisU + fdv * axisV - (fdu * uSlope + fdv * vSlope) * axisN);
+        ivec3 nc = ivec3(floor(onPlane / cellSize));
+        if (nc == selfCoord)
+            continue;
+        for (uint slot = 0u; slot < 2u; slot++)
+        {
+            uint nat = cacheFind(cacheKeyAt(nc, level, side, slot), false);
+            if (nat == CacheNone || nat == at)
+                continue;
+            uvec4 nHead = cells.cells[nat].head;
+            if ((nHead.w & CacheAnchored) == 0u)
+                continue;
+            if (gateByCadence)
+            {
+                if (selfSeen && RAY_SCENE_PUSH.frameIndex - nHead.x > 1u)
+                    continue;
+                float nRate = min(1.0, cacheRayShare(header, nHead.w, nHead.x, nHead.z * 2u));
+                if (nRate < 0.75 * selfRate)
+                    continue;
+            }
+            vec4 nLight = cells.cells[nat].light[neighborParity];
+            if (nLight.a <= 0.0)
+                continue;
+            vec4 nAnchor = cells.cells[nat].anchor;
+            vec3 nNormal = unpackCacheNormal(nAnchor.w);
+            if (dot(n, nNormal) < CachePoolMinNormalDot)
+                continue;
+            vec3 delta = nAnchor.xyz - selfAnchor.xyz;
+            float planeDist = max(abs(dot(delta, n)), abs(dot(delta, nNormal)));
+            if (planeDist > CachePoolMaxPlaneOffset * cellSize)
+                continue;
+            if (!cacheSeesAt(selfPos, selfWorldNormal, placeOfCache(nAnchor.xyz), directionOfCache(nNormal), cellSize))
+                continue;
+            sum += nLight.rgb * nLight.a;
+            weightSum += nLight.a;
+            break;
+        }
+    }
+    return vec4(sum / weightSum, selfLight.a);
+}
+
 // The irradiance that the cache gives a surface point of unit normal `normal`, gathered in the frames before this one.
 // A `claimRay` below CacheKeep is the index of a probe ray: the point may make the cell and proposes itself as its
-// anchor, and claims holds the proposals. The update's own rays read as CacheKeep or CacheNone (THE LIFE OF A CELL).
-vec3 cachedIrradiance(vec3 position, vec3 normal, uint claimRay)
+// anchor, and claims holds the proposals. When `allowJitter` is true for a probe ray with bounces on, phase 0 tries a
+// deterministic tangent-plane jittered cell (±0.5 * cellSize) before falling back to phase 1 (unjittered base cell) and
+// phase 2 (cascade parent level L + 1 when unanchored or < CacheWarmSamples). All three phases share one cacheSeesAt
+// call site to keep VGPR pressure low in screen_probe_trace.comp (issue #404).
+vec3 cachedIrradianceAt(vec3 position, vec3 normal, uint claimRay, bool allowJitter)
 {
     if (RAY_SCENE_PUSH.cache == uvec2(0u))
         return vec3(0.0);
     CacheCells_ cells = cacheCells();
-    uint lastParity = 1u - cacheWriteParity();
-    for (uint slot = 0u; slot < 2u; slot++)
+    bool probeRay = claimRay < CacheKeep;
+    int expL = cacheLevelExp(position);
+    float cellSize = exp2(float(expL));
+    uint level = uint(expL + 64);
+    vec3 place = cachePlace(position);
+    vec3 nCache = cacheDirection(normal);
+    uint side = cacheSide(nCache);
+    ivec3 baseCoord = ivec3(floor(place / cellSize));
+
+    bool useJitter = allowJitter && probeRay && (RAY_SCENE_BOUNCES);
+    ivec3 jitterCoord = baseCoord;
+    if (useJitter)
     {
-        bool probeRay = claimRay < CacheKeep;
-        uint at = cacheFind(cacheKey(position, normal, slot), probeRay);
-        if (at == CacheNone)
-            return vec3(0.0);
-        if (probeRay)
-            cells.cells[at].head.x = RAY_SCENE_PUSH.frameIndex;
-        if (claimRay != CacheNone)
-            cells.cells[at].head.y = RAY_SCENE_PUSH.frameIndex;
-        if ((cells.cells[at].head.w & CacheAnchored) == 0u)
-        {
-            if (probeRay)
-            {
-                ProbeVectors claims = ProbeVectors(RAY_SCENE_PUSH.claims);
-                claims.v[claimRay] = vec4(cachePlace(position), packCacheNormal(cacheDirection(normal)));
-                atomicMax(cells.cells[at].head.z, ~claimRay);
-            }
-            return vec3(0.0);
-        }
-        // Without the bounces, the probe rays still make and keep the cells, which hold the guides (ProbeGuiding).
-        if (!(RAY_SCENE_BOUNCES))
-            return vec3(0.0);
-        vec4 anchor = cells.cells[at].anchor;
-        if (cacheSees(position, normal, placeOfCache(anchor.xyz), directionOfCache(unpackCacheNormal(anchor.w))))
-        {
-            // A probe ray's read is the demand for the cell's light (THE RAYS BY DEMAND in screen_probe_cache.comp).
-            // Once CacheAnchored is set, head.z holds the demand while head.w stays read-only outside the sweep.
-            if (probeRay)
-                atomicAdd(cells.cells[at].head.z, 1u);
-            return cells.cells[at].light[lastParity].rgb;
-        }
+        vec3 t = normalize(abs(nCache.y) < 0.9 ? cross(nCache, vec3(0.0, 1.0, 0.0)) : cross(nCache, vec3(1.0, 0.0, 0.0)));
+        vec3 b = cross(nCache, t);
+        uint jh = probeHash(claimRay ^ probeHash(RAY_SCENE_NOISE_INDEX ^ CacheJitterSalt));
+        vec2 u = vec2(float(jh & 0xffffu), float(jh >> 16)) / 65536.0 - 0.5;
+        jitterCoord = ivec3(floor((place + (t * u.x + b * u.y) * cellSize) / cellSize));
+        useJitter = jitterCoord != baseCoord;
     }
-    return vec3(0.0);
+
+    vec4 coldLight = vec4(0.0);
+    bool haveCold = false;
+    for (uint phase = useJitter ? 0u : 1u; phase < 3u; phase++)
+    {
+        ivec3 coord;
+        uint qLevel = level;
+        bool insert = false;
+        if (phase == 0u)
+            coord = jitterCoord;
+        else if (phase == 1u)
+        {
+            coord = baseCoord;
+            insert = probeRay;
+        }
+        else
+        {
+            if (!(RAY_SCENE_BOUNCES))
+                return vec3(0.0);
+            float parentSize = exp2(float(expL + 1));
+            coord = ivec3(floor(place / parentSize));
+            qLevel = uint(expL + 65);
+        }
+
+        bool jumpToParent = false;
+        for (uint slot = 0u; slot < 2u; slot++)
+        {
+            uint at = cacheFind(cacheKeyAt(coord, qLevel, side, slot), insert);
+            if (at == CacheNone)
+            {
+                if (insert)
+                    break;
+                continue;
+            }
+            if (phase == 1u)
+            {
+                if (probeRay)
+                    cells.cells[at].head.x = RAY_SCENE_PUSH.frameIndex;
+                if (claimRay != CacheNone)
+                    cells.cells[at].head.y = RAY_SCENE_PUSH.frameIndex;
+            }
+            if ((cells.cells[at].head.w & CacheAnchored) == 0u)
+            {
+                if (phase == 1u && probeRay)
+                {
+                    ProbeVectors claims = ProbeVectors(RAY_SCENE_PUSH.claims);
+                    claims.v[claimRay] = vec4(place, packCacheNormal(nCache));
+                    atomicMax(cells.cells[at].head.z, ~claimRay);
+                    jumpToParent = true;
+                    break;
+                }
+                continue;
+            }
+            if (!(RAY_SCENE_BOUNCES))
+                return vec3(0.0);
+            vec4 pLight = cachePooled().v[at];
+            if (phase == 0u && pLight.a < CacheWarmSamples)
+                continue;
+            if (phase == 2u && pLight.a <= coldLight.a)
+                continue;
+            vec4 anchor = cells.cells[at].anchor;
+            if (cacheSeesAt(position, normal, placeOfCache(anchor.xyz), directionOfCache(unpackCacheNormal(anchor.w)), cellSize))
+            {
+                if (phase == 2u)
+                    return haveCold
+                        ? mix(pLight.rgb, coldLight.rgb, clamp(coldLight.a / CacheWarmSamples, 0.0, 1.0))
+                        : pLight.rgb;
+                if (phase == 0u)
+                {
+                    cells.cells[at].head.x = RAY_SCENE_PUSH.frameIndex;
+                    cells.cells[at].head.y = RAY_SCENE_PUSH.frameIndex;
+                }
+                if (probeRay)
+                    atomicAdd(cells.cells[at].head.z, 1u);
+                if (pLight.a >= CacheWarmSamples)
+                    return pLight.rgb;
+                coldLight = pLight;
+                haveCold = true;
+                jumpToParent = true;
+                break;
+            }
+        }
+        if (jumpToParent)
+            phase = 1u;
+    }
+    return haveCold ? coldLight.rgb : vec3(0.0);
+}
+
+vec3 cachedIrradiance(vec3 position, vec3 normal, uint claimRay)
+{
+    return cachedIrradianceAt(position, normal, claimRay, false);
 }
 
 #endif

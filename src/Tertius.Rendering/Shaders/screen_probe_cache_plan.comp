@@ -24,16 +24,15 @@ layout(local_size_x = 64) in;
 // traces as many rays as one ray for each cell that updates. A share's whole part is that many rays. Its fraction
 // gives one more ray in that fraction of the cell's updates, spread evenly from a phase that a hash of the cell's key
 // draws, so that no order of the GPU's invocations changes it. A cell traces at most CacheMaxRays.
-const float CacheFloorRays = 0.25;
-// Mixes the cell's key into the hash of its phase.
+// Mixes the cell's key into the hash of its phase (CacheFloorRays lives in probe_cache.glsl).
 const uint RaysSalt = 0x5bd1e995u;
 
-// The update rays of the cell at `at`, whose demand is `cellDemand`, in this frame: CacheFloorRays and its share of the
-// demand, with the fraction spread evenly over its updates (THE RAYS BY DEMAND).
-uint updateRays(CacheHeader header, uint at, uint cellDemand)
+// The update rays of the cell at `at`, whose metadata is `headW`, last probe frame is `lastProbeFrame`, and demand is
+// `cellDemand`, in this frame: floor share plus its area-weighted demand share, with the fraction spread evenly over
+// its updates (THE RAYS BY DEMAND).
+uint updateRays(CacheHeader header, uint at, uint headW, uint lastProbeFrame, uint cellDemand)
 {
-    float demand = float(cellDemand) / float(max(header.demand.x, 1u));
-    float share = CacheFloorRays + (1.0 - CacheFloorRays) * float(header.dispatch.w) * demand;
+    float share = cacheRayShare(header, headW, lastProbeFrame, cellDemand);
     // A cell updates every other frame, so frameIndex / 2 counts its updates.
     float update = float((probe.frameIndex >> 1u) & 4095u);
     float phase = float(probeHash(cacheKeys().words[at] ^ RaysSalt) >> 8) / 16777216.0;
@@ -62,8 +61,10 @@ void main()
         // key, not the index: the index of a cell in its bucket depends on the order in which the GPU ran the
         // inserts. A fresh cell has 0 samples in the last parity and updates at once, with a ray at least.
         uint demand = cells.cells[at].head.z;
+        uint headW = cells.cells[at].head.w;
+        uint lastProbeFrame = cells.cells[at].head.x;
         vec4 previous = cells.cells[at].light[1u - cacheWriteParity()];
-        rays = updateRays(header, at, demand);
+        rays = updateRays(header, at, headW, lastProbeFrame, demand);
         if (previous.a == 0.0)
             rays = max(rays, 1u);
         else if (((cacheKeys().words[at] ^ probe.frameIndex) & 1u) != 0u || rays == 0u)
