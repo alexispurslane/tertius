@@ -13,7 +13,45 @@ public sealed partial class ProbeLevelRenderTests
     [Fact]
     public void TheTraceOfTheDumpedRoomGivesTheCeilingTheGlowThatTheOpeningShows()
     {
+        (double firstSurface, double error) = TraceTheCeiling(field: 2, errorField: 4);
         double exact = ExactCeilingRadiance(Cosine);
+        exact.Should().BeGreaterThan(0.01, "the glow reaches the ceiling through the opening");
+        firstSurface
+            .Should()
+            .BeApproximately(
+                exact,
+                3 * error,
+                $"the trace's first surfaces give {firstSurface:F4} ± {error:F4} where the glow gives {exact:F4}"
+            );
+    }
+
+    /// <summary>
+    /// The same trace of the room's ceiling. The tracer's field 13 weighs the light of each path's first surface by the
+    /// cosine's bands 0 to 2 in place of the cosine, and it gives the glow that the opening shows to a probe's harmonics,
+    /// within 3 standard errors of field 14: #242's exact answer with <see cref="BandLimitedCosine"/>. Issue #248 compares
+    /// the engine's harmonics with this field.
+    /// </summary>
+    [Fact]
+    public void TheTracesBandLimitedFieldGivesTheCeilingTheGlowThatTheHarmonicsCanHold()
+    {
+        (double bandLimited, double error) = TraceTheCeiling(field: 13, errorField: 14);
+        double exact = ExactCeilingRadiance(BandLimitedCosine);
+        bandLimited
+            .Should()
+            .BeApproximately(
+                exact,
+                3 * error,
+                $"the trace's band-limited first surfaces give {bandLimited:F4} ± {error:F4} where the glow gives {exact:F4}"
+            );
+    }
+
+    /// <summary>
+    /// Dumps the room with one opening, seen from below its ceiling, and traces 25 points of the ceiling's patch in the
+    /// tracer's mode <c>irr</c>. Returns the mean over the points of the output's <paramref name="field"/> and the
+    /// standard error of that mean from <paramref name="errorField"/>.
+    /// </summary>
+    private (double Mean, double Error) TraceTheCeiling(int field, int errorField)
+    {
         string root = Directory.CreateTempSubdirectory("tertius-dump-").FullName;
         try
         {
@@ -43,22 +81,14 @@ public sealed partial class ProbeLevelRenderTests
             );
             const int fields = 16;
             int points = rays.Count / 6;
-            double firstSurface = 0,
+            double mean = 0,
                 variance = 0;
             for (int p = 0; p < points; p++)
             {
-                firstSurface += trace[p * fields + 2] / points;
-                variance += trace[p * fields + 4] * trace[p * fields + 4] / (points * points);
+                mean += trace[p * fields + field] / points;
+                variance += trace[p * fields + errorField] * trace[p * fields + errorField] / (points * points);
             }
-            double error = Math.Sqrt(variance);
-            exact.Should().BeGreaterThan(0.01, "the glow reaches the ceiling through the opening");
-            firstSurface
-                .Should()
-                .BeApproximately(
-                    exact,
-                    3 * error,
-                    $"the trace's first surfaces give {firstSurface:F4} ± {error:F4} where the glow gives {exact:F4}"
-                );
+            return (mean, Math.Sqrt(variance));
         }
         finally
         {

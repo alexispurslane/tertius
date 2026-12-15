@@ -15,9 +15,16 @@ internal static class PathTracer
     /// Runs <c>pt</c> on the dumped frame in <paramref name="dump"/> in <paramref name="mode"/>, with
     /// <paramref name="input"/> as its input of doubles (none for the mode <c>cam</c>, which takes
     /// <paramref name="window"/>), and <paramref name="samples"/> paths per point or pixel. Returns the output file's
-    /// bytes.
+    /// bytes. <paramref name="environment"/> sets the tracer's switches, such as <c>CONE</c>.
     /// </summary>
-    public static byte[] Run(string dump, string mode, double[]? input, int samples, string window = "-")
+    public static byte[] Run(
+        string dump,
+        string mode,
+        double[]? input,
+        int samples,
+        string window = "-",
+        IReadOnlyDictionary<string, string>? environment = null
+    )
     {
         string work = Directory.CreateTempSubdirectory("tertius-pt-").FullName;
         try
@@ -34,7 +41,7 @@ internal static class PathTracer
                 outputPath,
                 samples.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ];
-            Execute(Program.Value, arguments);
+            Execute(Program.Value, arguments, environment);
             return File.ReadAllBytes(outputPath);
         }
         finally
@@ -44,8 +51,16 @@ internal static class PathTracer
     }
 
     /// <summary>The doubles that <see cref="Run"/> gives.</summary>
-    public static double[] RunDoubles(string dump, string mode, double[] input, int samples) =>
-        MemoryMarshal.Cast<byte, double>(Run(dump: dump, mode: mode, input: input, samples: samples)).ToArray();
+    public static double[] RunDoubles(
+        string dump,
+        string mode,
+        double[] input,
+        int samples,
+        IReadOnlyDictionary<string, string>? environment = null
+    ) =>
+        MemoryMarshal
+            .Cast<byte, double>(Run(dump: dump, mode: mode, input: input, samples: samples, environment: environment))
+            .ToArray();
 
     /// <summary>The image of the mode <c>cam</c>: RGBA floats per pixel, row by row from the top.</summary>
     public static float[] RunCamera(string dump, int samples, string window = "-") =>
@@ -63,7 +78,11 @@ internal static class PathTracer
         return Path.Combine(folder, "pt");
     }
 
-    private static void Execute(string program, string[] arguments)
+    private static void Execute(
+        string program,
+        string[] arguments,
+        IReadOnlyDictionary<string, string>? environment = null
+    )
     {
         var start = new ProcessStartInfo(program)
         {
@@ -73,6 +92,8 @@ internal static class PathTracer
         };
         foreach (string argument in arguments)
             start.ArgumentList.Add(argument);
+        foreach ((string name, string value) in environment ?? new Dictionary<string, string>())
+            start.Environment[name] = value;
         using Process process =
             Process.Start(start) ?? throw new InvalidOperationException($"{program} did not start.");
         Task<string> error = process.StandardError.ReadToEndAsync();
