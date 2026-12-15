@@ -70,5 +70,5 @@ Note on `cabin-walk-boil.png`: because `follow-camera` moves forward down the sh
 
 - `Tertius.slnx` Checked build with `--warnaserror`: 0 warnings, 0 errors.
 - All 7 CPU-only .NET test projects (`Core`, `Simulation`, `Physics`, `Assets`, `Unions`, `Style`, `Slop`) passed in Checked with 0 failures.
-- Full `Tertius.Rendering.Tests` (`tools/parallel_tests.py`, Checked): 4,280 total, 4,269 passed, 0 failed, 11 skipped.
+- Full `Tertius.Rendering.Tests` (`tools/parallel_tests.py`, Checked): 4,281 total, 4,270 passed, 0 failed, 11 skipped.
 - Five-seed cross-phase check (`TERTIUS_NOISE_PHASES=all`) across `ProbeHistoryLagRenderTests`, `ProbeHistoryRenderTests`, `ProbeLightsApartRenderTests`, `ProbeTemporalReuseRenderTests`, and `ProbeYoungHistoryNoiseRenderTests`: 49 of 50 tests (249 of 250 seed-runs) pass; the single outlier is `MetalFloor` steady reveal step at seed 503 (`+0.0256` vs bound `+0.0199`, while the 5-seed mean is `+0.0025` with zero bias).

@@ -129,7 +129,7 @@ void main()
 
     float switchReset = 0.0;
     if (hoodSum.y > 0.0)
-        switchReset = smoothstep(HoodDropStart, HoodDropFull, hoodSum.x / hoodSum.y);
+        switchReset = 1.0 - smoothstep(HoodDropFull, HoodDropStart, hoodSum.x / hoodSum.y);
     else if (hoodSum.x > 0.0)
     {
         // Transition from pitch-black neighborhood to lit: start fresh immediately.
@@ -154,7 +154,7 @@ void main()
     bool cellCompatible = horizonCompatible && parallaxCompatible;
 
     bool held = prevState < 0.0;
-    bool warming = !held && horizonCompatible && prevState < ProbeRevealWarmup;
+    bool warming = !held && prevState < ProbeRevealWarmup;
     float prevFrames = cellCompatible && !held && !warming
         ? min(prevState - ProbeRevealWarmup, ProbeHistoryCap)
         : 0.0;
@@ -197,7 +197,7 @@ void main()
         outState = nextHold < 0.0 ? nextHold : ProbeRevealWarmup;
     }
     else if (warming)
-        outState = prevState + 1.0;
+        outState = horizonCompatible ? prevState + 1.0 : 0.0;
     else
         outState = ProbeRevealWarmup + frames * calmMotion;
 

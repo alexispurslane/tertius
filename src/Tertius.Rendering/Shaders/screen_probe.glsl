@@ -92,7 +92,7 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 points;      // a uint per cell: its point of this frame (cellPoint)
     uvec2 probes;      // x, y: the probes across and down this frame
     uint frameIndex;   // the probes' frame index: the cache's parity, heads and ages (probeNoiseIndex() adds the seed for the draws)
-    uint flags;        // ProbeSteering, ProbeGuiding and ProbeBounces
+    uint flags;        // ProbeSteering, ProbeGuiding, ProbeBounces, and ProbeSelfSteer
     uvec2 cache;       // the hash grid cache (probe_cache.glsl), or 0 without it
     uvec2 claims;      // the anchors that this frame's probe rays propose: vec4 per ray (probe_cache.glsl)
     uvec2 lastCounts;  // per pixel, the last frame's counts record (screen_probe_temporal.comp): a uvec4
@@ -102,11 +102,11 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 moved;       // 6 uints per probe: marked cells, fast cells, band change, and packed diffuse impact/speed (MOVED CELLS)
     uvec2 lastHolds;   // per pixel, the last frame's holds of its two lights (THE HOLD in screen_probe_temporal.comp): a uint
     uvec2 holds;       // the same for this frame
-    uvec2 coverage;    // a float per cell: its rays' coverage of this frame (THE CELL'S COVERAGE)
+    uvec2 coverage;    // per cell: raw float coverage written by screen_probe_trace.comp, overwritten in place with packHalf2x16(coverage, state) by screen_probe_blend.comp and read via cellCoverageOf in screen_probe_filter.comp
     uint noiseSeed;    // the renderer's noise seed (RendererOptions.NoiseSeed), which moves the probes' random draws
     uvec2 lag;         // the lag field, then the tiles' samples (THE LAG); std430 leaves 4 bytes free before it
     uvec2 lagProbes;   // x, y: the probes across and down the frame whose temporal filter wrote those samples; 0 where none did
-    uvec2 reprojected; // a uint per probe: matched previous-frame probe index, or ProbeNone (#410)
+    uvec2 reprojected; // a uint per probe: matched previous-frame probe index (with optional ProbeSteerOnlyBit for border frame-0 steering), or ProbeNone (#410)
     uvec2 lastCellHistory; // last frame's temporally blended cells: vec4 per cell (rgb light, a hit distance)
     uvec2 lastPoints;  // last frame's blended cell points: uint per cell (packPoint)
     uvec2 lastMeta;    // last frame's packed cell metadata: uint per cell, packHalf2x16(coverage, state)

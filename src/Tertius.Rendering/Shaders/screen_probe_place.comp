@@ -32,6 +32,23 @@ const uint Tries = 8u;
 // Maximum view-scaled symmetric tangent-plane distance between a placed probe and its matched previous probe (#410).
 const float ReprojectPlaneLimit = 0.03;
 
+// Returns squared 3D distance from `lastPoint` to previous probe `prevIdx` if it is valid and coplanar with `r`, or
+// -1.0 if rejected.
+float coplanarDistSq(uint prevIdx, bool turned, ProbeRecord r, vec3 lastPoint, float lastDist)
+{
+    ProbeRecord q = readProbe(probe.lastRecords, prevIdx);
+    if (q.distance <= 0.0)
+        return -1.0;
+    vec3 qPos = turned ? fromLastAxes(q.position) : q.position;
+    vec3 qNormal = turned ? fromLastAxes(q.normal) : q.normal;
+    if (dot(qNormal, r.normal) < NormalCosine)
+        return -1.0;
+    vec3 diff = qPos - lastPoint;
+    float scale = max(min(lastDist, q.distance), 1e-4);
+    float planeDist = max(abs(dot(diff, r.normal)), abs(dot(diff, qNormal))) / scale;
+    return planeDist <= ReprojectPlaneLimit ? dot(diff, diff) : -1.0;
+}
+
 // Finds a coplanar previous-frame probe for tile `tile` (GI-1.0 style, Boisse et al. 2022, Capsaicin MIT, #410).
 // Checks the direct 1-to-1 reprojected tile center first so smooth camera walks and pans preserve inter-probe
 // statistical independence across the 5 x 5 harmonics gather, and falls back to the 8 surrounding tiles only when
@@ -70,20 +87,8 @@ uint findPreviousProbe(ivec2 tile, ProbeRecord r)
     uint tag = inViewport ? 0u : ProbeSteerOnlyBit;
 
     uint directIdx = uint(prevTile.y) * prevProbes.x + uint(prevTile.x);
-    ProbeRecord directQ = readProbe(probe.lastRecords, directIdx);
-    if (directQ.distance > 0.0)
-    {
-        vec3 qPos = turned ? fromLastAxes(directQ.position) : directQ.position;
-        vec3 qNormal = turned ? fromLastAxes(directQ.normal) : directQ.normal;
-        if (dot(qNormal, r.normal) >= NormalCosine)
-        {
-            vec3 diff = qPos - lastPoint;
-            float scale = max(min(lastDist, directQ.distance), 1e-4);
-            float planeDist = max(abs(dot(diff, r.normal)), abs(dot(diff, qNormal))) / scale;
-            if (planeDist <= ReprojectPlaneLimit)
-                return directIdx | tag;
-        }
-    }
+    if (coplanarDistSq(directIdx, turned, r, lastPoint, lastDist) >= 0.0)
+        return directIdx | tag;
 
     uint best = ProbeNone;
     float bestDistSq = 1.0e30;
@@ -97,20 +102,8 @@ uint findPreviousProbe(ivec2 tile, ProbeRecord r)
             if (any(lessThan(t, ivec2(0))) || any(greaterThanEqual(uvec2(t), prevProbes)))
                 continue;
             uint prevIdx = uint(t.y) * prevProbes.x + uint(t.x);
-            ProbeRecord q = readProbe(probe.lastRecords, prevIdx);
-            if (q.distance <= 0.0)
-                continue;
-            vec3 qPos = turned ? fromLastAxes(q.position) : q.position;
-            vec3 qNormal = turned ? fromLastAxes(q.normal) : q.normal;
-            if (dot(qNormal, r.normal) < NormalCosine)
-                continue;
-            vec3 diff = qPos - lastPoint;
-            float scale = max(min(lastDist, q.distance), 1e-4);
-            float planeDist = max(abs(dot(diff, r.normal)), abs(dot(diff, qNormal))) / scale;
-            if (planeDist > ReprojectPlaneLimit)
-                continue;
-            float distSq = dot(diff, diff);
-            if (distSq < bestDistSq)
+            float distSq = coplanarDistSq(prevIdx, turned, r, lastPoint, lastDist);
+            if (distSq >= 0.0 && distSq < bestDistSq)
             {
                 bestDistSq = distSq;
                 best = prevIdx;

@@ -327,11 +327,14 @@ void main()
     }
     // Read last frame's spatially filtered radiance from the motion-reprojected previous probe (GI-1.0 style, #410).
     // The last frame binned its light by directions in its own axes, so a hand-off that turned the axes reads the cell
-    // that held this cell's direction (#241).
+    // that held this cell's direction (#241); under ProbeSelfSteer, warm-up cells already lie in this frame's axes.
     vec2 center = (vec2(cellPlace(cell)) + 0.5) / float(ProbeCells);
-    uint lastCell = frame.previousTurn.xyz == vec3(0.0) ? cell : cellOf(inLastAxes(equalAreaDirection(center)));
+    bool selfSteer = (probe.flags & ProbeSelfSteer) != 0u;
+    uint lastCell = (selfSteer || frame.previousTurn.xyz == vec3(0.0))
+        ? cell
+        : cellOf(inLastAxes(equalAreaDirection(center)));
     uint rawPrev = ProbeUints(probe.reprojected).u[index];
-    uint steerProbe = (probe.flags & ProbeSelfSteer) != 0u
+    uint steerProbe = selfSteer
         ? index
         : (rawPrev == ProbeNone ? ProbeNone : (rawPrev & ~ProbeSteerOnlyBit));
     vec3 last = steerProbe != ProbeNone

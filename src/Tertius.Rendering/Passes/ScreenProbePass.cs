@@ -488,8 +488,10 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// <summary>
     /// Smooths the probe cells and overlaps the two separable young-probe SH passes (#377) with the first two cell
     /// filter passes so both share barriers. Skipping when <see cref="FilterPasses"/> is 0 keeps raw rays ungathered.
-    /// Pass 0 reads <c>cellHistory[parity]</c> into <c>radianceScratch</c>, and pass 1 writes into
-    /// <c>cellHistory[1 - parity]</c> (already consumed by trace and blend; untouched if a frame throws before submit).
+    /// Starts in <c>radianceScratch</c> when <see cref="FilterPasses"/> is even and in <c>cellHistory[1 - parity]</c>
+    /// when odd, alternating so every <see cref="FilterPasses"/> &gt;= 1 lands its final filtered output in
+    /// <c>cellHistory[1 - parity]</c> (already consumed by trace and blend; untouched if a frame throws before submit)
+    /// and never aliases <c>radianceScratch</c> during next frame's <c>trace</c>.
     /// </summary>
     private void RecordFilter(FrameContext context, ref ScreenProbePush push, int parity, uint probesX, uint probesY)
     {
@@ -502,8 +504,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         uint youngX = (probesX + 7) / 8;
         uint youngY = (probesY + 7) / 8;
         ulong source = cellHistory[parity].Address;
-        ulong target = radianceScratch.Address;
         ulong alternate = cellHistory[1 - parity].Address;
+        ulong target = (FilterPasses & 1) == 0 ? radianceScratch.Address : alternate;
         for (int pass = 0; pass < FilterPasses; pass++)
         {
             if (pass < 2)
@@ -525,17 +527,11 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         context.TimeStep("filter");
     }
 
-    // Returns the buffer holding the previous frame's final filtered cells for ray steering. For the default
-    // FilterPasses == 2, the previous frame's pass 1 wrote into cellHistory[parity] (the opposite of last frame's
+    // Returns the buffer holding the previous frame's final cells for ray steering. For every FilterPasses >= 1,
+    // RecordFilter lands the previous frame's final filtered pass in cellHistory[parity] (the opposite of last frame's
     // parity), which trace reads before blend overwrites cellHistory[parity] with this frame's blended cells.
-    private ulong LastSteeringCellsAddress(int parity)
-    {
-        if (FilterPasses <= 0)
-            return cellHistory[1 - parity].Address;
-        if (FilterPasses % 2 == 0)
-            return cellHistory[parity].Address;
-        return radianceScratch.Address;
-    }
+    private ulong LastSteeringCellsAddress(int parity) =>
+        FilterPasses <= 0 ? cellHistory[1 - parity].Address : cellHistory[parity].Address;
 
     // The push constants of this frame's dispatches, before the steps that set their own fields.
     private ScreenProbePush PushOf(int parity, uint probesX, uint probesY, uint noiseSeed) =>

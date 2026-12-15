@@ -213,6 +213,7 @@ public sealed class ProbeTemporalReuseRenderTests(ITestOutputHelper output)
             for (int frame = 0; frame < 60; frame++)
                 Step(renderer, scene);
             float litFresh = FloorBandMean(FreshReflectionLuminance(renderer));
+            float litImage = FloorBandMean(HdrLuminance(renderer.ReadHdr()));
 
             RenderInstance doorway = scene.Instances[1];
             doorway.Material = Glow(renderer, Vector3.Zero);
@@ -220,9 +221,14 @@ public sealed class ProbeTemporalReuseRenderTests(ITestOutputHelper output)
             Step(renderer, scene);
             float firstDarkFresh = FloorBandMean(FreshReflectionLuminance(renderer));
 
+            for (int frame = 1; frame < 24; frame++)
+                Step(renderer, scene);
+            float settledImage = FloorBandMean(HdrLuminance(renderer.ReadHdr()));
+
             float dropShare = firstDarkFresh / MathF.Max(litFresh, 1e-6f);
+            float settledShare = settledImage / MathF.Max(litImage, 1e-6f);
             output.WriteLine(
-                $"doorway switch-off fresh probe light: lit {litFresh:F4}, next frame {firstDarkFresh:F4}, share {dropShare:F4}"
+                $"doorway switch-off: fresh lit {litFresh:F4}, next frame {firstDarkFresh:F4} ({dropShare:F4}); final image 24-frame share {settledShare:F4}"
             );
             litFresh.Should().BeGreaterThan(0.02f, "the lit doorway lights the floor");
             dropShare
@@ -230,6 +236,12 @@ public sealed class ProbeTemporalReuseRenderTests(ITestOutputHelper output)
                 .BeLessThanOrEqualTo(
                     0.15f,
                     "a sharp probe-wide light drop must reset probe cell history on the first dark frame"
+                );
+            settledShare
+                .Should()
+                .BeLessThanOrEqualTo(
+                    0.02f,
+                    "the final image must settle under 2 % of its lit level within 24 frames after switch-off"
                 );
         }
         finally
@@ -292,6 +304,50 @@ public sealed class ProbeTemporalReuseRenderTests(ITestOutputHelper output)
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    /// <summary>
+    /// Walking over a floor with an odd number of spatial filter passes (<c>ScreenProbeFilterPasses = 1</c>) must keep
+    /// steering cells disjoint from <c>radianceScratch</c>, producing deterministic identical HDR images on repeated
+    /// runs (#410).
+    /// </summary>
+    [Fact]
+    public void OddFilterPassesStayDeterministicWithoutBufferAliasing()
+    {
+        float[] first = WalkHdrWithFilterPasses(filterPasses: 1);
+        float[] second = WalkHdrWithFilterPasses(filterPasses: 1);
+        first
+            .Should()
+            .Equal(second, "odd FilterPasses must not alias trace's read and write buffers across workgroups");
+    }
+
+    private static float[] WalkHdrWithFilterPasses(int filterPasses)
+    {
+        VulkanRenderer renderer = Demo();
+        try
+        {
+            renderer.ScreenProbeFilterPasses = filterPasses;
+            RenderSnapshot scene = DoorwayFloorScene(renderer, Mirror(RoughMetal));
+            for (int frame = 0; frame < 16; frame++)
+            {
+                scene.Camera.Position = new(0, 0, -WalkStep * frame);
+                scene.Camera.PreviousPosition = new(0, 0, -WalkStep * Math.Max(0, frame - 1));
+                Step(renderer, scene);
+            }
+            return renderer.ReadHdr();
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    private static float[] HdrLuminance(float[] rgba)
+    {
+        float[] luma = new float[Width * Height];
+        for (int i = 0; i < luma.Length; i++)
+            luma[i] = 0.2126f * rgba[4 * i] + 0.7152f * rgba[4 * i + 1] + 0.0722f * rgba[4 * i + 2];
+        return luma;
     }
 
     private static float MeasureFreshWalkChurn(float turnPerFrame)
