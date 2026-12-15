@@ -259,7 +259,7 @@ vec3 hitRadiance(RayHit h, vec3 origin, vec3 direction, float spread, uint claim
         return s.baseColor * 0.05 + glowSent(m.emissive, instance.flags & RayHoldsLight);
     SurfaceLobes lobes = lobesOf(s, V);
     DirectTerms direct = directLight(s, lobes, V, ShadowMapsRays, EveryLightView);
-    vec3 indirect = lobes.diffuseColor / PI * cachedIrradianceAt(s.position, normal, claimRay, true);
+    vec3 indirect = lobes.diffuseColor / PI * cachedIrradiance(s.position, normal, claimRay);
     return direct.diffuse + indirect + glowSent(m.emissive, instance.flags & RayHoldsLight);
 }
 

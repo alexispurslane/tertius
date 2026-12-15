@@ -57,8 +57,7 @@ void main()
     uint place = atomicAdd(header.dispatch.w, 1u);
     cacheList().words[place] = at;
     atomicMax(header.dispatch.x, place / 64u + 1u);
-    atomicAdd(header.demand.x, cacheDemandWeight(headW, demand));
-    atomicAdd(header.demand.y, cacheFloorUnits(headW, head.x));
+    atomicAdd(header.demand.x, demand);
     if ((probe.flags & ProbeGuiding) != 0u)
         foldGuide(at);
 }

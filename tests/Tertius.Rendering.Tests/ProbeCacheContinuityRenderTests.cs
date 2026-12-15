@@ -6,8 +6,7 @@ namespace Tertius.Rendering.Tests;
 /// <summary>
 /// Continuity and spatial pooling of the screen probes' hash grid cache (issue #404): walking across a power-of-two
 /// distance shell keeps warm parent-level bounce light instead of dropping to black, deterministic rendering holds
-/// across shell crossings, and neither tangent jitter nor coplanar neighbor pooling leaks across thin walls at coarser
-/// cell levels.
+/// across shell crossings, and coplanar neighbor pooling never leaks across thin walls at coarser cell levels.
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class ProbeCacheContinuityRenderTests
@@ -63,8 +62,8 @@ public sealed class ProbeCacheContinuityRenderTests
     }
 
     /// <summary>
-    /// Two renderers stepping across a distance shell with cascade parent fallback, tangent jitter, and coplanar
-    /// pooling active produce bit-for-bit identical HDR output.
+    /// Two renderers stepping across a distance shell with cascade parent fallback and coplanar pooling active produce
+    /// bit-for-bit identical HDR output.
     /// </summary>
     [Fact]
     public void CrossingADistanceShellDrawsTheSameImageTwice()
@@ -77,15 +76,15 @@ public sealed class ProbeCacheContinuityRenderTests
         for (int at = 0; at < first.Length; at++)
             differ += BitConverter.SingleToInt32Bits(first[at]) != BitConverter.SingleToInt32Bits(second[at]) ? 1 : 0;
 
-        differ.Should().Be(0, "cascade fallback, tangent jitter, and coplanar pooling stay bit-for-bit deterministic");
+        differ.Should().Be(0, "cascade fallback and coplanar pooling stay bit-for-bit deterministic");
     }
 
     /// <summary>
-    /// At 10 m distance (0.5 m cache cells), ±0.25 m tangent jitter and ±0.5 m coplanar neighbor pooling span far past
-    /// a 2 cm dividing wall. Keeping both sides active in the cache simultaneously must still leave the dark room black.
+    /// At 10 m distance (0.5 m cache cells), ±0.5 m coplanar neighbor pooling spans far past a 2 cm dividing wall.
+    /// Keeping both sides active in the cache simultaneously must still leave the dark room black.
     /// </summary>
     [Fact]
-    public void CoplanarPoolingAndTangentJitterNeverLeakAcrossAThinWallAtCoarserCells()
+    public void CoplanarPoolingNeverLeaksAcrossAThinWallAtCoarserCells()
     {
         VulkanRenderer renderer = Headless();
         try
@@ -105,7 +104,7 @@ public sealed class ProbeCacheContinuityRenderTests
             dark.Should()
                 .BeLessThan(
                     1e-3f,
-                    "neither tangent jitter nor coplanar pooling crosses the 2 cm wall into the dark room"
+                    "coplanar pooling never crosses the 2 cm wall into the dark room"
                 );
         }
         finally

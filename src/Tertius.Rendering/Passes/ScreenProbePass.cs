@@ -307,18 +307,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         this.scene = scene;
         this.contact = contact;
         set = layouts.AllocateScreenProbeSet();
-        emptyShare = CompositePass.CreateEmpty(
-            device: device,
-            allocator: allocator,
-            format: ContactOcclusionPass.ShareFormat,
-            name: "probes' unused open share"
-        );
-        emptyAlbedo = CompositePass.CreateEmpty(
-            device: device,
-            allocator: allocator,
-            format: ContactOcclusionPass.AlbedoFormat,
-            name: "probes' unused blockers' albedo"
-        );
+        emptyShare = CreateEmptyContact(ContactOcclusionPass.ShareFormat, "probes' unused open share");
+        emptyAlbedo = CreateEmptyContact(ContactOcclusionPass.AlbedoFormat, "probes' unused blockers' albedo");
         Pipeline Kernel(string name, string shader, bool cacheWarmUp = false) =>
             new ComputePipelineDesc
             {
@@ -355,6 +345,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// <summary>The probes across and down the targets' extent.</summary>
     private static (uint X, uint Y) ProbesOf(Extent2D extent) =>
         ((extent.Width + Tile - 1) / Tile, (extent.Height + Tile - 1) / Tile);
+
+    private GpuImage CreateEmptyContact(Format format, string name) =>
+        CompositePass.CreateEmpty(device: device, allocator: allocator, format: format, name: name);
 
     private static GpuBuffer CreateCacheTable(VulkanDevice device, DeviceAllocator allocator) =>
         GpuBuffer.Create(
@@ -621,7 +614,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private void EmptyCacheList(FrameContext context)
     {
         uint* dispatch = stackalloc uint[4] { 0, 1, 1, 0 };
-        uint* demand = stackalloc uint[2] { 0, 0 };
+        uint demand = 0;
         TransferBarrier(context);
         context.Vk.CmdUpdateBuffer(
             commandBuffer: context.CommandBuffer,
@@ -634,8 +627,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             commandBuffer: context.CommandBuffer,
             dstBuffer: CacheTable.Handle,
             dstOffset: CacheDemandOffset,
-            dataSize: 2 * sizeof(uint),
-            pData: demand
+            dataSize: sizeof(uint),
+            pData: &demand
         );
         TransferBarrier(context);
     }
