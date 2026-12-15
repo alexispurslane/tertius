@@ -4,7 +4,7 @@ using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 200 bytes, with 4 free before the lag buffer's address.</summary>
+/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: 248 bytes, with 4 free before the lag buffer's address.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ScreenProbePush
 {
@@ -37,6 +37,12 @@ internal struct ScreenProbePush
     public ulong Lag;
     public uint LagProbesX;
     public uint LagProbesY;
+    public ulong Reprojected;
+    public ulong LastCellHistory;
+    public ulong LastPoints;
+    public ulong LastMeta;
+    public ulong LastProbeIrr;
+    public ulong ProbeIrr;
 }
 
 /// <summary>
@@ -62,13 +68,16 @@ internal readonly record struct RaySceneReads(ulong TopLevel, ulong Instances, u
 /// the renderer's diffuse light under <see cref="RendererOptions.ScreenProbes"/>.
 /// </summary>
 /// <remarks>
-/// <para>The pass records seven steps, each a compute dispatch, with a timestamp after each under step timestamps:</para>
+/// <para>The pass records eight steps, each a compute dispatch, with a timestamp after each under step timestamps:</para>
 /// <list type="number">
-/// <item>placement (screen_probe_place.comp): a probe on one pixel of each tile of 16 × 16 render pixels;</item>
-/// <item>rays (screen_probe_trace.comp): 64 rays per probe, one per cell of its octahedral map, each hit lit like a pixel
-/// (ray_hit.glsl);</item>
-/// <item>the spherical harmonics (screen_probe_harmonics.comp), from each probe's rays and those of the probes of the
-/// tiles up to <see cref="FilterPasses"/> tiles around it, each ray at its own direction;</item>
+/// <item>placement (screen_probe_place.comp): a probe on one pixel of each tile of 16 × 16 render pixels, reprojected
+/// to a coplanar previous-frame probe (#410);</item>
+/// <item>rays (screen_probe_trace.comp): 64 rays per probe, one per cell of its octahedral map, steered by the
+/// reprojected previous probe's cells, each hit lit like a pixel (ray_hit.glsl);</item>
+/// <item>cell blend (screen_probe_blend.comp, #410): blends each probe's 64 octahedral cells and coverage with its
+/// matched previous probe up to ProbeHistoryCap frames, resetting moved and light-switched cells immediately;</item>
+/// <item>the spherical harmonics (screen_probe_harmonics.comp), from each probe's blended cells and those of the probes
+/// of the tiles up to <see cref="FilterPasses"/> tiles around it, each cell at its luminance-weighted direction;</item>
 /// <item>the spatial filter (screen_probe_filter.comp), <see cref="FilterPasses"/> passes over the probes' cells,
 /// overlapped with two separable passes of young-probe SH smoothing (screen_probe_harmonics_young.comp, #377);</item>
 /// <item>the integration per pixel (screen_probe_integrate.comp);</item>
@@ -176,10 +185,11 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     // The cache's cells hold the light of the bounces and the guides, so they live under either.
     private bool UsesCache => CacheBounces || Guiding;
 
-    // The bits of the push constants' flags (screen_probe.glsl's ProbeSteering, ProbeGuiding and ProbeBounces).
+    // The bits of the push constants' flags (screen_probe.glsl's ProbeSteering, ProbeGuiding, ProbeBounces, ProbeSelfSteer).
     private const uint FlagSteering = 1;
     private const uint FlagGuiding = 2;
     private const uint FlagBounces = 4;
+    private const uint FlagSelfSteer = 8;
 
     /// <summary>The regions of the lag field (screen_probe.glsl's LagRegionCount).</summary>
     private const uint LagRegionCount = 240;
@@ -220,6 +230,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private readonly DescriptorSet set;
     private readonly Pipeline place;
     private readonly Pipeline trace;
+    private readonly Pipeline blend;
     private readonly Pipeline filter;
     private readonly Pipeline harmonics;
     private readonly Pipeline harmonicsYoung;
@@ -239,17 +250,17 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private Carried frame;
     private Carried drawn = new() { CacheAxes = DQuaternion.Identity };
     private readonly GpuBuffer[] records = new GpuBuffer[2];
-    private readonly GpuBuffer[] radiance = new GpuBuffer[2];
+    private readonly GpuBuffer[] cellHistory = new GpuBuffer[2];
+    private readonly GpuBuffer[] cellPoints = new GpuBuffer[2];
+    private readonly GpuBuffer[] cellMeta = new GpuBuffer[2];
+    private readonly GpuBuffer[] probeIrr = new GpuBuffer[2];
     private readonly GpuBuffer[] histories = new GpuBuffer[2];
     private readonly GpuBuffer[] counts = new GpuBuffer[2];
     private readonly GpuBuffer[] holds = new GpuBuffer[2];
+    private GpuBuffer radianceScratch;
+    private GpuBuffer reprojected;
     private GpuBuffer harmonicsBuffer;
     private GpuBuffer harmonicsScratch;
-
-    // Each cell's point of this frame (THE CELL'S POINT in screen_probe.glsl): a uint per cell, which the trace writes and
-    // the filter and the harmonics read.
-    private GpuBuffer points;
-    private GpuBuffer coverage;
 
     // Each probe's masks of its marked cells and of its fast cells this frame, its band change, and its packed diffuse
     // impact and speed (MOVED CELLS in screen_probe.glsl): 6 uints per probe, which the trace writes and the integration
@@ -310,6 +321,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
         place = Kernel("probe placement", "screen_probe_place.comp");
         trace = Kernel("probe rays", "screen_probe_trace.comp");
+        blend = Kernel("probe temporal blend", "screen_probe_blend.comp");
         filter = Kernel("probe filter", "screen_probe_filter.comp");
         harmonics = Kernel("probe harmonics", "screen_probe_harmonics.comp");
         harmonicsYoung = Kernel("probe harmonics young", "screen_probe_harmonics_young.comp");
@@ -438,55 +450,84 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         Dispatch(context: context, pipeline: place, push: ref push, x: (probesX + 7) / 8, y: (probesY + 7) / 8);
         context.TimeStep("placement");
 
-        push.Filtered = radiance[0].Address;
+        push.Radiance = LastSteeringCellsAddress(parity);
+        push.Filtered = radianceScratch.Address;
         if (CacheBounces && cacheCold)
-            WarmCache(context: context, push: ref push, probesX: probesX, probesY: probesY);
+            WarmCache(context: context, push: ref push, parity: parity, probesX: probesX, probesY: probesY);
         FramesRun = (int)(frame.FrameIndex - firstFrame);
         Dispatch(context: context, pipeline: trace, push: ref push, x: probesX, y: probesY);
+        push.Flags &= ~FlagSelfSteer;
         context.TimeStep("rays");
 
         if (UsesCache)
             RecordCache(context, ref push);
 
-        // The harmonics project the rays of this frame, their own and their neighbors' (screen_probe_harmonics.comp). The
-        // filter then smooths the cells for this frame's reflection in the integration (#253) and for the next frame's
-        // share of the rays, which both read them.
-        push.Radiance = radiance[0].Address;
+        // Blend each probe's 64 octahedral cells with its motion-reprojected previous probe before harmonics and
+        // spatial filtering (#410). Raw traced rays remain intact in radianceScratch when FilterPasses is 0.
+        push.Radiance = radianceScratch.Address;
+        push.Filtered = cellHistory[parity].Address;
+        Dispatch(context: context, pipeline: blend, push: ref push, x: probesX, y: probesY);
+        context.TimeStep("cell blend");
+
+        // The harmonics project the temporally blended cells of this probe and its neighbors
+        // (screen_probe_harmonics.comp). The filter then smooths the cells for this frame's reflection in the
+        // integration (#253).
+        push.Radiance = cellHistory[parity].Address;
         push.Reach = (uint)Math.Max(FilterPasses, 0);
         Dispatch(context: context, pipeline: harmonics, push: ref push, x: probesX, y: probesY);
         context.TimeStep("harmonics");
 
-        RecordFilter(context: context, push: ref push, probesX: probesX, probesY: probesY);
+        RecordFilter(context: context, push: ref push, parity: parity, probesX: probesX, probesY: probesY);
         RecordPixels(context: context, push: ref push, extent: extent);
     }
 
     /// <summary>
     /// Smooths the probe cells and overlaps the two separable young-probe SH passes (#377) with the first two cell
     /// filter passes so both share barriers. Skipping when <see cref="FilterPasses"/> is 0 keeps raw rays ungathered.
+    /// Starts in <c>radianceScratch</c> when <see cref="FilterPasses"/> is even and in <c>cellHistory[1 - parity]</c>
+    /// when odd, alternating so every <see cref="FilterPasses"/> &gt;= 1 lands its final filtered output in
+    /// <c>cellHistory[1 - parity]</c> (already consumed by trace and blend; untouched if a frame throws before submit)
+    /// and never aliases <c>radianceScratch</c> during next frame's <c>trace</c>.
     /// </summary>
-    private void RecordFilter(FrameContext context, ref ScreenProbePush push, uint probesX, uint probesY)
+    private void RecordFilter(FrameContext context, ref ScreenProbePush push, int parity, uint probesX, uint probesY)
     {
-        int current = 0;
+        if (FilterPasses <= 0)
+        {
+            push.Filtered = cellHistory[parity].Address;
+            context.TimeStep("filter");
+            return;
+        }
         uint youngX = (probesX + 7) / 8;
         uint youngY = (probesY + 7) / 8;
+        ulong source = cellHistory[parity].Address;
+        ulong alternate = cellHistory[1 - parity].Address;
+        ulong target = (FilterPasses & 1) == 0 ? radianceScratch.Address : alternate;
         for (int pass = 0; pass < FilterPasses; pass++)
         {
             if (pass < 2)
                 DispatchYoungHarmonics(context: context, push: push, pass: (uint)pass, x: youngX, y: youngY);
-            push.Radiance = radiance[current].Address;
-            push.Filtered = radiance[1 - current].Address;
+            push.Radiance = source;
+            push.Filtered = target;
             push.FilterPass = (uint)pass;
             DispatchWithoutBarrier(context: context, pipeline: filter, push: ref push, x: probesX, y: probesY);
             MemoryBarrier(context, PipelineStageFlags2.ComputeShaderBit);
-            current = 1 - current;
+            source = target;
+            target = target == radianceScratch.Address ? alternate : radianceScratch.Address;
         }
         if (FilterPasses == 1)
         {
             DispatchYoungHarmonics(context: context, push: push, pass: 1, x: youngX, y: youngY);
             MemoryBarrier(context, PipelineStageFlags2.ComputeShaderBit);
         }
+        push.Filtered = source;
         context.TimeStep("filter");
     }
+
+    // Returns the buffer holding the previous frame's final cells for ray steering. For every FilterPasses >= 1,
+    // RecordFilter lands the previous frame's final filtered pass in cellHistory[parity] (the opposite of last frame's
+    // parity), which trace reads before blend overwrites cellHistory[parity] with this frame's blended cells.
+    private ulong LastSteeringCellsAddress(int parity) =>
+        FilterPasses <= 0 ? cellHistory[1 - parity].Address : cellHistory[parity].Address;
 
     // The push constants of this frame's dispatches, before the steps that set their own fields.
     private ScreenProbePush PushOf(int parity, uint probesX, uint probesY, uint noiseSeed) =>
@@ -497,8 +538,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             ProbeRecords = records[parity].Address,
             LastRecords = records[1 - parity].Address,
             Harmonics = harmonicsBuffer.Address,
-            Points = points.Address,
-            Coverage = coverage.Address,
+            Points = cellPoints[parity].Address,
+            Coverage = cellMeta[parity].Address,
             Moved = movedCells.Address,
             PixelLight = pixelLight.Address,
             History = histories[parity].Address,
@@ -517,6 +558,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             Lag = lagBuffer.Address,
             LagProbesX = frame.LagGrid.X,
             LagProbesY = frame.LagGrid.Y,
+            Reprojected = reprojected.Address,
+            LastCellHistory = cellHistory[1 - parity].Address,
+            LastPoints = cellPoints[1 - parity].Address,
+            LastMeta = cellMeta[1 - parity].Address,
+            LastProbeIrr = probeIrr[1 - parity].Address,
+            ProbeIrr = probeIrr[parity].Address,
         };
 
     // THE CUT'S WARM-UP (issue #234, docs/research/issue-234/README.md). A cache that starts over, or a camera that cuts to
@@ -528,18 +575,29 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     // the claims of that trace alone. Each of these frames' updates replaces the light of every cell with the mean of
     // 4 rays (screen_probe_cache.comp under ShaderConstants.CacheWarmUp), so it adds one whole bounce. Then the frame
     // traces its own rays, which read the warm cache, and runs its own sweep and update.
-    private void WarmCache(FrameContext context, ref ScreenProbePush push, uint probesX, uint probesY)
+    private void WarmCache(FrameContext context, ref ScreenProbePush push, int parity, uint probesX, uint probesY)
     {
+        uint baseFlags = push.Flags;
         for (int warm = 1; warm <= CutWarmUpFrames; warm++)
         {
             if (warm <= CutWarmUpTraces)
+            {
+                bool writeHistory = ((CutWarmUpTraces - warm) & 1) == 0;
+                push.Radiance = writeHistory ? radianceScratch.Address : cellHistory[parity].Address;
+                push.Filtered = writeHistory ? cellHistory[parity].Address : radianceScratch.Address;
+                push.Flags = warm > 1 ? (baseFlags | FlagSelfSteer) : baseFlags;
                 Dispatch(context: context, pipeline: trace, push: ref push, x: probesX, y: probesY);
+            }
             Dispatch(context: context, pipeline: cacheSweep, push: ref push, x: CacheCells / 64, y: 1);
             DispatchIndirect(context: context, pipeline: cacheWarmUpdate, push: ref push, offset: 0);
             EmptyCacheList(context);
             frame.FrameIndex++;
             push.FrameIndex = frame.FrameIndex;
         }
+        // Final warm-up trace landed in cellHistory[parity]; steer the real frame's trace from it.
+        push.Radiance = cellHistory[parity].Address;
+        push.Filtered = radianceScratch.Address;
+        push.Flags = baseFlags | FlagSelfSteer;
     }
 
     /// <summary>
@@ -645,7 +703,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// side of the probe's plane by the cell's share (THE BLOCK'S SPREAD in screen_probe_trace.comp), so a test that
     /// reads single cells turns steering off. With filter passes the buffer holds a filtered pass.
     /// </summary>
-    internal GpuBuffer RawCells => radiance[0];
+    internal GpuBuffer RawCells => radianceScratch;
 
     /// <summary>The hash grid cache: its header, keys, list of active cells and cells (probe_cache.glsl).</summary>
     internal GpuBuffer CacheTable { get; }
@@ -692,7 +750,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                 .Concat(histories)
                 .Concat(counts)
                 .Concat(holds)
-                .Concat(radiance)
+                .Concat(cellHistory)
+                .Concat(cellPoints)
+                .Concat(cellMeta)
+                .Concat(probeIrr)
+                .Append(radianceScratch)
+                .Append(reprojected)
                 .Append(lagBuffer)
         )
             context.Vk.CmdFillBuffer(
@@ -996,10 +1059,10 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     }
 
     [System.Diagnostics.CodeAnalysis.MemberNotNull(
+        nameof(radianceScratch),
+        nameof(reprojected),
         nameof(harmonicsBuffer),
         nameof(harmonicsScratch),
-        nameof(points),
-        nameof(coverage),
         nameof(movedCells),
         nameof(pixelLight),
         nameof(lagBuffer),
@@ -1017,16 +1080,19 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         for (int i = 0; i < 2; i++)
         {
             records[i] = Buffer(probes * 32, $"probe records {i}");
-            radiance[i] = Buffer(probes * Cells * 16, $"probe cells {i}");
+            cellHistory[i] = Buffer(probes * Cells * 16, $"probe cell history {i}");
+            cellPoints[i] = Buffer(probes * Cells * 4, $"probe cell points {i}");
+            cellMeta[i] = Buffer(probes * Cells * 4, $"probe cell metadata {i}");
+            probeIrr[i] = Buffer(probes * 8, $"probe irradiance {i}");
             histories[i] = Buffer(pixels * 16, $"probe history {i}");
             counts[i] = Buffer(pixels * 16, $"probe counts records {i}");
             holds[i] = Buffer(pixels * 4, $"probe holds {i}");
         }
 
+        radianceScratch = Buffer(probes * Cells * 16, "probe cells scratch");
+        reprojected = Buffer(probes * 4, "probe reprojected indices");
         harmonicsBuffer = Buffer(probes * 7 * 16, "probe harmonics");
         harmonicsScratch = Buffer(probes * 7 * 16, "probe harmonics scratch");
-        points = Buffer(probes * Cells * 4, "probe cell points");
-        coverage = Buffer(probes * Cells * 4, "probe cell coverage");
         movedCells = Buffer(probes * 24, "probe moved cells");
         keptShares = GpuImage.Create(
             device: device,
@@ -1098,12 +1164,21 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     private void DestroyBuffers()
     {
-        foreach (GpuBuffer buffer in records.Concat(radiance).Concat(histories).Concat(counts).Concat(holds))
+        foreach (
+            GpuBuffer buffer in records
+                .Concat(cellHistory)
+                .Concat(cellPoints)
+                .Concat(cellMeta)
+                .Concat(probeIrr)
+                .Concat(histories)
+                .Concat(counts)
+                .Concat(holds)
+        )
             buffer.Dispose();
+        radianceScratch.Dispose();
+        reprojected.Dispose();
         harmonicsBuffer.Dispose();
         harmonicsScratch.Dispose();
-        points.Dispose();
-        coverage.Dispose();
         movedCells.Dispose();
         keptShares.Dispose();
         pixelLight.Dispose();

@@ -1,0 +1,33 @@
+Compute shaders: main=50, branch=51
+First differing compute shader index: 10
+--- main from first_diff ---
+  main[10]: VGPR= 36 (spill=0) SGPR=108 LDS=    0 Scratch=   0 Subgroups/SIMD=32 Instrs=  995
+  main[11]: VGPR=192 (spill=0) SGPR=108 LDS= 8192 Scratch=   0 Subgroups/SIMD= 8 Instrs=29950
+  main[12]: VGPR= 96 (spill=0) SGPR=108 LDS=    0 Scratch=   0 Subgroups/SIMD=16 Instrs= 1704
+  main[13]: VGPR= 48 (spill=0) SGPR=108 LDS=    0 Scratch=   0 Subgroups/SIMD=32 Instrs= 1027
+  main[14]: VGPR=156 (spill=0) SGPR=108 LDS=    0 Scratch=   0 Subgroups/SIMD= 8 Instrs=  964
+  main[15]: VGPR=120 (spill=0) SGPR=108 LDS=    0 Scratch=   0 Subgroups/SIMD=12 Instrs= 4011
+  main[16]: VGPR= 60 (spill=0) SGPR=108 LDS=    0 Scratch=   0 Subgroups/SIMD=24 Instrs= 1847
+  main[17]: VGPR= 60 (spill=0) SGPR=108 LDS=12288 Scratch=   0 Subgroups/SIMD=10 Instrs= 1961
+  main[18]: VGPR= 48 (spill=0) SGPR=108 LDS=    0 Scratch=   0 Subgroups/SIMD=32 Instrs=  292
+  main[19]: VGPR= 36 (spill=0) SGPR=108 LDS= 1024 Scratch=   0 Subgroups/SIMD=32 Instrs=  282
+  main[20]: VGPR=120 (spill=0) SGPR=108 LDS= 4096 Scratch=   0 Subgroups/SIMD=12 Instrs=18024
+  main[21]: VGPR= 24 (spill=0) SGPR=108 LDS=    0 Scratch=   0 Subgroups/SIMD=32 Instrs=   93
+  main[22]: VGPR=168 (spill=0) SGPR=108 LDS= 4096 Scratch=   0 Subgroups/SIMD= 9 Instrs=18073
+  main[23]: VGPR=168 (spill=0) SGPR=108 LDS=12288 Scratch=   0 Subgroups/SIMD= 5 Instrs=35641
+--- branch from first_diff ---
+  branch[10]: VGPR= 48 (spill=0) SGPR=108 LDS=    0 Scratch=   0 Subgroups/SIMD=32 Instrs= 2221
+  branch[11]: VGPR=192 (spill=0) SGPR=108 LDS= 8192 Scratch=   0 Subgroups/SIMD= 8 Instrs=30139
+  branch[12]: VGPR= 48 (spill=0) SGPR=108 LDS=    0 Scratch=   0 Subgroups/SIMD=32 Instrs= 1122
+  branch[13]: VGPR= 96 (spill=0) SGPR=108 LDS=    0 Scratch=   0 Subgroups/SIMD=16 Instrs= 1712
+  branch[14]: VGPR= 48 (spill=0) SGPR=108 LDS=    0 Scratch=   0 Subgroups/SIMD=32 Instrs= 1027
+  branch[15]: VGPR=156 (spill=0) SGPR=108 LDS=    0 Scratch=   0 Subgroups/SIMD= 8 Instrs=  964
+  branch[16]: VGPR=120 (spill=0) SGPR=108 LDS=    0 Scratch=   0 Subgroups/SIMD=12 Instrs= 4011
+  branch[17]: VGPR= 60 (spill=0) SGPR=108 LDS=    0 Scratch=   0 Subgroups/SIMD=24 Instrs= 1921
+  branch[18]: VGPR= 60 (spill=0) SGPR=108 LDS=12288 Scratch=   0 Subgroups/SIMD=10 Instrs= 1961
+  branch[19]: VGPR= 48 (spill=0) SGPR=108 LDS=    0 Scratch=   0 Subgroups/SIMD=32 Instrs=  292
+  branch[20]: VGPR= 36 (spill=0) SGPR=108 LDS= 1024 Scratch=   0 Subgroups/SIMD=32 Instrs=  282
+  branch[21]: VGPR=120 (spill=0) SGPR=108 LDS= 4096 Scratch=   0 Subgroups/SIMD=12 Instrs=18024
+  branch[22]: VGPR= 24 (spill=0) SGPR=108 LDS=    0 Scratch=   0 Subgroups/SIMD=32 Instrs=   93
+  branch[23]: VGPR=168 (spill=0) SGPR=108 LDS= 4096 Scratch=   0 Subgroups/SIMD= 9 Instrs=18073
+  branch[24]: VGPR=168 (spill=0) SGPR=108 LDS=12288 Scratch=   0 Subgroups/SIMD= 5 Instrs=35641

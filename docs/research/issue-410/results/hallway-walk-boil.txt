@@ -1,0 +1,1 @@
+boil (801/801 interior frames, vmax=6.00): mean 4.3682 -> 4.3399 (-0.65%), p95 20.7155 -> 20.4609 (-1.23%), saved /tmp/tertius-410-media/hallway-walk-boil.png

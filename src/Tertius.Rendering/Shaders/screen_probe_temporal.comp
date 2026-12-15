@@ -65,11 +65,23 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 3, binding = 0, r16ui) uniform readonly uimage2D surfaceTest;
 layout(set = 3, binding = 1, rgba16f) uniform readonly image2D motionTarget;
 
-// The box's half width, in the short history's own noise: the spread of a mean of ShortCap frames' running blend, the
-// fresh light's noise times sqrt(1 / (2 ShortCap - 1)). A half width of 3 left the deck's floor at 1.15 times the
-// spin-stopped view's flicker, and 4 at 1.12 times, with the floor's lag under a light that turns at twice the deck's
-// rate at 0.035 rad (#279, TurnLagBound in ProbeHistoryRenderTests).
+// The box's half width, in the short history's own noise: the spread of a mean of ShortCap frames' running blend.
+// When probe cells hold a ProbeHistoryCap-frame running blend (#410), consecutive fresh frames are correlated with
+// decay a = 1 - 1 / ProbeHistoryCap, so Var(short) shrinks less than Var(fresh). ShortNoiseScale is the exact
+// steady-state ratio Var(short) / Var(fresh) for cascaded first-order EMAs of caps ProbeHistoryCap and ShortCap, which
+// reduces to WhiteNoiseScale = 1 / (2 * ShortCap - 1) at ProbeHistoryCap = 1. During reveal warmup
+// (age <= ProbeRevealWarmup) or moved frames where screen_probe_blend.comp cuts probe history by (1 - moved)^4 toward
+// 1 frame, followed() interpolates back to WhiteNoiseScale.
 const float BoxWidth = 4.0;
+const float WhiteNoiseScale = 1.0 / (2.0 * ShortCap - 1.0);
+const float ProbeAlpha = 1.0 / ProbeHistoryCap;
+const float ProbeDecay = 1.0 - ProbeAlpha;
+const float ShortAlpha = 1.0 / ShortCap;
+const float ShortDecay = 1.0 - ShortAlpha;
+const float ProbeVar = ProbeAlpha / (2.0 - ProbeAlpha);
+const float ShortVar = (ProbeAlpha * ProbeAlpha * ShortAlpha * ShortAlpha * (1.0 + ProbeDecay * ShortDecay))
+    / ((1.0 - ProbeDecay * ProbeDecay) * (1.0 - ShortDecay * ShortDecay) * (1.0 - ProbeDecay * ShortDecay));
+const float ShortNoiseScale = ShortVar / ProbeVar;
 
 // The most frames of the running mean of the noise. The fewest share of the short history's level that the box's half
 // width spans, so that rounding cannot cut a history of a light without noise.
@@ -236,7 +248,7 @@ vec4 lagSample(Light light, float age, float aged)
 // (THE BOX). The long history takes this frame's light times `gain` (THE MATCH), and the short one takes it as it is.
 // A new history, of 0 frames, and a cap of ShortCap frames or fewer, the moved cap's, blend both histories from the last
 // long one. So under the moved cap, the short history holds the part of an earlier gain that the long one still holds.
-Light blended(Light last, vec3 fresh, float cap, float gain)
+Light blended(Light last, vec3 fresh, float cap, float gain, float noiseScale)
 {
     float frames = min(last.frames + 1.0, cap);
     if (last.frames <= 0.0 || cap <= ShortCap)
@@ -251,10 +263,15 @@ Light blended(Light last, vec3 fresh, float cap, float gain)
     l.short_ = mix(last.short_, limited, 1.0 / shortFrames);
     float shortLevel = levelOf(l.short_);
     float share = (risen - lastLevel) / max(shortLevel, 1.0e-6);
-    l.noise = min(mix(last.noise, share * share, 1.0 / min(frames, NoiseCap)), MostNoise);
+    float nextNoise = min(mix(last.noise, share * share, 1.0 / min(frames, NoiseCap)), MostNoise);
+    float boxNoise = frames > ShortCap ? last.noise : nextNoise;
     l.long_ = mix(last.long_, fresh * gain, 1.0 / frames);
-    float half_ = shortLevel * max(BoxWidth * sqrt(l.noise / (2.0 * ShortCap - 1.0)), LeastBoxShare);
+    // Once a history matures past ShortCap, size the box from last.noise and gate the noise update by inBox so a
+    // genuine step or slow drift cannot widen its own box, while young histories still warm up last.noise from 0 (#410).
+    float half_ = shortLevel * max(BoxWidth * sqrt(boxNoise * noiseScale), LeastBoxShare);
     float apart = levelOf(l.long_) - shortLevel;
+    float inBox = frames > ShortCap && abs(apart) > half_ ? half_ / abs(apart) : 1.0;
+    l.noise = min(mix(last.noise, share * share, inBox / min(frames, NoiseCap)), MostNoise);
     l.frames = frames;
     if (abs(apart) > half_)
     {
@@ -265,14 +282,19 @@ Light blended(Light last, vec3 fresh, float cap, float gain)
 }
 
 // The blend of `fresh` into `last` for a light that follows its moved blend by the weight `moved`, from 0 to 1 (THE MOTION).
-Light followed(Light last, vec3 fresh, float moved, float gain)
+Light followed(Light last, vec3 fresh, float moved, float gain, float probeBlendShare)
 {
+    float calmScale = mix(WhiteNoiseScale, ShortNoiseScale, probeBlendShare);
     if (moved <= 0.0)
-        return blended(last, fresh, LongCap, gain);
-    Light quick = blended(last, fresh, MovedCap, gain);
+        return blended(last, fresh, LongCap, gain, calmScale);
+    Light quick = blended(last, fresh, MovedCap, gain, WhiteNoiseScale);
     if (moved >= 1.0)
         return quick;
-    Light slow = blended(last, fresh, LongCap, gain);
+    float m = 1.0 - moved;
+    float calmMotion = m * m;
+    calmMotion *= calmMotion;
+    float noiseScale = mix(WhiteNoiseScale, calmScale, calmMotion);
+    Light slow = blended(last, fresh, LongCap, gain, noiseScale);
     return Light(mix(slow.long_, quick.long_, moved), mix(slow.short_, quick.short_, moved),
         mix(slow.noise, quick.noise, moved), mix(slow.frames, quick.frames, moved));
 }
@@ -346,8 +368,9 @@ void main()
         vec4 pool = lagAt(pixel, viewport);
         gains = vec2(gainOf(aged, pool.xy), gainOf(aged, pool.zw));
     }
-    light = followed(light, fresh.rgb, max(follow.x, lightHold.x), gains.x);
-    reflection = followed(reflection, freshReflection, max(follow.y, reflectionHold.x), gains.y);
+    float probeBlendShare = clamp((aged - ProbeRevealWarmup) / ProbeHistoryCap, 0.0, 1.0);
+    light = followed(light, fresh.rgb, max(follow.x, lightHold.x), gains.x, probeBlendShare);
+    reflection = followed(reflection, freshReflection, max(follow.y, reflectionHold.x), gains.y, probeBlendShare);
     // The tile's samples for the next frame's lag field (THE LAG in screen_probe_lag.comp), from one pixel per tile.
     ivec2 tile = pixel / int(ProbeTile);
     if (pixel == min(tile * int(ProbeTile) + int(ProbeTile) / 2, viewport - 1))

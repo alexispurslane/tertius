@@ -1,0 +1,2 @@
+airlock-main.mkv open 0.2110 frames to stay under 2%: 178 at +120: 0.102 +240: 0.002 last 0.0001
+airlock-branch.mkv open 0.2120 frames to stay under 2%: 182 at +120: 0.114 +240: 0.002 last 0.0002
