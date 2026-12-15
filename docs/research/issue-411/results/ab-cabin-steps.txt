@@ -1,13 +1,13 @@
 GPU frame span without the capture pass, ms, per run:
-  branch: median 10.406, runs 10.374, 10.406, 10.756, spread 0.381
-  main: median 9.842, runs 9.735, 10.010, 9.842, spread 0.276
+  branch: median 10.410, runs 10.424, 10.395, 10.410, spread 0.029
+  main: median 9.825, runs 9.742, 9.826, 9.825, spread 0.084
 
-branch against main: +0.564 ms (+5.7%), every run differs.
-  screen probes: rays: 2.799 -> 3.171 ms (+0.371)
-  screen probes: integration: 0.818 -> 0.910 ms (+0.092)
-  screen probes: adaptive placement: 0.000 -> 0.055 ms (+0.055)
-  screen probes: filter: 0.117 -> 0.156 ms (+0.039)
-  screen probes: cache update: 0.276 -> 0.307 ms (+0.031)
-  screen probes: harmonics: 0.085 -> 0.111 ms (+0.026)
-  direct light: 0.803 -> 0.784 ms (-0.019)
-  composite: 0.192 -> 0.175 ms (-0.017)
+branch against main: +0.585 ms (+6.0%), every run differs.
+  screen probes: rays: 2.766 -> 3.090 ms (+0.323)
+  screen probes: integration: 0.816 -> 0.993 ms (+0.177)
+  screen probes: adaptive placement: 0.000 -> 0.042 ms (+0.042)
+  screen probes: filter: 0.116 -> 0.146 ms (+0.030)
+  sun shadows: trace: 0.159 -> 0.148 ms (-0.011)
+  screen probes: cell blend: 0.055 -> 0.065 ms (+0.010)
+  screen probes: cache update: 0.275 -> 0.283 ms (+0.008)
+  screen probes: harmonics: 0.132 -> 0.140 ms (+0.008)

@@ -422,6 +422,10 @@ public sealed class RaySceneScratchTests
         VulkanRenderer renderer = Renderer();
         try
         {
+            // Compare late vs frame-0 BLAS triangles without frame-0 guide warm-up skew: early runs WarmCache with the
+            // emitter present while late warms an empty cache, which adds > 5 % single-seed variance under guiding even
+            // on main (6.32 % on seed 2, 6.44 % on seed 4), whereas guiding off matches within 0.6 %.
+            renderer.ScreenProbeGuiding = false;
             MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
             MeshData cylinder = Primitives.BendingCylinder(radius: 0.3f, length: 1);
             MeshId glowing = renderer.CreateMesh(deformed ? cylinder : Primitives.Box(new(0.5f)));

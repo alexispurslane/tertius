@@ -1,0 +1,8 @@
+main-full 0..49: (50f) lower_center mean=80.90 max_d2=9.26 mean_d2=2.19 | floor_4x8 max_d2=34.55 p95_d2=5.24
+main-full all:   (240f) lower_center mean=83.84 max_d2=13.56 mean_d2=1.75 | floor_4x8 max_d2=35.23 p95_d2=4.65
+branch-full 0..49: (50f) lower_center mean=76.07 max_d2=2.61 mean_d2=0.62 | floor_4x8 max_d2=8.40 p95_d2=2.46
+branch-full all:   (240f) lower_center mean=86.74 max_d2=2.61 mean_d2=0.67 | floor_4x8 max_d2=18.74 p95_d2=2.25
+main-probe 0..49: (50f) lower_center mean=81.39 max_d2=6.59 mean_d2=2.71 | floor_4x8 max_d2=29.83 p95_d2=6.54
+main-probe all:   (240f) lower_center mean=76.15 max_d2=13.04 mean_d2=2.43 | floor_4x8 max_d2=44.01 p95_d2=5.99
+branch-probe 0..49: (50f) lower_center mean=69.10 max_d2=1.96 mean_d2=0.64 | floor_4x8 max_d2=11.72 p95_d2=2.83
+branch-probe all:   (240f) lower_center mean=76.88 max_d2=4.00 mean_d2=0.78 | floor_4x8 max_d2=13.08 p95_d2=2.58

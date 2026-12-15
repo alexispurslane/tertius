@@ -1,0 +1,6 @@
+main-deecd8019-full 0..49 (50f): max_d1=47.82 p995_d1=14.92 max_val=100.99
+main-deecd8019-full all   (240f): max_d1=108.69 p995_d1=11.27 max_val=183.12
+branch-411-full 0..49 (50f): max_d1=47.24 p995_d1=11.71 max_val=90.35
+branch-411-full all   (240f): max_d1=67.01 p995_d1=8.78 max_val=90.42
+main-deecd8019-probe 0..49 (50f): max_d1=77.23 p995_d1=23.05 max_val=131.55
+branch-411-probe 0..49 (50f): max_d1=60.37 p995_d1=15.78 max_val=114.70

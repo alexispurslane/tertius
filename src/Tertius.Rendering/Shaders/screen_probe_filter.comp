@@ -84,10 +84,10 @@ const float ProbeRoom = 8.0;
 // falls (THE BESIDE ROOM).
 const float BesideRoom = 8.0;
 
-// Maximum parallax shift of `r`'s hit when viewed from neighbor `q`: half a cell width (`0.5 * CellAngle`), avoiding
-// hard octahedral cell-border cliffs while rejecting near-contact forward parallax where `q` sits much closer to a wall
-// than `r` (#411).
-const float HalfCellCos = cos(0.5 * CellAngle);
+// Maximum parallax shift of `r`'s hit when viewed from neighbor `q`: 60 deg (cos = 0.5), keeping valid flat-floor
+// neighbors on near-wall walks while rejecting near-contact forward parallax where `q` sits between `r` and a wall
+// (`dot <= 0`, #411).
+const float CellParallaxCos = 0.5;
 
 shared float cellLevels[CellCount];
 shared float ownLevels[CellCount];
@@ -177,13 +177,13 @@ void main()
             float seenLength = length(seen);
             if (seenLength <= 0.0 || cellOf(seen / seenLength) != cell)
                 continue;
-            // Symmetric seam-free parallax check: verify this probe's hit at sharedDist stays within half a cell angle
-            // of ownDir when viewed from `q`, rejecting near-contact wall probes that sit much closer to the hit than
-            // `r` without introducing octahedral cell-seam variance on flat surfaces (#411).
+            // Symmetric seam-free parallax check: verify this probe's hit at sharedDist stays within one cell width of
+            // ownDir when viewed from `q`, rejecting near-contact wall probes that sit between `r` and the hit without
+            // dropping valid flat-floor neighbors or introducing octahedral cell-seam variance (#411).
             vec3 ownHit = r.position + ownDir * sharedDist;
             vec3 seenFromNeighbor = ownHit - q.position;
             float seenFromNeighborLen = length(seenFromNeighbor);
-            if (seenFromNeighborLen <= 0.0 || dot(seenFromNeighbor, ownDir) < seenFromNeighborLen * HalfCellCos)
+            if (seenFromNeighborLen <= 0.0 || dot(seenFromNeighbor, ownDir) < seenFromNeighborLen * CellParallaxCos)
                 continue;
             lights[samples] = theirs.rgb;
             counts[samples] = place;

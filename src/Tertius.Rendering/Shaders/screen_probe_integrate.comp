@@ -380,8 +380,10 @@ void visitProbe(
     float normalSq = normalMatch * normalMatch;
     vec2 apart = abs(vec2(q.pixel) + 0.5 - center);
     // Fallback score weighs both plane agreement and normal agreement (plus screen proximity) so a foreground leg or
-    // perpendicular wall whose position crosses the floor's infinite plane never beats a coplanar floor probe (#411).
-    float fallbackScore = place * (1e-4 + normalSq) * max(1.0 - (apart.x + apart.y) / (4.0 * TentPixels), 0.05);
+    // perpendicular wall whose position crosses the floor's infinite plane never beats a coplanar floor probe, while
+    // keeping a 0.05 normal floor (~lobeShare(90 deg)^4) so a 1-pixel handrail top bevel prefers its adjacent handrail
+    // face (place ~ 0.8) over a distant unrelated horizontal surface with tiny place (#411).
+    float fallbackScore = place * (0.05 + 0.95 * normalSq) * max(1.0 - (apart.x + apart.y) / (4.0 * TentPixels), 0.05);
     if (fallbackScore > bestPlace)
     {
         bestPlace = fallbackScore;

@@ -1,1 +1,1 @@
-leg-gap crop [560:770, 390:590] frames 32..42: mean frame-to-frame luma churn 3.716 -> 3.453 (-7.08%), p95 18.154 -> 16.791 (-7.50%), saved docs/research/issue-411/media/cabin-unbelt-legs-2x.png
+leg-gap crop [480:700, 430:630] frames 32..42: mean frame-to-frame luma churn 2.184 -> 2.082 (-4.64%), p95 9.489 -> 8.562 (-9.78%), saved docs/research/issue-411/media/cabin-unbelt-legs-2x.png

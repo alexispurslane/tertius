@@ -1,1 +1,1 @@
-boil (180/180 interior frames, vmax=8.00): mean 19.8197 -> 19.8649 (+0.23%), p95 39.8095 -> 39.9751 (+0.42%), saved docs/research/issue-411/media/cabin-walk-boil.png
+boil (180/180 interior frames, vmax=8.00): mean 20.1680 -> 20.0308 (-0.68%), p95 41.1956 -> 41.1198 (-0.18%), saved docs/research/issue-411/media/cabin-walk-boil.png

@@ -1,11 +1,12 @@
 #version 460
-// Adaptive corner-probe tile classification (#411): one 64-lane workgroup per 16 x 16 probe tile inspects all lit
-// pixels in the tile against the 3 x 3 base probe grid. A pixel fails coverage when its own tile's base probe misses
+// Adaptive corner-probe tile classification (#411): one 64-lane workgroup per 16 x 16 probe tile inspects all 64
+// 2 x 2 pixel quads against the 3 x 3 base probe grid. A pixel fails coverage when its own tile's base probe misses
 // its surface plane (normal > 62 deg or view-scaled plane offset > 19.6 %) AND either the 3 x 3 base grid gives low
 // tent-weighted interpolation coverage (< HoodCoverThreshold: thin pillars, stepped frames, foreground-occluder
-// silhouette gaps, deep corners) or the pixel sits inside a concave contact-occlusion crease (openShare < 0.92).
-// Whenever at least MinFailedPixels lit pixels fail, the tile picks one deterministic per-frame jittered pixel from
-// the failed set so the missing surface plane carries a local probe every frame.
+// silhouette gaps, deep corners) or the pixel sits inside a concave contact-occlusion crease (openShare < 0.80).
+// Only coherent coplanar 2 x 2 quads whose 4 pixels all fail coverage count, so 1-pixel sub-quad bevels and aliasing
+// ribbons never strobe or steal a tile's adaptive probe from its dominant uncovered surface. Whenever at least
+// MinFailedQuads coherent quads fail, the tile picks one deterministic per-frame jittered pixel from those quads.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "gbuffer_inputs.glsl"
@@ -31,10 +32,12 @@ const float CoverThreshold = 0.05;
 const float HoodCoverThreshold = 0.005;
 // Pixels inside a concave contact-occlusion crease (openShare < CreaseOpenShare) require a coplanar probe in their own
 // tile so plane-aware keptShare matches the local crease instead of open-floor neighbors (#411).
-const float CreaseOpenShare = 0.92;
-// Minimum uncovered lit pixels in a 16 x 16 tile required to spawn an adaptive probe (~2.3 % of the tile: catches
-// diagonal crease corners, 1-row creases, thin pillars, and leg gaps while skipping 1-to-5-pixel alias specks).
-const uint MinFailedPixels = 6u;
+const float CreaseOpenShare = 0.80;
+// Minimum coherent coplanar uncovered 2 x 2 quads in a 16 x 16 tile required to spawn an adaptive probe (1 quad = 4
+// coplanar pixels: catches 90-deg creases, 5-px thin pillars, and leg gaps while skipping 1-px bevels and edge ribbons).
+const uint MinFailedQuads = 1u;
+// Minimum normal cosine between pixels inside one 2 x 2 quad to treat the quad as one coplanar uncovered surface.
+const float QuadNormalCosine = 0.85;
 
 shared ProbeRecord baseHood[9];
 shared uint failCounts[64];
@@ -83,19 +86,47 @@ void main()
     uint laneFailCount = 0u;
     uint laneBestHash = 0u;
     uint laneBestLocal = 0xFFFFFFFFu;
+    vec3 q0Pos = vec3(0.0);
+    float q0Dist = 0.0;
+    vec3 q0Normal = vec3(0.0, 0.0, 1.0);
+    bool quadCoherent = true;
     for (uint q = 0u; q < 4u; q++)
     {
         ivec2 pixel = quadBase + ivec2(int(q & 1u), int(q >> 1u));
         if (any(greaterThanEqual(pixel, viewport)))
-            continue;
+        {
+            quadCoherent = false;
+            break;
+        }
         float dist = texelFetch(gbufferDistance, pixel, 0).r;
         if (dist <= 0.0 || texelFetch(gbufferBaseColor, pixel, 0).a == 0.0)
-            continue;
+        {
+            quadCoherent = false;
+            break;
+        }
         vec2 center = vec2(pixel) + 0.5;
         vec3 pos = normalize(viewRayThrough(center)) * dist;
         vec3 geoNormal = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
+        if (q == 0u)
+        {
+            q0Pos = pos;
+            q0Dist = dist;
+            q0Normal = geoNormal;
+        }
+        else
+        {
+            float scale = FindPlaneWidth * max(min(dist, q0Dist), 1e-4);
+            if (dot(geoNormal, q0Normal) < QuadNormalCosine || abs(dot(pos - q0Pos, q0Normal)) > scale)
+            {
+                quadCoherent = false;
+                break;
+            }
+        }
         if (surfaceCover(baseProbe, pos, dist, geoNormal) >= CoverThreshold)
-            continue;
+        {
+            quadCoherent = false;
+            break;
+        }
         bool needProbe = contactOcclusionOn && imageLoad(openShare, pixel).r < CreaseOpenShare;
         if (!needProbe)
         {
@@ -118,17 +149,25 @@ void main()
             }
             needProbe = hoodCover < HoodCoverThreshold;
         }
-        if (needProbe)
+        if (!needProbe)
         {
-            laneFailCount++;
-            uint localIdx = uint((pixel.y - tileOrigin.y) * int(ProbeTile) + (pixel.x - tileOrigin.x));
-            uint h = probeHash(tileSeed ^ localIdx) | 1u;
-            if (h > laneBestHash || (h == laneBestHash && localIdx < laneBestLocal))
-            {
-                laneBestHash = h;
-                laneBestLocal = localIdx;
-            }
+            quadCoherent = false;
+            break;
         }
+        uint localIdx = uint((pixel.y - tileOrigin.y) * int(ProbeTile) + (pixel.x - tileOrigin.x));
+        uint h = probeHash(tileSeed ^ localIdx) | 1u;
+        if (h > laneBestHash || (h == laneBestHash && localIdx < laneBestLocal))
+        {
+            laneBestHash = h;
+            laneBestLocal = localIdx;
+        }
+    }
+    if (quadCoherent)
+        laneFailCount = 1u;
+    else
+    {
+        laneBestHash = 0u;
+        laneBestLocal = 0xFFFFFFFFu;
     }
 
     failCounts[tid] = laneFailCount;
@@ -155,7 +194,7 @@ void main()
     if (tid == 0u)
     {
         uint outCand = ProbeNone;
-        if (failCounts[0] >= MinFailedPixels && bestPixels[0] != 0xFFFFFFFFu)
+        if (failCounts[0] >= MinFailedQuads && bestPixels[0] != 0xFFFFFFFFu)
         {
             uint winLocal = bestPixels[0];
             ivec2 winPixel = tileOrigin + ivec2(int(winLocal % ProbeTile), int(winLocal / ProbeTile));

@@ -835,6 +835,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                 SType = StructureType.MemoryBarrier2,
                 SrcStageMask =
                     PipelineStageFlags2.ComputeShaderBit
+                    | PipelineStageFlags2.DrawIndirectBit
                     | PipelineStageFlags2.FragmentShaderBit
                     | PipelineStageFlags2.ClearBit
                     | PipelineStageFlags2.TransferBit,
