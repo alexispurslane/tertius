@@ -40,11 +40,11 @@ shared float blendedIrrReduce[CellCount];
 
 void main()
 {
-    ivec2 tile = ivec2(gl_WorkGroupID.xy);
-    uint index = probeIndex(tile);
+    uint index = gl_WorkGroupID.x;
     uint cell = gl_LocalInvocationIndex;
     uint at = index * CellCount + cell;
     ProbeRecord r = readProbe(probe.probeRecords, index);
+    ivec2 tile = probeTileOf(index, r);
     ProbeVectors dst = ProbeVectors(probe.filtered);
     ProbeUints dstPoints = ProbeUints(probe.points);
     ProbeUints dstMeta = ProbeUints(probe.coverage);
@@ -90,7 +90,7 @@ void main()
         prevNormal = turned ? fromLastAxes(q.normal) : q.normal;
         prevPos = (turned ? fromLastAxes(q.position) : q.position) + frame.previousEye.xyz;
     }
-    // Pool 5 x 5 coplanar neighborhood raw vs previous irradiance across lanes 0..24 in parallel.
+    // Pool 5 x 5 coplanar neighborhood raw vs previous irradiance across lanes 0..24 in parallel (base + adaptive).
     if (cell < 25u)
     {
         int dx = int(cell % 5u) - 2;
@@ -99,22 +99,34 @@ void main()
         vec2 pair = vec2(0.0);
         if (all(greaterThanEqual(other, ivec2(0))) && all(lessThan(uvec2(other), probe.probes)))
         {
-            uint n = probeIndex(other);
-            uint nPrevRaw = ProbeUints(probe.reprojected).u[n];
-            if (nPrevRaw != ProbeNone && (nPrevRaw & ProbeSteerOnlyBit) == 0u)
+            uint n;
+            ProbeRecord q;
+            bool found = true;
+            if (dx == 0 && dy == 0)
             {
-                uint nPrev = nPrevRaw;
-                ProbeRecord q = readProbe(probe.probeRecords, n);
-                if (q.distance > 0.0 && dot(q.normal, r.normal) >= HoodNormalCosine)
+                n = index;
+                q = r;
+            }
+            else
+                found =
+                    findBestProbeInTile(probeIndex(other), index, r, HoodPlaneLimit, tileAdaptiveCurrent(), n, q) > 0.0;
+            if (found)
+            {
+                uint nPrevRaw = ProbeUints(probe.reprojected).u[n];
+                if (nPrevRaw != ProbeNone && (nPrevRaw & ProbeSteerOnlyBit) == 0u)
                 {
-                    vec3 diff = q.position - r.position;
-                    float scale = max(min(r.distance, q.distance), 1e-4);
-                    float planeDist = max(abs(dot(diff, r.normal)), abs(dot(diff, q.normal))) / scale;
-                    if (planeDist <= HoodPlaneLimit)
+                    uint nPrev = nPrevRaw;
+                    if (q.distance > 0.0 && dot(q.normal, r.normal) >= HoodNormalCosine)
                     {
-                        float nRaw = uintBitsToFloat(ProbeUints(probe.probeIrr).u[2u * n]);
-                        float nPrevIrr = uintBitsToFloat(ProbeUints(probe.lastProbeIrr).u[2u * nPrev + 1u]);
-                        pair = vec2(nRaw, nPrevIrr);
+                        vec3 diff = q.position - r.position;
+                        float scale = max(min(r.distance, q.distance), 1e-4);
+                        float planeDist = max(abs(dot(diff, r.normal)), abs(dot(diff, q.normal))) / scale;
+                        if (planeDist <= HoodPlaneLimit)
+                        {
+                            float nRaw = uintBitsToFloat(ProbeUints(probe.probeIrr).u[2u * n]);
+                            float nPrevIrr = uintBitsToFloat(ProbeUints(probe.lastProbeIrr).u[2u * nPrev + 1u]);
+                            pair = vec2(nRaw, nPrevIrr);
+                        }
                     }
                 }
             }

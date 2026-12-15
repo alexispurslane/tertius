@@ -104,7 +104,8 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 holds;       // the same for this frame
     uvec2 coverage;    // per cell: raw float coverage written by screen_probe_trace.comp, overwritten in place with packHalf2x16(coverage, state) by screen_probe_blend.comp and read via cellCoverageOf in screen_probe_filter.comp
     uint noiseSeed;    // the renderer's noise seed (RendererOptions.NoiseSeed), which moves the probes' random draws
-    uvec2 lag;         // the lag field, then the tiles' samples (THE LAG); std430 leaves 4 bytes free before it
+    uint maxOverflow;  // the frame's cap on adaptive overflow probes (25 % of base probes, #411)
+    uvec2 lag;         // the lag field, then the tiles' samples (THE LAG)
     uvec2 lagProbes;   // x, y: the probes across and down the frame whose temporal filter wrote those samples; 0 where none did
     uvec2 reprojected; // a uint per probe: matched previous-frame probe index (with optional ProbeSteerOnlyBit for border frame-0 steering), or ProbeNone (#410)
     uvec2 lastCellHistory; // last frame's temporally blended cells: vec4 per cell (rgb light, a hit distance)
@@ -112,6 +113,7 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 lastMeta;    // last frame's packed cell metadata: uint per cell, packHalf2x16(coverage, state)
     uvec2 lastProbeIrr;// last frame's per-probe irradiance words: 2 uints per probe (rawIrr, blendedIrr)
     uvec2 probeIrr;    // this frame's per-probe irradiance words: 2 uints per probe (rawIrr, blendedIrr)
+    uvec2 adaptive;    // adaptive corner probes header, per-tile maps, overflow pixels, and per-probe kept shares (#411)
 } probe;
 #define RAY_SCENE_PUSH probe
 
@@ -132,8 +134,128 @@ const uint ProbeBounces = 4u;
 // During cut warm-up (WarmCache in ScreenProbePass.cs), there is no previous frame yet, so each warm-up trace steers
 // its rays from the preceding warm-up trace's cells at the same tile index (#410).
 const uint ProbeSelfSteer = 8u;
+// The current frame's double-buffer parity (0 or 1), selecting the current vs previous adaptive tile map (#411).
+const uint ProbeParity = 16u;
+// Set on the first frame after buffer creation, Resize, or History.Reset when no previous probe buffers exist (#411).
+const uint ProbeHistoryReset = 32u;
 #define RAY_SCENE_BOUNCES ((probe.flags & ProbeBounces) != 0u)
 #define RAY_SCENE_SELF_STEER ((probe.flags & ProbeSelfSteer) != 0u)
+
+// ADAPTIVE CORNER PROBES & PER-PROBE KEPT SHARES (#411).
+// Base probes occupy indices 0 .. baseCount - 1 (one per 16 x 16 tile). Adaptive overflow probes spawned at corner,
+// thin-pillar, and silhouette gaps occupy baseCount .. baseCount + overflowCount - 1 (overflowCount <= probe.maxOverflow)
+// and flow through the exact same trace, cell blend, harmonics, filter, and integration pipeline.
+// Each tile holds at most one adaptive probe. tileAdaptive[tile] stores its global probe index (>= baseCount >= 1),
+// or 0 when the tile has no adaptive probe.
+
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer AdaptiveHeader
+{
+    uvec4 probeDispatch;  // offset 0:  x = totalProbes, y = 1, z = 1, w = overflowCount
+    uvec4 youngDispatch;  // offset 16: x = (totalProbes + 63) / 64, y = 1, z = 1, w = totalProbes
+    uvec4 sectionOffsets; // offset 32: x = candidatesOff, y = pixelsOff, z = kept0Off, w = maxBase
+    uvec4 tileMapOffsets; // offset 48: x = tileMap0Off, y = tileMap1Off, z = maxOverflowCap, w = kept1Off
+    uvec4 extraOffsets;   // offset 64: x = keptGatheredOff, y/z/w = reserved
+};
+
+uvec2 adaptiveAt(uint bytes)
+{
+    uvec2 a = probe.adaptive;
+    uint low = a.x + bytes;
+    return uvec2(low, a.y + (low < a.x ? 1u : 0u));
+}
+
+AdaptiveHeader adaptiveHeader()
+{
+    return AdaptiveHeader(probe.adaptive);
+}
+
+ProbeUints adaptiveCandidates()
+{
+    return ProbeUints(adaptiveAt(adaptiveHeader().sectionOffsets.x));
+}
+
+ProbeUints adaptivePixels()
+{
+    return ProbeUints(adaptiveAt(adaptiveHeader().sectionOffsets.y));
+}
+
+layout(buffer_reference, std430, buffer_reference_align = 8) buffer ProbeKeptWords { uvec2 u[]; };
+
+ProbeKeptWords probeKeptCurrent()
+{
+    AdaptiveHeader h = adaptiveHeader();
+    uint off = (probe.flags & ProbeParity) != 0u ? h.tileMapOffsets.w : h.sectionOffsets.z;
+    return ProbeKeptWords(adaptiveAt(off));
+}
+
+ProbeKeptWords probeKeptPrevious()
+{
+    AdaptiveHeader h = adaptiveHeader();
+    uint off = (probe.flags & ProbeParity) != 0u ? h.sectionOffsets.z : h.tileMapOffsets.w;
+    return ProbeKeptWords(adaptiveAt(off));
+}
+
+ProbeKeptWords probeKeptGathered()
+{
+    return ProbeKeptWords(adaptiveAt(adaptiveHeader().extraOffsets.x));
+}
+
+ProbeUints tileAdaptiveCurrent()
+{
+    AdaptiveHeader h = adaptiveHeader();
+    uint off = (probe.flags & ProbeParity) != 0u ? h.tileMapOffsets.y : h.tileMapOffsets.x;
+    return ProbeUints(adaptiveAt(off));
+}
+
+ProbeUints tileAdaptivePrevious()
+{
+    AdaptiveHeader h = adaptiveHeader();
+    uint off = (probe.flags & ProbeParity) != 0u ? h.tileMapOffsets.x : h.tileMapOffsets.y;
+    return ProbeUints(adaptiveAt(off));
+}
+
+vec3 unpackKept(uvec2 packed)
+{
+    return vec3(unpackHalf2x16(packed.x), unpackHalf2x16(packed.y).x);
+}
+
+uvec2 packKept(vec3 kept)
+{
+    vec3 c = clamp(kept, 0.0, 1.0);
+    return uvec2(packHalf2x16(c.rg), packHalf2x16(vec2(c.b, 0.0)));
+}
+
+// Reads the raw per-probe keptShare written by placement (before coplanar harmonics gathering).
+vec3 readRawProbeKept(uint index)
+{
+    return unpackKept(probeKeptCurrent().u[index]);
+}
+
+vec3 readPreviousProbeKept(uint index)
+{
+    return unpackKept(probeKeptPrevious().u[index]);
+}
+
+// Reads the coplanar harmonics-gathered keptShare matching the probe's spherical harmonics (#411).
+vec3 readProbeKept(uint index)
+{
+    return unpackKept(probeKeptGathered().u[index]);
+}
+
+// Exponential blend rate for per-probe contact-occlusion keptShare across coplanar reprojected frames (#411).
+// Matches LongCap (ContactOcclusionPass and screen_probe_temporal.comp) so sub-tile probe jitter averages smoothly
+// over the same window as per-pixel contact occlusion while resetting to 1 on newly revealed surfaces.
+const float ProbeKeptAlpha = 1.0 / LongCap;
+
+void writeProbeKept(uint index, vec3 kept)
+{
+    probeKeptCurrent().u[index] = packKept(kept);
+}
+
+void writeGatheredProbeKept(uint index, vec3 kept)
+{
+    probeKeptGathered().u[index] = packKept(kept);
+}
 
 // THE LAG (#327, screen_probe_lag.comp). The lag buffer holds the lag field, a vec4 for each of the LagRegions regions
 // across and down the screen, and from LagSamplesFrom on the tiles' samples, 2 vec4 for each probe tile, in the rows of
@@ -160,6 +282,13 @@ uint probeIndex(ivec2 tile)
     return uint(tile.y) * probe.probes.x + uint(tile.x);
 }
 
+// The tile owning probe `index` (works identically for base probes 0..baseCount-1 and adaptive probes >= baseCount).
+ivec2 probeTileOf(uint index, ProbeRecord r)
+{
+    uint baseCount = probe.probes.x * probe.probes.y;
+    return index < baseCount ? ivec2(index % probe.probes.x, index / probe.probes.x) : (r.pixel / int(ProbeTile));
+}
+
 ProbeRecord readProbe(uvec2 address, uint index)
 {
     ProbeVectors records = ProbeVectors(address);
@@ -174,6 +303,62 @@ void writeProbe(uint index, ProbeRecord r)
     ProbeVectors records = ProbeVectors(probe.probeRecords);
     records.v[2u * index] = vec4(r.position, r.distance);
     records.v[2u * index + 1u] = vec4(r.normal, uintBitsToFloat(uint(r.pixel.x) | (uint(r.pixel.y) << 16)));
+}
+
+// Symmetric tangent-plane and normal weight between two probes: 1 on a flat plane, smooth on curved surfaces
+// (~0.75 at 30 deg), and 0 across a 90-degree crease so perpendicular surfaces never pollute each other (#411).
+float symmetricPlaneWeight(ProbeRecord r, ProbeRecord q, float planeWidth)
+{
+    if (q.distance <= 0.0)
+        return 0.0;
+    float cosAngle = max(dot(q.normal, r.normal), 0.0);
+    if (cosAngle <= 0.0)
+        return 0.0;
+    vec3 diff = q.position - r.position;
+    float scale = planeWidth * max(min(r.distance, q.distance), 1e-4);
+    float plane = max(abs(dot(diff, r.normal)), abs(dot(diff, q.normal))) / scale;
+    return exp(-0.5 * plane * plane) * (cosAngle * cosAngle);
+}
+
+// Picks the single probe in tile `tileIdx` (base or adaptive, excluding `selfIndex`) with the highest
+// symmetricPlaneWeight against `r`. Returns that weight (0 when none matches).
+float findBestProbeInTile(
+    uint tileIdx,
+    uint selfIndex,
+    ProbeRecord r,
+    float planeWidth,
+    ProbeUints tileMap,
+    out uint bestIdx,
+    out ProbeRecord bestQ
+)
+{
+    bestIdx = ProbeNone;
+    bestQ = ProbeRecord(vec3(0.0), 0.0, vec3(0.0, 0.0, 1.0), ivec2(0));
+    float bestWeight = 0.0;
+    if (tileIdx != selfIndex)
+    {
+        ProbeRecord q = readProbe(probe.probeRecords, tileIdx);
+        float w = symmetricPlaneWeight(r, q, planeWidth);
+        if (w > bestWeight)
+        {
+            bestWeight = w;
+            bestIdx = tileIdx;
+            bestQ = q;
+        }
+    }
+    uint extra = tileMap.u[tileIdx];
+    if (extra != 0u && extra != selfIndex)
+    {
+        ProbeRecord q = readProbe(probe.probeRecords, extra);
+        float w = symmetricPlaneWeight(r, q, planeWidth);
+        if (w > bestWeight)
+        {
+            bestWeight = w;
+            bestIdx = extra;
+            bestQ = q;
+        }
+    }
+    return bestWeight;
 }
 
 // The place of a probe's rays inside every cell in a frame: a hash of the probe and the frame, so that each frame's place

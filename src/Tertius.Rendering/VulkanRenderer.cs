@@ -1627,6 +1627,18 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     }
 
     /// <summary>
+    /// The base probe count and adaptive overflow probe count of the last rendered frame (#411). A test hook: waits for
+    /// the device to be idle and copies the 16-byte probe dispatch header.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+    internal (uint BaseCount, uint OverflowCount) ReadScreenProbeAdaptiveCounts()
+    {
+        ScreenProbePass pass = screenProbes ?? throw new InvalidOperationException("The screen probes are off.");
+        uint[] header = ReadBufferWords(pass.AdaptiveBuffer, offset: 0, bytes: 16);
+        return (pass.LastBaseProbeCount, header[3]);
+    }
+
+    /// <summary>
     /// The screen probes' diffuse light per render pixel of the last frame, after its temporal filter (issue #223): RGBA
     /// per pixel, row by row from the top, the irradiance that the composite reads, in physical units. The history holds it
     /// times the exposure scale of the frame that wrote it, <c>historyStops</c> once that frame has finished (THE STORED UNIT

@@ -67,7 +67,6 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(constant_id = 13) const bool contactOcclusionOn = false;
 layout(set = 3, binding = 2, rg16f) uniform readonly image2D openShare;     // contact occlusion's: share, length
 layout(set = 3, binding = 3, rgba8) uniform readonly image2D blockerAlbedo; // contact occlusion's blockers' albedo
-layout(set = 3, binding = 4, rgba8) uniform readonly image2D probeKeptShares; // a texel per probe's tile
 
 const float TentPixels = float(ProbeTile);
 const float PlaneWidth = 0.03;
@@ -246,37 +245,65 @@ vec3 cellLight(uint n, uint cells[9], float weights[9])
     return light;
 }
 
-// The light of the pixel's probes, summed at their weights: their harmonics and their reflection cells, and the shares
-// of the diffuse lobe, of the read cells and of the dominant direction's lobe that they know (THE KNOWN SHARE in
-// screen_probe.glsl).
+// The light of the pixel's probes, summed at their weights: their linearly projected diffuse and wide-lobe SH
+// irradiance, their plane-aware contact-occlusion kept share (#411), their reflection cells, and the shares of the
+// diffuse lobe, of the read cells and of the dominant direction's lobe that they know (THE KNOWN SHARE in
+// screen_probe.glsl). Evaluating the linear SH inner product per probe shrinks Gathered by 18 floats vs storing all 9
+// RGB coefficients, keeping RADV VGPR occupancy intact while accumulating plane-aware keptShare inside addProbe.
 struct Gathered
 {
-    vec3 c[9];
+    vec3 diffuse;
+    vec3 dominant;
+    vec3 kept;
     vec3 reflection;
     vec3 known;
     float total;
 };
 
-// Adds probe n, of record q, to g at `weight`, for the pixel's shading s, its reflection's dominant direction and the
-// cells around it (cellsAround), and the share of the diffuse lobe above the pixel's own plane. The cells' middles
-// are found again only for a probe off the pixel's plane. Kept for every pixel, with pow for the power, they took the
-// integration to 0.745 ms on the deck at 2/3 scale on aleph, against 0.645 ms without them and 0.559 ms on main.
-// The probes' kept share at a pixel: the bilinear mix of the kept shares of the four probes' tiles around it
-// (screen_probe_place.comp), read after the probe loops and not inside them. Read at each probe of the loops, at the
-// probes' weights, it took the integrate from 12 to 10 waves per SIMD on RADV and cost 0.057 ms on the deck. The mix
-// leaves out the probes' plane weights, so near a crease it mixes the probes of both planes, whose shares the crease
-// closes alike.
-vec3 probesKept(ivec2 pixel)
+// Accumulates probe n's unclamped SH irradiance inner product along `normalDir` (and `dominantDir` when `needDominant`)
+// into `diffuseSum` and `dominantSum` at `weight`, reading the 7 vec4s of probe.harmonics once in two small chunks.
+void accumulateHarmonics(
+    uint n,
+    float weight,
+    vec3 normalDir,
+    vec3 dominantDir,
+    bool needDominant,
+    inout vec3 diffuseSum,
+    inout vec3 dominantSum
+)
 {
-    vec2 at = (vec2(pixel) + 0.5) / float(ProbeTile) - 0.5;
-    ivec2 first = ivec2(floor(at));
-    vec2 f = at - vec2(first);
-    ivec2 last = ivec2(probe.probes) - 1;
-    vec3 k00 = imageLoad(probeKeptShares, clamp(first, ivec2(0), last)).rgb;
-    vec3 k10 = imageLoad(probeKeptShares, clamp(first + ivec2(1, 0), ivec2(0), last)).rgb;
-    vec3 k01 = imageLoad(probeKeptShares, clamp(first + ivec2(0, 1), ivec2(0), last)).rgb;
-    vec3 k11 = imageLoad(probeKeptShares, clamp(first + ivec2(1, 1), ivec2(0), last)).rgb;
-    return mix(mix(k00, k10, f.x), mix(k01, k11, f.x), f.y);
+    ProbeVectors h = ProbeVectors(probe.harmonics);
+    uint base = 7u * n;
+    float yn[9];
+    harmonicsAt(normalDir, yn);
+    float yd[9];
+    if (needDominant)
+        harmonicsAt(dominantDir, yd);
+    vec4 v0 = h.v[base + 0u];
+    vec4 v1 = h.v[base + 1u];
+    vec4 v2 = h.v[base + 2u];
+    vec3 c0 = v0.xyz;
+    vec3 c1 = vec3(v0.w, v1.xy);
+    vec3 c2 = vec3(v1.zw, v2.x);
+    vec3 c3 = v2.yzw;
+    vec3 ed = c0 * yn[0] + (2.0 / 3.0) * (c1 * yn[1] + c2 * yn[2] + c3 * yn[3]);
+    vec3 er = needDominant ? (c0 * yd[0] + (2.0 / 3.0) * (c1 * yd[1] + c2 * yd[2] + c3 * yd[3])) : vec3(0.0);
+    vec4 v3 = h.v[base + 3u];
+    vec4 v4 = h.v[base + 4u];
+    vec4 v5 = h.v[base + 5u];
+    vec4 v6 = h.v[base + 6u];
+    vec3 c4 = v3.xyz;
+    vec3 c5 = vec3(v3.w, v4.xy);
+    vec3 c6 = vec3(v4.zw, v5.x);
+    vec3 c7 = v5.yzw;
+    vec3 c8 = v6.xyz;
+    ed += 0.25 * (c4 * yn[4] + c5 * yn[5] + c6 * yn[6] + c7 * yn[7] + c8 * yn[8]);
+    diffuseSum += weight * ed;
+    if (needDominant)
+    {
+        er += 0.25 * (c4 * yd[4] + c5 * yd[5] + c6 * yd[6] + c7 * yd[7] + c8 * yd[8]);
+        dominantSum += weight * er;
+    }
 }
 
 // THE OWN BODY (#366). The share of the pixel's diffuse lobe that its own body leaves open, by the rule of the direct
@@ -294,8 +321,10 @@ float ownOpenShare(ShadingInput s)
     return s.model == ShadingHair ? 1.0 : lobeShare(s.normal, s.geometricNormal);
 }
 
+// Adds probe n, of record q, to g at `weight`, for the pixel's shading s, its reflection's dominant direction and the
+// cells around it (cellsAround), and the share of the diffuse lobe above the pixel's own plane.
 void addProbe(inout Gathered g, uint n, ProbeRecord q, float weight, ShadingInput s, vec3 dominant, uint cells[9],
-    float cellWeights[9], float above, float diffuseOwn)
+    float cellWeights[9], float above, float diffuseOwn, bool needDominant)
 {
     float diffuse = lobeShare(s.normal, q.normal);
     // The power 4 as two squares, which pow does not compile to.
@@ -310,13 +339,70 @@ void addProbe(inout Gathered g, uint n, ProbeRecord q, float weight, ShadingInpu
         for (int k = 0; k < 9; k++)
             cell += cellWeights[k] * shareAbove(cellMiddle(cells[k]), q.normal);
     }
-    vec3 h[9];
-    readHarmonics(n, h);
-    for (int i = 0; i < 9; i++)
-        g.c[i] += weight * h[i];
+    accumulateHarmonics(n, weight, s.normal, dominant, needDominant, g.diffuse, g.dominant);
+    if (contactOcclusionOn)
+        g.kept += weight * readProbeKept(n);
     g.reflection += weight * cellLight(n, cells, cellWeights);
     g.known += weight * vec3(diffuse, cell, lobeShare(dominant, q.normal));
     g.total += weight;
+}
+
+// Evaluates one candidate probe (base or adaptive, #411) for pixel integration, fallback tracking, and moved marks.
+void visitProbe(
+    uint n,
+    bool inGather,
+    vec2 center,
+    float distanceToEye,
+    ShadingInput s,
+    vec3 dominant,
+    uint cells[9],
+    float cellWeights[9],
+    float above,
+    float diffuseOwn,
+    bool needDominant,
+    bool marks,
+    uvec2 reflectionMarks,
+    inout Gathered g,
+    inout float bestPlace,
+    inout uint best,
+    inout vec2 marked,
+    inout vec2 changes,
+    inout float markTotal
+)
+{
+    ProbeRecord q = readProbe(probe.probeRecords, n);
+    if (q.distance <= 0.0)
+        return;
+    vec3 diff = q.position - s.position;
+    float plane = max(abs(dot(diff, s.geometricNormal)), abs(dot(diff, q.normal))) / (PlaneWidth * distanceToEye);
+    float place = exp(-0.5 * plane * plane);
+    float normalMatch = max(dot(q.normal, s.geometricNormal), 0.0);
+    float normalSq = normalMatch * normalMatch;
+    vec2 apart = abs(vec2(q.pixel) + 0.5 - center);
+    // Fallback score weighs both plane agreement and normal agreement (plus screen proximity) so a foreground leg or
+    // perpendicular wall whose position crosses the floor's infinite plane never beats a coplanar floor probe, while
+    // keeping a 0.05 normal floor (~lobeShare(90 deg)^4) so a 1-pixel handrail top bevel prefers its adjacent handrail
+    // face (place ~ 0.8) over a distant unrelated horizontal surface with tiny place (#411).
+    float fallbackScore = place * (0.05 + 0.95 * normalSq) * max(1.0 - (apart.x + apart.y) / (4.0 * TentPixels), 0.05);
+    if (fallbackScore > bestPlace)
+    {
+        bestPlace = fallbackScore;
+        best = n;
+    }
+    vec2 reach = max(1.0 - apart / MovedReach, 0.0);
+    float markWeight = place * reach.x * reach.y;
+    if (marks)
+    {
+        addProbeMarks(n, q.normal, s.normal, reflectionMarks, markWeight, marked, changes);
+        markTotal += markWeight;
+    }
+    if (!inGather)
+        return;
+    vec2 offset = apart / TentPixels;
+    float weight = place * normalSq * max(1.0 - offset.x, 0.0) * max(1.0 - offset.y, 0.0);
+    if (weight <= 1e-4)
+        return;
+    addProbe(g, n, q, weight, s, dominant, cells, cellWeights, above, diffuseOwn, needDominant);
 }
 
 void main()
@@ -352,20 +438,32 @@ void main()
     vec2 center = vec2(pixel) + 0.5;
     ivec2 tile = ivec2(center / float(ProbeTile));
     Gathered g;
-    for (int i = 0; i < 9; i++)
-        g.c[i] = vec3(0.0);
+    g.diffuse = vec3(0.0);
+    g.dominant = vec3(0.0);
+    g.kept = vec3(0.0);
     g.reflection = vec3(0.0);
     g.known = vec3(0.0);
     g.total = 0.0;
     float bestPlace = 0.0;
     uint best = 0xFFFFFFFFu;
+    ProbeUints tileMap = tileAdaptiveCurrent();
+    bool hasAdaptive = adaptiveHeader().probeDispatch.w > 0u;
     uvec2 anyMoved = uvec2(0u);
     for (int dy = -2; dy <= 2; dy++)
         for (int dx = -2; dx <= 2; dx++)
         {
             ivec2 other = tile + ivec2(dx, dy);
             if (all(greaterThanEqual(other, ivec2(0))) && all(lessThan(uvec2(other), probe.probes)))
-                anyMoved |= movedMaskOf(probeIndex(other));
+            {
+                uint tileIdx = probeIndex(other);
+                anyMoved |= movedMaskOf(tileIdx);
+                if (hasAdaptive)
+                {
+                    uint extra = tileMap.u[tileIdx];
+                    if (extra != 0u)
+                        anyMoved |= movedMaskOf(extra);
+                }
+            }
         }
     bool marks = any(notEqual(anyMoved, uvec2(0u)));
     // The cells that mark the reflection. Diffuse light reads each probe's irradiance-weighted impact and speed
@@ -376,39 +474,50 @@ void main()
     vec2 marked = vec2(0.0);
     vec2 changes = vec2(0.0);
     float markTotal = 0.0;
-    for (int dy = -2; dy <= 2; dy++)
-        for (int dx = -2; dx <= 2; dx++)
+    bool needDominant = harmonicsShare > 0.0;
+    // Gather the 3 x 3 neighborhood (base + adaptive probes) first. Outer-ring 5 x 5 tiles only contribute moved marks
+    // or fallback candidates when g.total <= 1e-4, so skipping them on calm covered pixels is bit-identical and avoids
+    // 16 unnecessary probe-record reads per pixel (#411).
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++)
         {
             ivec2 other = tile + ivec2(dx, dy);
             if (any(lessThan(other, ivec2(0))) || any(greaterThanEqual(uvec2(other), probe.probes)))
                 continue;
-            uint n = probeIndex(other);
-            ProbeRecord q = readProbe(probe.probeRecords, n);
-            if (q.distance <= 0.0)
-                continue;
-            float plane = dot(q.position - s.position, s.geometricNormal) / (PlaneWidth * distanceToEye);
-            float place = exp(-0.5 * plane * plane);
-            if (place > bestPlace)
+            uint tileIdx = probeIndex(other);
+            visitProbe(tileIdx, true, center, distanceToEye, s, dominant, cells, cellWeights, above, diffuseOwn,
+                needDominant, marks, reflectionMarks, g, bestPlace, best, marked, changes, markTotal);
+            if (hasAdaptive)
             {
-                bestPlace = place;
-                best = n;
+                uint extra = tileMap.u[tileIdx];
+                if (extra != 0u)
+                    visitProbe(extra, true, center, distanceToEye, s, dominant, cells, cellWeights, above, diffuseOwn,
+                        needDominant, marks, reflectionMarks, g, bestPlace, best, marked, changes, markTotal);
             }
-            vec2 apart = abs(vec2(q.pixel) + 0.5 - center);
-            vec2 reach = max(1.0 - apart / MovedReach, 0.0);
-            float markWeight = place * reach.x * reach.y;
-            if (marks)
-            {
-                addProbeMarks(n, q.normal, s.normal, reflectionMarks, markWeight, marked, changes);
-                markTotal += markWeight;
-            }
-            if (abs(dx) > 1 || abs(dy) > 1)
-                continue;
-            vec2 offset = apart / TentPixels;
-            float weight = place * max(1.0 - offset.x, 0.0) * max(1.0 - offset.y, 0.0);
-            if (weight <= 1e-4)
-                continue;
-            addProbe(g, n, q, weight, s, dominant, cells, cellWeights, above, diffuseOwn);
         }
+    if (marks || g.total <= 1e-4)
+    {
+        for (int dy = -2; dy <= 2; dy++)
+            for (int dx = -2; dx <= 2; dx++)
+            {
+                if (abs(dx) <= 1 && abs(dy) <= 1)
+                    continue;
+                ivec2 other = tile + ivec2(dx, dy);
+                if (any(lessThan(other, ivec2(0))) || any(greaterThanEqual(uvec2(other), probe.probes)))
+                    continue;
+                uint tileIdx = probeIndex(other);
+                visitProbe(tileIdx, false, center, distanceToEye, s, dominant, cells, cellWeights, above, diffuseOwn,
+                    needDominant, marks, reflectionMarks, g, bestPlace, best, marked, changes, markTotal);
+                if (hasAdaptive)
+                {
+                    uint extra = tileMap.u[tileIdx];
+                    if (extra != 0u)
+                        visitProbe(extra, false, center, distanceToEye, s, dominant, cells, cellWeights, above,
+                            diffuseOwn, needDominant, marks, reflectionMarks, g, bestPlace, best, marked, changes,
+                            markTotal);
+                }
+            }
+    }
     if (g.total <= 1e-4)
     {
         if (best == 0xFFFFFFFFu)
@@ -417,27 +526,33 @@ void main()
             return;
         }
         ProbeRecord bestProbe = readProbe(probe.probeRecords, best);
-        addProbe(g, best, bestProbe, 1.0, s, dominant, cells, cellWeights, above, diffuseOwn);
+        addProbe(g, best, bestProbe, 1.0, s, dominant, cells, cellWeights, above, diffuseOwn, needDominant);
         marked = vec2(0.0);
         changes = vec2(0.0);
         if (marks)
             addProbeMarks(best, bestProbe.normal, s.normal, reflectionMarks, 1.0, marked, changes);
         markTotal = 1.0;
     }
+    if (g.total <= 1e-8)
+    {
+        out_.v[at] = vec4(0.0);
+        return;
+    }
     // THE KNOWN SHARE, THE OWN BODY and THE HORIZON. The diffuse light's known share counts over the share of the lobe
     // that the pixel's own body leaves open.
     vec3 known = max(g.known * vec3(1.0 / max(ownOpenShare(s), LeastShareAbove), 1.0, 1.0), LeastShareAbove * g.total);
-    vec3 irradiance = harmonicIrradiance(g.c, s.normal) / known.x;
+    vec3 irradiance = max(g.diffuse, vec3(0.0)) / known.x;
     // THE CORE'S CORRECTION.
-    vec3 reflection = mix(g.reflection / known.y, harmonicIrradiance(g.c, dominant) / known.z, harmonicsShare);
-    // THE BLOCKERS THAT THE PROBES SEE.
+    vec3 reflection = mix(g.reflection / known.y, max(g.dominant, vec3(0.0)) / known.z, harmonicsShare);
+    // THE BLOCKERS THAT THE PROBES SEE (plane-aware per-probe keptShare, #308, #411).
     if (contactOcclusionOn)
     {
         // The pixel again from the output's index: the pixel itself, kept across the probe loops, took the integrate
         // from 120 to 144 VGPRs and from 12 to 10 waves per SIMD on RADV, as in #281.
         ivec2 own = ivec2(at % uint(viewport.x), at / uint(viewport.x));
         vec3 ownKept = keptShare(imageLoad(openShare, own).r, imageLoad(blockerAlbedo, own).rgb);
-        irradiance *= ownKept / max(probesKept(own), ownKept);
+        vec3 avgProbeKept = g.kept / max(g.total, 1e-6);
+        irradiance *= ownKept / max(max(avgProbeKept, ownKept), vec3(1e-6));
     }
     // THE FOLLOW WEIGHT.
     vec2 shares = markTotal > 0.0 ? marked / markTotal : vec2(0.0);

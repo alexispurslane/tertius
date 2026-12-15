@@ -1,0 +1,1 @@
+boil (1001/1001 interior frames, vmax=4.00): mean 0.5448 -> 0.5549 (+1.86%), p95 0.6679 -> 0.6604 (-1.13%), saved /tmp/media-411-work/orbit-stand-boil.png
