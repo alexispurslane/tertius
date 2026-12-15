@@ -1734,6 +1734,14 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
         set => (screenProbes ?? throw new InvalidOperationException("The screen probes are off.")).Guiding = value;
     }
 
+    /// <summary>The composite's probe debug view (<see cref="ScreenProbePass.DebugView"/>).</summary>
+    /// <exception cref="InvalidOperationException">The screen probes are off.</exception>
+    internal uint ScreenProbeDebugView
+    {
+        get => (screenProbes ?? throw new InvalidOperationException("The screen probes are off.")).DebugView;
+        set => (screenProbes ?? throw new InvalidOperationException("The screen probes are off.")).DebugView = value;
+    }
+
     /// <summary>
     /// The hash grid cache's cells that hold an anchor (issue #243): each cell's anchor, camera-relative in m, its guide's
     /// lobes, one per quarter of its hemisphere (THE GUIDE in probe_guide.glsl): xyz the sum of the weighed directions and

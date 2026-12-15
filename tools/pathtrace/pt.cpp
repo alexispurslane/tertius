@@ -11,8 +11,9 @@
 //   irr   input rays. Output 16 doubles per ray: 0 E/pi of the indirect light at the point, 1 its standard error,
 //         2 the light of one-segment paths (the first thing that a path meets: a surface's glow and direct light, or the
 //         sky), 3 the light of paths of one or two segments, 4 the standard error of 2, 5 the share of paths that meet
-//         nothing, 6 to 8 the point, 9 to 11 its normal, 12 E/pi of the direct light, 13 to 15 zero. A ray that meets
-//         nothing gives zeros.
+//         nothing, 6 to 8 the point, 9 to 11 its normal, 12 E/pi of the direct light, 13 the light of one-segment paths
+//         weighed by the cosine's bands 0 to 2 in place of the cosine (bandLimitedCosine), what the screen probes'
+//         harmonics can give, 14 its standard error, 15 zero. A ray that meets nothing gives zeros.
 //   img   input rays. Output 6 doubles per ray: E/pi of the indirect light in rgb, then of the direct light in rgb.
 //   hit   input rays. Output 7 doubles per ray: 1 for a hit, the point, the normal. <samples> is ignored.
 //   spec  input rays. Output 6 doubles per ray: the GGX reflection toward the ray's origin, rgb, of the roughness
@@ -36,6 +37,14 @@
 //   NODIFFUSE=1, NOSPEC=1   (cam) leave out the diffuse or the specular term.
 //   SUNSPEC=1    (cam) gives the sun's specular reflection alone (sunSpecular), to compare with the renderer's
 //                direct-specular.f32 in a scene that the sun alone lights.
+//   CONE=<rad>   a path's first surface reads its textures as a screen probe ray's hit does (hitTexture in ray_hit.glsl):
+//                trilinear, at the level of a cone of <rad> across the hit's distance. 0.443 is a probe ray's cone
+//                (CellSpread in screen_probe_trace.comp). Without it, every surface reads the nearest texel (#248).
+//   CONE_LATER=<rad>   the surfaces after the first read by a cone of <rad>. 0.8 is the cone of the cache's
+//                rays (CacheRaySpread in screen_probe_cache.comp), which give the probes' later bounces.
+//   TEXTURE_FILE=<slot>:<file>:<width>:<height>   puts the raw RGBA8 texels of <file> in texture slot <slot>, in
+//                place of the dump's copy of at most 512 texels a side, so that a trace can read a texture at its full
+//                size, as the renderer does.
 //
 // The model's limits: glass instances are left out, cutout and fringed instances are traced as solid (the alpha cutoff is
 // not tested), paths bounce diffusely after the first surface, tube lights stop the program, the stars are left out, and
@@ -400,6 +409,83 @@ static void texel(int i, double u, double v, double* out)
 
 static bool hasTexture(uint32_t index) { return index != NoMap && (int)index < textureCount(); }
 
+// CONE and CONE_LATER (#248): a surface reads its textures as the renderer's hits do (hitTexture in ray_hit.glsl),
+// trilinear, at the level of the ray's cone, from a chain of linear-filter halvings of the slot's texels in linear light,
+// as TextureStore's blits make its mips. The level counts from the slot's texels, so a cone's read matches the renderer's
+// only for a texture at its full size (TEXTURE_FILE).
+static double coneSpread = 0, coneLater = 0;
+struct Level
+{
+    int w, h;
+    vector<float> rgb;
+};
+static vector<vector<Level>> chains;
+
+static void bilinear(const Level& l, double u, double v, double* out)
+{
+    double x = (u - floor(u)) * l.w - .5, y = (v - floor(v)) * l.h - .5;
+    int x0 = (int)floor(x), y0 = (int)floor(y);
+    double fx = x - x0, fy = y - y0;
+    for (int k = 0; k < 3; k++)
+        out[k] = 0;
+    for (int j = 0; j < 2; j++)
+        for (int i = 0; i < 2; i++)
+        {
+            int xx = ((x0 + i) % l.w + l.w) % l.w, yy = ((y0 + j) % l.h + l.h) % l.h;
+            double wgt = (i ? fx : 1 - fx) * (j ? fy : 1 - fy);
+            for (int k = 0; k < 3; k++)
+                out[k] += wgt * l.rgb[3 * (yy * l.w + xx) + k];
+        }
+}
+
+static void buildChains()
+{
+    chains.resize(textureCount());
+    for (int i = 0; i < textureCount(); i++)
+    {
+        int offset = textureIndex[i * 4], w = textureIndex[i * 4 + 1], h = textureIndex[i * 4 + 2],
+            srgb = textureIndex[i * 4 + 3];
+        Level l0{w, h, vector<float>(3 * w * h)};
+        for (int p = 0; p < w * h; p++)
+            for (int k = 0; k < 3; k++)
+            {
+                uint8_t b = texels[offset + 4 * p + k];
+                l0.rgb[3 * p + k] = srgb ? srgbToLinear[b] : b / 255.;
+            }
+        chains[i].push_back(std::move(l0));
+        while (chains[i].back().w > 1 || chains[i].back().h > 1)
+        {
+            const Level& a = chains[i].back();
+            Level n{max(1, a.w / 2), max(1, a.h / 2), {}};
+            n.rgb.resize(3 * n.w * n.h);
+            for (int y = 0; y < n.h; y++)
+                for (int x = 0; x < n.w; x++)
+                {
+                    double c[3];
+                    bilinear(a, (x + .5) / n.w, (y + .5) / n.h, c);
+                    for (int k = 0; k < 3; k++)
+                        n.rgb[3 * (y * n.w + x) + k] = c[k];
+                }
+            chains[i].push_back(std::move(n));
+        }
+    }
+}
+
+// The engine's read of texture i at (u, v) by a cone `width` m wide at the hit, on a triangle of uvArea and worldArea.
+static void coneTexel(int i, double u, double v, double width, double uvArea, double worldArea, double* out)
+{
+    const vector<Level>& c = chains[i];
+    double texelsPerMeter = sqrt(max(uvArea, 1e-12) * c[0].w * c[0].h / max(worldArea, 1e-12));
+    double lod = max(log2(max(width * texelsPerMeter, 1e-6)), 0.);
+    lod = min(lod, (double)(c.size() - 1));
+    int l0 = (int)floor(lod), l1 = min(l0 + 1, (int)c.size() - 1);
+    double f = lod - l0, a[3], b[3];
+    bilinear(c[l0], u, v, a);
+    bilinear(c[l1], u, v, b);
+    for (int k = 0; k < 3; k++)
+        out[k] = a[k] * (1 - f) + b[k] * f;
+}
+
 static void uvAt(const Triangle& t, const Hit& h, double& u, double& v)
 {
     double w = 1 - h.u - h.v;
@@ -414,7 +500,7 @@ struct Surface
     double metallic, roughness;
 };
 
-static Surface surfaceAt(const Hit& h)
+static Surface surfaceAt(const Hit& h, double coneWidth = 0)
 {
     const Triangle& t = triangles[h.triangle];
     const float* m = &materials[t.material * MaterialWords];
@@ -422,10 +508,22 @@ static Surface surfaceAt(const Hit& h)
     double u, v;
     uvAt(t, h, u, v);
     double b[3] = {1, 1, 1}, mr[3] = {1, 1, 1};
-    if (hasTexture(mu[10]))
-        texel(mu[10], u, v, b);
-    if (hasTexture(mu[12]))
-        texel(mu[12], u, v, mr);
+    if (coneWidth > 0)
+    {
+        double du1 = t.uv[2] - t.uv[0], dv1 = t.uv[3] - t.uv[1], du2 = t.uv[4] - t.uv[0], dv2 = t.uv[5] - t.uv[1];
+        double uvArea = .5 * fabs(du1 * dv2 - dv1 * du2), worldArea = .5 * len(cross(t.e1, t.e2));
+        if (hasTexture(mu[10]))
+            coneTexel(mu[10], u, v, coneWidth, uvArea, worldArea, b);
+        if (hasTexture(mu[12]))
+            coneTexel(mu[12], u, v, coneWidth, uvArea, worldArea, mr);
+    }
+    else
+    {
+        if (hasTexture(mu[10]))
+            texel(mu[10], u, v, b);
+        if (hasTexture(mu[12]))
+            texel(mu[12], u, v, mr);
+    }
     Surface s;
     s.base = V(b[0] * m[0], b[1] * m[1], b[2] * m[2]);
     s.metallic = m[7] * mr[2];
@@ -581,7 +679,9 @@ static V direct(V p, V n, Rng& g, V* sunPart = nullptr)
     return L;
 }
 
-constexpr int MostSegments = 8;
+// The most surfaces that a path meets. Russian roulette ends almost every path long before: with walls of albedo 0.8, the
+// paths past 8 surfaces carry 13 % of the orbit cabin's ceiling light, which a cap of 8 lost (#248).
+constexpr int MostSegments = 64;
 
 // The light along d from o, which leaves the surface of instance `leaving` (-1 for the camera). bySegments[k] gains the
 // luma of the light that segment k + 1 brings: what the k-th surface sends of its own direct light and glow, or the
@@ -600,7 +700,8 @@ static V path(V o, V d, int leaving, Rng& g, double* bySegments, V& firstPoint, 
             total = total + c;
             break;
         }
-        Surface s = surfaceAt(h);
+        // A cone of 0, without CONE, reads the nearest texel.
+        Surface s = surfaceAt(h, (b == 0 ? coneSpread : coneLater) * h.t);
         V n = facingNormal(h, d);
         V p = o + d * h.t;
         if (b == 0)
@@ -663,6 +764,43 @@ static void load(const string& folder)
     instances = readFile<float>(file("instances.f32"));
     textureIndex = readFile<int>(file("textures.i32"));
     texels = readFile<uint8_t>(file("texels.u8"), false);
+    if (const char* swap = getenv("TEXTURE_FILE"))
+    {
+        int slot, w, h;
+        char path[1024];
+        if (sscanf(swap, "%d:%1023[^:]:%d:%d", &slot, path, &w, &h) != 4)
+        {
+            fprintf(stderr, "pt: TEXTURE_FILE is <slot>:<path>:<width>:<height>\n");
+            exit(2);
+        }
+        if (slot < 0 || slot >= textureCount() || w <= 0 || h <= 0)
+        {
+            fprintf(stderr, "pt: TEXTURE_FILE has invalid slot %d (count %d) or size %d x %d\n", slot, textureCount(),
+                    w, h);
+            exit(2);
+        }
+        vector<uint8_t> raw = readFile<uint8_t>(path, true);
+        if ((long)raw.size() != 4l * w * h)
+        {
+            fprintf(stderr, "pt: %s holds %zu bytes, not %d x %d x 4\n", path, raw.size(), w, h);
+            exit(2);
+        }
+        fprintf(stderr, "pt: texture %d was %d x %d, now %d x %d\n", slot, textureIndex[slot * 4 + 1],
+                textureIndex[slot * 4 + 2], w, h);
+        textureIndex[slot * 4] = texels.size();
+        textureIndex[slot * 4 + 1] = w;
+        textureIndex[slot * 4 + 2] = h;
+        texels.insert(texels.end(), raw.begin(), raw.end());
+    }
+    if (const char* cone = getenv("CONE"))
+        coneSpread = atof(cone);
+    if (const char* later = getenv("CONE_LATER"))
+        coneLater = atof(later);
+    if (coneSpread > 0 || coneLater > 0)
+    {
+        buildChains();
+        fprintf(stderr, "pt: textures read by cone %g rad (first) and %g rad (later)\n", coneSpread, coneLater);
+    }
     vector<float> sky = readFile<float>(file("sky.f32"));
     ambientSky = V(sky[0], sky[1], sky[2]);
     ambientGround = V(sky[4], sky[5], sky[6]);
@@ -753,6 +891,11 @@ template <class T> static void writeFile(const char* path, const vector<T>& valu
 static V rayOrigin(const double* r) { return V(r[0], r[1], r[2]); }
 static V rayDirection(const double* r) { return V(r[3], r[4], r[5]); }
 
+// The weight of a direction at cosine mu to the normal in the irradiance from spherical harmonics of bands 0 to 2: the
+// clamped cosine's bands pi, 2 pi / 3 and pi / 4 (Ramamoorthi and Hanrahan 2001) summed over each band's Legendre
+// polynomial, as ProbeLevelRenderTests.BandLimitedCosine has it.
+static double bandLimitedCosine(double mu) { return .25 + mu / 2 + 5. / 16 * (3 * mu * mu - 1) / 2; }
+
 static void irradianceMode(const vector<double>& rays, const char* out, long samples)
 {
     const int fields = 16, blocks = 256;
@@ -765,7 +908,7 @@ static void irradianceMode(const vector<double>& rays, const char* out, long sam
         if (!first(rayOrigin(&rays[6 * i]), norm(rayDirection(&rays[6 * i])), p, normal, instance))
             continue;
         // Each block's means: all the light, one segment, up to two segments, open share, direct light.
-        vector<vector<double>> means(blocks, vector<double>(5, 0.));
+        vector<vector<double>> means(blocks, vector<double>(6, 0.));
         long perBlock = max(1l, samples / blocks);
         parallel(blocks,
                  [&](int b)
@@ -777,25 +920,30 @@ static void irradianceMode(const vector<double>& rays, const char* out, long sam
                          double segments[MostSegments] = {0};
                          V firstPoint;
                          bool met;
-                         double L = luma(path(p + normal * 1e-4, cosineDirection(normal, g), instance, g, segments,
+                         V dir0 = cosineDirection(normal, g);
+                         double mu0 = max(dot(dir0, normal), 1e-9);
+                         double L = luma(path(p + normal * 1e-4, dir0, instance, g, segments,
                                               firstPoint, met));
                          m[0] += L;
                          m[1] += segments[0];
                          m[2] += segments[0] + segments[1];
                          m[3] += met ? 0 : 1;
                          m[4] += luma(direct(p, normal, g));
+                         // The paths come by the cosine, so the band-limited weight over the cosine reweighs them.
+                         m[5] += segments[0] * bandLimitedCosine(mu0) / mu0;
                      }
                      for (auto& x : m)
                          x /= perBlock;
                  });
-        double mean[5] = {0}, spread[2] = {0};
+        double mean[6] = {0}, spread[3] = {0};
         for (auto& m : means)
-            for (int j = 0; j < 5; j++)
+            for (int j = 0; j < 6; j++)
                 mean[j] += m[j] / blocks;
         for (auto& m : means)
         {
             spread[0] += (m[0] - mean[0]) * (m[0] - mean[0]);
             spread[1] += (m[1] - mean[1]) * (m[1] - mean[1]);
+            spread[2] += (m[5] - mean[5]) * (m[5] - mean[5]);
         }
         double* o = &output[i * fields];
         o[0] = mean[0];
@@ -811,6 +959,8 @@ static void irradianceMode(const vector<double>& rays, const char* out, long sam
         o[10] = normal.y;
         o[11] = normal.z;
         o[12] = mean[4];
+        o[13] = mean[5];
+        o[14] = sqrt(spread[2] / (blocks - 1) / blocks);
     }
     writeFile(out, output);
 }

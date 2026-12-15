@@ -117,14 +117,10 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     /// <summary>
     /// The composite's debug view (TERTIUS_PROBE_VIEW): 0 for the full image, 1 for the probes' diffuse light alone, 2 for
-    /// the direct light alone.
+    /// the direct light alone, 3 to skip the hit light loop for timing, and 4 for the probes' E / π alone (#248).
     /// </summary>
-    public static readonly uint DebugView = uint.TryParse(
-        Environment.GetEnvironmentVariable("TERTIUS_PROBE_VIEW"),
-        out uint view
-    )
-        ? view
-        : 0u;
+    public uint DebugView { get; set; } =
+        uint.TryParse(Environment.GetEnvironmentVariable("TERTIUS_PROBE_VIEW"), out uint view) ? view : 0u;
 
     /// <summary>The cells of the hash grid cache's table: 48 MB of cells, as probe_cache.glsl's CacheCells.</summary>
     public const int CacheCells = 262144;

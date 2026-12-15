@@ -1,0 +1,120 @@
+{
+ "scene": "demo-surface",
+ "window": {
+  "width": 1280,
+  "height": 720
+ },
+ "steps": [
+  {
+   "do": "run",
+   "ticks": 90
+  },
+  {
+   "do": "run",
+   "ticks": 60
+  },
+  {
+   "do": "run",
+   "ticks": 82
+  },
+  {
+   "do": "run",
+   "ticks": 229
+  },
+  {
+   "do": "run",
+   "ticks": 409
+  },
+  {
+   "do": "run",
+   "ticks": 113
+  },
+  {
+   "do": "run",
+   "ticks": 386
+  },
+  {
+   "do": "run",
+   "ticks": 45
+  },
+  {
+   "do": "run",
+   "ticks": 45
+  },
+  {
+   "do": "run",
+   "ticks": 60
+  },
+  {
+   "do": "run",
+   "ticks": 60
+  },
+  {
+   "do": "post",
+   "to": {
+    "kind": "entity",
+    "id": "shuttle"
+   },
+   "event": "Ignition",
+   "payload": null
+  },
+  {
+   "do": "run",
+   "ticks": 117
+  },
+  {
+   "do": "run",
+   "ticks": 130
+  },
+  {
+   "do": "run",
+   "ticks": 127
+  },
+  {
+   "do": "run",
+   "ticks": 2504
+  },
+  {
+   "do": "run",
+   "ticks": 600
+  },
+  {
+   "do": "run",
+   "ticks": 240
+  },
+  {
+   "do": "run",
+   "ticks": 15540
+  },
+  {
+   "do": "camera",
+   "entity": "chase-camera"
+  },
+  {
+   "do": "film",
+   "name": "orbit",
+   "frames": 60,
+   "every": 1
+  },
+  {
+   "do": "camera",
+   "entity": "pen-camera"
+  },
+  {
+   "do": "film",
+   "name": "pen-release",
+   "frames": 358,
+   "every": 1
+  },
+  {
+   "do": "camera",
+   "entity": "pen-camera"
+  },
+  {
+   "do": "film",
+   "name": "fetch",
+   "frames": 183,
+   "every": 1
+  }
+ ]
+}
