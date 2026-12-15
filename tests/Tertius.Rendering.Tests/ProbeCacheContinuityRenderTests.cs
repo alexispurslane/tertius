@@ -83,7 +83,7 @@ public sealed class ProbeCacheContinuityRenderTests
     /// A 2 cm dividing wall sits inside a 0.5 m parent cell (x = 1.24..1.26 inside [1.0, 1.5]). After warming the lit
     /// room's 0.5 m floor cells, moving the camera into the dark room closer to the far floor puts the dark side into
     /// brand-new cold 0.25 m cells whose parent L + 1 cell is anchored on the lit side. Parent fallback must still
-    /// block the leak through cacheSeesAt and leave the dark room black.
+    /// block the leak through cacheSees and leave the dark room black.
     /// </summary>
     [Fact]
     public void ParentLevelFallbackNeverLeaksAcrossAThinWallDuringShellCrossing()
@@ -266,8 +266,8 @@ public sealed class ProbeCacheContinuityRenderTests
     }
 
     /// <summary>
-    /// Two rooms at z = -14..-6 (8 to 14 m from z = 0, so 0.5 m cache cells) separated by a 2 cm wall at x = 1.03..1.05
-    /// sharing a continuous white floor and ceiling. The right room glows; the left room has no light.
+    /// Two rooms spanning z = -14..1 (far floor at 8 to 14 m from z = 0, so 0.5 m cache cells) separated by a 2 cm wall
+    /// at x = 1.24..1.26 sharing a continuous white floor and ceiling. The right room glows; the left room has no light.
     /// </summary>
     private static RenderSnapshot CoarseRoomsAcrossAThinWall(VulkanRenderer renderer)
     {

@@ -221,12 +221,6 @@ int cacheLevelExp(vec3 position)
     return int(floor(log2(wanted)));
 }
 
-// The side of a cell at a camera-relative place, in m.
-float cacheCellSize(vec3 position)
-{
-    return exp2(float(cacheLevelExp(position)));
-}
-
 // The key's two hashes for integer cell coordinate `coord` at `level` (exp + 64), `side` (0..26), and `slot` (0..1):
 // x picks the bucket, y is the fingerprint that the table stores (never 0, the empty cell).
 uvec2 cacheKeyAt(ivec3 coord, uint level, uint side, uint slot)
@@ -284,7 +278,7 @@ uint cacheFind(uvec2 key, bool insert)
 
 // Whether the segment between two surface points is clear, each lifted off its surface by the rays' origin offset and
 // CacheGuardLift of `cellSize`. A wall or a step lower than the lift does not block it.
-bool cacheSeesAt(vec3 position, vec3 normal, vec3 anchor, vec3 anchorNormal, float cellSize)
+bool cacheSees(vec3 position, vec3 normal, vec3 anchor, vec3 anchorNormal, float cellSize)
 {
     float lift = CacheGuardLift * cellSize;
     vec3 from = position + normal * (originOffsetAt(position) + lift);
@@ -294,17 +288,12 @@ bool cacheSeesAt(vec3 position, vec3 normal, vec3 anchor, vec3 anchorNormal, flo
     return reach < 1.0e-4 || rayIsClearOf(from, d / reach, reach, RaySeenMask);
 }
 
-bool cacheSees(vec3 position, vec3 normal, vec3 anchor, vec3 anchorNormal)
-{
-    return cacheSeesAt(position, normal, anchor, anchorNormal, cacheCellSize(position));
-}
-
 // The irradiance that the cache gives a surface point of unit normal `normal`, gathered in the frames before this one.
 // A `claimRay` below CacheKeep is the index of a probe ray: the point may make the cell and proposes itself as its
 // anchor, and claims holds the proposals. Phase 0 queries the surface's level L (recording claims and demand); for a
 // probe ray outside a cold cut (!RAY_SCENE_SELF_STEER), when level L is unanchored or holds fewer than CacheWarmSamples
 // samples (never when occluded), phase 1 reads warm coplanar irradiance from parent level L + 1 through the same
-// cacheSeesAt call site so walking across power-of-two shells stays continuous without leaking across thin walls or
+// cacheSees call site so walking across power-of-two shells stays continuous without leaking across thin walls or
 // parallel ledges (issue #404).
 vec3 cachedIrradiance(vec3 position, vec3 normal, uint claimRay)
 {
@@ -384,7 +373,7 @@ vec3 cachedIrradiance(vec3 position, vec3 normal, uint claimRay)
                 if (dot(nCache, anchorNormal) < 0.9 || planeDist > 0.25 * cellSize)
                     continue;
             }
-            if (cacheSeesAt(position, normal, placeOfCache(anchor.xyz), directionOfCache(anchorNormal), cellSize))
+            if (cacheSees(position, normal, placeOfCache(anchor.xyz), directionOfCache(anchorNormal), cellSize))
             {
                 if (phase == 1u)
                     return haveCold
