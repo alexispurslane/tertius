@@ -46,6 +46,11 @@ const float SparkleRoom = 2.0;
 const float DarkOpeningRoom = 4.0;
 const float ProbeRoom = 8.0;
 const float BesideRoom = 8.0;
+// Calm excess display-level RMS standard error below which cut diffuse histories stay unsmoothed (#412):
+// 0.007 (~1.8 display levels out of 255) keeps calm settled views (deck, orbit ceiling, close lamps, mirrors) at the
+// LongCap early-out while engaging smoothly when THE BOX or THE MOTION cuts noisy diffuse histories.
+const float ExcessSigmaDeadband = 0.007;
+const float ExcessVarDeadband = ExcessSigmaDeadband * ExcessSigmaDeadband;
 
 shared vec3 parts[64];
 shared float hoodLevels[CellCount];
@@ -69,9 +74,14 @@ vec2 sparkleFactors(float level, float room, float expScale, bool applySparkle, 
     return vec2(sparkle, (room + damped) / level);
 }
 
-// Reads the history age at a valid probe's pixel from the strongest passing reprojection tap (#377).
-// Empty tiles return LongCap so they never pull a neighbor's 3 x 3 minimum age down.
-float probeHistoryAge(ProbeRecord r)
+// Reads the effective history age at a valid probe's pixel from the strongest passing reprojection tap (#377, #412).
+// Combines young pixel age (#377) with diffuse excess temporal variance when THE BOX or THE MOTION cuts diffuseFrames
+// below LongCap:
+//   excessVar = diffuseNoise * max(1 / max(diffuseFrames, 1) - 1 / LongCap, 0).
+// Calm settled probes (diffuseFrames == LongCap, or excessVar <= ExcessVarDeadband) keep age unchanged (LongCap),
+// preserving the one-scalar early-out in screen_probe_harmonics_young.comp. Empty tiles return LongCap so they never
+// pull a neighbor's 3 x 3 minimum down.
+float probeEffectiveAge(ProbeRecord r)
 {
     if (r.distance <= 0.0)
         return LongCap;
@@ -92,8 +102,16 @@ float probeHistoryAge(ProbeRecord r)
     if (p.weights.w > bestWeight)
         best = 3u;
     ivec2 texel = clamp(tapTexel(p, best), ivec2(0), last - 1);
-    uint word = floatBitsToUint(ProbeVectors(probe.lastCounts).v[uint(texel.y * last.x + texel.x)].x);
-    return countsAgeOf(word);
+    uvec2 counts = floatBitsToUint(ProbeVectors(probe.lastCounts).v[uint(texel.y * last.x + texel.x)].xy);
+    float age = countsAgeOf(counts.x);
+    float frames = countsDiffuseFramesOf(counts.x);
+    float rawNoise = countsDiffuseNoiseOf(counts.y);
+    float noise = rawNoise > 0.0 ? rawNoise : 0.0;
+    float excessVar = noise * max(1.0 / max(frames, 1.0) - 1.0 / LongCap, 0.0);
+    float varAge = excessVar > ExcessVarDeadband
+        ? max(LongCap * (ExcessVarDeadband / excessVar) - 1.0, frames)
+        : LongCap;
+    return min(age, varAge);
 }
 
 void main()
@@ -244,5 +262,5 @@ void main()
         barrier();
     }
     if (cell == 0u)
-        writeHarmonics(index, c, probeHistoryAge(r));
+        writeHarmonics(index, c, probeEffectiveAge(r));
 }

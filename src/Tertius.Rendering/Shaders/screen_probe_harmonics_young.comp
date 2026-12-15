@@ -1,14 +1,15 @@
 #version 460
-// Young-probe spherical harmonics smoothing (#377, docs/research/issue-377/README.md): separable degree-1 local linear
-// (Savitzky-Golay) filter over probe spherical harmonics where pixel histories are young, with resolution-scaled angular
-// reach and symmetric relative luminance edge-stopping.
+// Young- and variance-gated probe spherical harmonics smoothing (#377, #412, docs/research/issue-377/README.md,
+// docs/research/issue-412/README.md): separable degree-1 local linear (Savitzky-Golay) filter over probe spherical
+// harmonics where pixel histories are young or temporally cut with elevated excess variance, with resolution-scaled
+// angular reach and symmetric relative luminance edge-stopping.
 //
-// Each probe's pixel history age rides in the spare w slot of its harmonics record (written by
-// screen_probe_harmonics.comp; LongCap for empty tiles). Pass 0 (filterPass == 0) computes the 3 x 3 minimum age,
-// filters horizontally from probe.radiance (harmonics) into probe.filtered (scratch), and stores minAge in the scratch
-// record's w slot (copying settled probes unchanged so Pass 1 can read them as neighbors). Pass 1 (filterPass != 0)
-// reads minAge from that slot, skips settled and empty probes after one scalar load, and filters vertically back into
-// harmonics.
+// Each probe's effective history age rides in the spare w slot of its harmonics record (written by
+// screen_probe_harmonics.comp as min(age, varAge); LongCap for calm settled and empty tiles). Pass 0 (filterPass == 0)
+// computes the 3 x 3 minimum effective age, filters horizontally from probe.radiance (harmonics) into probe.filtered
+// (scratch), and stores minAge in the scratch record's w slot (copying calm settled probes unchanged so Pass 1 can read
+// them as neighbors). Pass 1 (filterPass != 0) reads minAge from that slot, skips calm settled and empty probes after
+// one scalar load, and filters vertically back into harmonics.
 //
 // Along each 1D axis k in [-reach, +reach], each neighbor weighs by tent(k) * planeMatch(r, qk) * lumaMatch(L0, Lk).
 // Weighted degree-1 linear regression evaluates the fitted line a + b * u at u = 0 (u = k / reach):

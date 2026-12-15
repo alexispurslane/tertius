@@ -53,6 +53,18 @@ float countsAgeOf(uint word0)
     return float((word0 >> CountsAgeShift) & CountsFramesMask) / FrameSteps;
 }
 
+// The diffuse long-history frame count stored in word 0 of a pixel's counts record, in frames (#412).
+float countsDiffuseFramesOf(uint word0)
+{
+    return float(word0 & CountsFramesMask) / FrameSteps;
+}
+
+// The diffuse relative temporal variance stored in word 1 of a pixel's counts record (#412).
+float countsDiffuseNoiseOf(uint word1)
+{
+    return unpackHalf2x16(word1).x;
+}
+
 // THE STORED UNIT (#276, #296). The probes' light per pixel, this frame's (pixelLight) and its histories (history,
 // counts), holds the light times the exposure scale of the frame that wrote it: light near display level whatever the
 // scene's light. The shared-exponent words (shared_exponent.glsl) step by a fixed 2^-24, about 6 · 10⁻⁸, below 2^-15.
@@ -84,7 +96,7 @@ layout(push_constant, std430) uniform ScreenProbePushBlock
     uvec2 probeRecords;// this frame's probes: 2 vec4 each
     uvec2 radiance;    // the dispatch's input cells (vec4 per cell, rgb light and a hit distance), or input SH in screen_probe_harmonics_young.comp
     uvec2 filtered;    // the dispatch's output cells, or output SH in screen_probe_harmonics_young.comp
-    uvec2 harmonics;   // 7 vec4 per probe: the irradiance's SH (9 rgb coefficients), with pixel history age in vector 6's w (#377)
+    uvec2 harmonics;   // 7 vec4 per probe: the irradiance's SH (9 rgb coefficients), with effective history age in vector 6's w (#377, #412)
     uvec2 pixelLight;  // this frame's light per pixel: vec4, rgb irradiance / π, a the reflection (shared_exponent.glsl)
     uvec2 lastHistory; // the last frame's history per pixel: a vec4 as pixelLight's
     uvec2 history;     // this frame's history per pixel
@@ -378,7 +390,7 @@ void writeHarmonicsAt(uvec2 address, uint index, vec3 c[9], float age)
     h.v[7u * index + 6u] = vec4(c[8], age);
 }
 
-// The pixel history age stored in the spare w slot of a probe's harmonics record (#377).
+// The effective history age stored in the spare w slot of a probe's harmonics record (#377, #412).
 float readHarmonicsAge(uvec2 address, uint index)
 {
     return ProbeVectors(address).v[7u * index + 6u].w;
