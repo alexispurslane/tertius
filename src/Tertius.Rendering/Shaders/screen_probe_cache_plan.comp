@@ -19,12 +19,13 @@ layout(local_size_x = 64) in;
 // 1/8 m traced a ray in 1 of 16 updates, and a new cell waited 20 frames for its first ray. So a cell's share of the
 // update's rays follows its demand, the probe rays that read it in the last frames (head.z once anchored): the cells
 // whose error reaches the picture. Few probe rays read each of the Earth's cells of kilometres in the orbit's windows, so
-// they take few rays. Every cell keeps CacheFloorRays per update for the light that reaches the picture only through
-// other cells' rays, and a fresh cell updates at once. The shares sum to the count of listed cells, so the frame
-// traces as many rays as one ray for each cell that updates. A share's whole part is that many rays. Its fraction
-// gives one more ray in that fraction of the cell's updates, spread evenly from a phase that a hash of the cell's key
-// draws, so that no order of the GPU's invocations changes it. A cell traces at most CacheMaxRays.
-// Mixes the cell's key into the hash of its phase (CacheFloorRays lives in probe_cache.glsl).
+// they take few rays. Every cell keeps a per-shell floor share (cacheFloorUnits in probe_cache.glsl) for the light that
+// reaches the picture only through other cells' rays, and a fresh cell updates at once. The remaining budget spreads by
+// cacheDemandWeight so the shares sum to the count of listed cells, and the frame traces as many rays as one ray for
+// each cell that updates. A share's whole part is that many rays. Its fraction gives one more ray in that fraction of
+// the cell's updates, spread evenly from a phase that a hash of the cell's key draws, so that no order of the GPU's
+// invocations changes it. A cell traces at most CacheMaxRays.
+// Mixes the cell's key into the hash of its phase (cacheFloorUnits and cacheDemandWeight live in probe_cache.glsl).
 const uint RaysSalt = 0x5bd1e995u;
 
 // The update rays of the cell at `at`, whose metadata is `headW`, last probe frame is `lastProbeFrame`, and demand is

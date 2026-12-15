@@ -139,6 +139,13 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private const ulong CacheRayJobsBytes = 4 * CacheMaxPlannedRays;
     private const ulong CacheRayLightsBytes = 16 * CacheMaxPlannedRays;
     private const ulong CachePooledBytes = 16 * (ulong)CacheCells;
+    private const ulong CacheTableBytes =
+        CacheCellsOffset
+        + CacheCellsBytes
+        + CacheUpdateListBytes
+        + CacheRayJobsBytes
+        + CacheRayLightsBytes
+        + CachePooledBytes;
 
     // Offsets into CacheHeader for demand and the flat update's indirect dispatches (probe_cache.glsl).
     private const ulong CacheDemandOffset = 48;
@@ -331,23 +338,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         cachePool = Kernel("probe cache pool", "screen_probe_cache_pool.comp");
         cacheWarmUpdate = Kernel("probe cache warm-up update", "screen_probe_cache.comp", cacheWarmUp: true);
 
-        CacheTable = GpuBuffer.Create(
-            device: device,
-            allocator: allocator,
-            size: CacheCellsOffset
-                + CacheCellsBytes
-                + CacheUpdateListBytes
-                + CacheRayJobsBytes
-                + CacheRayLightsBytes
-                + CachePooledBytes,
-            usage: BufferUsageFlags.StorageBufferBit
-                | BufferUsageFlags.ShaderDeviceAddressBit
-                | BufferUsageFlags.TransferDstBit
-                | BufferUsageFlags.TransferSrcBit
-                | BufferUsageFlags.IndirectBufferBit,
-            memoryUsage: MemoryUsage.GpuOnly,
-            name: "probe cache"
-        );
+        CacheTable = CreateCacheTable(device: device, allocator: allocator);
         Create();
     }
 
@@ -356,6 +347,20 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// <summary>The probes across and down the targets' extent.</summary>
     private static (uint X, uint Y) ProbesOf(Extent2D extent) =>
         ((extent.Width + Tile - 1) / Tile, (extent.Height + Tile - 1) / Tile);
+
+    private static GpuBuffer CreateCacheTable(VulkanDevice device, DeviceAllocator allocator) =>
+        GpuBuffer.Create(
+            device: device,
+            allocator: allocator,
+            size: CacheTableBytes,
+            usage: BufferUsageFlags.StorageBufferBit
+                | BufferUsageFlags.ShaderDeviceAddressBit
+                | BufferUsageFlags.TransferDstBit
+                | BufferUsageFlags.TransferSrcBit
+                | BufferUsageFlags.IndirectBufferBit,
+            memoryUsage: MemoryUsage.GpuOnly,
+            name: "probe cache"
+        );
 
     public override void Prepare(FrameContext context)
     {

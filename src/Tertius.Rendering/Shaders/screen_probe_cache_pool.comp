@@ -1,7 +1,8 @@
 #version 460
 // Coplanar neighbor pooling pass used during a cut's warm-up (WarmCache in ScreenProbePass.cs, issue #404): runs over
 // all active cells in cacheList after cacheWarmUpdate writes light[writeParity], populating cachePooled from
-// light[writeParity] via the same 4-axial coplanar pooling rule used by screen_probe_cache_reduce.comp on normal frames.
+// light[writeParity] via poolCoplanarIrradiance (4 axial neighbors below 0.5 m, 8-neighbor 3x3 ring at 0.5 m and above),
+// matching screen_probe_cache_reduce.comp on normal frames.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"

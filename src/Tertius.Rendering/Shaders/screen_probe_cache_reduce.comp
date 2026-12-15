@@ -40,7 +40,8 @@ void main()
     float samples = min(last.a + 1.0, CacheMaxSamples);
     vec4 raw = vec4(mix(last.rgb, irradiance, 1.0 / samples), samples);
     cells.cells[at].light[writeParity] = raw;
-    // Pool this updating cell's raw irradiance with its 8 coplanar tangent neighbors from the settled parity (read-only
-    // during reduce, so bit-identical across runs) into cachePooled without feeding back into light[2] (issue #404).
+    // Pool this updating cell's raw irradiance with its coplanar tangent neighbors (4 axial below 0.5 m, 8-neighbor 3x3
+    // ring at 0.5 m and above) from the settled raw parity (read-only during reduce, so bit-identical across runs) into
+    // cachePooled without feeding back into light[2] (issue #404).
     cachePooled().v[at] = poolCoplanarIrradiance(at, raw, lastParity, true);
 }

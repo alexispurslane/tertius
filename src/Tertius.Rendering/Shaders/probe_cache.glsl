@@ -102,10 +102,11 @@ struct CacheCell
 // The table: the header (128 bytes, two 64-byte cache lines so every bucket of 16 keys stays on one cache line:
 // dispatch: x y z the arguments of the plan and warm-up indirect dispatch, w the active cells; offset: xyz the eye's
 // place in the cache, w unused; axes: a quaternion that turns a direction in the camera frame's axes into the cache's
-// axes; demand: x the sum of the active cells' demand, and 12 bytes unused; rayDispatch: x y z the arguments of the
-// flat ray trace's indirect dispatch, w the planned rays; reduceDispatch: x y z the arguments of the reduction's
-// indirect dispatch, w the updating cells; pad0 and pad1 keep the header at 128 bytes), the cells' keys (0 for a free
-// cell), the list of active cells, the cells, the updating cells' list, the flat ray jobs, and the flat ray lights.
+// axes; demand: x the sum of the active cells' demand weights, y the sum of their floor share units, and 8 bytes
+// unused; rayDispatch: x y z the arguments of the flat ray trace's indirect dispatch, w the planned rays;
+// reduceDispatch: x y z the arguments of the reduction's indirect dispatch, w the updating cells; pad0 and pad1 keep the
+// header at 128 bytes), the cells' keys (0 for a free cell), the list of active cells, the cells, the updating cells'
+// list, the flat ray jobs, the flat ray lights, and the non-fed-back pooled irradiance (cachePooled).
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer CacheHeader
 {
     uvec4 dispatch;
@@ -180,7 +181,9 @@ ProbeVectors cacheRayLights()
 }
 
 // Non-fed-back spatially pooled irradiance per cell (vec4(pooledRgb, rawSamples)), written by
-// screen_probe_cache_pool.comp from light[writeParity] without feeding back into light[2] (issue #404).
+// screen_probe_cache_reduce.comp on normal frames from raw light[writeParity] and settled raw light[1 - writeParity],
+// populated by screen_probe_cache_pool.comp during WarmCache from light[writeParity], and zeroed by
+// screen_probe_cache_sweep.comp on cell free (issue #404).
 ProbeVectors cachePooled()
 {
     return ProbeVectors(cacheAt(CacheHeaderBytes + 2u * CacheWordsBytes + CacheCellBytes * CacheCells + CacheUpdateListBytes + CacheRayJobsBytes + CacheRayLightsBytes));
@@ -271,30 +274,67 @@ uvec2 cacheKey(vec3 position, vec3 normal, uint slot)
     return cacheKeyAt(coord, level, side, slot);
 }
 
-// Recovers packed (level, side, slot) bits for head.w when screen_probe_cache_sweep.comp anchors a claimed cell,
-// matching the stored key fingerprint so float rounding on a power-of-two shell boundary never picks the wrong level.
-uint cacheMetaOf(vec4 anchor, uint key)
+// Helper for cacheMetaOf: tests `side` against `key` across `baseExp + {0, -1, 1}` and slots 0..1.
+// Returns packed head.w metadata with CacheAnchored set on a match, or 0u when `side` did not produce `key`.
+uint cacheMetaMatchSide(vec3 anchorPos, int baseExp, uint side, uint key)
 {
-    vec3 rel = anchor.xyz - cacheHeader().offset.xyz;
-    int baseExp = int(floor(log2(max(length(rel) * CacheCellPerMeter, CacheMinCell))));
-    uint side = cacheSide(unpackCacheNormal(anchor.w));
     int offsets[3] = int[3](0, -1, 1);
     for (int oi = 0; oi < 3; oi++)
     {
         int expL = baseExp + offsets[oi];
         float size = exp2(float(expL));
-        ivec3 coord = ivec3(floor(anchor.xyz / size));
+        ivec3 coord = ivec3(floor(anchorPos / size));
         uint level = uint(expL + 64);
         for (uint slot = 0u; slot < 2u; slot++)
         {
             if (cacheKeyAt(coord, level, side, slot).y == key)
-                return ((level & CacheLevelMask) << CacheLevelShift)
+                return CacheAnchored
+                    | ((level & CacheLevelMask) << CacheLevelShift)
                     | ((side & CacheSideMask) << CacheSideShift)
                     | ((slot & 1u) << CacheSlotShift);
         }
     }
+    return 0u;
+}
+
+// Recovers packed (level, side, slot) bits for head.w when screen_probe_cache_sweep.comp anchors a claimed cell,
+// matching the stored key fingerprint across adjacent levels and (when the 16-bit packed normal lies near a ±1/3
+// cacheSide boundary) adjacent quantized sides so rounding never records the wrong level or side.
+uint cacheMetaOf(vec4 anchor, uint key)
+{
+    vec3 rel = anchor.xyz - cacheHeader().offset.xyz;
+    int baseExp = int(floor(log2(max(length(rel) * CacheCellPerMeter, CacheMinCell))));
+    vec3 n = unpackCacheNormal(anchor.w);
+    uvec3 s = uvec3(clamp(floor(n * 1.5 + 1.5), 0.0, 2.0));
+    uint baseSide = s.x + 3u * s.y + 9u * s.z;
+    uint matched = cacheMetaMatchSide(anchor.xyz, baseExp, baseSide, key);
+    if (matched != 0u)
+        return matched & ~CacheAnchored;
+
+    // Slow path (~0.001% of cells): 16-bit normal quantization crossed a ±1/3 cacheSide threshold on one or more axes.
+    int dxLo = abs(abs(n.x) - 1.0 / 3.0) < 0.01 && s.x > 0u ? -1 : 0;
+    int dxHi = abs(abs(n.x) - 1.0 / 3.0) < 0.01 && s.x < 2u ? 1 : 0;
+    int dyLo = abs(abs(n.y) - 1.0 / 3.0) < 0.01 && s.y > 0u ? -1 : 0;
+    int dyHi = abs(abs(n.y) - 1.0 / 3.0) < 0.01 && s.y < 2u ? 1 : 0;
+    int dzLo = abs(abs(n.z) - 1.0 / 3.0) < 0.01 && s.z > 0u ? -1 : 0;
+    int dzHi = abs(abs(n.z) - 1.0 / 3.0) < 0.01 && s.z < 2u ? 1 : 0;
+    for (int dx = dxLo; dx <= dxHi; dx++)
+    {
+        for (int dy = dyLo; dy <= dyHi; dy++)
+        {
+            for (int dz = dzLo; dz <= dzHi; dz++)
+            {
+                if (dx == 0 && dy == 0 && dz == 0)
+                    continue;
+                uint side = uint(int(s.x) + dx) + 3u * uint(int(s.y) + dy) + 9u * uint(int(s.z) + dz);
+                matched = cacheMetaMatchSide(anchor.xyz, baseExp, side, key);
+                if (matched != 0u)
+                    return matched & ~CacheAnchored;
+            }
+        }
+    }
     uint fallbackLevel = uint(baseExp + 64);
-    return ((fallbackLevel & CacheLevelMask) << CacheLevelShift) | ((side & CacheSideMask) << CacheSideShift);
+    return ((fallbackLevel & CacheLevelMask) << CacheLevelShift) | ((baseSide & CacheSideMask) << CacheSideShift);
 }
 
 uint cacheHeadLevel(uint headW)
@@ -427,17 +467,19 @@ vec4 poolCoplanarIrradiance(uint at, vec4 selfLight, uint neighborParity, bool g
     vec3 selfPos = placeOfCache(selfAnchor.xyz);
     vec3 selfWorldNormal = directionOfCache(n);
 
-    vec3 sideDir = abs(vec3(side % 3u, (side / 3u) % 3u, side / 9u) - 1.0);
+    // Pick axisN from the true dominant component of abs(n) so |dot(axisN, n)| >= 1/sqrt(3) and |uSlope|, |vSlope| <= 1
+    // at every surface tilt (including after a #241 turned hand-off).
+    vec3 an = abs(n);
     vec3 axisN;
     vec3 axisU;
     vec3 axisV;
-    if (sideDir.x >= sideDir.y && sideDir.x >= sideDir.z)
+    if (an.x >= an.y && an.x >= an.z)
     {
         axisN = vec3(1.0, 0.0, 0.0);
         axisU = vec3(0.0, 1.0, 0.0);
         axisV = vec3(0.0, 0.0, 1.0);
     }
-    else if (sideDir.y >= sideDir.z)
+    else if (an.y >= an.z)
     {
         axisN = vec3(0.0, 1.0, 0.0);
         axisU = vec3(1.0, 0.0, 0.0);
@@ -562,7 +604,6 @@ vec3 cachedIrradianceAt(vec3 position, vec3 normal, uint claimRay, bool allowJit
             qLevel = uint(expL + 65);
         }
 
-        bool jumpToParent = false;
         for (uint slot = 0u; slot < 2u; slot++)
         {
             uint at = cacheFind(cacheKeyAt(coord, qLevel, side, slot), insert);
@@ -586,7 +627,6 @@ vec3 cachedIrradianceAt(vec3 position, vec3 normal, uint claimRay, bool allowJit
                     ProbeVectors claims = ProbeVectors(RAY_SCENE_PUSH.claims);
                     claims.v[claimRay] = vec4(place, packCacheNormal(nCache));
                     atomicMax(cells.cells[at].head.z, ~claimRay);
-                    jumpToParent = true;
                     break;
                 }
                 continue;
@@ -616,12 +656,9 @@ vec3 cachedIrradianceAt(vec3 position, vec3 normal, uint claimRay, bool allowJit
                     return pLight.rgb;
                 coldLight = pLight;
                 haveCold = true;
-                jumpToParent = true;
                 break;
             }
         }
-        if (jumpToParent)
-            phase = 1u;
     }
     return haveCold ? coldLight.rgb : vec3(0.0);
 }
