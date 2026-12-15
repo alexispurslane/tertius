@@ -213,7 +213,9 @@ public sealed class TubeLightTests
             inverse: inverse
         );
 
-        tubeShare.Should().BeApproximately(sphereShare, 1e-3 * sphereShare + 1e-6, "the near end sphere eclipses the tube");
+        tubeShare
+            .Should()
+            .BeApproximately(sphereShare, 1e-3 * sphereShare + 1e-6, "the near end sphere eclipses the tube");
     }
 
     [Fact]

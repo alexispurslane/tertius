@@ -99,10 +99,12 @@ internal readonly record struct TubeView
     public double LtcShare(Double3 normal, Double3 toView, LtcMatrix inverse)
     {
         (Double3 first, Double3 second) = RectView.Basis(normal, toView);
-        Double3 cLoc =
-            new(Double3.Dot(ToCenter, first), Double3.Dot(ToCenter, second), Double3.Dot(ToCenter, normal));
-        Double3 hLoc =
-            new(Double3.Dot(HalfSegment, first), Double3.Dot(HalfSegment, second), Double3.Dot(HalfSegment, normal));
+        Double3 cLoc = new(Double3.Dot(ToCenter, first), Double3.Dot(ToCenter, second), Double3.Dot(ToCenter, normal));
+        Double3 hLoc = new(
+            Double3.Dot(HalfSegment, first),
+            Double3.Dot(HalfSegment, second),
+            Double3.Dot(HalfSegment, normal)
+        );
         var frame = CapsuleSilhouette.Of(toCenter: cLoc, halfSegment: hLoc, radius: Radius);
         if (frame.Inside)
             return 1;
@@ -172,9 +174,7 @@ internal readonly record struct TubeView
             Double3 across = c - along * axis;
             double axisDist = across.Length;
             bool beside = (along - halfLength) * (along + halfLength) <= 0;
-            double nearestSq = beside
-                ? axisDist * axisDist
-                : Math.Min((c - h).LengthSquared, (c + h).LengthSquared);
+            double nearestSq = beside ? axisDist * axisDist : Math.Min((c - h).LengthSquared, (c + h).LengthSquared);
 
             bool singleDisk = halfLength <= ShortSegmentRatio * r || (!beside && axisDist <= r * (1 + 1e-6));
             Double3 uHat = !singleDisk && axisDist > 0 ? across / axisDist : Double3.UnitX;

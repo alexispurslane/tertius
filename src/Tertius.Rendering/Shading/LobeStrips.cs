@@ -297,7 +297,14 @@ internal static class LobeStrips
                 2
                 * (
                     s2 * s2 * s * 0.2
-                    + cap * (s2 * s2 * i0 + 4 * s2 * s * cap * i1 + 6 * s2 * c2 * i2 + 4 * s * c2 * cap * i3 + c2 * c2 * i4)
+                    + cap
+                        * (
+                            s2 * s2 * i0
+                            + 4 * s2 * s * cap * i1
+                            + 6 * s2 * c2 * i2
+                            + 4 * s * c2 * cap * i3
+                            + c2 * c2 * i4
+                        )
                 );
             node = Math.Sqrt(m4 / m2);
             double u = node > s && cap > 1e-12 ? Math.Min((node - s) / cap, 1) : 0;

@@ -178,7 +178,14 @@ public sealed class TubeLightLtcTests
             ("slanted", new Double3(1, 1, 1).Normalized()),
             ("along-view", Double3.UnitX),
         ];
-        IEnumerable<(string Name, Double3 Axis, double Roughness, double ViewZenith, double Radius, double HalfLength)> sweeps =
+        IEnumerable<(
+            string Name,
+            Double3 Axis,
+            double Roughness,
+            double ViewZenith,
+            double Radius,
+            double HalfLength
+        )> sweeps =
             from axis in axes
             from roughness in new[] { 0.1, 0.2, 0.4 }
             from viewZenith in new[] { 60.0, 80.0 }
@@ -255,13 +262,7 @@ public sealed class TubeLightLtcTests
             if (nearest > radius * 1.05 && toCenter.Z + Math.Abs(halfSegment.Z) + radius > 0.01)
                 break;
         }
-        return new(
-            Roughness: roughness,
-            ToView: toView,
-            ToCenter: toCenter,
-            HalfSegment: halfSegment,
-            Radius: radius
-        );
+        return new(Roughness: roughness, ToView: toView, ToCenter: toCenter, HalfSegment: halfSegment, Radius: radius);
     }
 
     private static Double3 RandomUnit(Random random)
@@ -286,7 +287,7 @@ public sealed class TubeLightLtcTests
             halfSegment: light.HalfSegment,
             radius: light.Radius
         );
-        List<Double3> mapped = new(polygon.Count);
+        List<Double3> mapped = [with(polygon.Count)];
         bool cut = false;
         foreach (Double3 vertex in polygon)
         {
@@ -354,7 +355,7 @@ public sealed class TubeLightLtcTests
         Double3 center = dir * (c * c);
         double rad = s * c;
         int total = 2 * OracleCapSegments;
-        List<Double3> pts = new(total);
+        List<Double3> pts = [with(total)];
         for (int i = 0; i < total; i++)
         {
             double phi = 2 * Math.PI * i / total;
@@ -438,9 +439,10 @@ public sealed class TubeLightLtcTests
         double halfLength = halfSegment.Length;
         Double3 axis = halfLength > 0 ? halfSegment / halfLength : Double3.UnitY;
         Double3 across = toCenter - Double3.Dot(toCenter, axis) * axis;
-        (Double3 u1, Double3 u2) = across.Length > 1e-9
-            ? (-across.Normalized(), Double3.Cross(axis, -across.Normalized()))
-            : RectView.Basis(axis);
+        (Double3 u1, Double3 u2) =
+            across.Length > 1e-9
+                ? (-across.Normalized(), Double3.Cross(axis, -across.Normalized()))
+                : RectView.Basis(axis);
 
         double dNear = Math.Max(toCenter.Length - halfLength - radius, radius);
         double halfCosine = Math.Max(Double3.Dot(toView, (toView + toCenter.Normalized()).Normalized()), 0.1);
@@ -476,14 +478,21 @@ public sealed class TubeLightLtcTests
         return total;
     }
 
-    private static double ElementShine(MaterialSample material, Double3 toView, Double3 place, Double3 outward, double area)
+    private static double ElementShine(
+        MaterialSample material,
+        Double3 toView,
+        Double3 place,
+        Double3 outward,
+        double area
+    )
     {
         double d2 = place.LengthSquared;
         Double3 toLight = place / Math.Sqrt(d2);
         double facing = -Double3.Dot(outward, toLight);
         return facing <= 0 || toLight.Z <= 0
             ? 0
-            : SphereLobeOracle.Shine(material: material, toView: toView, toLight: toLight, sine: 0) * (facing * area / d2);
+            : SphereLobeOracle.Shine(material: material, toView: toView, toLight: toLight, sine: 0)
+                * (facing * area / d2);
     }
 
     private static double SumCapsuleSide(

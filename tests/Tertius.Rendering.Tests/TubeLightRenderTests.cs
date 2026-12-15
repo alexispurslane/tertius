@@ -361,7 +361,7 @@ public sealed class TubeLightRenderTests
             py = (int)MathF.Round(pixel.Y);
 
         Vector3 axis = horizontal ? Vector3.UnitX : Vector3.UnitY;
-        var halfSegment = new Double3(axis.X, axis.Y, axis.Z) * 0.25;
+        Double3 halfSegment = new Double3(axis.X, axis.Y, axis.Z) * 0.25;
         Vector3 tubeCenter = horizontal ? new(0, floorY + 0.12f, -9.5f) : new(0, floorY + 0.35f, -9.5f);
         TubeRenderLight tube = Tube(position: tubeCenter, power: 250, radius: 0.05f, length: 0.5f) with
         {
@@ -377,7 +377,7 @@ public sealed class TubeLightRenderTests
         Vector3 ray = PixelRay(px: px, py: py, look: look);
         Vector3 hit = ray * (floorY / ray.Y);
         var toCenter = new Double3(tubeCenter.X - hit.X, tubeCenter.Y - hit.Y, tubeCenter.Z - hit.Z);
-        var viewDir = new Double3(-hit.X, -hit.Y, -hit.Z).Normalized();
+        Double3 viewDir = new Double3(-hit.X, -hit.Y, -hit.Z).Normalized();
         DirectTerms terms = TestMaterials
             .SampleOf(metal)
             .TubeTerms(
@@ -461,7 +461,7 @@ public sealed class TubeLightRenderTests
         Vector3 ray = PixelRay(px: Width / 2, py: Height / 2, look: Quaternion.Identity);
         Vector3 hit = ray * (-SquareDistance / ray.Z);
         var toCenter = new Double3(tubePos.X - hit.X, tubePos.Y - hit.Y, tubePos.Z - hit.Z);
-        var toView = new Double3(-hit.X, -hit.Y, -hit.Z).Normalized();
+        Double3 toView = new Double3(-hit.X, -hit.Y, -hit.Z).Normalized();
         DirectTerms terms = TestMaterials
             .SampleOf(glossy)
             .TubeTerms(
@@ -488,10 +488,10 @@ public sealed class TubeLightRenderTests
     {
         // A thick slanted capsule crossing the square's horizon (z = -SquareDistance) drives 100% tubeLtcShare on a
         // rough metal surface, exercising asymmetric cap angles (sigma * zEnd) and horizon clipping (clip.cut + lerp).
-        Vector3 axis = Vector3.Normalize(new(-0.7f, -0.2f, 0.68f));
+        var axis = Vector3.Normalize(new(-0.7f, -0.2f, 0.68f));
         const float length = 1.2f,
             radius = 0.20f;
-        var halfSegment = new Double3(axis.X, axis.Y, axis.Z) * (0.5 * length);
+        Double3 halfSegment = new Double3(axis.X, axis.Y, axis.Z) * (0.5 * length);
         Vector3 tubePos = new(0.55f, 0.25f, -SquareDistance + 0.30f);
         TubeRenderLight tube = Tube(position: tubePos, power: 120, radius: radius, length: length) with
         {
@@ -507,7 +507,7 @@ public sealed class TubeLightRenderTests
         Vector3 ray = PixelRay(px: Width / 2, py: Height / 2, look: Quaternion.Identity);
         Vector3 hit = ray * (-SquareDistance / ray.Z);
         var toCenter = new Double3(tubePos.X - hit.X, tubePos.Y - hit.Y, tubePos.Z - hit.Z);
-        var toView = new Double3(-hit.X, -hit.Y, -hit.Z).Normalized();
+        Double3 toView = new Double3(-hit.X, -hit.Y, -hit.Z).Normalized();
         DirectTerms terms = TestMaterials
             .SampleOf(roughMetal)
             .TubeTerms(

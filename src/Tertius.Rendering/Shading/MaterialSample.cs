@@ -106,7 +106,8 @@ internal readonly record struct MaterialSample(Double3 BaseColor, double Metalli
                 toView: toView,
                 inverse: LtcTable.Shared.Sample(roughness: Lobe.Roughness, nDotV: ViewCosine(normal, toView))
             );
-            specular = CompensatedSpecularAlbedo(normal: normal, toView: toView, tables: tables) * (share * (1 - weight));
+            specular =
+                CompensatedSpecularAlbedo(normal: normal, toView: toView, tables: tables) * (share * (1 - weight));
         }
         if (weight > 0)
         {
