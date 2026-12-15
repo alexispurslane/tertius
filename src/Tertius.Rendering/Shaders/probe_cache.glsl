@@ -61,6 +61,12 @@ const float CacheMinCell = 1.0 / 8.0;
 // in 163 frames, against 119 on main with 4. A mean of 16 kept a closed room's light for 261 frames (#243, README
 // "The cache's noise").
 const float CacheMaxSamples = 8.0;
+// The minimum sample count at which a cell is considered warm; younger or unanchored cells fall back to parent level
+// L + 1 while still claiming and building demand on level L (issue #404).
+const float CacheWarmSamples = 2.0;
+#ifndef RAY_SCENE_SELF_STEER
+#define RAY_SCENE_SELF_STEER false
+#endif
 // How far a read's guard ray runs above the two surfaces, as a share of the cell's side. A ray that grazes a floor
 // walks the boxes of all its triangles; this one passes over them, and a wall still blocks it.
 const float CacheGuardLift = 0.25;
@@ -208,25 +214,34 @@ uint cacheSide(vec3 n)
     return s.x + 3u * s.y + 9u * s.z;
 }
 
-// The side of a cell at a camera-relative place, in m.
-float cacheCellSize(vec3 position)
+// The power-of-two exponent of a cell's side at a camera-relative place.
+int cacheLevelExp(vec3 position)
 {
     float wanted = max(length(position) * CacheCellPerMeter, CacheMinCell);
-    return exp2(floor(log2(wanted)));
+    return int(floor(log2(wanted)));
+}
+
+// The key's two hashes for integer cell coordinate `coord` at `level` (exp + 64), `side` (0..26), and `slot` (0..1):
+// x picks the bucket, y is the fingerprint that the table stores (never 0, the empty cell).
+uvec2 cacheKeyAt(ivec3 coord, uint level, uint side, uint slot)
+{
+    uvec3 c = uvec3(coord);
+    uint v = probeHash(level + probeHash(c.x + probeHash(c.y + probeHash(c.z + probeHash(side * 2u + slot)))));
+    uint w = probeHash(v ^ 0x9e3779b9u) ^ (c.x * 73856093u) ^ (c.y * 19349663u) ^ (c.z * 83492791u)
+        ^ ((side * 2u + slot) << 24) ^ (level << 16);
+    return uvec2(v, max(w, 1u));
 }
 
 // The key's two hashes: x picks the bucket, y is the fingerprint that the table stores (never 0, the empty cell).
 uvec2 cacheKey(vec3 position, vec3 normal, uint slot)
 {
-    float size = cacheCellSize(position);
+    int expL = cacheLevelExp(position);
+    float size = exp2(float(expL));
     vec3 place = cachePlace(position);
-    uvec3 c = uvec3(ivec3(floor(place / size)));
-    uint level = uint(int(log2(size)) + 64);
+    ivec3 coord = ivec3(floor(place / size));
+    uint level = uint(expL + 64);
     uint side = cacheSide(cacheDirection(normal));
-    uint v = probeHash(level + probeHash(c.x + probeHash(c.y + probeHash(c.z + probeHash(side * 2u + slot)))));
-    uint w = probeHash(v ^ 0x9e3779b9u) ^ (c.x * 73856093u) ^ (c.y * 19349663u) ^ (c.z * 83492791u)
-        ^ ((side * 2u + slot) << 24) ^ (level << 16);
-    return uvec2(v, max(w, 1u));
+    return cacheKeyAt(coord, level, side, slot);
 }
 
 // The reader of a read that is not a probe ray: CacheKeep for the update ray of a cell that a probe ray read lately,
@@ -262,10 +277,10 @@ uint cacheFind(uvec2 key, bool insert)
 }
 
 // Whether the segment between two surface points is clear, each lifted off its surface by the rays' origin offset and
-// CacheGuardLift of the cell's side. A wall or a step lower than the lift does not block it.
-bool cacheSees(vec3 position, vec3 normal, vec3 anchor, vec3 anchorNormal)
+// CacheGuardLift of `cellSize`. A wall or a step lower than the lift does not block it.
+bool cacheSees(vec3 position, vec3 normal, vec3 anchor, vec3 anchorNormal, float cellSize)
 {
-    float lift = CacheGuardLift * cacheCellSize(position);
+    float lift = CacheGuardLift * cellSize;
     vec3 from = position + normal * (originOffsetAt(position) + lift);
     vec3 to = anchor + anchorNormal * (originOffsetAt(anchor) + lift);
     vec3 d = to - from;
@@ -275,47 +290,109 @@ bool cacheSees(vec3 position, vec3 normal, vec3 anchor, vec3 anchorNormal)
 
 // The irradiance that the cache gives a surface point of unit normal `normal`, gathered in the frames before this one.
 // A `claimRay` below CacheKeep is the index of a probe ray: the point may make the cell and proposes itself as its
-// anchor, and claims holds the proposals. The update's own rays read as CacheKeep or CacheNone (THE LIFE OF A CELL).
+// anchor, and claims holds the proposals. Phase 0 queries the surface's level L (recording claims and demand); for a
+// probe ray outside a cold cut (!RAY_SCENE_SELF_STEER), when level L is unanchored or holds fewer than CacheWarmSamples
+// samples (never when occluded), phase 1 reads warm coplanar irradiance from parent level L + 1 through the same
+// cacheSees call site so walking across power-of-two shells stays continuous without leaking across thin walls or
+// parallel ledges (issue #404).
 vec3 cachedIrradiance(vec3 position, vec3 normal, uint claimRay)
 {
     if (RAY_SCENE_PUSH.cache == uvec2(0u))
         return vec3(0.0);
     CacheCells_ cells = cacheCells();
     uint lastParity = 1u - cacheWriteParity();
-    for (uint slot = 0u; slot < 2u; slot++)
+    bool probeRay = claimRay < CacheKeep;
+    int expL = cacheLevelExp(position);
+    float cellSize = exp2(float(expL));
+    uint level = uint(expL + 64);
+    vec3 place = cachePlace(position);
+    vec3 nCache = cacheDirection(normal);
+    uint side = cacheSide(nCache);
+    ivec3 baseCoord = ivec3(floor(place / cellSize));
+
+    vec4 coldLight = vec4(0.0);
+    bool haveCold = false;
+    bool needParent = false;
+    for (uint phase = 0u; phase < 2u; phase++)
     {
-        bool probeRay = claimRay < CacheKeep;
-        uint at = cacheFind(cacheKey(position, normal, slot), probeRay);
-        if (at == CacheNone)
-            return vec3(0.0);
-        if (probeRay)
-            cells.cells[at].head.x = RAY_SCENE_PUSH.frameIndex;
-        if (claimRay != CacheNone)
-            cells.cells[at].head.y = RAY_SCENE_PUSH.frameIndex;
-        if ((cells.cells[at].head.w & CacheAnchored) == 0u)
+        ivec3 coord = baseCoord;
+        uint qLevel = level;
+        bool insert = probeRay;
+        if (phase == 1u)
         {
-            if (probeRay)
-            {
-                ProbeVectors claims = ProbeVectors(RAY_SCENE_PUSH.claims);
-                claims.v[claimRay] = vec4(cachePlace(position), packCacheNormal(cacheDirection(normal)));
-                atomicMax(cells.cells[at].head.z, ~claimRay);
-            }
-            return vec3(0.0);
+            if (!needParent || !probeRay || !(RAY_SCENE_BOUNCES) || (RAY_SCENE_SELF_STEER))
+                return haveCold ? coldLight.rgb : vec3(0.0);
+            float parentSize = exp2(float(expL + 1));
+            coord = ivec3(floor(place / parentSize));
+            qLevel = uint(expL + 65);
+            insert = false;
         }
-        // Without the bounces, the probe rays still make and keep the cells, which hold the guides (ProbeGuiding).
-        if (!(RAY_SCENE_BOUNCES))
-            return vec3(0.0);
-        vec4 anchor = cells.cells[at].anchor;
-        if (cacheSees(position, normal, placeOfCache(anchor.xyz), directionOfCache(unpackCacheNormal(anchor.w))))
+
+        for (uint slot = 0u; slot < 2u; slot++)
         {
-            // A probe ray's read is the demand for the cell's light (THE RAYS BY DEMAND in screen_probe_cache.comp).
-            // Once CacheAnchored is set, head.z holds the demand while head.w stays read-only outside the sweep.
-            if (probeRay)
-                atomicAdd(cells.cells[at].head.z, 1u);
-            return cells.cells[at].light[lastParity].rgb;
+            uint at = cacheFind(cacheKeyAt(coord, qLevel, side, slot), insert);
+            if (at == CacheNone)
+            {
+                if (insert)
+                    break;
+                continue;
+            }
+            if (phase == 0u)
+            {
+                if (probeRay)
+                    cells.cells[at].head.x = RAY_SCENE_PUSH.frameIndex;
+                if (claimRay != CacheNone)
+                    cells.cells[at].head.y = RAY_SCENE_PUSH.frameIndex;
+            }
+            if ((cells.cells[at].head.w & CacheAnchored) == 0u)
+            {
+                if (phase == 0u && probeRay)
+                {
+                    ProbeVectors claims = ProbeVectors(RAY_SCENE_PUSH.claims);
+                    claims.v[claimRay] = vec4(place, packCacheNormal(nCache));
+                    atomicMax(cells.cells[at].head.z, ~claimRay);
+                    needParent = true;
+                    break;
+                }
+                if (phase == 0u)
+                    return vec3(0.0);
+                continue;
+            }
+            // Without the bounces, the probe rays still make and keep the cells, which hold the guides (ProbeGuiding).
+            if (!(RAY_SCENE_BOUNCES))
+                return vec3(0.0);
+            vec4 light = cells.cells[at].light[lastParity];
+            if (phase == 1u && light.a < CacheWarmSamples)
+                continue;
+            vec4 anchor = cells.cells[at].anchor;
+            vec3 anchorNormal = unpackCacheNormal(anchor.w);
+            if (phase == 1u)
+            {
+                vec3 delta = anchor.xyz - place;
+                float planeDist = max(abs(dot(delta, nCache)), abs(dot(delta, anchorNormal)));
+                if (dot(nCache, anchorNormal) < 0.9 || planeDist > 0.25 * cellSize)
+                    continue;
+            }
+            if (cacheSees(position, normal, placeOfCache(anchor.xyz), directionOfCache(anchorNormal), cellSize))
+            {
+                if (phase == 1u)
+                    return haveCold
+                        ? mix(light.rgb, coldLight.rgb, clamp(coldLight.a / CacheWarmSamples, 0.0, 1.0))
+                        : light.rgb;
+                // A probe ray's read is the demand for the cell's light (THE RAYS BY DEMAND in screen_probe_cache.comp).
+                // Once CacheAnchored is set, head.z holds the demand while head.w stays read-only outside the sweep.
+                if (probeRay)
+                    atomicAdd(cells.cells[at].head.z, 1u);
+                if (!probeRay || light.a >= CacheWarmSamples)
+                    return light.rgb;
+                coldLight = light;
+                haveCold = true;
+                needParent = true;
+                break;
+            }
         }
     }
-    return vec3(0.0);
+    return haveCold ? coldLight.rgb : vec3(0.0);
 }
 
 #endif
