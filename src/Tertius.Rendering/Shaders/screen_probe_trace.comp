@@ -53,6 +53,9 @@ shared uint rayCounts[CellCount];
 // Each ray: the kind of its directions in the low 2 bits (0 a cell, 1 a quarter of a cell, 2 a block of 2 × 2 cells),
 // the quarter in bits 2 and 3, and the cell, or the block's first cell, from bit 4.
 shared uint rays[CellCount];
+// Number of merged 2 x 2 blocks in this probe's steering plan (0..MaxSplits), so the guide keeps merged blocks' sole
+// rays unstealed and preserves an exact 64-ray balance-heuristic density (#417).
+shared uint mergedBlockCount;
 // Each ray's light over the density of all the rays at its direction, and its distance; the cell where it ends; its
 // direction; and its weight in the guide's lesson.
 shared vec4 results[CellCount];
@@ -124,7 +127,9 @@ vec2 blockShares(uint cell, vec3 n)
 
 // The share of ray j's light that `cell` takes (THE BLOCK'S SPREAD): 1 where the ray ends in the cell, the cell's
 // share of its merged block `block` on the ray's side of the plane of unit normal n, from `shares` (blockShares),
-// where the ray ends in that block, and 0 otherwise. `block` is None for a cell of its own.
+// where the ray ends in that block, and 0 otherwise. For a surprise bright hit inside a merged 2 x 2 block whose excess
+// inverse-density weight was damped (#417), rays[j] holds the spread factor in [0, 1] so the spike stays in its ending
+// cell instead of poisoning besideLevel on the 3 sibling cells. `block` is None for a cell of its own.
 float shareOfRay(uint j, uint cell, uint block, vec2 shares, vec3 n)
 {
     uint ends = rayCells[j];
@@ -132,7 +137,8 @@ float shareOfRay(uint j, uint cell, uint block, vec2 shares, vec3 n)
         return ends == cell ? 1.0 : 0.0;
     if (kinds[ends] != 2u || blockOf(ends) != block)
         return 0.0;
-    return dot(rayDirections[j].xyz, n) > 0.0 ? shares.x : shares.y;
+    float blockShare = dot(rayDirections[j].xyz, n) > 0.0 ? shares.x : shares.y;
+    return mix(ends == cell ? 1.0 : 0.0, blockShare, uintBitsToFloat(rays[j]));
 }
 
 // THE RAYS' SHARE, run by all 64 invocations at once, one per cell. The k-th block of least importance pairs with the
@@ -151,6 +157,8 @@ void shareRays(uint cell)
         blockByRank[cell] = None;
         cellByRank[cell] = None;
     }
+    if (cell == 0u)
+        mergedBlockCount = 0u;
     kinds[cell] = 0u;
     barrier();
     if (cell < BlockCount)
@@ -184,6 +192,7 @@ void shareRays(uint cell)
         kinds[first + ProbeCells] = 2u;
         kinds[first + ProbeCells + 1u] = 2u;
         kinds[cellByRank[cell]] = 1u;
+        atomicAdd(mergedBlockCount, 1u);
     }
     barrier();
     uint kind = kinds[cell];
@@ -374,6 +383,8 @@ void main()
         kinds[cell] = 0u;
         rayCounts[cell] = 1u;
         rays[cell] = cell << 4;
+        if (cell == 0u)
+            mergedBlockCount = 0u;
         barrier();
     }
     // Reuse importance and rayCounts (both finished after shareRays) to hold each cell's last-frame luminance and its
@@ -382,12 +393,14 @@ void main()
     rayCounts[cell] = 0u;
     barrier();
 
-    // THE AIM (probe_guide.glsl). Each ray of the plan above turns into a ray drawn from the guide with the chance
-    // guide.share, by a number independent of the rays' places. Every ray then counts by the density of all the rays at
-    // its direction (balance heuristic): q = (1 - share) D + 64 share p, where D is the plan's rays per sr there.
+    // THE AIM (probe_guide.glsl). Each normal or split ray of the plan turns into a ray drawn from the guide with
+    // chance guide.share, by a number independent of the rays' places. A merged 2 x 2 block already has only one ray
+    // covering 4 cells, so it is never stolen by the guide (#417): this halves peak inverse-density weight (8x -> 4x)
+    // and removes 0x/8x empty-block flashing on isolated probes while keeping the balance heuristic exact (integral 64).
     Guide guide = guideOf(probeGuide);
+    uint rayKind = rays[cell] & 3u;
     uint aimHash = probeHash((index * CellCount + cell) ^ probeHash(probeNoiseIndex() ^ AimSalt));
-    bool aimed = float(aimHash >> 8) / 16777216.0 < guide.share;
+    bool aimed = rayKind != 2u && float(aimHash >> 8) / 16777216.0 < guide.share;
     uint sampleHash = probeHash(aimHash);
     vec3 aim = vec3(float(sampleHash & 0xffffu) / 65536.0, float(sampleHash >> 16) / 65536.0,
         float(probeHash(sampleHash) >> 8) / 16777216.0);
@@ -446,14 +459,49 @@ void main()
     // A NaN from a broken mesh would spread through the filters: it counts as black.
     light = any(isnan(light)) || any(isinf(light)) ? vec3(0.0) : light;
     float plan = planDensity(kinds[ends]);
-    float density = (1.0 - guide.share) * plan
-        + (guide.share > 0.0 ? float(CellCount) * guide.share * guideDensity(guide, direction) : 0.0);
+    float planShare = kinds[ends] == 2u ? 1.0 : (1.0 - guide.share);
+    float aimedRays = float(CellCount - mergedBlockCount) * guide.share;
+    float density = planShare * plan
+        + (guide.share > 0.0 ? aimedRays * guideDensity(guide, direction) : 0.0);
     results[cell] = vec4(light / density, h.t);
     rayCells[cell] = ends;
     rayDirections[cell] = vec4(direction, 1.0 / density);
+    float rayLum = dot(light, vec3(0.2126, 0.7152, 0.0722));
     // THE SAMPLES' WEIGHTS (probe_guide.glsl): f² / (D q), with f the light's luminance times its cosine.
-    float f = dot(light, vec3(0.2126, 0.7152, 0.0722)) * max(dot(direction, r.normal), 0.0);
+    float f = rayLum * max(dot(direction, r.normal), 0.0);
     teachWeights[cell] = f * f / (plan * density);
+    // Reuse rays (dead after rayDirection) to sum all 64 rays' density-weighted luminances (rayLum * cov) for the
+    // unbiased hemisphere mean used in surprise-spike bounding (#417). Using unweighted rayLum would let 32+ guided
+    // and split rays aimed at one bright lamp inflate the baseline by 100x.
+    float cov = rayDirections[cell].w / CellSolidAngle;
+    float weightedLum = rayLum * cov;
+    rays[cell] = floatBitsToUint(weightedLum);
+    barrier();
+    // Bound excess inverse-density amplification (cov > 1 from merged 2 x 2 blocks or low-PDF unguided rays) when a
+    // ray's weighted contribution (cov * rayLum) exceeds 4x the probe's other upper-hemisphere mean (#417). Under a
+    // uniform sky or glowing box, cov <= 4 and otherMean == rayLum so excess is 0 (exact). Scales both results and
+    // coverage together so foundLevel keeps the true hit luminance, and leaves teachWeights untouched.
+    if (cell < BlockCount)
+    {
+        uint b = cell * 4u;
+        blockImportance[cell] = uintBitsToFloat(rays[b]) + uintBitsToFloat(rays[b + 1u])
+            + uintBitsToFloat(rays[b + 2u]) + uintBitsToFloat(rays[b + 3u]);
+    }
+    barrier();
+    float weightedSum = 0.0;
+    for (uint b = 0u; b < BlockCount; b++)
+        weightedSum += blockImportance[b];
+    float spread = 1.0;
+    if (cov > 1.0)
+    {
+        float otherMean = max(weightedSum - weightedLum, 0.0) / max(float(CellCount / 2u) - cov, 1.0);
+        float excess = max(weightedLum - 4.0 * otherMean, 0.0);
+        spread = 1.0 / (1.0 + excess * exposureScale());
+        float covScale = (1.0 + (cov - 1.0) * spread) / cov;
+        results[cell].rgb *= covScale;
+        rayDirections[cell].w *= covScale;
+    }
+    rays[cell] = floatBitsToUint(spread);
     barrier();
     if (cell < 2u)
     {

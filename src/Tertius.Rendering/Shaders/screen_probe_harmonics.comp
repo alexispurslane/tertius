@@ -11,11 +11,23 @@
 // Each sample also counts by its probe's known share of its cell, and each cell's sum keeps the light of the known part
 // over this probe's own share (THE KNOWN SHARE in screen_probe.glsl), as in the filter.
 //
-// No weight depends on a ray's light or on what it hit, so the mean of the harmonics does not depend on where the rays
-// went (#242, docs/research/issue-242/README.md). Two earlier forms moved the level under a small opening: the filter's
-// averaged cells projected at this probe's points put the neighbors' light at this probe's points, and the filter's
-// test of a neighbor's hit kept or dropped a ray by its distance, which a far opening and a near wall make depend on
-// its light.
+// THE SPARKLE WEIGHT (#417). Mirrors screen_probe_filter.comp (#258, #286, #298): lone high-contrast ray hits (such as
+// sunlit interior patches 500x brighter than cabin lamps) would otherwise spread across 5 x 5 probe tiles as large
+// flashing spots. Each sample is judged by its found level (radiance over cellCoverageOf, matching pass 0 of the
+// filter) against a cell room built from the 5 x 5 coplanar neighborhood, the probe mean, and the 8 adjacent cells
+// (THE BESIDE ROOM):
+//  - On multi-probe surfaces (coplanar >= 6 in 5 x 5) in lit scenes (litCells >= 14), the room is
+//    max(min(SparkleRoom * top2, ProbeRoom * otherProbeMean), max(BesideRoom * besideMean, DarkOpeningRoom * calmMean)),
+//    mirroring #298's filter room while clamping each cell's own contribution to SparkleRoom * top2 before computing
+//    otherProbeMean and besideMean so a lone 500x sunlit hit cannot poison its own probe mean or its 8 adjacent cells.
+//    calmMean averages the remaining probes after excluding top0..top2 over the full (2*reach+1)^2 - 3 footprint, so
+//    real ceiling lamps seen across a 2D surface keep full energy while 1 to 4 probe fireflies and thin rails stay calm.
+//  - In a pitch-black room lit solely by 1 to 2 small openings (litCells <= 7), the room blends smoothly via
+//    smoothstep(7, 14, litCells) to DarkOpeningRoom * top1 across this cell and its 8 adjacent cells so small openings
+//    keep exact #242 energy even in plain unguided traces and across octahedral cell seams with zero threshold flicker.
+//  - On thin or isolated surfaces (coplanar < 6, such as a 2-pixel handrail), the room is BesideRoom * trimmedBeside
+//    (mean of the 8 adjacent cells excluding the single brightest so two adjacent lamps cannot disable each other),
+//    and excess radiance is soft-clamped so an isolated probe cannot cancel out its own sparkle attenuation.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
 #include "frame.glsl"
@@ -30,8 +42,20 @@ layout(set = 3, binding = 0, r16ui) uniform readonly uimage2D surfaceTest;
 layout(set = 3, binding = 1, rgba16f) uniform readonly image2D motionTarget;
 
 const float PlaneWidth = 0.02;
+const float SparkleRoom = 2.0;
+const float DarkOpeningRoom = 4.0;
+const float ProbeRoom = 8.0;
+const float BesideRoom = 8.0;
 
 shared vec3 parts[64];
+shared float hoodLevels[CellCount];
+
+// The luminance that the rays of probe cell n found, matching pass 0 of screen_probe_filter.comp (THE FOUND LEVEL).
+float foundLevel(vec3 light, uint n)
+{
+    float coverage = cellCoverageOf(probe.coverage, n);
+    return coverage > 1e-6 ? luminance(light) / coverage : 0.0;
+}
 
 // Reads the history age at a valid probe's pixel from the strongest passing reprojection tap (#377).
 // Empty tiles return LongCap so they never pull a neighbor's 3 x 3 minimum age down.
@@ -69,15 +93,103 @@ void main()
     ProbeVectors cells = ProbeVectors(probe.radiance);
     ProbeUints points = ProbeUints(probe.points);
     vec4 own = cells.v[index * CellCount + cell];
+    int reach = int(probe.reach);
+    float ownFound = foundLevel(own.rgb, index * CellCount + cell);
+    float top0 = ownFound;
+    float top1 = 0.0;
+    float top2 = 0.0;
+    float foundSum = ownFound;
+    uint coplanar = 0u;
+    if (r.distance > 0.0)
+        for (int dy = -reach; dy <= reach; dy++)
+            for (int dx = -reach; dx <= reach; dx++)
+            {
+                ivec2 other = tile + ivec2(dx, dy);
+                if ((dx == 0 && dy == 0) || any(lessThan(other, ivec2(0)))
+                    || any(greaterThanEqual(uvec2(other), probe.probes)))
+                    continue;
+                uint n = probeIndex(other);
+                ProbeRecord q = readProbe(probe.probeRecords, n);
+                if (q.distance <= 0.0)
+                    continue;
+                float plane = dot(q.position - r.position, r.normal) / (PlaneWidth * r.distance);
+                float place = exp(-0.5 * plane * plane);
+                if (place < 0.5)
+                    continue;
+                coplanar++;
+                float level = foundLevel(cells.v[n * CellCount + cell].rgb, n * CellCount + cell);
+                foundSum += level;
+                float next1 = max(top1, min(level, top0));
+                top2 = max(top2, min(level, top1));
+                top1 = next1;
+                top0 = max(top0, level);
+            }
+
+    // A 2D surface (even in a viewport corner) has >= 8 coplanar neighbors in 5 x 5; a 1D thin bar or handrail
+    // (2 to 3 pixels tall) has at most 4 horizontal neighbors, so coplanar < 6 marks thin/isolated geometry (#417).
+    float expScale = exposureScale();
+    bool isolated = coplanar < 6u;
+    // Count how many of the 64 cells hold persistent 5 x 5 light above CutoffRadiance (parts[].x) and sum firefly-free
+    // own cell luminances (parts[].y) in one reduction pass before SH projection. Clamping ownLum by SparkleRoom * top2
+    // prevents a lone 500x sunlit hit in cell c from inflating otherProbeMean or besideMean on its 8 adjacent cells.
+    float ownLum = luminance(own.rgb);
+    float cleanLum = min(ownLum, SparkleRoom * top2);
+    float ownDarkRoom = DarkOpeningRoom * top1;
+    parts[cell] = vec3(top2 * expScale > CutoffRadiance ? 1.0 : 0.0, cleanLum, ownDarkRoom);
+    barrier();
+    for (uint stride = 32u; stride > 0u; stride >>= 1)
+    {
+        if (cell < stride)
+            parts[cell].xy += parts[cell + stride].xy;
+        barrier();
+    }
+    float litBlend = smoothstep(7.0, 14.0, parts[0].x);
+    float otherProbeMean = max(parts[0].y - cleanLum, 0.0) / float(CellCount - 1u);
+    hoodLevels[cell] = isolated ? ownLum : cleanLum;
+    barrier();
+    // THE BESIDE ROOM (#298, #417): mirrors screen_probe_filter.comp using the mean of the 8 adjacent cells' firefly-
+    // free luminances in lit scenes (or the trimmed mean excluding the single brightest cell on isolated thin surfaces
+    // so two adjacent overhead lamps cannot disable each other's clamp), blended smoothly with dark-room opening rooms.
+    ivec2 base = ivec2(cell % ProbeCells, cell / ProbeCells);
+    float besideSum = 0.0;
+    float besideMax = 0.0;
+    float darkBesideMax = 0.0;
+    float besides = 0.0;
+    for (int k = 0; k < 9; k++)
+    {
+        uint c = cellBeside(base, ivec2(k % 3 - 1, k / 3 - 1));
+        if (c == cell)
+            continue;
+        float h = hoodLevels[c];
+        besideSum += h;
+        besideMax = max(besideMax, h);
+        darkBesideMax = max(darkBesideMax, parts[c].z);
+        besides += 1.0;
+    }
+    float besideMean = besideSum / max(besides, 1.0);
+    float trimmedBeside = max(besideSum - besideMax, 0.0) / max(besides - 1.0, 1.0);
+    float darkRoom = max(ownDarkRoom, darkBesideMax);
+    float fullTail = max(float((2 * reach + 1) * (2 * reach + 1) - 3), 1.0);
+    float calmMean = coplanar > 2u ? max(foundSum - top0 - top1 - top2, 0.0) / fullTail : 0.0;
+    float litRoom = max(
+        max(min(SparkleRoom * top2, ProbeRoom * otherProbeMean), BesideRoom * besideMean),
+        DarkOpeningRoom * calmMean
+    );
+    float room = isolated ? BesideRoom * trimmedBeside : mix(darkRoom, litRoom, litBlend);
+    bool applySparkle = reach > 0;
+    float ownExcess = applySparkle ? max(ownFound - room, 0.0) : 0.0;
+    float ownSparkle = 1.0 / (1.0 + ownExcess * expScale);
+    float ownClamp = applySparkle && isolated && ownFound > room ? (room + ownExcess * ownSparkle) / ownFound : 1.0;
+
     float y[9];
     harmonicsAt(pointDirection(points.u[index * CellCount + cell]), y);
     vec3 middle = cellMiddle(cell);
     float ownShare = shareAbove(middle, r.normal);
-    int reach = int(probe.reach);
-    float ownWeight = float((reach + 1) * (reach + 1));
+    float ownWeight = float((reach + 1) * (reach + 1)) * ownSparkle;
+    vec3 ownLight = own.rgb * ownClamp;
     vec3 sums[9];
     for (int i = 0; i < 9; i++)
-        sums[i] = ownWeight * own.rgb * y[i];
+        sums[i] = ownWeight * ownLight * y[i];
     float weights = ownWeight * ownShare;
     if (r.distance > 0.0)
         for (int dy = -reach; dy <= reach; dy++)
@@ -94,14 +206,20 @@ void main()
                 float plane = dot(q.position - r.position, r.normal) / (PlaneWidth * r.distance);
                 float place = exp(-0.5 * plane * plane);
                 vec4 theirs = cells.v[n * CellCount + cell];
+                float level = foundLevel(theirs.rgb, n * CellCount + cell);
+                float excess = applySparkle ? max(level - room, 0.0) : 0.0;
+                float sparkle = 1.0 / (1.0 + excess * expScale);
+                float clampScale = applySparkle && isolated && level > room ? (room + excess * sparkle) / level : 1.0;
                 vec3 direction = pointDirection(points.u[n * CellCount + cell]);
-                float weight = place * float((reach + 1 - abs(dx)) * (reach + 1 - abs(dy)));
+                float weight = place * float((reach + 1 - abs(dx)) * (reach + 1 - abs(dy))) * sparkle;
+                vec3 light = theirs.rgb * clampScale;
                 harmonicsAt(direction, y);
                 for (int i = 0; i < 9; i++)
-                    sums[i] += weight * theirs.rgb * y[i];
+                    sums[i] += weight * light * y[i];
                 weights += weight * shareAbove(middle, q.normal);
             }
-    // THE KNOWN SHARE.
+    // THE KNOWN SHARE. Synchronize before reusing parts[] so wave 0 cannot overwrite parts[].z while wave 1 reads it.
+    barrier();
     float scale = weights > 1e-6 ? CellSolidAngle * ownShare / weights : 0.0;
     vec3 c[9];
     for (int i = 0; i < 9; i++)

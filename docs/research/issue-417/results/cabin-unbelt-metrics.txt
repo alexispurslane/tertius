@@ -1,0 +1,8 @@
+main-full 0..49 (50f): max_d1=99.04 p995_d1=29.62 max_val=176.12
+main-full all   (240f): max_d1=110.99 p995_d1=22.77 max_val=197.20
+branch-full 0..49 (50f): max_d1=47.82 p995_d1=14.92 max_val=100.99
+branch-full all   (240f): max_d1=108.69 p995_d1=11.27 max_val=183.12
+main-probe 0..49 (50f): max_d1=106.27 p995_d1=40.22 max_val=201.91
+main-probe all   (240f): max_d1=126.19 p995_d1=28.21 max_val=220.15
+branch-probe 0..49 (50f): max_d1=77.23 p995_d1=23.05 max_val=131.55
+branch-probe all   (240f): max_d1=166.10 p995_d1=15.41 max_val=215.00

@@ -1,0 +1,4 @@
+#33 VGPRs=192 SpilledV=0 SpilledS=0 LDS= 8192 Subgroups= 8 CodeSize=160748
+#36 VGPRs= 48 SpilledV=0 SpilledS=0 LDS= 1024 Subgroups=32 CodeSize=9676
+#42 VGPRs= 36 SpilledV=0 SpilledS=0 LDS= 1024 Subgroups=32 CodeSize=1436
+#75 VGPRs= 48 SpilledV=0 SpilledS=0 LDS= 1024 Subgroups=32 CodeSize=5956
