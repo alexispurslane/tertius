@@ -139,6 +139,7 @@ const uint ProbeParity = 16u;
 // Set on the first frame after buffer creation, Resize, or History.Reset when no previous probe buffers exist (#411).
 const uint ProbeHistoryReset = 32u;
 #define RAY_SCENE_BOUNCES ((probe.flags & ProbeBounces) != 0u)
+#define RAY_SCENE_SELF_STEER ((probe.flags & ProbeSelfSteer) != 0u)
 
 // ADAPTIVE CORNER PROBES & PER-PROBE KEPT SHARES (#411).
 // Base probes occupy indices 0 .. baseCount - 1 (one per 16 x 16 tile). Adaptive overflow probes spawned at corner,
