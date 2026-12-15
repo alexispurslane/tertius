@@ -275,4 +275,267 @@ public sealed partial class GlossyFloorRenderTests
             }
         }
     }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Tube lamps that hold lights: the analytic lobe's streak against the path trace (#355).
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /// <summary>The radius and segment length of a vertical tube lamp beside the doorway, in m.</summary>
+    private const float TubeLampRadius = 0.05f,
+        TubeLampLength = 0.20f;
+
+    /// <summary>A UV capsule along Y of <paramref name="radius"/> and segment <paramref name="length"/>, outward normals.</summary>
+    private static MeshData CapsuleMesh(float radius, float length)
+    {
+        const int segments = 48,
+            capRings = 12;
+        float half = length * 0.5f;
+        int totalRings = 2 * capRings + 1;
+        var vertices = new List<Vertex>((segments + 1) * (totalRings + 1));
+        var indices = new List<uint>(segments * totalRings * 6);
+        for (int r = 0; r <= totalRings; r++)
+        {
+            float phi,
+                yOffset;
+            if (r <= capRings)
+            {
+                phi = (float)r / capRings * (MathF.PI * 0.5f);
+                yOffset = half;
+            }
+            else
+            {
+                phi = MathF.PI * 0.5f + (float)(r - capRings - 1) / capRings * (MathF.PI * 0.5f);
+                yOffset = -half;
+            }
+            float v = (float)r / totalRings;
+            for (int s = 0; s <= segments; s++)
+            {
+                float u = (float)s / segments;
+                float theta = u * MathF.Tau;
+                var n = new Vector3(
+                    MathF.Sin(phi) * MathF.Cos(theta),
+                    MathF.Cos(phi),
+                    -MathF.Sin(phi) * MathF.Sin(theta)
+                );
+                var tangent = new Vector3(-MathF.Sin(theta), 0, -MathF.Cos(theta));
+                vertices.Add(
+                    new()
+                    {
+                        Position = n * radius + new Vector3(0, yOffset, 0),
+                        Normal = n,
+                        Tangent = new(tangent, 1),
+                        TexCoord = new(u, v),
+                    }
+                );
+            }
+        }
+        uint stride = (uint)segments + 1;
+        for (uint r = 0; r < totalRings; r++)
+        for (uint s = 0; s < segments; s++)
+        {
+            uint a = r * stride + s,
+                b = a + stride;
+            indices.AddRange([a, b, a + 1, a + 1, b, b + 1]);
+        }
+        return new([.. vertices], [.. indices]);
+    }
+
+    /// <summary>
+    /// The doorway walk of <see cref="DoorwayOverAFloor"/> with its two cube lamps replaced by vertical glowing capsules
+    /// that optionally hold tube lights of the same place, size and surface radiance (#355).
+    /// </summary>
+    private static RenderSnapshot DoorwayWithTubeLights(VulkanRenderer renderer, float roughness, bool holdLight = true)
+    {
+        RenderSnapshot scene = DoorwayOverAFloor(renderer, roughness);
+        scene.Instances.RemoveRange(scene.Instances.Count - LampSides.Length, LampSides.Length);
+        MeshId capsule = renderer.CreateMesh(CapsuleMesh(TubeLampRadius, TubeLampLength));
+        MaterialId glow = Glow(renderer, new(BulbRadiance));
+        float power = BulbRadiance * MathF.PI * 2 * MathF.PI * TubeLampRadius * (TubeLampLength + 2 * TubeLampRadius);
+        float centerHeight = TubeLampRadius + TubeLampLength * 0.5f;
+        uint entity = 2_000_001;
+        foreach (float side in LampSides)
+        {
+            Vector3 center = DoorFoot + new Vector3(side, centerHeight, 0);
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: capsule,
+                    material: glow,
+                    position: center,
+                    scale: Vector3.One,
+                    chainDepth: TestChains.CamerasFrame,
+                    radius: centerHeight,
+                    entity: holdLight ? entity : 0
+                )
+            );
+            if (holdLight)
+            {
+                scene.Lights.Add(
+                    new TubeRenderLight(
+                        EntityIndex: entity,
+                        EntityGeneration: 0,
+                        Position: center,
+                        PreviousPosition: center,
+                        Axis: Vector3.UnitY,
+                        PreviousAxis: Vector3.UnitY,
+                        Color: Vector3.One,
+                        Power: power,
+                        Radius: TubeLampRadius,
+                        Length: TubeLampLength,
+                        CastsShadow: true,
+                        ChainDepth: TestChains.CamerasFrame
+                    )
+                );
+            }
+            entity++;
+        }
+        return scene;
+    }
+
+    private static LampImages TubeImagesAt(float roughness, int seed)
+    {
+        VulkanRenderer renderer = Demo(seed);
+        try
+        {
+            RenderSnapshot scene = DoorwayWithTubeLights(renderer, roughness);
+            Vector3 previous = EyeAt(0);
+            for (int frame = 0; frame <= LampFrame; frame++)
+            {
+                Place(scene, EyeAt(frame), previous);
+                previous = EyeAt(frame);
+                scene.Time += FrameHistoryTesting.FilmStep;
+                renderer.Render(scene, 1f);
+            }
+            float[,] walked = LuminanceOf(renderer.ReadHdr());
+            for (int still = 0; still < SharpnessStillFrames; still++)
+            {
+                Place(scene, EyeAt(LampFrame), EyeAt(LampFrame));
+                scene.Time += FrameHistoryTesting.FilmStep;
+                renderer.Render(scene, 1f);
+            }
+            return new(Walked: walked, Still: LuminanceOf(renderer.ReadHdr()));
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    private static (int Column, float MirrorBottom) TubeReflectionAt(float side)
+    {
+        float height = 2 * TubeLampRadius + TubeLampLength;
+        Vector2 middle = Gpu.Project(
+            point: DoorFoot + new Vector3(side, -height * 0.5f, TubeLampRadius) - EyeAt(LampFrame),
+            cameraRotation: WalkerLook,
+            width: Width,
+            height: Height
+        );
+        Vector2 bottom = Gpu.Project(
+            point: DoorFoot + new Vector3(side, -height, TubeLampRadius) - EyeAt(LampFrame),
+            cameraRotation: WalkerLook,
+            width: Width,
+            height: Height
+        );
+        return ((int)MathF.Round(middle.X), bottom.Y);
+    }
+
+    private static float TubeStreakOf(float[,] image) =>
+        LampSides.Average(side =>
+        {
+            (int column, float mirrorBottom) = TubeReflectionAt(side);
+            int top = (int)MathF.Round(mirrorBottom) + 5;
+            float peak = 0;
+            for (int x = column - LampHalfWidth; x <= column + LampHalfWidth; x++)
+            {
+                float sum = 0;
+                for (int y = top; y <= top + 13; y++)
+                    sum += image[y, x];
+                peak = MathF.Max(peak, sum / 14);
+            }
+            return peak;
+        });
+
+    private const int TubeStripTop = 212,
+        TubeStripBottom = 244;
+
+    private static float TubeStripOf(float[,] image)
+    {
+        float under = 0,
+            beside = 0;
+        foreach (float side in LampSides)
+        {
+            int column = TubeReflectionAt(side).Column;
+            float underSum = 0,
+                besideSum = 0;
+            for (int y = TubeStripTop; y <= TubeStripBottom; y++)
+            {
+                for (int x = column - 3; x <= column + 3; x++)
+                    underSum += image[y, x];
+                for (int offset = 12; offset <= 30; offset++)
+                    besideSum += image[y, column - offset] + image[y, column + offset];
+            }
+            int rows = TubeStripBottom - TubeStripTop + 1;
+            under += underSum / (7 * rows);
+            beside += besideSum / (38 * rows);
+        }
+        return under / beside;
+    }
+
+    /// <summary>
+    /// The path trace of the tube-lamp walk's pose at <see cref="LampFrame"/> (16384 rays per pixel, the renderer's GGX
+    /// model, the capsules as bare glowing meshes, which send the same light as a capsule that holds a tube light), at
+    /// roughness 0.1, 0.2 and 0.25: the streak peak (<see cref="TubeStreakOf"/>) and the strip ratio
+    /// (<see cref="TubeStripOf"/>) (#355).
+    /// </summary>
+    private static (float Streak, float Strip) PathTraceTubesOf(int roughness255) =>
+        roughness255 switch
+        {
+            26 => (0.1231f, 4.98f),
+            51 => (1.0899f, 4.50f),
+            64 => (1.5734f, 3.92f),
+            _ => throw new ArgumentOutOfRangeException(nameof(roughness255)),
+        };
+
+    /// <summary>The tube lamps that hold lights against the path trace (tests/STYLE.md, "Long tests").</summary>
+    [Collection(GpuCollection.Name)]
+    public sealed class TubeLightsAgainstThePathTrace
+    {
+        /// <summary>
+        /// The eye walks toward the glowing doorway over a floor of roughness 0.1, 0.2 or 0.25, past two vertical glowing
+        /// capsules that hold tube lights, then stands still. On the walk and on the still pose, each tube's reflection
+        /// keeps the path trace's glossy tail: the streak peak lies between <see cref="LeastStreakShare"/> and
+        /// <see cref="MostStreakShare"/> of the path trace's, and the strip ratio reaches <see cref="LeastStripShare"/>
+        /// of the path trace's across all five noise seeds (#355). Karis's representative point drew the streak at 0.17
+        /// of the path trace's peak at roughness 0.1 and its strip ratio at 0.92 against 4.98.
+        /// </summary>
+        [Theory]
+        [InlineData(26)]
+        [InlineData(51)]
+        [InlineData(64)]
+        public void ATubeLightHoldingItsCapsuleKeepsThePathTracesStreak(int roughness255)
+        {
+            (float streak, float strip) = PathTraceTubesOf(roughness255);
+            IReadOnlyList<(int Seed, (string Pose, float Streak, float Strip)[] Value)> readings = NoisePhases.Read(
+                seed =>
+                {
+                    LampImages images = TubeImagesAt(roughness255 / 255f, seed);
+                    return new (string Pose, float[,] Image)[] { ("walk", images.Walked), ("still", images.Still) }
+                        .Select(p => (p.Pose, TubeStreakOf(p.Image), TubeStripOf(p.Image)))
+                        .ToArray();
+                }
+            );
+            foreach ((int seed, (string Pose, float Streak, float Strip)[]? poses) in readings)
+            foreach ((string pose, float lit, float ratio) in poses)
+                TestReport.Write(
+                    $"tube {pose} at roughness {roughness255 / 255f:F2}, seed {seed}: streak {lit:F4} ({lit / streak:F2} "
+                        + $"of path trace's {streak}), strip {ratio:F2} (path trace {strip})"
+                );
+            foreach ((int seed, (string Pose, float Streak, float Strip)[]? poses) in readings)
+            foreach ((string pose, float lit, float ratio) in poses)
+            {
+                string because = $"the path trace reads streak {streak}, strip {strip} ({pose}, seed {seed})";
+                lit.Should().BeInRange(LeastStreakShare * streak, MostStreakShare * streak, because);
+                ratio.Should().BeGreaterThanOrEqualTo(LeastStripShare * strip, because);
+            }
+        }
+    }
 }

@@ -11,9 +11,6 @@ internal readonly record struct GgxLobe
     /// </summary>
     public const double AlphaPerWidth = 0.12108;
 
-    /// <summary>The floor of v·h in <see cref="TubeNormalization"/>, as MinNdotV floors μ: v·h is 0 only where v = −l.</summary>
-    public const double MinHalfCosine = 1e-4;
-
     /// <summary>
     /// The lower bound on the roughness of a read for a part: the lobe for a part 2.07 rad wide. A sharper read lets a
     /// small bright part of the map show in some texels and not in their neighbors, a speck (decision 42). The price is
@@ -62,43 +59,6 @@ internal readonly record struct GgxLobe
         double lightPart = nDotL * Math.Sqrt(nDotV * nDotV * (1 - alphaSquared) + alphaSquared);
         double viewPart = nDotV * Math.Sqrt(nDotL * nDotL * (1 - alphaSquared) + alphaSquared);
         return 0.5 / (lightPart + viewPart);
-    }
-
-    /// <summary>
-    /// (α / α′_c) (α / α′_a), the normalization of the lobe that a tube light widens by the half-widths of its
-    /// representative point's ellipse, each by α′ = min(α + sin ϕ / (2 √(v·h)), 1) (Karis 2013, p. 16, equation 14, with
-    /// the half vectors' cone of the half-width in place of his constant 1/3; ARCHITECTURE.md, "Tube lights"). tubeNormalization in brdf.glsl is the GPU copy.
-    /// </summary>
-    /// <param name="crossSine">The sine of the half-width across the tube, R over the distance to the representative point.</param>
-    /// <param name="alongSine">The sine of the half-width along the tube, Ω / (π · crossSine).</param>
-    /// <param name="vDotH">The cosine of the view direction to the half vector of the representative point.</param>
-    public double TubeNormalization(double crossSine, double alongSine, double vDotH) =>
-        WidenedShare(crossSine, vDotH) * WidenedShare(alongSine, vDotH);
-
-    /// <summary>α / α′, with α′ = min(α + sin ϕ / (2 √(v·h)), 1) for the half-width of sine <paramref name="sine"/>.</summary>
-    private double WidenedShare(double sine, double vDotH) =>
-        Alpha / Math.Min(Alpha + sine / (2 * Math.Sqrt(Math.Max(vDotH, MinHalfCosine))), 1);
-
-    /// <summary>
-    /// The unit direction toward Karis's representative point of a sphere light: the point of the sphere nearest the
-    /// mirror ray (Karis 2013, p. 15, equation 11). <paramref name="toLight"/> if the ray meets no direction.
-    /// sphereLightDirection in brdf.glsl is the GPU copy.
-    /// </summary>
-    /// <param name="toLight">The unit direction toward the light's center.</param>
-    /// <param name="mirror">The unit mirror direction of the view about the normal.</param>
-    /// <param name="lightSine">sin ϕ of the light's angular radius ϕ at the point, R / d, from 0 to 1.</param>
-    public static Double3 SphereLightDirection(Double3 toLight, Double3 mirror, double lightSine)
-    {
-        // In units of the distance d: the center at toLight, the radius sin ϕ. The notes print L − (L·r) r, which points
-        // away from the ray. The closest point needs the way from the center toward the ray.
-        Double3 centerToRay = Double3.Dot(toLight, mirror) * mirror - toLight;
-        double centerToRaySquared = centerToRay.LengthSquared;
-        // A ray through the sphere has its closest point on itself: saturate's 1.
-        Double3 closest =
-            centerToRaySquared <= lightSine * lightSine
-                ? toLight + centerToRay
-                : toLight + centerToRay * (lightSine / Math.Sqrt(centerToRaySquared));
-        return closest.LengthSquared >= ShaderInput.SmallestNormal ? closest.Normalized() : toLight;
     }
 
     /// <summary>

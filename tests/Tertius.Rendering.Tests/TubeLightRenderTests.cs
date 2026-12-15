@@ -317,6 +317,226 @@ public sealed class TubeLightRenderTests
         }
     }
 
+    [Theory]
+    [InlineData(26, false)]
+    [InlineData(51, false)]
+    [InlineData(26, true)]
+    public void AGrazingGlossyFloorReflectsATubeLightAsTheCSharpTubeDoes(int roughness255, bool horizontal)
+    {
+        // Use exact 8-bit G-buffer roughness codes (26/255 ≈ 0.10, 51/255 = 0.20) so G-buffer storage is exact.
+        float roughness = roughness255 / 255f;
+        // A white metal floor at y = -1.5 m seen from the origin along -Z, tilted down by 15 deg: the floor point at
+        // z = -5 m sits at a grazing angle (~73 deg from the normal), exercising both the capsule LTC and grazing strips.
+        const float floorY = -1.5f;
+        var floorPoint = new Vector3(0, floorY, -5);
+        Quaternion look = Gpu.PitchDown(15 * MathF.PI / 180);
+        Vector2 pixel = Gpu.Project(point: floorPoint, cameraRotation: look, width: Width, height: Height);
+        int px = (int)MathF.Round(pixel.X),
+            py = (int)MathF.Round(pixel.Y);
+
+        Vector3 axis = horizontal ? Vector3.UnitX : Vector3.UnitY;
+        var halfSegment = new Double3(axis.X, axis.Y, axis.Z) * 0.25;
+        Vector3 tubeCenter = horizontal ? new(0, floorY + 0.12f, -9.5f) : new(0, floorY + 0.35f, -9.5f);
+        TubeRenderLight tube = Tube(position: tubeCenter, power: 250, radius: 0.05f, length: 0.5f) with
+        {
+            Axis = axis,
+            PreviousAxis = axis,
+        };
+        var metal = new MaterialDesc(
+            BaseColor: new(x: 1, y: 1, z: 1, w: 1),
+            Roughness: roughness,
+            Model: new StandardShading(Metallic: 1),
+            Reflectance: 0.5f
+        );
+        // Sample the exact world point under the integer pixel center (px + 0.5, py + 0.5).
+        float tanY = MathF.Tan(Gpu.Fov / 2);
+        Vector3 ray = Vector3.Normalize(
+            Vector3.Transform(
+                new Vector3(
+                    ((px + 0.5f) / Width * 2 - 1) * tanY * Width / Height,
+                    (1 - (py + 0.5f) / Height * 2) * tanY,
+                    -1
+                ),
+                look
+            )
+        );
+        Vector3 hit = ray * (floorY / ray.Y);
+        var toCenter = new Double3(tubeCenter.X - hit.X, tubeCenter.Y - hit.Y, tubeCenter.Z - hit.Z);
+        var viewDir = new Double3(-hit.X, -hit.Y, -hit.Z).Normalized();
+        MaterialSample sample = TestMaterials.SampleOf(metal);
+        DirectTerms terms = sample.TubeTerms(
+            normal: Double3.UnitY,
+            toView: viewDir,
+            tube: new TubeView(toCenter: toCenter, halfSegment: halfSegment, radius: tube.Radius),
+            tables: BrdfTables.Shared
+        );
+        Double3 expected = (terms.Diffuse + terms.Specular) * FaceRadianceInReach(tube, toCenter, halfSegment);
+
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height);
+        try
+        {
+            RenderSnapshot snapshot = Gpu.Snapshot(Vector3.UnitZ, starIrradiance: 0);
+            snapshot.Ambient.Intensity = 0;
+            snapshot.Camera.Rotation = look;
+            snapshot.Camera.PreviousRotation = look;
+            snapshot.Lights.Add(tube);
+            snapshot.Instances.Add(
+                Gpu.Instance(
+                    mesh: renderer.CreateMesh(Primitives.Plane(20f)),
+                    material: renderer.CreateMaterial(metal),
+                    position: new(0, floorY, -8),
+                    scale: Vector3.One,
+                    radius: 30f,
+                    chainDepth: TestChains.CamerasFrame
+                )
+            );
+            var probe = DirectLightProbe.On(renderer);
+            Gpu.RenderAndCapture(
+                renderer: renderer,
+                snapshot: snapshot,
+                name: $"tube-light-grazing-{roughness:F1}-{(horizontal ? "h" : "v")}"
+            );
+            float gpuRed = probe.Read()[4 * (py * Width + px)];
+
+            expected.X.Should().BePositive("the grazing floor reflects the tube light's glossy tail");
+            ((double)gpuRed)
+                .Should()
+                .BeApproximately(
+                    expected.X,
+                    0.03 * expected.X + 1e-4,
+                    "the GPU grazing reflection must match the C# tube LTC/strips radiance ({0:G4})",
+                    expected.X
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void AHairlineTubeLightReflectsOnAGlossySquareAsTheCSharpTubeDoes()
+    {
+        // Zero radius is floored at 1 cm in both C# and GLSL; verify specular parity on a glossy surface at the
+        // center pixel's exact world hit point.
+        var halfSegment = new Double3(0.4, 0, 0);
+        Vector3 tubePos = new(0, 0.25f, -SquareDistance + 1.2f);
+        TubeRenderLight tube = Tube(position: tubePos, power: 25, radius: 0, length: 0.8f);
+        var glossy = new MaterialDesc(
+            BaseColor: new(x: 1, y: 1, z: 1, w: 1),
+            Roughness: 0.2f,
+            Model: new StandardShading(Metallic: 1),
+            Reflectance: 0.5f
+        );
+        int px = Width / 2,
+            py = Height / 2;
+        float tanY = MathF.Tan(Gpu.Fov / 2);
+        Vector3 ray = Vector3.Normalize(
+            new Vector3(
+                ((px + 0.5f) / Width * 2 - 1) * tanY * Width / Height,
+                (1 - (py + 0.5f) / Height * 2) * tanY,
+                -1
+            )
+        );
+        Vector3 hit = ray * (-SquareDistance / ray.Z);
+        var toCenter = new Double3(tubePos.X - hit.X, tubePos.Y - hit.Y, tubePos.Z - hit.Z);
+        var toView = new Double3(-hit.X, -hit.Y, -hit.Z).Normalized();
+        DirectTerms terms = TestMaterials
+            .SampleOf(glossy)
+            .TubeTerms(
+                normal: Double3.UnitZ,
+                toView: toView,
+                tube: new TubeView(toCenter: toCenter, halfSegment: halfSegment, radius: 0),
+                tables: BrdfTables.Shared
+            );
+        Double3 expected = (terms.Diffuse + terms.Specular) * FaceRadianceInReach(tube, toCenter, halfSegment);
+
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height);
+        try
+        {
+            var probe = DirectLightProbe.On(renderer);
+            RenderSquare(
+                renderer: renderer,
+                lights: [tube],
+                desc: glossy,
+                fov: Gpu.Fov,
+                name: "tube-light-hairline-glossy"
+            );
+            float gpuRed = probe.Read()[4 * (Height / 2 * Width + Width / 2)];
+
+            expected.X.Should().BePositive("the hairline tube reflects on the glossy square");
+            ((double)gpuRed)
+                .Should()
+                .BeApproximately(
+                    expected.X,
+                    0.03 * expected.X + 1e-4,
+                    "a zero-radius hairline tube matches the C# 1 cm tube specular response"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    [Fact]
+    public void AShortTubeLightAcrossTheShapeBoundaryReflectsContinuously()
+    {
+        // GpuLight.ShapeOf classifies halfLength <= 1e-6 m as PointShape (sphereSpecular) and > 1e-6 m as TubeShape.
+        // Lengths 1e-6 m (halfLength 5e-7 m -> PointShape) and 3e-6 m (halfLength 1.5e-6 m -> TubeShape) must agree.
+        var toCenter = new Double3(0, 0.3, 1.5);
+        const float radius = 0.08f,
+            power = 40f;
+        TubeRenderLight asPoint = Tube(
+            position: new Vector3(0, 0, -SquareDistance) + toCenter.ToVector3(),
+            power: power,
+            radius: radius,
+            length: 1e-6f
+        );
+        TubeRenderLight asTube = asPoint with { Length = 3e-6f };
+        var glossy = new MaterialDesc(
+            BaseColor: new(x: 1, y: 1, z: 1, w: 1),
+            Roughness: 0.2f,
+            Model: new StandardShading(Metallic: 1),
+            Reflectance: 0.5f
+        );
+
+        VulkanRenderer renderer = Gpu.Headless(width: Width, height: Height);
+        try
+        {
+            var probe = DirectLightProbe.On(renderer);
+            RenderSquare(
+                renderer: renderer,
+                lights: [asPoint],
+                desc: glossy,
+                fov: Gpu.Fov,
+                name: "tube-light-short-point"
+            );
+            float pointRed = probe.Read()[4 * (Height / 2 * Width + Width / 2)];
+            RenderSquare(
+                renderer: renderer,
+                lights: [asTube],
+                desc: glossy,
+                fov: Gpu.Fov,
+                name: "tube-light-short-tube"
+            );
+            float tubeRed = probe.Read()[4 * (Height / 2 * Width + Width / 2)];
+
+            pointRed.Should().BePositive("the short light illuminates the glossy square");
+            tubeRed
+                .Should()
+                .BeApproximately(
+                    pointRed,
+                    0.02f * pointRed,
+                    "a tube just above GpuLight.ShapeOf's 1e-6 m half-length threshold matches the sphere light just below it"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
     /// <summary>The number of pixels on the middle row or column whose red is above <paramref name="threshold"/>, in one run.</summary>
     private static int HalfMaximumRun(Capture image, bool horizontal, float threshold)
     {

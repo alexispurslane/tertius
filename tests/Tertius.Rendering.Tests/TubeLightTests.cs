@@ -196,18 +196,24 @@ public sealed class TubeLightTests
     }
 
     [Fact]
-    public void AMirrorRayAlmostAlongATubesSegmentTakesItsMiddleAsTheRepresentativePoint()
+    public void OnItsAxisATubesSpecularShareMatchesItsNearEndSphere()
     {
-        // The ray runs 10⁻⁴ rad off the segment's direction. Every point of the segment then lies about as near to it,
-        // and the nearest point's formula divides by the square of that angle.
-        var tube = new TubeView(toCenter: new(0.3, 1, 0), halfSegment: new(0.5, 0, 0), radius: 0.05);
-        Double3 mirror = new Double3(1, 1e-4, 0).Normalized();
+        // Looking straight along a vertical tube's axis from beyond its lower end, the near end sphere eclipses the
+        // rest of the capsule, so the LTC share matches that end sphere alone.
+        var tube = new TubeView(toCenter: new(0, 0, 1.5), halfSegment: new(0, 0, 0.5), radius: 0.1);
+        Double3 toView = new Double3(0.4, 0, 0.9).Normalized();
+        LtcMatrix inverse = LtcTable.Shared.Sample(roughness: 0.25, nDotV: toView.Z);
 
-        (Double3 direction, double crossSine, _) = tube.Representative(mirror);
+        double tubeShare = tube.LtcShare(normal: Double3.UnitZ, toView: toView, inverse: inverse);
+        double sphereShare = SphereView.LtcShare(
+            normal: Double3.UnitZ,
+            toView: toView,
+            toLight: Double3.UnitZ,
+            lightSine: 0.1 / 1.0,
+            inverse: inverse
+        );
 
-        Double3 middle = GgxLobe.SphereLightDirection(tube.ToCenter.Normalized(), mirror, crossSine);
-        (direction - middle).Length.Should().BeLessThan(1e-12, "the middle stands for every point of the segment");
-        crossSine.Should().BeApproximately(0.05 / tube.ToCenter.Length, 1e-12, "the radius seen from the middle");
+        tubeShare.Should().BeApproximately(sphereShare, 1e-3 * sphereShare + 1e-6, "the near end sphere eclipses the tube");
     }
 
     [Fact]
