@@ -831,7 +831,7 @@ public sealed class FlushPropContactOcclusionRenderTests
         for (int dy = -1; dy <= 1; dy++)
         for (int dx = -1; dx <= 1; dx++)
         {
-            int at = 4 * ((cy + dy) * Width + (cx + dx));
+            int at = 4 * ((cy + dy) * Width + cx + dx);
             minOccludedOpen = MathF.Min(minOccludedOpen, occluded[at]);
             minOccludedDot = MathF.Min(minOccludedDot, OctDecode(occluded[at + 2], occluded[at + 3]).Y);
             minOpenDot = MathF.Min(minOpenDot, OctDecode(open[at + 2], open[at + 3]).Y);
