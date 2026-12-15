@@ -351,6 +351,140 @@ public sealed class RaySceneBlasMergeTests
         }
     }
 
+    /// <summary>
+    /// Steady-state frames with deformed (skinned) meshes allocate zero managed heap memory inside RayScenePass.
+    /// </summary>
+    [Fact]
+    public void SteadyStateDeformedFramesAllocateZeroManagedMemory()
+    {
+        VulkanRenderer renderer = Renderer(screenProbes: false);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshData cyl = Primitives.BendingCylinder(radius: 0.25f, length: 1f);
+            MeshId mesh = renderer.CreateMesh(cyl);
+            MaterialId white = renderer.CreateMaterial(White);
+
+            RenderSnapshot scene = Gpu.DarkSnapshot();
+            scene.Lights.Add(
+                Gpu.Lamp(
+                    position: new(0f, 2f, -5f),
+                    color: Vector3.One,
+                    intensity: 80f,
+                    chainDepth: TestChains.CamerasFrame
+                ) with
+                {
+                    CastsShadow = true,
+                    EntityIndex = 100,
+                }
+            );
+            scene.Instances.Add(Floor(box, white));
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: mesh,
+                    material: white,
+                    position: new(0f, -0.8f, -5f),
+                    scale: Vector3.One,
+                    flags: Caster,
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 55,
+                    part: 0
+                )
+            );
+            RigPose rest = cyl.Rigging!.Rig.Rest;
+            scene.AddRigPose(
+                instance: 1,
+                joints: rest.Joints.AsSpan(),
+                previousJoints: rest.Joints.AsSpan(),
+                weights: rest.Weights.AsSpan(),
+                previousWeights: rest.Weights.AsSpan()
+            );
+
+            for (int i = 0; i < 6; i++)
+                renderer.Render(scene, 1f);
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            renderer.Render(scene, 1f);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            allocated.Should().Be(0, "steady-state frames with deformed meshes must not allocate managed memory");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// Multi-transform M2 static BLAS groups retire through DeferredReleases after leaving the scene across frames.
+    /// </summary>
+    [Fact]
+    public void MultiTransformM2GroupRetiresWhenRemovedAcrossFrames()
+    {
+        VulkanRenderer renderer = Renderer(screenProbes: false);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+
+            RenderSnapshot withM2 = Gpu.DarkSnapshot();
+            withM2.Lights.Add(
+                Gpu.Lamp(
+                    position: new(0f, 2f, -5f),
+                    color: Vector3.One,
+                    intensity: 80f,
+                    chainDepth: TestChains.CamerasFrame
+                ) with
+                {
+                    CastsShadow = true,
+                    EntityIndex = 100,
+                }
+            );
+            withM2.Instances.Add(Floor(box, white));
+            withM2.Instances.Add(
+                Gpu.Instance(
+                    mesh: box,
+                    material: white,
+                    position: new(-0.5f, 0f, -4f),
+                    scale: new(0.5f),
+                    flags: Caster,
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 42,
+                    part: 0
+                )
+            );
+            withM2.Instances.Add(
+                Gpu.Instance(
+                    mesh: box,
+                    material: white,
+                    position: new(0.5f, 0f, -4f),
+                    scale: new(0.5f),
+                    flags: Caster,
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 42,
+                    part: 1
+                )
+            );
+
+            RayScenePass rayScene = renderer.Graph.Passes.OfType<RayScenePass>().Single();
+            renderer.Render(withM2, 1f);
+            rayScene.StaticLevels.Should().Be(2, "floor plus merged M2 entity");
+
+            RenderSnapshot withoutM2 = Gpu.DarkSnapshot();
+            withoutM2.Lights.Add(withM2.Lights[0]);
+            withoutM2.Instances.Add(Floor(box, white));
+            for (int i = 0; i < 6; i++)
+                renderer.Render(withoutM2, 1f);
+
+            rayScene
+                .StaticLevels.Should()
+                .Be(1, "the unused multi-transform M2 static BLAS retires cleanly after in-flight frames finish");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
     private static RenderInstance Floor(MeshId box, MaterialId material) =>
         Gpu.Instance(
             mesh: box,

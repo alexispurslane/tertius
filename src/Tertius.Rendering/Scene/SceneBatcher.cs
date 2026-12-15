@@ -1438,9 +1438,7 @@ internal sealed class SceneBatcher(
     }
 
     private static bool HasLocalLightSize(in PreparedLight light) =>
-        light.Radius > 0
-        || light.Spread is RectFace
-        || (light.Spread.TryGetValue(out EveryDirection every) && every.HalfSegment != Vector3.Zero);
+        light.Radius > 0 || GpuLight.ShapeOf(light) != GpuLight.PointShape;
 
     /// <summary>The shapes of <paramref name="lights"/>, one bit each, which the shaders loop over one shape at a time.</summary>
     private static uint Shapes(ReadOnlySpan<PreparedLight> lights)

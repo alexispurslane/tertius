@@ -1143,6 +1143,169 @@ public sealed class LocalShadowRayRenderTests
             );
     }
 
+    /// <summary>
+    /// A wide soft penumbra (> 8 render pixels across the shadow edge) must remain smooth across the 8-pixel tile
+    /// boundary (tile 40 to tile 41) rather than snapping to hard 0 because coarse visibility dilated only 3x3 tiles.
+    /// </summary>
+    [Fact]
+    public void AWideSoftPenumbraRemainsSmoothAcrossTheEightPixelTileBoundary()
+    {
+        RenderSnapshot BuildScene(VulkanRenderer renderer, bool withBlocker)
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+            RenderSnapshot scene = Dark();
+            // Light behind camera at z = +4 with large 0.25 m radius, blocker edge behind camera at x = 0, z = +1,
+            // receiver wall at z = -2.5 (pixel width = 0.00802 m). Hard edge sits right on the x = 320 tile boundary
+            // (tile 39 lit, tile 40 = 320..327 shadowed, tile 41 = 328..335 shadowed) while penumbra reaches ~12 px.
+            scene.Lights.Add(ShadowingPoint(position: new(0f, 0f, 4f), intensity: 400f, radius: 0.25f, entity: 100));
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: box,
+                    material: white,
+                    position: new(0f, 0f, -2.6f),
+                    scale: new(12f, 8f, 0.2f),
+                    flags: Caster,
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 1
+                )
+            );
+            if (withBlocker)
+            {
+                scene.Instances.Add(
+                    Slab(box: box, material: white, min: new(0f, -4f, 0.95f), max: new(6f, 4f, 1.05f), entity: 2)
+                );
+            }
+            return scene;
+        }
+
+        float[] Render(bool withBlocker)
+        {
+            VulkanRenderer renderer = Renderer();
+            try
+            {
+                renderer.Render(BuildScene(renderer, withBlocker), 1f);
+                return renderer.ReadHdr();
+            }
+            finally
+            {
+                Gpu.DisposeAndAssertClean(renderer);
+            }
+        }
+
+        float[] unshadowed = Render(withBlocker: false);
+        float[] shadowed = Render(withBlocker: true);
+
+        int row = Height / 2;
+        float ShareAt(int x)
+        {
+            int idx = (row * Width + x) * 4;
+            float baseLuma = 0.2126f * unshadowed[idx] + 0.7152f * unshadowed[idx + 1] + 0.0722f * unshadowed[idx + 2];
+            float litLuma = 0.2126f * shadowed[idx] + 0.7152f * shadowed[idx + 1] + 0.0722f * shadowed[idx + 2];
+            return litLuma / baseLuma;
+        }
+
+        float at327 = ShareAt(327);
+        float at328 = ShareAt(328);
+        at327.Should().BeGreaterThan(0.06f, "the wide penumbra reaches the end of tile 40 (x = 327)");
+        at328
+            .Should()
+            .BeGreaterThan(
+                0.03f,
+                "tile 41 (x = 328, 9 px into shadow) must stay inside the soft penumbra rather than snapping to 0"
+            );
+        MathF
+            .Abs(at327 - at328)
+            .Should()
+            .BeLessThan(0.05f, "no 8-pixel tile-boundary cliff may appear between x = 327 and x = 328");
+    }
+
+    /// <summary>
+    /// Under default local ray shadows, an alpha-cutout caster blocks local light through its opaque texels and lets
+    /// light pass cleanly through its transparent cutout texels.
+    /// </summary>
+    [Fact]
+    public void ACutoutCasterCastsAlphaTestedLocalRayShadows()
+    {
+        VulkanRenderer renderer = Renderer();
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshId quad = renderer.CreateMesh(Primitives.Plane(2f));
+            MaterialId white = renderer.CreateMaterial(White);
+            byte[] pixels = new byte[4 * 4 * 4];
+            for (int y = 0; y < 4; y++)
+            for (int x = 0; x < 4; x++)
+            {
+                int o = (y * 4 + x) * 4;
+                pixels[o] = 255;
+                pixels[o + 1] = 255;
+                pixels[o + 2] = 255;
+                pixels[o + 3] = x < 2 ? (byte)255 : (byte)0;
+            }
+            TextureId maskTex = renderer.CreateTexture(new TextureData(Width: 4, Height: 4, Texels: pixels));
+            MaterialId cutout = renderer.CreateMaterial(
+                new MaterialDesc(BaseColor: Vector4.One, Roughness: 1, Reflectance: 0) with
+                {
+                    BaseColorMap = maskTex,
+                    Alpha = new CutoutAlpha(0.5f),
+                }
+            );
+
+            RenderSnapshot scene = Dark();
+            scene.Lights.Add(ShadowingPoint(position: new(0f, 0f, -2f), intensity: 250f, radius: 0f, entity: 100));
+            // Receiver wall at z = -6.
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: box,
+                    material: white,
+                    position: new(0f, 0f, -6.1f),
+                    scale: new(12f, 8f, 0.2f),
+                    flags: Caster,
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 1
+                )
+            );
+            // Cutout quad at z = -4 facing +Z (shadow-only so camera sees the receiver wall behind it):
+            // left half opaque (x < 0), right half transparent (x > 0).
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: quad,
+                    material: cutout,
+                    position: new(0f, 0f, -4f),
+                    rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2f),
+                    scale: Vector3.One,
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 2
+                ) with
+                {
+                    Flags = RenderFlags.CastsShadow,
+                }
+            );
+
+            renderer.Render(scene, 1f);
+            float[] hdr = renderer.ReadHdr();
+
+            float LumaAt(Vector3 world)
+            {
+                Vector2 p = Gpu.Project(point: world, width: Width, height: Height);
+                int idx = ((int)p.Y * Width + (int)p.X) * 4;
+                return 0.2126f * hdr[idx] + 0.7152f * hdr[idx + 1] + 0.0722f * hdr[idx + 2];
+            }
+
+            float throughCutout = LumaAt(new(1.2f, 0f, -6f));
+            float behindOpaque = LumaAt(new(-1.2f, 0f, -6f));
+            throughCutout.Should().BeGreaterThan(0.1f, "local shadow rays pass through alpha-cutout holes");
+            behindOpaque
+                .Should()
+                .BeLessThan(0.02f * throughCutout, "opaque texels of a cutout caster block local shadow rays");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
     private static void AssertLitPixelsUnchanged(Capture reference, Capture image, int least, string what)
     {
         int lit = 0;

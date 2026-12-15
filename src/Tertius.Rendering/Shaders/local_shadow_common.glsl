@@ -37,7 +37,9 @@ bool tileLightReaches(GpuLight light, vec3 tMin, vec3 tMax)
     float kind = light.intensityKind.w;
     if (kind == RectKind)
     {
-        vec3 front = cross(light.directionCosOuter.xyz, light.halfHeight.xyz);
+        vec3 hw = light.directionCosOuter.xyz;
+        vec3 hh = light.halfHeight.xyz;
+        vec3 front = cross(hw / length(hw), hh / length(hh));
         // Maximum of dot(p - lightPos, front) over p in [tMin, tMax].
         vec3 farCorner = mix(tMin, tMax, greaterThanEqual(front, vec3(0.0)));
         if (dot(farCorner - lightPos, front) <= 0.0)
@@ -91,7 +93,8 @@ bool localLightReaches(GpuLight light, vec3 position, vec3 shadingNormal, vec3 n
         float faceReach = max(reach - sqrt(wSq + hSq), 0.0);
         if (dot(toNearest, toNearest) >= faceReach * faceReach)
             return false;
-        if (dot(toCenter, cross(hw, hh)) >= 0.0)
+        vec3 front = cross(hw / sqrt(wSq), hh / sqrt(hSq));
+        if (dot(toCenter, front) >= 0.0)
             return false;
         takes = fiber
             || (dot(shadingNormal, toCenter) + abs(dot(shadingNormal, hw)) + abs(dot(shadingNormal, hh)) > 0.0

@@ -1,8 +1,8 @@
 #version 460
 // Unified local light ray shadow trace (#15, LocalShadowRayPass.cs):
 // - Computes the 8x8 tile's exact world-space AABB in LDS for zero-error reach/rect-plane/spot-cone culling.
-// - OR-dilates the 3x3 neighbor tiles from localTileVis in LDS (9 scalar loads) and skips full-res tracing for any light
-//   occluded across all 3x3 tiles.
+// - OR-dilates localTileVis in LDS (lanes 0..24): 5x5 tiles for soft-layer bits (matching local_shadow_soft_filter's
+//   12 px search radius) and 3x3 tiles for hard-mask bits, skipping full-res tracing for fully occluded lights.
 // - Iterates over tile-active lights uniformly so all 64 lanes trace the same light together with
 //   gl_RayFlagsTerminateOnFirstHitEXT.
 #extension GL_GOOGLE_include_directive : require
@@ -47,18 +47,31 @@ void main()
     ivec2 viewport = ivec2(frame.viewport.xy);
     ivec2 tileGrid = (viewport + 7) / 8;
 
-    // 3x3 tile OR-dilation in LDS (lanes 0..8).
-    if (gl_LocalInvocationIndex < 9u)
+    // Coarse visibility OR-dilation in LDS (lanes 0..24):
+    // - Soft-layer bits (0..push.softCount - 1, all in vis.x) dilate over the 5x5 tile neighborhood so wide soft
+    //   penumbrae (up to SearchRadius = 12 px) remain smooth across 8-pixel tile boundaries.
+    // - Hard-mask bits (push.softCount..127) dilate over the 3x3 tile neighborhood.
+    uint softMask = push.softCount > 0u ? ((1u << push.softCount) - 1u) : 0u;
+    if (gl_LocalInvocationIndex < 25u)
     {
-        ivec2 nb = ivec2(gl_WorkGroupID.xy)
-            + ivec2(int(gl_LocalInvocationIndex % 3u) - 1, int(gl_LocalInvocationIndex / 3u) - 1);
+        int dx = int(gl_LocalInvocationIndex % 5u) - 2;
+        int dy = int(gl_LocalInvocationIndex / 5u) - 2;
+        ivec2 nb = ivec2(gl_WorkGroupID.xy) + ivec2(dx, dy);
         if (all(greaterThanEqual(nb, ivec2(0))) && all(lessThan(nb, tileGrid)))
         {
             uvec4 v = imageLoad(localTileVis, nb);
-            if (v.x != 0u) atomicOr(dilatedVis[0], v.x);
-            if (v.y != 0u) atomicOr(dilatedVis[1], v.y);
-            if (v.z != 0u) atomicOr(dilatedVis[2], v.z);
-            if (v.w != 0u) atomicOr(dilatedVis[3], v.w);
+            if (abs(dx) <= 1 && abs(dy) <= 1)
+            {
+                if (v.x != 0u) atomicOr(dilatedVis[0], v.x);
+                if (v.y != 0u) atomicOr(dilatedVis[1], v.y);
+                if (v.z != 0u) atomicOr(dilatedVis[2], v.z);
+                if (v.w != 0u) atomicOr(dilatedVis[3], v.w);
+            }
+            else
+            {
+                uint softVis = v.x & softMask;
+                if (softVis != 0u) atomicOr(dilatedVis[0], softVis);
+            }
         }
     }
 

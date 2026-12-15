@@ -166,6 +166,13 @@ internal sealed unsafe class RayScenePass : RenderPass
     private readonly List<int> memberScratch = [];
     private readonly List<GeometrySpec> specScratch = [];
     private readonly List<GroupMember> keyMemberScratch = [];
+    private AccelerationStructureGeometryKHR[] buildGeometries = [];
+    private AccelerationStructureBuildGeometryInfoKHR[] buildInfos = [];
+    private AccelerationStructureBuildRangeInfoKHR[] buildRanges = [];
+    private int[] buildGeomOffsets = [];
+    private ulong[] buildScratchSizes = [];
+    private Level[] buildTargets = [];
+    private uint[] buildPrimCounts = [];
     private readonly bool shadows;
     private readonly ulong staticScratchBudget;
 
@@ -293,8 +300,7 @@ internal sealed unsafe class RayScenePass : RenderPass
         CollectPlacedInstances(context: context, slot: slot, scene: scene);
 
         InstanceCount = slot.Tops.Count;
-        int hostCapacity = Math.Max(Math.Max(slot.Rays.Count, InstanceCount), 1);
-        (GpuBuffer table, _) = slot.EnsureHostBuffers(device, allocator, hostCapacity);
+        (GpuBuffer table, _) = slot.EnsureHostBuffers(device, allocator);
         CollectionsMarshal.AsSpan(slot.Rays).CopyTo(new Span<GpuRayInstance>(table.Mapped, slot.Rays.Count));
         Instances = table.Address;
         // Here and not in Record, so that the frame constants, which every shading pass reads, hold the top level's address.
@@ -416,8 +422,6 @@ internal sealed unsafe class RayScenePass : RenderPass
         }
 
         int baseRayIndex = slot.Rays.Count;
-        // Culling stays off: the shaders read each hit's side themselves, and a back-face hit returns black.
-        uint instanceFlags = 1u | (first.Cutout ? 8u : 4u);
         CollectGroupGeometries(
             slot: slot,
             first: first,
@@ -425,41 +429,14 @@ internal sealed unsafe class RayScenePass : RenderPass
             needsEntityTransforms: needsEntityTransforms,
             invH0: invH0
         );
-
-        int deformed = -1;
-        ulong staticAddress = 0;
-        GroupKey? pendingStaticKey = null;
-        if (first.Deformed)
-        {
-            deformed = slot.Deformed.Count;
-            int start = slot.DeformedGeometries.Count;
-            slot.DeformedGeometries.AddRange(specScratch);
-            slot.Deformed.Add(new DeformedBuild(Start: start, Count: specScratch.Count));
-        }
-        else
-        {
-            (staticAddress, pendingStaticKey) = ResolveStaticGroup(
-                members: CollectionsMarshal.AsSpan(keyMemberScratch),
-                specs: CollectionsMarshal.AsSpan(specScratch),
-                hasTransforms: needsEntityTransforms,
-                frame: frame
-            );
-        }
-
-        slot.Tops.Add(
-            new TopEntry(
-                Top: new GpuTopInstance
-                {
-                    Row0 = first.Row0,
-                    Row1 = first.Row1,
-                    Row2 = first.Row2,
-                    CustomIndexAndMask = (uint)baseRayIndex | (first.Mask << 24),
-                    OffsetAndFlags = instanceFlags << 24,
-                },
-                StaticAddress: staticAddress,
-                PendingStaticKey: pendingStaticKey,
-                Deformed: deformed
-            )
+        EmitResolvedGroup(
+            slot: slot,
+            first: first,
+            specs: CollectionsMarshal.AsSpan(specScratch),
+            members: CollectionsMarshal.AsSpan(keyMemberScratch),
+            baseRayIndex: baseRayIndex,
+            hasTransforms: needsEntityTransforms,
+            frame: frame
         );
     }
 
@@ -499,32 +476,54 @@ internal sealed unsafe class RayScenePass : RenderPass
     {
         int rayIndex = slot.Rays.Count;
         slot.Rays.Add(item.Ray);
-        uint instanceFlags = 1u | (item.Cutout ? 8u : 4u);
+        GeometrySpec singleSpec = new(Mesh: item.Mesh, HasTransform: false, Transform: default);
+        GroupMember singleMember = new(
+            Mesh: item.Mesh,
+            Anchor: item.Anchor,
+            HasTransform: false,
+            Row0: default,
+            Row1: default,
+            Row2: default
+        );
+        EmitResolvedGroup(
+            slot: slot,
+            first: item,
+            specs: MemoryMarshal.CreateReadOnlySpan(ref singleSpec, 1),
+            members: MemoryMarshal.CreateReadOnlySpan(ref singleMember, 1),
+            baseRayIndex: rayIndex,
+            hasTransforms: false,
+            frame: frame
+        );
+    }
+
+    private void EmitResolvedGroup(
+        Slot slot,
+        in CollectedItem first,
+        ReadOnlySpan<GeometrySpec> specs,
+        ReadOnlySpan<GroupMember> members,
+        int baseRayIndex,
+        bool hasTransforms,
+        long frame
+    )
+    {
+        // Culling stays off: the shaders read each hit's side themselves, and a back-face hit returns black.
+        uint instanceFlags = 1u | (first.Cutout ? 8u : 4u);
         int deformed = -1;
         ulong staticAddress = 0;
         GroupKey? pendingStaticKey = null;
-        GeometrySpec singleSpec = new(Mesh: item.Mesh, HasTransform: false, Transform: default);
-        if (item.Deformed)
+        if (first.Deformed)
         {
             deformed = slot.Deformed.Count;
             int start = slot.DeformedGeometries.Count;
-            slot.DeformedGeometries.Add(singleSpec);
-            slot.Deformed.Add(new DeformedBuild(Start: start, Count: 1));
+            slot.DeformedGeometries.AddRange(specs);
+            slot.Deformed.Add(new DeformedBuild(Start: start, Count: specs.Length));
         }
         else
         {
-            GroupMember singleMember = new(
-                Mesh: item.Mesh,
-                Anchor: item.Anchor,
-                HasTransform: false,
-                Row0: default,
-                Row1: default,
-                Row2: default
-            );
             (staticAddress, pendingStaticKey) = ResolveStaticGroup(
-                members: MemoryMarshal.CreateReadOnlySpan(ref singleMember, 1),
-                specs: MemoryMarshal.CreateReadOnlySpan(ref singleSpec, 1),
-                hasTransforms: false,
+                members: members,
+                specs: specs,
+                hasTransforms: hasTransforms,
                 frame: frame
             );
         }
@@ -533,10 +532,10 @@ internal sealed unsafe class RayScenePass : RenderPass
             new TopEntry(
                 Top: new GpuTopInstance
                 {
-                    Row0 = item.Row0,
-                    Row1 = item.Row1,
-                    Row2 = item.Row2,
-                    CustomIndexAndMask = (uint)rayIndex | (item.Mask << 24),
+                    Row0 = first.Row0,
+                    Row1 = first.Row1,
+                    Row2 = first.Row2,
+                    CustomIndexAndMask = (uint)baseRayIndex | (first.Mask << 24),
                     OffsetAndFlags = instanceFlags << 24,
                 },
                 StaticAddress: staticAddress,
@@ -771,7 +770,7 @@ internal sealed unsafe class RayScenePass : RenderPass
         );
         PlaceDeformedScratch(
             slot: slot,
-            sizes: batch.ScratchSizes.AsSpan(staticCount),
+            sizes: batch.ScratchSizes.AsSpan(staticCount, slot.Deformed.Count),
             addresses: scratches[staticCount..]
         );
         fixed (AccelerationStructureGeometryKHR* geometryPointer = batch.Geometries)
@@ -832,12 +831,12 @@ internal sealed unsafe class RayScenePass : RenderPass
             transformDest = (GpuTransform3x4*)mapped;
         }
 
-        var geometries = new AccelerationStructureGeometryKHR[totalGeoms];
-        var infos = new AccelerationStructureBuildGeometryInfoKHR[builds];
-        var ranges = new AccelerationStructureBuildRangeInfoKHR[totalGeoms];
-        int[] geomOffsets = new int[builds];
-        ulong[] scratchSizes = new ulong[builds];
-        var targets = new Level[builds];
+        AccelerationStructureGeometryKHR[] geometries = EnsureCapacity(ref buildGeometries, totalGeoms);
+        AccelerationStructureBuildGeometryInfoKHR[] infos = EnsureCapacity(ref buildInfos, builds);
+        AccelerationStructureBuildRangeInfoKHR[] ranges = EnsureCapacity(ref buildRanges, totalGeoms);
+        int[] geomOffsets = EnsureCapacity(ref buildGeomOffsets, builds);
+        ulong[] scratchSizes = EnsureCapacity(ref buildScratchSizes, builds);
+        Level[] targets = EnsureCapacity(ref buildTargets, builds);
 
         int gCursor = 0;
         int tCursor = 0;
@@ -847,7 +846,7 @@ internal sealed unsafe class RayScenePass : RenderPass
             ReadOnlySpan<GeometrySpec> specs = BuildGeometriesOf(slot: slot, build: i);
             int gStart = gCursor;
             geomOffsets[i] = gStart;
-            uint[] primCounts = new uint[specs.Length];
+            uint[] primCounts = EnsureCapacity(ref buildPrimCounts, specs.Length);
 
             for (int g = 0; g < specs.Length; g++)
             {
@@ -888,7 +887,7 @@ internal sealed unsafe class RayScenePass : RenderPass
             AccelerationStructureBuildSizesInfoKHR sizes = SizesOf(
                 info: ref infos[i],
                 geometries: geometries.AsSpan(gStart, specs.Length),
-                primitives: primCounts
+                primitives: primCounts.AsSpan(0, specs.Length)
             );
             scratchSizes[i] = sizes.BuildScratchSize;
             targets[i] = TargetOf(slot: slot, build: i, size: sizes.AccelerationStructureSize, frame: context.Number);
@@ -902,6 +901,13 @@ internal sealed unsafe class RayScenePass : RenderPass
             ScratchSizes: scratchSizes,
             Targets: targets
         );
+    }
+
+    private static T[] EnsureCapacity<T>(ref T[] buffer, int needed)
+    {
+        if (buffer.Length < needed)
+            buffer = new T[Math.Max(needed, buffer.Length * 2)];
+        return buffer;
     }
 
     private ReadOnlySpan<GeometrySpec> BuildGeometriesOf(Slot slot, int build)
@@ -1097,8 +1103,7 @@ internal sealed unsafe class RayScenePass : RenderPass
     /// <summary>Fills each top-level instance's reference with the address of its bottom level.</summary>
     private void ResolveReferences(Slot slot)
     {
-        int hostCapacity = Math.Max(Math.Max(slot.Rays.Count, slot.Tops.Count), 1);
-        (_, GpuBuffer topBuffer) = slot.EnsureHostBuffers(device, allocator, hostCapacity);
+        (_, GpuBuffer topBuffer) = slot.EnsureHostBuffers(device, allocator);
         var tops = new Span<GpuTopInstance>(topBuffer.Mapped, slot.Tops.Count);
         for (int i = 0; i < slot.Tops.Count; i++)
         {
@@ -1154,8 +1159,7 @@ internal sealed unsafe class RayScenePass : RenderPass
     /// </summary>
     private Level PrepareTopLevel(Slot slot)
     {
-        int hostCapacity = Math.Max(Math.Max(slot.Rays.Count, slot.Tops.Count), 1);
-        (_, GpuBuffer topBuffer) = slot.EnsureHostBuffers(device, allocator, hostCapacity);
+        (_, GpuBuffer topBuffer) = slot.EnsureHostBuffers(device, allocator);
         (AccelerationStructureGeometryKHR geometry, AccelerationStructureBuildGeometryInfoKHR info) = TopLevelBuild(
             topBuffer
         );
@@ -1166,8 +1170,7 @@ internal sealed unsafe class RayScenePass : RenderPass
     private void BuildTopLevel(FrameContext context, Slot slot)
     {
         uint count = (uint)slot.Tops.Count;
-        int hostCapacity = Math.Max(Math.Max(slot.Rays.Count, slot.Tops.Count), 1);
-        (_, GpuBuffer topBuffer) = slot.EnsureHostBuffers(device, allocator, hostCapacity);
+        (_, GpuBuffer topBuffer) = slot.EnsureHostBuffers(device, allocator);
         (AccelerationStructureGeometryKHR geometry, AccelerationStructureBuildGeometryInfoKHR info) = TopLevelBuild(
             topBuffer
         );
@@ -1519,13 +1522,10 @@ internal sealed unsafe class RayScenePass : RenderPass
             retiredTransforms.Clear();
         }
 
-        /// <summary>The ray table and the top level's instances, grown to hold at least <paramref name="count"/> instances.</summary>
-        public (GpuBuffer Table, GpuBuffer Tops) EnsureHostBuffers(
-            VulkanDevice device,
-            DeviceAllocator allocator,
-            int count
-        )
+        /// <summary>The ray table and the top level's instances, sized for this frame's rays and top-level instances.</summary>
+        public (GpuBuffer Table, GpuBuffer Tops) EnsureHostBuffers(VulkanDevice device, DeviceAllocator allocator)
         {
+            int count = Math.Max(Math.Max(Rays.Count, Tops.Count), 1);
             if (count <= capacity && RayTable is { } table && TopBuffer is { } tops)
                 return (table, tops);
             RayTable?.Dispose();
