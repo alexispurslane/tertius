@@ -1,0 +1,58 @@
+#version 460
+// Adaptive corner probe placement (#411): populates ProbeRecord, per-probe contact-occlusion keptShare, and
+// previous-frame reprojection for every allocated overflow probe slot 0 .. overflowCount - 1, and clears unused slots
+// overflowCount .. probe.maxOverflow - 1 so no stale ProbeRecord survives from earlier frames of the same parity.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+#include "gbuffer_inputs.glsl"
+#include "octahedral.glsl"
+#include "screen.glsl"
+#include "signals.glsl"
+#include "screen_probe.glsl"
+#include "contact_share.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(constant_id = 13) const bool contactOcclusionOn = false;
+layout(set = 3, binding = 1, rgba16f) uniform readonly image2D motionTarget;
+layout(set = 3, binding = 2, rg16f) uniform readonly image2D openShare;     // contact occlusion's: share, length
+layout(set = 3, binding = 3, rgba8) uniform readonly image2D blockerAlbedo; // contact occlusion's blockers' albedo
+
+#include "screen_probe_reproject.glsl"
+
+void main()
+{
+    uint slot = gl_GlobalInvocationID.x;
+    if (slot >= probe.maxOverflow)
+        return;
+    uint baseCount = probe.probes.x * probe.probes.y;
+    uint index = baseCount + slot;
+    uint overflowCount = adaptiveHeader().probeDispatch.w;
+    if (slot >= overflowCount)
+    {
+        writeProbe(index, ProbeRecord(vec3(0.0), 0.0, vec3(0.0, 0.0, 1.0), ivec2(0)));
+        ProbeUints(probe.reprojected).u[index] = ProbeNone;
+        writeProbeKept(index, vec3(1.0));
+        return;
+    }
+
+    uint packed = adaptivePixels().u[slot];
+    ivec2 pixel = ivec2(int(packed & 0xFFFFu), int(packed >> 16u));
+    float distanceToEye = texelFetch(gbufferDistance, pixel, 0).r;
+    ProbeRecord r = ProbeRecord(vec3(0.0), 0.0, vec3(0.0, 0.0, 1.0), pixel);
+    vec3 kept = vec3(1.0);
+    if (distanceToEye > 0.0 && texelFetch(gbufferBaseColor, pixel, 0).a != 0.0)
+    {
+        r.position = normalize(viewRayThrough(vec2(pixel) + 0.5)) * distanceToEye;
+        r.distance = distanceToEye;
+        r.normal = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
+        if (contactOcclusionOn)
+            kept = keptShare(imageLoad(openShare, pixel).r, imageLoad(blockerAlbedo, pixel).rgb);
+    }
+    writeProbe(index, r);
+    uint prev = findPreviousProbe(pixel / int(ProbeTile), r);
+    ProbeUints(probe.reprojected).u[index] = prev;
+    if (contactOcclusionOn && r.distance > 0.0 && prev != ProbeNone && (prev & ProbeSteerOnlyBit) == 0u)
+        kept = mix(readPreviousProbeKept(prev), kept, ProbeKeptAlpha);
+    writeProbeKept(index, kept);
+}

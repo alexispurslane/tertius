@@ -40,11 +40,11 @@ shared float blendedIrrReduce[CellCount];
 
 void main()
 {
-    ivec2 tile = ivec2(gl_WorkGroupID.xy);
-    uint index = probeIndex(tile);
+    uint index = gl_WorkGroupID.x;
     uint cell = gl_LocalInvocationIndex;
     uint at = index * CellCount + cell;
     ProbeRecord r = readProbe(probe.probeRecords, index);
+    ivec2 tile = probeTileOf(index, r);
     ProbeVectors dst = ProbeVectors(probe.filtered);
     ProbeUints dstPoints = ProbeUints(probe.points);
     ProbeUints dstMeta = ProbeUints(probe.coverage);
@@ -90,7 +90,7 @@ void main()
         prevNormal = turned ? fromLastAxes(q.normal) : q.normal;
         prevPos = (turned ? fromLastAxes(q.position) : q.position) + frame.previousEye.xyz;
     }
-    // Pool 5 x 5 coplanar neighborhood raw vs previous irradiance across lanes 0..24 in parallel.
+    // Pool 5 x 5 coplanar neighborhood raw vs previous irradiance across lanes 0..24 in parallel (base + adaptive).
     if (cell < 25u)
     {
         int dx = int(cell % 5u) - 2;
@@ -99,12 +99,28 @@ void main()
         vec2 pair = vec2(0.0);
         if (all(greaterThanEqual(other, ivec2(0))) && all(lessThan(uvec2(other), probe.probes)))
         {
-            uint n = probeIndex(other);
+            uint tileIdx = probeIndex(other);
+            uint n = tileIdx;
+            ProbeRecord q = readProbe(probe.probeRecords, n);
+            if (dx == 0 && dy == 0)
+            {
+                n = index;
+                q = r;
+            }
+            else
+            {
+                uint bestIdx;
+                ProbeRecord bestQ;
+                if (findBestProbeInTile(tileIdx, index, r, HoodPlaneLimit, tileAdaptiveCurrent(), bestIdx, bestQ) > 0.0)
+                {
+                    n = bestIdx;
+                    q = bestQ;
+                }
+            }
             uint nPrevRaw = ProbeUints(probe.reprojected).u[n];
             if (nPrevRaw != ProbeNone && (nPrevRaw & ProbeSteerOnlyBit) == 0u)
             {
                 uint nPrev = nPrevRaw;
-                ProbeRecord q = readProbe(probe.probeRecords, n);
                 if (q.distance > 0.0 && dot(q.normal, r.normal) >= HoodNormalCosine)
                 {
                     vec3 diff = q.position - r.position;

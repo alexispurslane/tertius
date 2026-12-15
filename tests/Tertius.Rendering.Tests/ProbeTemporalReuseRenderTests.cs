@@ -449,11 +449,11 @@ public sealed class ProbeTemporalReuseRenderTests(ITestOutputHelper output)
         int split = 0;
         for (int probe = 0; probe < records.Length / 8; probe++)
         {
-            int tx = probe % probesX;
-            if (tx >= probesX / 2)
-                continue;
             bool onFloor = records[8 * probe + 3] > 0 && records[8 * probe + 5] > 0.99f;
             if (!onFloor)
+                continue;
+            int tx = (int)(BitConverter.SingleToUInt32Bits(records[8 * probe + 7]) & 0xFFFF) / ProbeTile;
+            if (tx >= probesX / 2)
                 continue;
             for (int cell = 0; cell < 64; cell++)
             {

@@ -1,0 +1,36 @@
+Total compiled shaders: 114, Compute shaders: 53, VGPR spills: 0
+  VGPRs=192 SGPRs=108 Spilled=0 Subgroups/SIMD= 8 CodeSize=159972 LDS= 8192
+  VGPRs=168 SGPRs=108 Spilled=0 Subgroups/SIMD= 5 CodeSize=199216 LDS=12288
+  VGPRs=168 SGPRs=108 Spilled=0 Subgroups/SIMD= 9 CodeSize=103436 LDS= 4096
+  VGPRs=156 SGPRs=108 Spilled=0 Subgroups/SIMD= 8 CodeSize=  5848 LDS=    0
+  VGPRs=120 SGPRs=108 Spilled=0 Subgroups/SIMD=12 CodeSize=103048 LDS= 4096
+  VGPRs=120 SGPRs=108 Spilled=0 Subgroups/SIMD=12 CodeSize= 98196 LDS= 4096
+  VGPRs=120 SGPRs=108 Spilled=0 Subgroups/SIMD=12 CodeSize= 28976 LDS=    0
+  VGPRs=120 SGPRs=108 Spilled=0 Subgroups/SIMD=12 CodeSize= 28360 LDS=    0
+  VGPRs=120 SGPRs=108 Spilled=0 Subgroups/SIMD=12 CodeSize= 22644 LDS=    0
+  VGPRs= 96 SGPRs=108 Spilled=0 Subgroups/SIMD=16 CodeSize= 98720 LDS= 4096
+  VGPRs= 96 SGPRs=108 Spilled=0 Subgroups/SIMD=16 CodeSize=  5896 LDS=    0
+  VGPRs= 72 SGPRs=108 Spilled=0 Subgroups/SIMD=12 CodeSize=  3652 LDS= 5120
+  VGPRs= 60 SGPRs=108 Spilled=0 Subgroups/SIMD=24 CodeSize= 28068 LDS=    0
+  VGPRs= 60 SGPRs=108 Spilled=0 Subgroups/SIMD=24 CodeSize= 12864 LDS=    0
+  VGPRs= 60 SGPRs=108 Spilled=0 Subgroups/SIMD=24 CodeSize=  9876 LDS=    0
+  VGPRs= 60 SGPRs=108 Spilled=0 Subgroups/SIMD=10 CodeSize=  9800 LDS=12288
+  VGPRs= 60 SGPRs=108 Spilled=0 Subgroups/SIMD=24 CodeSize=  7764 LDS=    0
+  VGPRs= 60 SGPRs=108 Spilled=0 Subgroups/SIMD=24 CodeSize=  7384 LDS=    0
+  VGPRs= 48 SGPRs=108 Spilled=0 Subgroups/SIMD=32 CodeSize= 15008 LDS=    0
+  VGPRs= 48 SGPRs=108 Spilled=0 Subgroups/SIMD=32 CodeSize=  9544 LDS=    0
+  VGPRs= 48 SGPRs=108 Spilled=0 Subgroups/SIMD=32 CodeSize=  7632 LDS=    0
+  VGPRs= 48 SGPRs=108 Spilled=0 Subgroups/SIMD=32 CodeSize=  6944 LDS=    0
+  VGPRs= 48 SGPRs=108 Spilled=0 Subgroups/SIMD=32 CodeSize=  5956 LDS= 1024
+  VGPRs= 48 SGPRs=108 Spilled=0 Subgroups/SIMD=32 CodeSize=  5520 LDS=    0
+  VGPRs= 48 SGPRs=108 Spilled=0 Subgroups/SIMD=32 CodeSize=  4352 LDS= 8192
+  VGPRs= 48 SGPRs=108 Spilled=0 Subgroups/SIMD=32 CodeSize=  1720 LDS=    0
+  VGPRs= 48 SGPRs=108 Spilled=0 Subgroups/SIMD=32 CodeSize=  1644 LDS=    0
+  VGPRs= 36 SGPRs=108 Spilled=0 Subgroups/SIMD=32 CodeSize=  8668 LDS=    0
+  VGPRs= 36 SGPRs=108 Spilled=0 Subgroups/SIMD=32 CodeSize=  5208 LDS=    0
+  VGPRs= 36 SGPRs=108 Spilled=0 Subgroups/SIMD=32 CodeSize=  3680 LDS=    0
+  VGPRs= 36 SGPRs=108 Spilled=0 Subgroups/SIMD=32 CodeSize=  2960 LDS= 1024
+  VGPRs= 36 SGPRs=108 Spilled=0 Subgroups/SIMD=32 CodeSize=  2872 LDS= 1024
+  VGPRs= 36 SGPRs=108 Spilled=0 Subgroups/SIMD=32 CodeSize=  1436 LDS= 1024
+  VGPRs= 36 SGPRs=108 Spilled=0 Subgroups/SIMD=32 CodeSize=  1140 LDS=    0
+  VGPRs= 24 SGPRs=108 Spilled=0 Subgroups/SIMD=32 CodeSize=   476 LDS=    0

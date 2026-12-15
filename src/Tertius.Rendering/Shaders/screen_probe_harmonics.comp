@@ -62,10 +62,10 @@ float probeHistoryAge(ProbeRecord r)
 
 void main()
 {
-    ivec2 tile = ivec2(gl_WorkGroupID.xy);
-    uint index = probeIndex(tile);
+    uint index = gl_WorkGroupID.x;
     uint cell = gl_LocalInvocationIndex;
     ProbeRecord r = readProbe(probe.probeRecords, index);
+    ivec2 tile = probeTileOf(index, r);
     ProbeVectors cells = ProbeVectors(probe.radiance);
     ProbeUints points = ProbeUints(probe.points);
     vec4 own = cells.v[index * CellCount + cell];
@@ -79,7 +79,11 @@ void main()
     for (int i = 0; i < 9; i++)
         sums[i] = ownWeight * own.rgb * y[i];
     float weights = ownWeight * ownShare;
-    if (r.distance > 0.0)
+    vec3 keptSum = cell == 0u ? ownWeight * readRawProbeKept(index) : vec3(0.0);
+    float keptWeight = ownWeight;
+    if (r.distance > 0.0 && reach > 0)
+    {
+        ProbeUints tileMap = tileAdaptiveCurrent();
         for (int dy = -reach; dy <= reach; dy++)
             for (int dx = -reach; dx <= reach; dx++)
             {
@@ -87,12 +91,11 @@ void main()
                 if ((dx == 0 && dy == 0) || any(lessThan(other, ivec2(0)))
                     || any(greaterThanEqual(uvec2(other), probe.probes)))
                     continue;
-                uint n = probeIndex(other);
-                ProbeRecord q = readProbe(probe.probeRecords, n);
-                if (q.distance <= 0.0)
+                uint n;
+                ProbeRecord q;
+                float place = findBestProbeInTile(probeIndex(other), index, r, PlaneWidth, tileMap, n, q);
+                if (place <= 0.0)
                     continue;
-                float plane = dot(q.position - r.position, r.normal) / (PlaneWidth * r.distance);
-                float place = exp(-0.5 * plane * plane);
                 vec4 theirs = cells.v[n * CellCount + cell];
                 vec3 direction = pointDirection(points.u[n * CellCount + cell]);
                 float weight = place * float((reach + 1 - abs(dx)) * (reach + 1 - abs(dy)));
@@ -100,7 +103,13 @@ void main()
                 for (int i = 0; i < 9; i++)
                     sums[i] += weight * theirs.rgb * y[i];
                 weights += weight * shareAbove(middle, q.normal);
+                if (cell == 0u)
+                {
+                    keptSum += weight * readRawProbeKept(n);
+                    keptWeight += weight;
+                }
             }
+    }
     // THE KNOWN SHARE.
     float scale = weights > 1e-6 ? CellSolidAngle * ownShare / weights : 0.0;
     vec3 c[9];
@@ -118,5 +127,8 @@ void main()
         barrier();
     }
     if (cell == 0u)
+    {
         writeHarmonics(index, c, probeHistoryAge(r));
+        writeGatheredProbeKept(index, r.distance > 0.0 ? keptSum / max(keptWeight, 1e-6) : vec3(1.0));
+    }
 }

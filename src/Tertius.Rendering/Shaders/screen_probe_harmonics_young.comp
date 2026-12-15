@@ -20,7 +20,7 @@
 #include "screen_probe.glsl"
 #include "meter.glsl"
 
-layout(local_size_x = 8, local_size_y = 8) in;
+layout(local_size_x = 64) in;
 
 const float PlaneWidth = 0.02;
 const float AngularReachShare = 0.16;
@@ -47,14 +47,15 @@ float planeMatch(ProbeRecord a, ProbeRecord b)
 
 void main()
 {
-    ivec2 tile = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(uvec2(tile), probe.probes)))
+    uint index = gl_GlobalInvocationID.x;
+    uint totalProbes = adaptiveHeader().youngDispatch.w;
+    if (index >= totalProbes)
         return;
-    uint index = probeIndex(tile);
     bool vertical = probe.filterPass != 0u;
 
     float minAge;
     ProbeRecord r;
+    ProbeUints tileMap = tileAdaptiveCurrent();
     if (vertical)
     {
         minAge = readHarmonicsAge(probe.radiance, index);
@@ -73,17 +74,26 @@ void main()
             ProbeVectors(probe.filtered).v[7u * index + 6u].w = LongCap;
             return;
         }
+        ivec2 baseTile = probeTileOf(index, r);
         // Smallest history age across the 3 x 3 tiles that can integrate with this probe. Empty tiles store LongCap.
         minAge = readHarmonicsAge(probe.radiance, index);
         for (int dy = -1; dy <= 1; dy++)
             for (int dx = -1; dx <= 1; dx++)
             {
-                if (dx == 0 && dy == 0)
-                    continue;
-                ivec2 other = tile + ivec2(dx, dy);
+                ivec2 other = baseTile + ivec2(dx, dy);
                 if (any(lessThan(other, ivec2(0))) || any(greaterThanEqual(uvec2(other), probe.probes)))
                     continue;
-                minAge = min(minAge, readHarmonicsAge(probe.radiance, probeIndex(other)));
+                uint tileIdx = probeIndex(other);
+                if (tileIdx != index)
+                    minAge = min(minAge, readHarmonicsAge(probe.radiance, tileIdx));
+                uint extra = tileMap.u[tileIdx];
+                if (extra != 0u)
+                {
+                    uint first = extra & AdaptiveIndexMask;
+                    uint count = extra >> AdaptiveCountShift;
+                    for (uint e = 0u; e < count; e++)
+                        minAge = min(minAge, readHarmonicsAge(probe.radiance, first + e));
+                }
             }
         if (minAge >= LongCap - 1.0)
         {
@@ -96,6 +106,7 @@ void main()
             return;
         }
     }
+    ivec2 tile = probeTileOf(index, r);
 
     float maxExtra = clamp(AngularReachShare * float(probe.probes.y), MinMaxExtra, MaxExtraWidth);
     float extra = min(0.4 * maxExtra * sqrt(max(LongCap / (minAge + 1.0) - 1.0, 0.0)), maxExtra);
@@ -125,8 +136,10 @@ void main()
         ivec2 tk = tile + k * axis;
         if (any(lessThan(tk, ivec2(0))) || any(greaterThanEqual(uvec2(tk), probe.probes)))
             continue;
-        uint ik = probeIndex(tk);
-        ProbeRecord qk = readProbe(probe.probeRecords, ik);
+        uint ik;
+        ProbeRecord qk;
+        if (findBestProbeInTile(probeIndex(tk), index, r, PlaneWidth, tileMap, ik, qk) <= 0.0)
+            continue;
         float wg = max(1.0 - abs(float(k)) / (extra + 1.0), 0.0) * planeMatch(r, qk);
         if (wg <= 1e-4)
             continue;

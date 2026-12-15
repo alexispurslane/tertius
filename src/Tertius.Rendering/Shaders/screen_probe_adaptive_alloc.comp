@@ -1,0 +1,128 @@
+#version 460
+// Deterministic prefix-sum allocation for adaptive corner probes (#411): one 256-lane workgroup scans every base tile's
+// requested adaptive probes, prioritizes tier 1 (first extra probe per tile) over tiers 2 and 3, applies uniform
+// deterministic Bresenham thinning if any tier exceeds probe.maxOverflow (25 % of base probes), writes each tile's
+// packed (count << 24) | firstGlobalIndex into tileAdaptiveCurrent, packs allocated overflow pixels into
+// adaptivePixels, and fills the indirect dispatch arguments for the unified probe pipeline.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+#include "screen_probe.glsl"
+
+layout(local_size_x = 256) in;
+
+shared uvec3 tierSum[256];
+shared uvec3 chunkScan[256];
+shared uint slotScan[256];
+shared uvec3 rankBase;
+shared uint slotBase;
+
+bool admitTier(uint need, uint rank, uint budget, uint total)
+{
+    if (need == 0u || budget == 0u || total == 0u)
+        return false;
+    return ((rank + 1u) * budget) / total > (rank * budget) / total;
+}
+
+void main()
+{
+    uint tid = gl_LocalInvocationIndex;
+    uint baseCount = probe.probes.x * probe.probes.y;
+    uint cap = probe.maxOverflow;
+    AdaptiveCandidates candidates = adaptiveCandidates();
+    ProbeUints tileMap = tileAdaptiveCurrent();
+    ProbeUints pixels = adaptivePixels();
+
+    // Pass 1: count total tier-1, tier-2, and tier-3 adaptive probe demand across the screen.
+    uvec3 localNeed = uvec3(0u);
+    for (uint t = tid; t < baseCount; t += 256u)
+    {
+        uint c = candidates.v[t].x;
+        localNeed += uvec3(c >= 1u ? 1u : 0u, c >= 2u ? 1u : 0u, c >= 3u ? 1u : 0u);
+    }
+    tierSum[tid] = localNeed;
+    barrier();
+    for (uint stride = 128u; stride > 0u; stride >>= 1u)
+    {
+        if (tid < stride)
+            tierSum[tid] += tierSum[tid + stride];
+        barrier();
+    }
+
+    uvec3 totals = tierSum[0];
+    uint budget1 = min(totals.x, cap);
+    uint budget2 = min(totals.y, cap - budget1);
+    uint budget3 = min(totals.z, cap - budget1 - budget2);
+
+    if (tid == 0u)
+    {
+        rankBase = uvec3(0u);
+        slotBase = 0u;
+    }
+    barrier();
+
+    // Pass 2: chunked deterministic exclusive prefix sum assigning contiguous overflow indices per tile.
+    for (uint chunk = 0u; chunk < baseCount; chunk += 256u)
+    {
+        uint t = chunk + tid;
+        bool inRange = t < baseCount;
+        uvec4 cand = inRange ? candidates.v[t] : uvec4(0u);
+        uint c = cand.x;
+        uvec3 need = uvec3(c >= 1u ? 1u : 0u, c >= 2u ? 1u : 0u, c >= 3u ? 1u : 0u);
+
+        chunkScan[tid] = need;
+        barrier();
+        for (uint off = 1u; off < 256u; off <<= 1u)
+        {
+            uvec3 prevVal = tid >= off ? chunkScan[tid - off] : uvec3(0u);
+            barrier();
+            chunkScan[tid] += prevVal;
+            barrier();
+        }
+        uvec3 excRank = rankBase + (tid > 0u ? chunkScan[tid - 1u] : uvec3(0u));
+
+        bool take1 = admitTier(need.x, excRank.x, budget1, totals.x);
+        bool take2 = admitTier(need.y, excRank.y, budget2, totals.y);
+        bool take3 = admitTier(need.z, excRank.z, budget3, totals.z);
+        uint admitted = (take1 ? 1u : 0u) + (take2 ? 1u : 0u) + (take3 ? 1u : 0u);
+
+        slotScan[tid] = admitted;
+        barrier();
+        for (uint off = 1u; off < 256u; off <<= 1u)
+        {
+            uint prevVal = tid >= off ? slotScan[tid - off] : 0u;
+            barrier();
+            slotScan[tid] += prevVal;
+            barrier();
+        }
+        uint startSlot = slotBase + (tid > 0u ? slotScan[tid - 1u] : 0u);
+
+        if (inRange)
+        {
+            tileMap.u[t] = admitted > 0u ? ((admitted << AdaptiveCountShift) | (baseCount + startSlot)) : 0u;
+            uint writeSlot = startSlot;
+            if (take1)
+                pixels.u[writeSlot++] = cand.y;
+            if (take2)
+                pixels.u[writeSlot++] = cand.z;
+            if (take3)
+                pixels.u[writeSlot++] = cand.w;
+        }
+
+        barrier();
+        if (tid == 0u)
+        {
+            rankBase += chunkScan[255];
+            slotBase += slotScan[255];
+        }
+        barrier();
+    }
+
+    if (tid == 0u)
+    {
+        uint overflowCount = slotBase;
+        uint totalProbes = baseCount + overflowCount;
+        AdaptiveHeader hdr = adaptiveHeader();
+        hdr.probeDispatch = uvec4(totalProbes, 1u, 1u, overflowCount);
+        hdr.youngDispatch = uvec4((totalProbes + 63u) / 64u, 1u, 1u, totalProbes);
+    }
+}
