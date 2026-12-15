@@ -65,7 +65,7 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(constant_id = 13) const bool contactOcclusionOn = false;
-layout(set = 3, binding = 2, rg16f) uniform readonly image2D openShare;     // contact occlusion's: share, length
+layout(set = 3, binding = 2, rgba16f) uniform readonly image2D openShare;    // contact occlusion: share, length, bent oct xy
 layout(set = 3, binding = 3, rgba8) uniform readonly image2D blockerAlbedo; // contact occlusion's blockers' albedo
 
 const float TentPixels = float(ProbeTile);
@@ -254,7 +254,7 @@ struct Gathered
 {
     vec3 diffuse;
     vec3 dominant;
-    vec3 kept;
+    vec4 kept;
     vec3 reflection;
     vec3 known;
     float total;
@@ -304,6 +304,34 @@ void accumulateHarmonics(
         er += 0.25 * (c4 * yd[4] + c5 * yd[5] + c6 * yd[6] + c7 * yd[7] + c8 * yd[8]);
         dominantSum += weight * er;
     }
+}
+
+// Evaluates one probe's unclamped SH irradiance along `dir` for blocker bounce estimation (#423).
+vec3 probeIrradianceAlong(uint n, vec3 dir)
+{
+    ProbeVectors h = ProbeVectors(probe.harmonics);
+    uint base = 7u * n;
+    float y[9];
+    harmonicsAt(dir, y);
+    vec4 v0 = h.v[base + 0u];
+    vec4 v1 = h.v[base + 1u];
+    vec4 v2 = h.v[base + 2u];
+    vec3 c0 = v0.xyz;
+    vec3 c1 = vec3(v0.w, v1.xy);
+    vec3 c2 = vec3(v1.zw, v2.x);
+    vec3 c3 = v2.yzw;
+    vec3 e = c0 * y[0] + (2.0 / 3.0) * (c1 * y[1] + c2 * y[2] + c3 * y[3]);
+    vec4 v3 = h.v[base + 3u];
+    vec4 v4 = h.v[base + 4u];
+    vec4 v5 = h.v[base + 5u];
+    vec4 v6 = h.v[base + 6u];
+    vec3 c4 = v3.xyz;
+    vec3 c5 = vec3(v3.w, v4.xy);
+    vec3 c6 = vec3(v4.zw, v5.x);
+    vec3 c7 = v5.yzw;
+    vec3 c8 = v6.xyz;
+    e += 0.25 * (c4 * y[4] + c5 * y[5] + c6 * y[6] + c7 * y[7] + c8 * y[8]);
+    return max(e, vec3(0.0));
 }
 
 // THE OWN BODY (#366). The share of the pixel's diffuse lobe that its own body leaves open, by the rule of the direct
@@ -440,7 +468,7 @@ void main()
     Gathered g;
     g.diffuse = vec3(0.0);
     g.dominant = vec3(0.0);
-    g.kept = vec3(0.0);
+    g.kept = vec4(0.0);
     g.reflection = vec3(0.0);
     g.known = vec3(0.0);
     g.total = 0.0;
@@ -544,15 +572,31 @@ void main()
     vec3 irradiance = max(g.diffuse, vec3(0.0)) / known.x;
     // THE CORE'S CORRECTION.
     vec3 reflection = mix(g.reflection / known.y, max(g.dominant, vec3(0.0)) / known.z, harmonicsShare);
-    // THE BLOCKERS THAT THE PROBES SEE (plane-aware per-probe keptShare, #308, #411).
+    // THE BLOCKERS THAT THE PROBES SEE (plane-aware per-probe keptShare + rough specular cone occlusion, #308, #411, #423).
     if (contactOcclusionOn)
     {
-        // The pixel again from the output's index: the pixel itself, kept across the probe loops, took the integrate
-        // from 120 to 144 VGPRs and from 12 to 10 waves per SIMD on RADV, as in #281.
+        // Recompute pixel coordinates and material terms here so none stay live across the probe loops above (#281).
         ivec2 own = ivec2(at % uint(viewport.x), at / uint(viewport.x));
-        vec3 ownKept = keptShare(imageLoad(openShare, own).r, imageLoad(blockerAlbedo, own).rgb);
-        vec3 avgProbeKept = g.kept / max(g.total, 1e-6);
-        irradiance *= ownKept / max(max(avgProbeKept, ownKept), vec3(1e-6));
+        vec4 ownOc = imageLoad(openShare, own);
+        vec3 ownAlbedo = imageLoad(blockerAlbedo, own).rgb;
+        vec2 ownSpec = specularAt(own).rg;
+        vec4 ownKept = contactKept(ownOc, ownAlbedo, V, s.geometricNormal, ownSpec.y);
+        vec4 avgProbeKept = g.kept / max(g.total, 1e-6);
+        irradiance *= ownKept.rgb / max(max(avgProbeKept.rgb, ownKept.rgb), vec3(1e-6));
+        float specVis = ownKept.a / max(max(avgProbeKept.a, ownKept.a), 1e-6);
+        if (specVis < 0.999 && best != 0xFFFFFFFFu)
+        {
+            vec3 bent = octDecode(ownOc.ba);
+            vec3 horiz = bent - dot(bent, s.geometricNormal) * s.geometricNormal;
+            vec3 blockerDir = normalizedOr(horiz, s.geometricNormal);
+            ProbeRecord bestProbe = readProbe(probe.probeRecords, best);
+            vec3 ownBase = texelFetch(gbufferBaseColor, own, 0).rgb;
+            vec3 floorLeaving = ownBase * (1.0 - ownSpec.x) * irradiance + mix(vec3(0.04), ownBase, ownSpec.x) * reflection;
+            float blockerAbove = lobeShare(blockerDir, bestProbe.normal);
+            vec3 blockerIrr = probeIrradianceAlong(best, blockerDir) + (1.0 - blockerAbove) * floorLeaving;
+            vec3 specBounce = min(reflection, ownAlbedo * blockerIrr);
+            reflection = mix(specBounce, reflection, specVis);
+        }
     }
     // THE FOLLOW WEIGHT.
     vec2 shares = markTotal > 0.0 ? marked / markTotal : vec2(0.0);

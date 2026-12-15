@@ -36,8 +36,11 @@ namespace Tertius.Rendering;
 /// </remarks>
 internal sealed unsafe class ContactOcclusionPass : RenderPass
 {
-    /// <summary>The format of each image: R the open share, from 0 to 1, G the history's length in draws.</summary>
-    public const Format ShareFormat = Format.R16G16Sfloat;
+    /// <summary>
+    /// The format of each visibility image: R the open share from 0 to 1, G the history's length in draws, and BA the
+    /// octahedral world-space bent normal (#423).
+    /// </summary>
+    public const Format ShareFormat = Format.R16G16B16A16Sfloat;
 
     /// <summary>The format of <see cref="BlockerAlbedo"/>: RGB the albedo.</summary>
     public const Format AlbedoFormat = Format.R8G8B8A8Unorm;
@@ -97,7 +100,7 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
 
     public override string Name => "contact occlusion";
 
-    /// <summary>The open share of each pixel after the pass, which the composite reads: R the share, G the history's length.</summary>
+    /// <summary>The visibility cone of each pixel after the pass: R open share, G history length, BA octahedral bent normal.</summary>
     public GpuImage OpenShare { get; private set; }
 
     /// <summary>Each pixel's share of this draw alone, before the history: R the share, or -1 for a pixel without a surface.</summary>

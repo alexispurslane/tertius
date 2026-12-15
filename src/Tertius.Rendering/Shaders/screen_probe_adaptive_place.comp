@@ -15,7 +15,7 @@ layout(local_size_x = 64) in;
 
 layout(constant_id = 13) const bool contactOcclusionOn = false;
 layout(set = 3, binding = 1, rgba16f) uniform readonly image2D motionTarget;
-layout(set = 3, binding = 2, rg16f) uniform readonly image2D openShare;     // contact occlusion's: share, length
+layout(set = 3, binding = 2, rgba16f) uniform readonly image2D openShare;    // contact occlusion: share, length, bent oct xy
 layout(set = 3, binding = 3, rgba8) uniform readonly image2D blockerAlbedo; // contact occlusion's blockers' albedo
 
 #include "screen_probe_reproject.glsl"
@@ -32,7 +32,7 @@ void main()
     {
         writeProbe(index, ProbeRecord(vec3(0.0), 0.0, vec3(0.0, 0.0, 1.0), ivec2(0)));
         ProbeUints(probe.reprojected).u[index] = ProbeNone;
-        writeProbeKept(index, vec3(1.0));
+        writeProbeKept(index, vec4(1.0));
         return;
     }
 
@@ -40,14 +40,20 @@ void main()
     ivec2 pixel = ivec2(int(packed & 0xFFFFu), int(packed >> 16u));
     float distanceToEye = texelFetch(gbufferDistance, pixel, 0).r;
     ProbeRecord r = ProbeRecord(vec3(0.0), 0.0, vec3(0.0, 0.0, 1.0), pixel);
-    vec3 kept = vec3(1.0);
+    vec4 kept = vec4(1.0);
     if (distanceToEye > 0.0 && texelFetch(gbufferBaseColor, pixel, 0).a != 0.0)
     {
         r.position = normalize(viewRayThrough(vec2(pixel) + 0.5)) * distanceToEye;
         r.distance = distanceToEye;
         r.normal = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
         if (contactOcclusionOn)
-            kept = keptShare(imageLoad(openShare, pixel).r, imageLoad(blockerAlbedo, pixel).rgb);
+            kept = contactKept(
+                imageLoad(openShare, pixel),
+                imageLoad(blockerAlbedo, pixel).rgb,
+                -normalize(r.position),
+                r.normal,
+                specularAt(pixel).g
+            );
     }
     writeProbe(index, r);
     uint prev = findPreviousProbe(pixel / int(ProbeTile), r);

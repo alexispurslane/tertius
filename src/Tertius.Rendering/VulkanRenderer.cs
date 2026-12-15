@@ -1596,8 +1596,19 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
     /// contact occlusion (<see cref="ContactOcclusionPass.OpenShare"/>). A test hook: it waits for the device to be idle
     /// and submits its own copy.
     /// </summary>
-    internal float[]? ReadOpenShare() =>
-        contactOcclusion is { } pass ? ReadLevel(image: pass.OpenShare, layer: 0, mip: 0).Values : null;
+    internal float[]? ReadOpenShare()
+    {
+        if (contactOcclusion is not { } pass)
+            return null;
+        float[] rgba = ReadLevel(image: pass.OpenShare, layer: 0, mip: 0).Values;
+        float[] rg = new float[rgba.Length / 2];
+        for (int i = 0, j = 0; i < rgba.Length; i += 4, j += 2)
+        {
+            rg[j] = rgba[i];
+            rg[j + 1] = rgba[i + 1];
+        }
+        return rg;
+    }
 
     /// <summary>
     /// Checks the invariants of the contact occlusion pass and of the screen probes and the composite, which bind the
