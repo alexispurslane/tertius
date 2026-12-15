@@ -73,30 +73,49 @@ uint findPreviousProbe(ivec2 tile, ProbeRecord r)
     ivec2 prevViewport = ivec2(frame.previousViewport.xy);
     if (!all(greaterThan(prevViewport, ivec2(0))))
         return ProbeNone;
-    vec2 center = vec2(r.pixel) + 0.5;
-    vec4 motion = imageLoad(motionTarget, r.pixel);
-    vec2 prevUv = readPlace(center, motion);
-    bool inViewport = all(greaterThanEqual(prevUv, vec2(0.0))) && all(lessThan(prevUv, vec2(1.0)));
-    // NoHistoryMotion (vec2(2.0)) signals a brand-new instance or behind-camera point with no previous place.
-    if (!inViewport && (abs(motion.x) > 1.5 || abs(motion.y) > 1.5))
-        return ProbeNone;
-    vec2 sampleUv = historyPlace(center, motion.xy);
-    vec3 ray = viewRayThrough(center);
-    float depth = r.distance / length(ray);
-    float lastDepth = depth * motion.z;
-    if (lastDepth <= 0.0)
-        return ProbeNone;
-    vec3 lastPoint = lastViewRayThrough(sampleUv) * lastDepth;
-    float lastDist = length(lastPoint);
-    if (lastDist <= 0.0)
-        return ProbeNone;
+    bool cutWarmup = (probe.flags & ProbeCutWarmup) != 0u;
+    vec3 lastPoint;
+    float lastDist;
+    uvec2 prevProbes;
+    ivec2 prevTile;
+    bool turned;
+    uint tag;
+    if (cutWarmup)
+    {
+        lastPoint = r.position;
+        lastDist = r.distance;
+        prevProbes = probe.probes;
+        prevTile = tile;
+        turned = false;
+        tag = 0u;
+    }
+    else
+    {
+        vec2 center = vec2(r.pixel) + 0.5;
+        vec4 motion = imageLoad(motionTarget, r.pixel);
+        vec2 prevUv = readPlace(center, motion);
+        bool inViewport = all(greaterThanEqual(prevUv, vec2(0.0))) && all(lessThan(prevUv, vec2(1.0)));
+        // NoHistoryMotion (vec2(2.0)) signals a brand-new instance or behind-camera point with no previous place.
+        if (!inViewport && (abs(motion.x) > 1.5 || abs(motion.y) > 1.5))
+            return ProbeNone;
+        vec2 sampleUv = historyPlace(center, motion.xy);
+        vec3 ray = viewRayThrough(center);
+        float depth = r.distance / length(ray);
+        float lastDepth = depth * motion.z;
+        if (lastDepth <= 0.0)
+            return ProbeNone;
+        lastPoint = lastViewRayThrough(sampleUv) * lastDepth;
+        lastDist = length(lastPoint);
+        if (lastDist <= 0.0)
+            return ProbeNone;
 
-    uvec2 prevProbes = (uvec2(prevViewport) + ProbeTile - 1u) / ProbeTile;
-    vec2 tileCenterUv = readPlace((vec2(tile) + 0.5) * float(ProbeTile), motion);
-    vec2 prevPixel = clamp(tileCenterUv, vec2(0.0), vec2(1.0)) * frame.previousViewport.xy;
-    ivec2 prevTile = clamp(ivec2(floor(prevPixel / float(ProbeTile))), ivec2(0), ivec2(prevProbes) - 1);
-    bool turned = frame.previousTurn.xyz != vec3(0.0);
-    uint tag = inViewport ? 0u : ProbeSteerOnlyBit;
+        prevProbes = (uvec2(prevViewport) + ProbeTile - 1u) / ProbeTile;
+        vec2 tileCenterUv = readPlace((vec2(tile) + 0.5) * float(ProbeTile), motion);
+        vec2 prevPixel = clamp(tileCenterUv, vec2(0.0), vec2(1.0)) * frame.previousViewport.xy;
+        prevTile = clamp(ivec2(floor(prevPixel / float(ProbeTile))), ivec2(0), ivec2(prevProbes) - 1);
+        turned = frame.previousTurn.xyz != vec3(0.0);
+        tag = inViewport ? 0u : ProbeSteerOnlyBit;
+    }
     AdaptiveHeader hdr = adaptiveHeader();
     uint maxBase = hdr.sectionOffsets.w;
     uint maxProbes = maxBase + hdr.tileMapOffsets.z;

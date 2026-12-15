@@ -195,13 +195,14 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     // The cache's cells hold the light of the bounces and the guides, so they live under either.
     private bool UsesCache => CacheBounces || Guiding;
 
-    // The bits of the push constants' flags (screen_probe.glsl's ProbeSteering, ProbeGuiding, ProbeBounces, ProbeSelfSteer, ProbeParity, ProbeHistoryReset).
+    // The bits of the push constants' flags (screen_probe.glsl's ProbeSteering, ProbeGuiding, ProbeBounces, ProbeSelfSteer, ProbeParity, ProbeHistoryReset, ProbeCutWarmup).
     private const uint FlagSteering = 1;
     private const uint FlagGuiding = 2;
     private const uint FlagBounces = 4;
     private const uint FlagSelfSteer = 8;
     private const uint FlagParity = 16;
     private const uint FlagHistoryReset = 32;
+    private const uint FlagCutWarmup = 64;
 
     // Offsets into AdaptiveHeader (80 bytes at start of adaptiveBuffer) for indirect dispatches and section offsets (#411).
     private const ulong AdaptiveHeaderBytes = 80;
@@ -214,10 +215,17 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     /// <summary>
     /// The frames of the cache that a cold frame runs inside itself before its own probes' rays (THE CUT'S WARM-UP in
-    /// <see cref="WarmCache"/>). Each adds one bounce, and the light of a closed room of albedo 0.8 has 0.8^33 of it left
-    /// after them.
+    /// <see cref="WarmCache"/>). Each early step adds one bounce, and the remaining steps smooth 4-ray warm-up variance
+    /// before the post-cache probe sub-frames run.
     /// </summary>
-    private const int CutWarmUpFrames = 32;
+    private const int CutWarmUpFrames = 24;
+
+    /// <summary>
+    /// The early bounce-gathering steps of <see cref="WarmCache"/> that replace each cache cell's light with 4 rays so
+    /// each step adds one whole bounce; the remaining steps blend into the running mean to average out 4-ray warm-up
+    /// variance before frame 0 renders (#402).
+    /// </summary>
+    private const int CutWarmUpReplaceFrames = 16;
 
     /// <summary>
     /// The first of the <see cref="CutWarmUpFrames"/> that also trace the probes' rays, each with the jitter of its own
@@ -225,6 +233,14 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// difference stays under CacheDecay (probe_cache.glsl), so that no cell that a probe ray made dies in the warm-up.
     /// </summary>
     private const int CutWarmUpTraces = 8;
+
+    /// <summary>
+    /// The probe-pipeline sub-frames run inside a history-reset frame after <see cref="WarmCache"/> (#402). Twelve
+    /// sub-frames match <c>ShortCap</c> (12) and advance past <c>ProbeRevealWarmup</c> (8) plus <c>ProbeHistoryCap</c>
+    /// (2) so frame 0 opens with warm 64-cell probe history, filtered ray steering, taught cell guides, and a full
+    /// short pixel temporal history.
+    /// </summary>
+    private const int CutWarmUpProbeFrames = 12;
 
     // Whether this frame's cache may hold no light for the view: the frame resets every history, after a camera cut, a
     // change of the camera's frame into a chain that shares no frame with the last, a change of the output size, or at a
@@ -469,45 +485,83 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         Begin(context);
 
         uint firstFrame = frame.FrameIndex;
+        int probeFrames = resetThisFrame && FilterPasses > 0 ? CutWarmUpProbeFrames : 1;
+        for (int sub = 0; sub < probeFrames; sub++)
+        {
+            RecordSubFrame(
+                context: context,
+                extent: extent,
+                probesX: probesX,
+                probesY: probesY,
+                stepParity: parity ^ ((probeFrames - 1 - sub) & 1),
+                isFirst: sub == 0,
+                isLast: sub == probeFrames - 1,
+                resetThisFrame: resetThisFrame
+            );
+        }
+        FramesRun = (int)(frame.FrameIndex - firstFrame);
+    }
+
+    private void RecordSubFrame(
+        FrameContext context,
+        Extent2D extent,
+        uint probesX,
+        uint probesY,
+        int stepParity,
+        bool isFirst,
+        bool isLast,
+        bool resetThisFrame
+    )
+    {
         frame.FrameIndex++;
         ScreenProbePush push = PushOf(
-            parity: parity,
+            parity: stepParity,
             probesX: probesX,
             probesY: probesY,
             noiseSeed: context.History.NoiseSeed,
-            historyReset: resetThisFrame
+            historyReset: isFirst && resetThisFrame,
+            cutWarmup: !isFirst
         );
-        RecordPlacement(context: context, push: ref push, probesX: probesX, probesY: probesY);
+        RecordPlacement(context: context, push: ref push, probesX: probesX, probesY: probesY, timeStep: isLast);
 
-        push.Radiance = LastSteeringCellsAddress(parity);
+        push.Radiance = LastSteeringCellsAddress(stepParity);
         push.Filtered = radianceScratch.Address;
-        if (CacheBounces && cacheCold)
-            WarmCache(context: context, push: ref push, parity: parity);
-        FramesRun = (int)(frame.FrameIndex - firstFrame);
+        if (isFirst && CacheBounces && cacheCold)
+            WarmCache(context: context, push: ref push, parity: stepParity);
         DispatchProbes(context: context, pipeline: trace, push: ref push);
         push.Flags &= ~FlagSelfSteer;
-        context.TimeStep("rays");
+        TimeStepIf(context, "rays", isLast);
 
         if (UsesCache)
-            RecordCache(context, ref push);
+        {
+            RecordCache(context: context, push: ref push, timeStep: isLast);
+            if (!isLast)
+                ResetCacheDispatches(context);
+        }
 
         // Blend each probe's 64 octahedral cells with its motion-reprojected previous probe before harmonics and
         // spatial filtering (#410). Raw traced rays remain intact in radianceScratch when FilterPasses is 0.
         push.Radiance = radianceScratch.Address;
-        push.Filtered = cellHistory[parity].Address;
+        push.Filtered = cellHistory[stepParity].Address;
         DispatchProbes(context: context, pipeline: blend, push: ref push);
-        context.TimeStep("cell blend");
+        TimeStepIf(context, "cell blend", isLast);
 
         // The harmonics project the temporally blended cells of this probe and its neighbors
         // (screen_probe_harmonics.comp). The filter then smooths the cells for this frame's reflection in the
         // integration (#253).
-        push.Radiance = cellHistory[parity].Address;
+        push.Radiance = cellHistory[stepParity].Address;
         push.Reach = (uint)Math.Max(FilterPasses, 0);
         DispatchProbes(context: context, pipeline: harmonics, push: ref push);
-        context.TimeStep("harmonics");
+        TimeStepIf(context, "harmonics", isLast);
 
-        RecordFilter(context: context, push: ref push, parity: parity);
-        RecordPixels(context: context, push: ref push, extent: extent);
+        RecordFilter(context: context, push: ref push, parity: stepParity, timeStep: isLast);
+        RecordPixels(context: context, push: ref push, extent: extent, isLast: isLast);
+    }
+
+    private static void TimeStepIf(FrameContext context, string name, bool record)
+    {
+        if (record)
+            context.TimeStep(name);
     }
 
     private void DispatchProbes(FrameContext context, Pipeline pipeline, ref ScreenProbePush push) =>
@@ -519,17 +573,25 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             offset: AdaptiveProbeDispatchOffset
         );
 
-    private void RecordPlacement(FrameContext context, ref ScreenProbePush push, uint probesX, uint probesY)
+    private void RecordPlacement(
+        FrameContext context,
+        ref ScreenProbePush push,
+        uint probesX,
+        uint probesY,
+        bool timeStep
+    )
     {
         Dispatch(context: context, pipeline: place, push: ref push, x: (probesX + 7) / 8, y: (probesY + 7) / 8);
-        context.TimeStep("placement");
+        if (timeStep)
+            context.TimeStep("placement");
 
         // Classify corner and silhouette gaps per tile, allocate deterministic overflow slots (capped at 25 % of base
         // probes), and place adaptive probes into the unified probe arrays (#411).
         Dispatch(context: context, pipeline: adaptiveFind, push: ref push, x: probesX, y: probesY);
         Dispatch(context: context, pipeline: adaptiveAlloc, push: ref push, x: 1, y: 1);
         Dispatch(context: context, pipeline: adaptivePlace, push: ref push, x: (push.MaxOverflow + 63) / 64, y: 1);
-        context.TimeStep("adaptive placement");
+        if (timeStep)
+            context.TimeStep("adaptive placement");
     }
 
     /// <summary>
@@ -540,12 +602,13 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     /// <c>cellHistory[1 - parity]</c> (already consumed by trace and blend; untouched if a frame throws before submit)
     /// and never aliases <c>radianceScratch</c> during next frame's <c>trace</c>.
     /// </summary>
-    private void RecordFilter(FrameContext context, ref ScreenProbePush push, int parity)
+    private void RecordFilter(FrameContext context, ref ScreenProbePush push, int parity, bool timeStep)
     {
         if (FilterPasses <= 0)
         {
             push.Filtered = cellHistory[parity].Address;
-            context.TimeStep("filter");
+            if (timeStep)
+                context.TimeStep("filter");
             return;
         }
         ulong source = cellHistory[parity].Address;
@@ -575,7 +638,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             MemoryBarrier(context, PipelineStageFlags2.ComputeShaderBit);
         }
         push.Filtered = source;
-        context.TimeStep("filter");
+        if (timeStep)
+            context.TimeStep("filter");
     }
 
     // Returns the buffer holding the previous frame's final cells for ray steering. For every FilterPasses >= 1,
@@ -585,7 +649,14 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         FilterPasses <= 0 ? cellHistory[1 - parity].Address : cellHistory[parity].Address;
 
     // The push constants of this frame's dispatches, before the steps that set their own fields.
-    private ScreenProbePush PushOf(int parity, uint probesX, uint probesY, uint noiseSeed, bool historyReset) =>
+    private ScreenProbePush PushOf(
+        int parity,
+        uint probesX,
+        uint probesY,
+        uint noiseSeed,
+        bool historyReset,
+        bool cutWarmup
+    ) =>
         new()
         {
             TopLevel = scene.TopLevel,
@@ -612,7 +683,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                 | (Guiding ? FlagGuiding : 0)
                 | (CacheBounces ? FlagBounces : 0)
                 | (parity != 0 ? FlagParity : 0)
-                | (historyReset ? FlagHistoryReset : 0),
+                | (historyReset ? FlagHistoryReset : 0)
+                | (cutWarmup ? FlagCutWarmup : 0),
             Claims = claims.Address,
             NoiseSeed = noiseSeed,
             MaxOverflow = MaxOverflowOf(probesX * probesY),
@@ -657,6 +729,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                 );
             }
             Dispatch(context: context, pipeline: cacheSweep, push: ref push, x: CacheCells / 64, y: 1);
+            push.FilterPass = warm > CutWarmUpReplaceFrames ? 1u : 0u;
             DispatchIndirect(
                 context: context,
                 pipeline: cacheWarmUpdate,
@@ -664,7 +737,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                 indirectBuffer: CacheTable,
                 offset: 0
             );
-            EmptyCacheList(context);
+            push.FilterPass = 0;
+            ResetCacheDispatches(context);
             frame.FrameIndex++;
             push.FrameIndex = frame.FrameIndex;
         }
@@ -675,13 +749,13 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     }
 
     /// <summary>
-    /// Writes an empty list of active cells into the cache's header, and a sum of 0 of their demand, for the next
-    /// sweep.
+    /// Resets the cache header's active-cell dispatch, demand sum, and flat update indirect dispatches before another
+    /// sweep and update pass runs in the same frame.
     /// </summary>
-    private void EmptyCacheList(FrameContext context)
+    private void ResetCacheDispatches(FrameContext context)
     {
         uint* dispatch = stackalloc uint[4] { 0, 1, 1, 0 };
-        uint demand = 0;
+        uint* tail = stackalloc uint[12] { 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0 };
         TransferBarrier(context);
         context.Vk.CmdUpdateBuffer(
             commandBuffer: context.CommandBuffer,
@@ -694,17 +768,18 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             commandBuffer: context.CommandBuffer,
             dstBuffer: CacheTable.Handle,
             dstOffset: CacheDemandOffset,
-            dataSize: sizeof(uint),
-            pData: &demand
+            dataSize: 12 * sizeof(uint),
+            pData: tail
         );
         TransferBarrier(context);
     }
 
     /// <summary>The cache's sweep and update (probe_cache.glsl), after the probes' rays.</summary>
-    private void RecordCache(FrameContext context, ref ScreenProbePush push)
+    private void RecordCache(FrameContext context, ref ScreenProbePush push, bool timeStep)
     {
         Dispatch(context: context, pipeline: cacheSweep, push: ref push, x: CacheCells / 64, y: 1);
-        context.TimeStep("cache sweep");
+        if (timeStep)
+            context.TimeStep("cache sweep");
         DispatchIndirect(context: context, pipeline: cachePlan, push: ref push, indirectBuffer: CacheTable, offset: 0);
         DispatchIndirect(
             context: context,
@@ -720,11 +795,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             indirectBuffer: CacheTable,
             offset: CacheReduceDispatchOffset
         );
-        context.TimeStep("cache update");
+        if (timeStep)
+            context.TimeStep("cache update");
     }
 
     /// <summary>The steps per pixel: the integration, then the lag field and the temporal filter, whose history the composite reads.</summary>
-    private void RecordPixels(FrameContext context, ref ScreenProbePush push, Extent2D extent)
+    private void RecordPixels(FrameContext context, ref ScreenProbePush push, Extent2D extent, bool isLast)
     {
         Dispatch(
             context: context,
@@ -733,13 +809,17 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             x: (extent.Width + 7) / 8,
             y: (extent.Height + 7) / 8
         );
-        context.TimeStep("integration");
+        if (isLast)
+            context.TimeStep("integration");
 
-        // The lag field of the last frame's histories, which this frame's young histories read (THE LAG). The temporal
-        // filter then writes this frame's samples in this frame's grid.
-        Contract.Requires(SamplesFit(frame.LagGrid));
-        Dispatch(context: context, pipeline: lag, push: ref push, x: 1, y: 1);
-        context.TimeStep("lag");
+        if (isLast)
+        {
+            // The lag field of the last frame's histories, which this frame's young histories read (THE LAG). The temporal
+            // filter then writes this frame's samples in this frame's grid.
+            Contract.Requires(SamplesFit(frame.LagGrid));
+            Dispatch(context: context, pipeline: lag, push: ref push, x: 1, y: 1);
+            context.TimeStep("lag");
+        }
         Dispatch(
             context: context,
             pipeline: temporal,
@@ -747,10 +827,13 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             x: (extent.Width + 7) / 8,
             y: (extent.Height + 7) / 8
         );
-        frame.LagGrid = ProbesOf(extent);
-        Contract.Ensures(SamplesFit(frame.LagGrid));
-        // The composite reads the history in its fragment stage.
-        MemoryBarrier(context, PipelineStageFlags2.FragmentShaderBit | PipelineStageFlags2.ComputeShaderBit);
+        if (isLast)
+        {
+            frame.LagGrid = ProbesOf(extent);
+            Contract.Ensures(SamplesFit(frame.LagGrid));
+            // The composite reads the history in its fragment stage.
+            MemoryBarrier(context, PipelineStageFlags2.FragmentShaderBit | PipelineStageFlags2.ComputeShaderBit);
+        }
     }
 
     /// <summary>The probe records that the last frame placed: 2 float4 per probe (see screen_probe.glsl).</summary>

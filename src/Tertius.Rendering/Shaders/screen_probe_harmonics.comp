@@ -95,23 +95,33 @@ float probeEffectiveAge(ProbeRecord r)
 {
     if (r.distance <= 0.0)
         return LongCap;
-    Reprojection p = reprojectionOf(readPlace(vec2(r.pixel) + 0.5, imageLoad(motionTarget, r.pixel)),
-        surfacePassBits(imageLoad(surfaceTest, r.pixel).r));
-    if (!holdsHistory(p))
-        return 0.0;
-    ivec2 last = ivec2(frame.previousViewport.xy);
-    if (!all(greaterThan(last, ivec2(0))))
-        return 0.0;
-    uint best = p.weights.y > p.weights.x ? 1u : 0u;
-    float bestWeight = max(p.weights.x, p.weights.y);
-    if (p.weights.z > bestWeight)
+    ivec2 last;
+    ivec2 texel;
+    if ((probe.flags & ProbeCutWarmup) != 0u)
     {
-        best = 2u;
-        bestWeight = p.weights.z;
+        last = ivec2(frame.viewport.xy);
+        texel = clamp(r.pixel, ivec2(0), last - 1);
     }
-    if (p.weights.w > bestWeight)
-        best = 3u;
-    ivec2 texel = clamp(tapTexel(p, best), ivec2(0), last - 1);
+    else
+    {
+        Reprojection p = reprojectionOf(readPlace(vec2(r.pixel) + 0.5, imageLoad(motionTarget, r.pixel)),
+            surfacePassBits(imageLoad(surfaceTest, r.pixel).r));
+        if (!holdsHistory(p))
+            return 0.0;
+        last = ivec2(frame.previousViewport.xy);
+        if (!all(greaterThan(last, ivec2(0))))
+            return 0.0;
+        uint best = p.weights.y > p.weights.x ? 1u : 0u;
+        float bestWeight = max(p.weights.x, p.weights.y);
+        if (p.weights.z > bestWeight)
+        {
+            best = 2u;
+            bestWeight = p.weights.z;
+        }
+        if (p.weights.w > bestWeight)
+            best = 3u;
+        texel = clamp(tapTexel(p, best), ivec2(0), last - 1);
+    }
     uvec2 counts = floatBitsToUint(ProbeVectors(probe.lastCounts).v[uint(texel.y * last.x + texel.x)].xy);
     float age = countsAgeOf(counts.x);
     float frames = countsDiffuseFramesOf(counts.x);

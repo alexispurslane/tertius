@@ -150,6 +150,9 @@ const uint ProbeSelfSteer = 8u;
 const uint ProbeParity = 16u;
 // Set on the first frame after buffer creation, Resize, or History.Reset when no previous probe buffers exist (#411).
 const uint ProbeHistoryReset = 32u;
+// Set on same-frame camera-cut warm-up sub-frames after sub-frame 0 (ScreenProbePass.Record, #402): reprojection and
+// temporal filters read the preceding sub-frame at the same pixel and tile with zero camera motion, turn, or exposure shift.
+const uint ProbeCutWarmup = 64u;
 #define RAY_SCENE_BOUNCES ((probe.flags & ProbeBounces) != 0u)
 #define RAY_SCENE_SELF_STEER ((probe.flags & ProbeSelfSteer) != 0u)
 

@@ -165,10 +165,14 @@ void main()
     bool parallaxCompatible = distance(r.position, prevPos) <= 0.5 * CellAngle * min(prev.a, raw.a);
     bool cellCompatible = horizonCompatible && parallaxCompatible;
 
+    bool cutWarmup = (probe.flags & ProbeCutWarmup) != 0u;
     bool held = prevState < 0.0;
-    bool warming = !held && prevState < ProbeRevealWarmup;
+    // During same-frame camera-cut warm-up (cutWarmup), blend 64-cell history immediately instead of stalling for
+    // ProbeRevealWarmup sub-frames so harmonics sparkle weighting sees blended probes before frame 0 renders (#402).
+    bool warming = !held && !cutWarmup && prevState < ProbeRevealWarmup;
+    float prevCount = prevState >= ProbeRevealWarmup ? prevState - ProbeRevealWarmup : (cutWarmup ? prevState + 1.0 : 0.0);
     float prevFrames = cellCompatible && !held && !warming
-        ? min(prevState - ProbeRevealWarmup, ProbeHistoryCap)
+        ? min(prevCount, ProbeHistoryCap)
         : 0.0;
     float m = 1.0 - motionSpeed;
     float calmMotion = m * m;

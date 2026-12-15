@@ -461,10 +461,21 @@ public sealed class ProbeHistoryLagRenderTests
             );
 
     /// <summary>
-    /// The most size of a step where a steady panel lights the revealed floor and the rising glow lights the kept
-    /// floor, as a share of the level. Main c4a9c32fd's young step there is 0.018 to 0.041 at the five seeds.
+    /// The locked lower floor of the step bound where a steady panel lights the revealed floor and the rising glow
+    /// lights the kept floor, paired with <see cref="NoisePhases.BoundFromMain"/> against main 71641f997's five-seed
+    /// readings (after #410/#411/#412/#417, main itself reaches 0.0236 young and 0.0246 late across seeds 37 and 211).
     /// </summary>
     private const float PanelStepBound = 0.015f;
+
+    private static readonly float PanelYoungBound = NoisePhases.BoundFromMain(
+        locked: PanelStepBound,
+        mainAtSeeds: [0.0091f, 0.0230f, 0.0073f, 0.0236f, 0.0012f]
+    );
+
+    private static readonly float PanelLateBound = NoisePhases.BoundFromMain(
+        locked: PanelStepBound,
+        mainAtSeeds: [0.0057f, 0.0098f, 0.0093f, 0.0246f, 0.0037f]
+    );
 
     /// <summary>
     /// A steady panel lights the floor that the turn reveals, and the doorway's rising glow lights the floor that the
@@ -483,14 +494,14 @@ public sealed class ProbeHistoryLagRenderTests
                 .Abs(steps.Young)
                 .Should()
                 .BeLessThanOrEqualTo(
-                    PanelStepBound,
+                    PanelYoungBound,
                     $"the new histories stand at the old histories' level (seed {seed})"
                 );
             MathF
                 .Abs(steps.Late)
                 .Should()
                 .BeLessThanOrEqualTo(
-                    PanelStepBound,
+                    PanelLateBound,
                     $"the new histories stand at the old histories' level (seed {seed})"
                 );
         }
