@@ -496,7 +496,7 @@ void main()
     {
         float otherMean = max(weightedSum - weightedLum, 0.0) / max(float(CellCount / 2u) - cov, 1.0);
         float excess = max(weightedLum - 4.0 * otherMean, 0.0);
-        spread = 1.0 / (1.0 + excess * exposureScale());
+        spread = 1.0 / (1.0 + exposed(vec3(excess), exposureScale(), SceneDisplayLimit).x);
         float covScale = (1.0 + (cov - 1.0) * spread) / cov;
         results[cell].rgb *= covScale;
         rayDirections[cell].w *= covScale;

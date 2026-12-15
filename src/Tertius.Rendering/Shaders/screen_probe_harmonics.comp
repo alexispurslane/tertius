@@ -57,6 +57,18 @@ float foundLevel(vec3 light, uint n)
     return coverage > 1e-6 ? luminance(light) / coverage : 0.0;
 }
 
+// Returns (gather sparkle weight, isolated soft-clamp scale) without overflowing float32 exposure products.
+vec2 sparkleFactors(float level, float room, float expScale, bool applySparkle, bool isolated)
+{
+    float excess = applySparkle ? max(level - room, 0.0) : 0.0;
+    float scaledExcess = exposed(vec3(excess), expScale, SceneDisplayLimit).x;
+    float sparkle = 1.0 / (1.0 + scaledExcess);
+    if (!applySparkle || !isolated || level <= room)
+        return vec2(sparkle, 1.0);
+    float damped = scaledExcess >= SceneDisplayLimit ? (1.0 / expScale) : excess * sparkle;
+    return vec2(sparkle, (room + damped) / level);
+}
+
 // Reads the history age at a valid probe's pixel from the strongest passing reprojection tap (#377).
 // Empty tiles return LongCap so they never pull a neighbor's 3 x 3 minimum age down.
 float probeHistoryAge(ProbeRecord r)
@@ -135,7 +147,7 @@ void main()
     float ownLum = luminance(own.rgb);
     float cleanLum = min(ownLum, SparkleRoom * top2);
     float ownDarkRoom = DarkOpeningRoom * top1;
-    parts[cell] = vec3(top2 * expScale > CutoffRadiance ? 1.0 : 0.0, cleanLum, ownDarkRoom);
+    parts[cell] = vec3(exposed(vec3(top2), expScale, 1.0).x > CutoffRadiance ? 1.0 : 0.0, cleanLum, ownDarkRoom);
     barrier();
     for (uint stride = 32u; stride > 0u; stride >>= 1)
     {
@@ -177,16 +189,14 @@ void main()
     );
     float room = isolated ? BesideRoom * trimmedBeside : mix(darkRoom, litRoom, litBlend);
     bool applySparkle = reach > 0;
-    float ownExcess = applySparkle ? max(ownFound - room, 0.0) : 0.0;
-    float ownSparkle = 1.0 / (1.0 + ownExcess * expScale);
-    float ownClamp = applySparkle && isolated && ownFound > room ? (room + ownExcess * ownSparkle) / ownFound : 1.0;
+    vec2 ownFactors = sparkleFactors(ownFound, room, expScale, applySparkle, isolated);
 
     float y[9];
     harmonicsAt(pointDirection(points.u[index * CellCount + cell]), y);
     vec3 middle = cellMiddle(cell);
     float ownShare = shareAbove(middle, r.normal);
-    float ownWeight = float((reach + 1) * (reach + 1)) * ownSparkle;
-    vec3 ownLight = own.rgb * ownClamp;
+    float ownWeight = float((reach + 1) * (reach + 1)) * ownFactors.x;
+    vec3 ownLight = own.rgb * ownFactors.y;
     vec3 sums[9];
     for (int i = 0; i < 9; i++)
         sums[i] = ownWeight * ownLight * y[i];
@@ -207,12 +217,10 @@ void main()
                 float place = exp(-0.5 * plane * plane);
                 vec4 theirs = cells.v[n * CellCount + cell];
                 float level = foundLevel(theirs.rgb, n * CellCount + cell);
-                float excess = applySparkle ? max(level - room, 0.0) : 0.0;
-                float sparkle = 1.0 / (1.0 + excess * expScale);
-                float clampScale = applySparkle && isolated && level > room ? (room + excess * sparkle) / level : 1.0;
+                vec2 factors = sparkleFactors(level, room, expScale, applySparkle, isolated);
                 vec3 direction = pointDirection(points.u[n * CellCount + cell]);
-                float weight = place * float((reach + 1 - abs(dx)) * (reach + 1 - abs(dy))) * sparkle;
-                vec3 light = theirs.rgb * clampScale;
+                float weight = place * float((reach + 1 - abs(dx)) * (reach + 1 - abs(dy))) * factors.x;
+                vec3 light = theirs.rgb * factors.y;
                 harmonicsAt(direction, y);
                 for (int i = 0; i < 9; i++)
                     sums[i] += weight * light * y[i];
