@@ -288,7 +288,7 @@ public sealed class GrazingSillUnderJitterTests(ITestOutputHelper output)
         float irradiance = SunIrradiance
     )
     {
-        Vector3 sunDirection = Vector3.Normalize(new(0, SillDrop / wallDistance, -1));
+        var sunDirection = Vector3.Normalize(new(0, SillDrop / wallDistance, -1));
         RenderSnapshot snapshot = Gpu.Snapshot(starDirection: sunDirection, starIrradiance: irradiance);
         snapshot.Ambient = new()
         {
