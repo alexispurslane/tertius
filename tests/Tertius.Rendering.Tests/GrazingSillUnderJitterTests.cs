@@ -310,9 +310,7 @@ public sealed class GrazingSillUnderJitterTests(ITestOutputHelper output)
             {
                 // Sweep the Sun horizontally across the grazing floor from left to right.
                 float azimuth = -0.35f + draw * 0.015f;
-                Vector3 sunDir = Vector3.Normalize(
-                    new(MathF.Sin(azimuth), SillDrop / WallDistance, -MathF.Cos(azimuth))
-                );
+                var sunDir = Vector3.Normalize(new(MathF.Sin(azimuth), SillDrop / WallDistance, -MathF.Cos(azimuth)));
                 RenderSnapshot snapshot = Gpu.Snapshot(starDirection: sunDir, starIrradiance: SunIrradiance);
                 snapshot.Ambient = new()
                 {
