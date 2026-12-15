@@ -88,12 +88,7 @@ void main()
                     minAge = min(minAge, readHarmonicsAge(probe.radiance, tileIdx));
                 uint extra = tileMap.u[tileIdx];
                 if (extra != 0u)
-                {
-                    uint first = extra & AdaptiveIndexMask;
-                    uint count = extra >> AdaptiveCountShift;
-                    for (uint e = 0u; e < count; e++)
-                        minAge = min(minAge, readHarmonicsAge(probe.radiance, first + e));
-                }
+                    minAge = min(minAge, readHarmonicsAge(probe.radiance, extra));
             }
         if (minAge >= LongCap - 1.0)
         {

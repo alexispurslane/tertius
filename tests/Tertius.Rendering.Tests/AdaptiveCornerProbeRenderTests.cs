@@ -68,12 +68,8 @@ public sealed class AdaptiveCornerProbeRenderTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// A white ceiling meets a near-black wall at a 90-degree concave crease, lit indirectly by a floor emitter. On the
-    /// wall side of the crease the blocker is the white ceiling, so wall probes have keptShare near 1; on the ceiling
-    /// side the blocker is the dark wall, so ceiling probes have a low keptShare. Un-plane-weighted bilinear probesKept
-    /// bleeds the wall probes' high keptShare across the crease onto the ceiling and over-darkens ceiling pixels right
-    /// next to the wall. Plane-aware probesKept with adaptive corner probes must keep the ceiling crease near its
-    /// contact-occlusion-off radiance (#411).
+    /// A white ceiling meets a dark wall at a 90-degree crease. Plane-aware probesKept and adaptive corner probes must
+    /// stop wall probes from bleeding their high keptShare across the crease onto ceiling pixels (#411).
     /// </summary>
     [Fact]
     public void PlaneAwareContactOcclusionDoesNotBleedAcrossA90DegreeWallCeilingCrease()
@@ -121,11 +117,8 @@ public sealed class AdaptiveCornerProbeRenderTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// A bright matte side wall meets a dimmer ceiling at a 90-degree crease inside a room whose bright wall emitter
-    /// shines upward through a narrow slot onto the wall alone while the ceiling sits in dim indirect light. Right next
-    /// to the crease (2 pixels onto the ceiling), corner tiles whose single jittered base probe lands on the bright wall
-    /// bleed bright light across the crease and hop from frame to frame on newly revealed frames. Adaptive corner probes
-    /// must keep ceiling diffuse light right beside the crease even and free of cross-crease bleed (#411).
+    /// A bright wall meets a dim ceiling at a 90-degree crease. On newly revealed frames, adaptive corner probes must
+    /// keep ceiling diffuse light beside the crease even, with no bright wall bleed or tile hopping (#411).
     /// </summary>
     [Fact]
     public void NinetyDegreeWallCeilingCreaseKeepsEvenDiffuseShadingWithoutCrossCreaseBleed()
@@ -150,11 +143,8 @@ public sealed class AdaptiveCornerProbeRenderTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// A narrow matte pillar (about 5 pixels wide, much narrower than a 16 x 16 probe tile) stands in front of a
-    /// brightly lit background wall while the pillar's front face sees only a dim rear fill light. As the camera pans
-    /// slowly across the pillar, base tiles frequently miss the 5-pixel strip and bleed bright background wall radiance
-    /// onto the pillar or hop between frames. Adaptive probes spawned on the pillar must keep its diffuse light close
-    /// to a wide reference wall on the exact same plane (#411).
+    /// A 5-pixel-wide matte pillar stands in front of a bright wall during a slow camera pan. Adaptive probes on the
+    /// pillar must keep its diffuse light close to a wide reference wall without flashes (#411).
     /// </summary>
     [Fact]
     public void ThinPillarInFrontOfABrightWallMatchesWideReferencePlaneWithoutFlicker()
@@ -217,11 +207,8 @@ public sealed class AdaptiveCornerProbeRenderTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Two narrow foreground vertical occluders (standing like a walking character's legs) frame a narrow strip of
-    /// horizontal floor between them. Without adaptive probes and a normal-aware fallback, tiles straddling the legs
-    /// place their single probe on the leg and floor pixels between the legs fall into a single-probe fallback that
-    /// picks a leg probe or hops across 16 x 16 tile squares. Adaptive corner/silhouette probes and normal-aware
-    /// fallback must keep the floor strip between the occluders smooth and matched to the unobstructed floor (#411).
+    /// Two dark vertical occluders frame a narrow floor strip between them. Adaptive probes and normal-aware fallback
+    /// must keep the floor strip smooth and matched to the unobstructed floor without 16 x 16 probe-tile squares (#411).
     /// </summary>
     [Fact]
     public void FloorBetweenTwoForegroundOccludersStaysSmoothWithoutProbeTileBlocks()
@@ -297,6 +284,35 @@ public sealed class AdaptiveCornerProbeRenderTests(ITestOutputHelper output)
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    /// <summary>
+    /// A white ceiling meets a pure-black wall at a 90-degree crease with contact occlusion on. Zero ownKept and
+    /// avgProbeKept must never divide 0 by 0 or emit NaN (#411).
+    /// </summary>
+    [Fact]
+    public void PureBlackBlockerAt90DegreeCreaseProducesFiniteNonNanOutput()
+    {
+        VulkanRenderer renderer = Renderer(contactOcclusion: true);
+        try
+        {
+            RenderSnapshot scene = BuildCeilingCreaseScene(renderer, wallColor: Vector4.UnitW, ceilingColor: White);
+            for (int frame = 0; frame < 8; frame++)
+                Step(renderer, scene);
+            renderer.ReadHdr().Should().OnlyContain(v => float.IsFinite(v) && v >= 0f);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    private static float SampleProjectedLuminance(float[] image, Vector3 point, Quaternion look)
+    {
+        Vector2 p = Gpu.Project(point: point, cameraRotation: look, width: Width, height: Height);
+        int x = Math.Clamp((int)MathF.Round(p.X), 4, Width - 5);
+        int y = Math.Clamp((int)MathF.Round(p.Y), 4, Height - 5);
+        return Luminance(image, y * Width + x);
     }
 
     private static float[] SettledCeilingCrease(bool contactOcclusion, int filterPasses)
@@ -441,35 +457,15 @@ public sealed class AdaptiveCornerProbeRenderTests(ITestOutputHelper output)
             var wallLumas = new List<float>();
             for (float ahead = 1.8f; ahead <= 4.4f; ahead += 0.08f)
             {
-                Vector2 edge = Gpu.Project(
-                    point: new(WallFace - 0.03f, CeilingBottom, -ahead),
-                    cameraRotation: CeilingCreaseLook,
-                    width: Width,
-                    height: Height
+                creaseLumas.Add(
+                    SampleProjectedLuminance(diffuse, new(WallFace - 0.03f, CeilingBottom, -ahead), CeilingCreaseLook)
                 );
-                int cx = Math.Clamp((int)MathF.Round(edge.X), 4, Width - 5);
-                int cy = Math.Clamp((int)MathF.Round(edge.Y), 4, Height - 5);
-                creaseLumas.Add(Luminance(diffuse, cy * Width + cx));
-
-                Vector2 interior = Gpu.Project(
-                    point: new(WallFace - 0.65f, CeilingBottom, -ahead),
-                    cameraRotation: CeilingCreaseLook,
-                    width: Width,
-                    height: Height
+                interiorLumas.Add(
+                    SampleProjectedLuminance(diffuse, new(WallFace - 0.65f, CeilingBottom, -ahead), CeilingCreaseLook)
                 );
-                int ix = Math.Clamp((int)MathF.Round(interior.X), 4, Width - 5);
-                int iy = Math.Clamp((int)MathF.Round(interior.Y), 4, Height - 5);
-                interiorLumas.Add(Luminance(diffuse, iy * Width + ix));
-
-                Vector2 wall = Gpu.Project(
-                    point: new(WallFace, CeilingBottom - 0.5f, -ahead),
-                    cameraRotation: CeilingCreaseLook,
-                    width: Width,
-                    height: Height
+                wallLumas.Add(
+                    SampleProjectedLuminance(diffuse, new(WallFace, CeilingBottom - 0.5f, -ahead), CeilingCreaseLook)
                 );
-                int wx = Math.Clamp((int)MathF.Round(wall.X), 4, Width - 5);
-                int wy = Math.Clamp((int)MathF.Round(wall.Y), 4, Height - 5);
-                wallLumas.Add(Luminance(diffuse, wy * Width + wx));
             }
             float interiorMean = interiorLumas.Average();
             float peakRatio = creaseLumas.Max() / MathF.Max(interiorMean, 1e-5f);
@@ -488,66 +484,62 @@ public sealed class AdaptiveCornerProbeRenderTests(ITestOutputHelper output)
         }
     }
 
+    private static RenderSnapshot BuildPillarOrWidePlaneScene(VulkanRenderer renderer, bool wide)
+    {
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        RenderSnapshot scene = Gpu.DarkSnapshot();
+        scene.Lights.Clear();
+        scene.Instances.Add(
+            Slab(box: box, material: Matte(renderer, White), min: new(-8, -4, -5.7f), max: new(8, 4, -5.5f), entity: 1)
+        );
+        scene.Instances.Add(
+            Slab(
+                box: box,
+                material: Glow(renderer, new(24, 24, 24)),
+                min: new(-5, -3, -4.3f),
+                max: new(-1.2f, 3, -4.1f),
+                entity: 2
+            )
+        );
+        scene.Instances.Add(
+            Slab(
+                box: box,
+                material: Glow(renderer, new(24, 24, 24)),
+                min: new(1.2f, -3, -4.3f),
+                max: new(5, 3, -4.1f),
+                entity: 3
+            )
+        );
+        // Thin pillar (~5 px wide x ~14 px tall at z = -3.0) or wide reference wall at z = -3.0.
+        float halfW = wide ? 3.0f : 0.024f;
+        float halfH = wide ? 2.5f : 0.07f;
+        scene.Instances.Add(
+            Slab(
+                box: box,
+                material: Matte(renderer, MidGray),
+                min: new(-halfW, -halfH, -3.2f),
+                max: new(halfW, halfH, -3.0f),
+                entity: 4
+            )
+        );
+        scene.Instances.Add(
+            Slab(
+                box: box,
+                material: Glow(renderer, new(0.8f, 0.8f, 0.8f)),
+                min: new(-4, -3, 2.5f),
+                max: new(4, 3, 2.7f),
+                entity: 5
+            )
+        );
+        return scene;
+    }
+
     private static (float Mean, float PeakOverMean) MeasurePanningPillarOrWidePlane(bool wide)
     {
         VulkanRenderer renderer = Renderer(contactOcclusion: false);
         try
         {
-            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
-            RenderSnapshot scene = Gpu.DarkSnapshot();
-            scene.Lights.Clear();
-            // Bright background wall at z = -5.5 lit strongly by emitters behind the pillar.
-            scene.Instances.Add(
-                Slab(
-                    box: box,
-                    material: Matte(renderer, White),
-                    min: new(-8, -4, -5.7f),
-                    max: new(8, 4, -5.5f),
-                    entity: 1
-                )
-            );
-            scene.Instances.Add(
-                Slab(
-                    box: box,
-                    material: Glow(renderer, new(24, 24, 24)),
-                    min: new(-5, -3, -4.3f),
-                    max: new(-1.2f, 3, -4.1f),
-                    entity: 2
-                )
-            );
-            scene.Instances.Add(
-                Slab(
-                    box: box,
-                    material: Glow(renderer, new(24, 24, 24)),
-                    min: new(1.2f, -3, -4.3f),
-                    max: new(5, 3, -4.1f),
-                    entity: 3
-                )
-            );
-            // Thin pillar (~5 px wide x ~14 px tall at z = -3.0) or wide reference wall at z = -3.0.
-            float halfW = wide ? 3.0f : 0.024f;
-            float halfH = wide ? 2.5f : 0.07f;
-            scene.Instances.Add(
-                Slab(
-                    box: box,
-                    material: Matte(renderer, MidGray),
-                    min: new(-halfW, -halfH, -3.2f),
-                    max: new(halfW, halfH, -3.0f),
-                    entity: 4
-                )
-            );
-            // Dim fill behind camera lighting the front of the pillar / reference plane.
-            scene.Instances.Add(
-                Slab(
-                    box: box,
-                    material: Glow(renderer, new(0.8f, 0.8f, 0.8f)),
-                    min: new(-4, -3, 2.5f),
-                    max: new(4, 3, 2.7f),
-                    entity: 5
-                )
-            );
-
-            // Pan horizontally across multiple 16 x 16 probe tiles so the thin pillar moves over tile boundaries.
+            RenderSnapshot scene = BuildPillarOrWidePlaneScene(renderer, wide);
             var frameMeans = new List<float>();
             for (int frame = 0; frame < 24; frame++)
             {
@@ -558,33 +550,31 @@ public sealed class AdaptiveCornerProbeRenderTests(ITestOutputHelper output)
                 Step(renderer, scene);
                 if (frame < 8)
                     continue;
-                float[] hdr = renderer.ReadHdr();
-                Vector2 center = Gpu.Project(
-                    point: new(0, 0, -3.0f),
-                    cameraRotation: scene.Camera.Rotation,
-                    width: Width,
-                    height: Height
-                );
-                int cx = (int)MathF.Round(center.X);
-                int cy = (int)MathF.Round(center.Y);
-                float sum = 0;
-                int count = 0;
-                for (int dy = -3; dy <= 3; dy++)
-                for (int dx = -1; dx <= 1; dx++)
-                {
-                    sum += Luminance(hdr, (cy + dy) * Width + cx + dx);
-                    count++;
-                }
-                frameMeans.Add(sum / count);
+                frameMeans.Add(SamplePatchLuminance(renderer.ReadHdr(), new(0, 0, -3.0f), scene.Camera.Rotation));
             }
             float mean = frameMeans.Average();
-            float peakRatio = frameMeans.Max() / MathF.Max(mean, 1e-5f);
-            return (mean, peakRatio);
+            return (mean, frameMeans.Max() / MathF.Max(mean, 1e-5f));
         }
         finally
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
+
+    private static float SamplePatchLuminance(float[] hdr, Vector3 point, Quaternion look)
+    {
+        Vector2 center = Gpu.Project(point: point, cameraRotation: look, width: Width, height: Height);
+        int cx = (int)MathF.Round(center.X);
+        int cy = (int)MathF.Round(center.Y);
+        float sum = 0;
+        int count = 0;
+        for (int dy = -3; dy <= 3; dy++)
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            sum += Luminance(hdr, (cy + dy) * Width + cx + dx);
+            count++;
+        }
+        return sum / count;
     }
 
     private static (
@@ -601,61 +591,63 @@ public sealed class AdaptiveCornerProbeRenderTests(ITestOutputHelper output)
         return (ceilRatios.Average(), floorRatios.Average(), ceilRatios.Min(), floorRatios.Min());
     }
 
+    private static RenderSnapshot BuildMovingHallwayScene(VulkanRenderer renderer)
+    {
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        RenderSnapshot scene = Gpu.DarkSnapshot();
+        scene.Lights.Clear();
+        scene.Instances.Add(
+            Slab(
+                box: box,
+                material: Matte(renderer, White),
+                min: new(-6, CeilingBottom, -30),
+                max: new(WallFace + 0.2f, CeilingBottom + 0.2f, 4),
+                entity: 1
+            )
+        );
+        scene.Instances.Add(
+            Slab(
+                box: box,
+                material: Matte(renderer, White),
+                min: new(-6, FloorTop - 0.2f, -30),
+                max: new(WallFace + 0.2f, FloorTop, 4),
+                entity: 2
+            )
+        );
+        scene.Instances.Add(
+            Slab(
+                box: box,
+                material: Matte(renderer, Charcoal),
+                min: new(WallFace, FloorTop, -30),
+                max: new(WallFace + 0.2f, CeilingBottom, 4),
+                entity: 3
+            )
+        );
+        scene.Instances.Add(
+            Slab(
+                box: box,
+                material: Glow(renderer, new(3, 3, 3)),
+                min: new(-3.8f, -1.2f, -26),
+                max: new(-3.6f, 1.2f, 2),
+                entity: 4
+            )
+        );
+        scene.Camera.Rotation = HallwayLook;
+        scene.Camera.PreviousRotation = HallwayLook;
+        return scene;
+    }
+
     private static (float[] CeilCrease, float[] FloorCrease) RunMovingHallway(bool contactOcclusion)
     {
         VulkanRenderer renderer = Renderer(contactOcclusion);
         try
         {
-            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
-            RenderSnapshot scene = Gpu.DarkSnapshot();
-            scene.Lights.Clear();
-            // White ceiling & floor meeting a dark charcoal side wall at 90 degrees, lit by a neutral left emitter.
-            scene.Instances.Add(
-                Slab(
-                    box: box,
-                    material: Matte(renderer, White),
-                    min: new(-6, CeilingBottom, -30),
-                    max: new(WallFace + 0.2f, CeilingBottom + 0.2f, 4),
-                    entity: 1
-                )
-            );
-            scene.Instances.Add(
-                Slab(
-                    box: box,
-                    material: Matte(renderer, White),
-                    min: new(-6, FloorTop - 0.2f, -30),
-                    max: new(WallFace + 0.2f, FloorTop, 4),
-                    entity: 2
-                )
-            );
-            scene.Instances.Add(
-                Slab(
-                    box: box,
-                    material: Matte(renderer, Charcoal),
-                    min: new(WallFace, FloorTop, -30),
-                    max: new(WallFace + 0.2f, CeilingBottom, 4),
-                    entity: 3
-                )
-            );
-            scene.Instances.Add(
-                Slab(
-                    box: box,
-                    material: Glow(renderer, new(3, 3, 3)),
-                    min: new(-3.8f, -1.2f, -26),
-                    max: new(-3.6f, 1.2f, 2),
-                    entity: 4
-                )
-            );
-            scene.Camera.Rotation = HallwayLook;
-            scene.Camera.PreviousRotation = HallwayLook;
-
+            RenderSnapshot scene = BuildMovingHallwayScene(renderer);
             const float walkStep = 0.03f;
             for (int frame = 0; frame < 48; frame++)
             {
-                float z = -walkStep * frame;
-                float prevZ = -walkStep * Math.Max(0, frame - 1);
-                scene.Camera.Position = new(0, 0, z);
-                scene.Camera.PreviousPosition = new(0, 0, prevZ);
+                scene.Camera.Position = new(0, 0, -walkStep * frame);
+                scene.Camera.PreviousPosition = new(0, 0, -walkStep * Math.Max(0, frame - 1));
                 Step(renderer, scene);
             }
             float[] hdr = renderer.ReadHdr();
@@ -663,25 +655,10 @@ public sealed class AdaptiveCornerProbeRenderTests(ITestOutputHelper output)
             var floorSamples = new List<float>();
             for (float ahead = 1.8f; ahead <= 4.6f; ahead += 0.2f)
             {
-                Vector2 cp = Gpu.Project(
-                    point: new(WallFace - 0.04f, CeilingBottom, -ahead),
-                    cameraRotation: HallwayLook,
-                    width: Width,
-                    height: Height
+                ceilSamples.Add(
+                    SampleProjectedLuminance(hdr, new(WallFace - 0.04f, CeilingBottom, -ahead), HallwayLook)
                 );
-                int cx = Math.Clamp((int)MathF.Round(cp.X), 4, Width - 5);
-                int cy = Math.Clamp((int)MathF.Round(cp.Y), 4, Height - 5);
-                ceilSamples.Add(Luminance(hdr, cy * Width + cx));
-
-                Vector2 fp = Gpu.Project(
-                    point: new(WallFace - 0.04f, FloorTop, -ahead),
-                    cameraRotation: HallwayLook,
-                    width: Width,
-                    height: Height
-                );
-                int fx = Math.Clamp((int)MathF.Round(fp.X), 4, Width - 5);
-                int fy = Math.Clamp((int)MathF.Round(fp.Y), 4, Height - 5);
-                floorSamples.Add(Luminance(hdr, fy * Width + fx));
+                floorSamples.Add(SampleProjectedLuminance(hdr, new(WallFace - 0.04f, FloorTop, -ahead), HallwayLook));
             }
             return ([.. ceilSamples], [.. floorSamples]);
         }
@@ -691,63 +668,65 @@ public sealed class AdaptiveCornerProbeRenderTests(ITestOutputHelper output)
         }
     }
 
+    private static RenderSnapshot BuildForegroundOccludersScene(VulkanRenderer renderer, Quaternion look)
+    {
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        RenderSnapshot scene = Gpu.DarkSnapshot();
+        scene.Lights.Clear();
+        scene.Instances.Add(
+            Slab(
+                box: box,
+                material: Matte(renderer, MidGray),
+                min: new(-6, FloorTop - 0.2f, -15),
+                max: new(6, FloorTop, 4),
+                entity: 1
+            )
+        );
+        scene.Instances.Add(
+            Slab(
+                box: box,
+                material: Glow(renderer, new(3, 3, 3)),
+                min: new(-4, 2.2f, -10),
+                max: new(4, 2.4f, 0),
+                entity: 2
+            )
+        );
+        // Two dark vertical occluders standing on the floor, leaving a narrow ~12 px floor gap between them.
+        scene.Instances.Add(
+            Slab(
+                box: box,
+                material: Matte(renderer, Charcoal),
+                min: new(-0.22f, FloorTop, -2.35f),
+                max: new(-0.04f, 0.2f, -2.15f),
+                entity: 3
+            )
+        );
+        scene.Instances.Add(
+            Slab(
+                box: box,
+                material: Matte(renderer, Charcoal),
+                min: new(0.04f, FloorTop, -2.35f),
+                max: new(0.22f, 0.2f, -2.15f),
+                entity: 4
+            )
+        );
+        scene.Camera.Rotation = look;
+        scene.Camera.PreviousRotation = look;
+        return scene;
+    }
+
     private static (float GapMean, float OpenMean, float MaxTileJump) MeasureFloorBetweenForegroundOccluders()
     {
         VulkanRenderer renderer = Renderer(contactOcclusion: false);
         try
         {
-            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
-            RenderSnapshot scene = Gpu.DarkSnapshot();
-            scene.Lights.Clear();
-            // Evenly lit matte gray floor seen 20 deg down, lit from above by an overhead emitter.
-            scene.Instances.Add(
-                Slab(
-                    box: box,
-                    material: Matte(renderer, MidGray),
-                    min: new(-6, FloorTop - 0.2f, -15),
-                    max: new(6, FloorTop, 4),
-                    entity: 1
-                )
-            );
-            scene.Instances.Add(
-                Slab(
-                    box: box,
-                    material: Glow(renderer, new(3, 3, 3)),
-                    min: new(-4, 2.2f, -10),
-                    max: new(4, 2.4f, 0),
-                    entity: 2
-                )
-            );
-            // Two dark vertical occluder posts ("legs") standing on the floor at z = -2.2, leaving a narrow ~12 px
-            // floor gap between them so tiles straddling the legs frequently place their base probe on the dark legs.
-            scene.Instances.Add(
-                Slab(
-                    box: box,
-                    material: Matte(renderer, Charcoal),
-                    min: new(-0.22f, FloorTop, -2.35f),
-                    max: new(-0.04f, 0.2f, -2.15f),
-                    entity: 3
-                )
-            );
-            scene.Instances.Add(
-                Slab(
-                    box: box,
-                    material: Matte(renderer, Charcoal),
-                    min: new(0.04f, FloorTop, -2.35f),
-                    max: new(0.22f, 0.2f, -2.15f),
-                    entity: 4
-                )
-            );
             Quaternion look = Gpu.PitchDown(20 * MathF.PI / 180);
-            scene.Camera.Rotation = look;
-            scene.Camera.PreviousRotation = look;
-
+            RenderSnapshot scene = BuildForegroundOccludersScene(renderer, look);
             // Measure on fresh frame 2 (no 60-frame still history hiding tile squares).
             Step(renderer, scene);
             Step(renderer, scene);
             float[] diffuse = renderer.ReadScreenProbeDiffuse();
 
-            // Sample vertical strip of floor between the two legs (x = Width / 2) and open floor well to the right.
             var gapLumas = new List<float>();
             var openLumas = new List<float>();
             for (float ahead = 2.6f; ahead <= 4.2f; ahead += 0.08f)

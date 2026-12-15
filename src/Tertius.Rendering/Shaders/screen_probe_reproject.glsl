@@ -50,21 +50,13 @@ void considerPreviousTile(
         best = prevTileIdx;
     }
     uint extra = prevAdaptive.u[prevTileIdx];
-    if (extra != 0u)
+    if (extra != 0u && extra < maxProbes)
     {
-        uint first = extra & AdaptiveIndexMask;
-        uint count = extra >> AdaptiveCountShift;
-        for (uint e = 0u; e < count; e++)
+        float distSq = coplanarDistSq(extra, turned, r, lastPoint, lastDist);
+        if (distSq >= 0.0 && distSq < bestDistSq)
         {
-            uint idx = first + e;
-            if (idx >= maxProbes)
-                break;
-            float distSq = coplanarDistSq(idx, turned, r, lastPoint, lastDist);
-            if (distSq >= 0.0 && distSq < bestDistSq)
-            {
-                bestDistSq = distSq;
-                best = idx;
-            }
+            bestDistSq = distSq;
+            best = extra;
         }
     }
 }

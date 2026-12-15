@@ -1,9 +1,9 @@
 #version 460
 // Adaptive corner-probe tile classification (#411): one 64-lane workgroup per 16 x 16 probe tile inspects all lit
 // pixels in the tile against the 3 x 3 base probe grid. A pixel fails coverage when its own tile's base probe misses
-// its surface plane (normal > 62 deg or view-scaled plane offset > 7.3 %) AND either the 3 x 3 base grid gives low
+// its surface plane (normal > 62 deg or view-scaled plane offset > 19.6 %) AND either the 3 x 3 base grid gives low
 // tent-weighted interpolation coverage (< HoodCoverThreshold: thin pillars, stepped frames, foreground-occluder
-// silhouette gaps, deep corners) or the pixel sits inside a concave contact-occlusion crease (openShare < 0.90).
+// silhouette gaps, deep corners) or the pixel sits inside a concave contact-occlusion crease (openShare < 0.92).
 // Whenever at least MinFailedPixels lit pixels fail, the tile picks one deterministic per-frame jittered pixel from
 // the failed set so the missing surface plane carries a local probe every frame.
 #extension GL_GOOGLE_include_directive : require
@@ -154,14 +154,13 @@ void main()
 
     if (tid == 0u)
     {
-        uvec4 outCand = uvec4(0u);
+        uint outCand = ProbeNone;
         if (failCounts[0] >= MinFailedPixels && bestPixels[0] != 0xFFFFFFFFu)
         {
             uint winLocal = bestPixels[0];
             ivec2 winPixel = tileOrigin + ivec2(int(winLocal % ProbeTile), int(winLocal / ProbeTile));
-            outCand.x = 1u;
-            outCand.y = uint(winPixel.x) | (uint(winPixel.y) << 16u);
+            outCand = uint(winPixel.x) | (uint(winPixel.y) << 16u);
         }
-        adaptiveCandidates().v[baseIdx] = outCand;
+        adaptiveCandidates().u[baseIdx] = outCand;
     }
 }

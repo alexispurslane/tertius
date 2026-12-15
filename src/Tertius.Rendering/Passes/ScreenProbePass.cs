@@ -4,7 +4,11 @@ using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>The push constants of every screen probe dispatch, as screen_probe.glsl reads them: exact 256 bytes (Vulkan min maxPushConstantsSize).</summary>
+/// <summary>
+/// The push constants of every screen probe dispatch, as screen_probe.glsl reads them: exact 256 bytes (within the
+/// 256-byte limit offered by desktop Vulkan drivers RADV, NVIDIA, ANV, lavapipe, and MoltenVK; the Vulkan spec minimum
+/// is 128 bytes).
+/// </summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ScreenProbePush
 {
@@ -70,10 +74,14 @@ internal readonly record struct RaySceneReads(ulong TopLevel, ulong Instances, u
 /// the renderer's diffuse light under <see cref="RendererOptions.ScreenProbes"/>.
 /// </summary>
 /// <remarks>
-/// <para>The pass records eight steps, each a compute dispatch, with a timestamp after each under step timestamps:</para>
+/// <para>The pass records nine steps, each a compute dispatch (or group of dispatches for adaptive placement), with a timestamp after each under step timestamps:</para>
 /// <list type="number">
 /// <item>placement (screen_probe_place.comp): a probe on one pixel of each tile of 16 × 16 render pixels, reprojected
 /// to a coplanar previous-frame probe (#410);</item>
+/// <item>adaptive placement (screen_probe_adaptive_find.comp, screen_probe_adaptive_alloc.comp,
+/// screen_probe_adaptive_place.comp, #411): classifies tiles with uncovered corner or silhouette pixels, allocates
+/// deterministic overflow slots up to 25 % of base probes, and places adaptive probes into the unified probe
+/// arrays;</item>
 /// <item>rays (screen_probe_trace.comp): 64 rays per probe, one per cell of its octahedral map, steered by the
 /// reprojected previous probe's cells, each hit lit like a pixel (ray_hit.glsl);</item>
 /// <item>cell blend (screen_probe_blend.comp, #410): blends each probe's 64 octahedral cells and coverage with its
@@ -287,15 +295,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     // Adaptive corner probe header, per-tile candidate/map tables, overflow pixels, and per-probe kept shares (#411).
     private GpuBuffer adaptiveBuffer;
-    private uint adaptiveCandidatesOff;
-    private uint adaptivePixelsOff;
-    private uint adaptiveKept0Off;
-    private uint adaptiveKept1Off;
-    private uint adaptiveKeptGatheredOff;
-    private uint adaptiveTileMap0Off;
-    private uint adaptiveTileMap1Off;
-    private uint adaptiveMaxBase;
-    private uint adaptiveMaxOverflowCap;
+    private AdaptiveLayout adaptiveLayout;
     private RenderTargets targets;
     private SurfaceHistory surfaces;
 
@@ -319,18 +319,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         this.scene = scene;
         this.contact = contact;
         set = layouts.AllocateScreenProbeSet();
-        emptyShare = CompositePass.CreateEmpty(
-            device: device,
-            allocator: allocator,
-            format: ContactOcclusionPass.ShareFormat,
-            name: "probes' unused open share"
-        );
-        emptyAlbedo = CompositePass.CreateEmpty(
-            device: device,
-            allocator: allocator,
-            format: ContactOcclusionPass.AlbedoFormat,
-            name: "probes' unused blockers' albedo"
-        );
+        emptyShare = CreateEmptyImage(ContactOcclusionPass.ShareFormat, "probes' unused open share");
+        emptyAlbedo = CreateEmptyImage(ContactOcclusionPass.AlbedoFormat, "probes' unused blockers' albedo");
         Pipeline Kernel(string name, string shader, bool cacheWarmUp = false) =>
             new ComputePipelineDesc
             {
@@ -361,20 +351,29 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         cacheReduce = Kernel("probe cache reduce", "screen_probe_cache_reduce.comp");
         cacheWarmUpdate = Kernel("probe cache warm-up update", "screen_probe_cache.comp", cacheWarmUp: true);
 
-        CacheTable = GpuBuffer.Create(
+        CacheTable = CreateIndirectStorageBuffer(
+            CacheCellsOffset + CacheCellsBytes + CacheUpdateListBytes + CacheRayJobsBytes + CacheRayLightsBytes,
+            "probe cache"
+        );
+        Create();
+    }
+
+    private GpuImage CreateEmptyImage(Format format, string name) =>
+        CompositePass.CreateEmpty(device: device, allocator: allocator, format: format, name: name);
+
+    private GpuBuffer CreateIndirectStorageBuffer(ulong size, string name) =>
+        GpuBuffer.Create(
             device: device,
             allocator: allocator,
-            size: CacheCellsOffset + CacheCellsBytes + CacheUpdateListBytes + CacheRayJobsBytes + CacheRayLightsBytes,
+            size: size,
             usage: BufferUsageFlags.StorageBufferBit
                 | BufferUsageFlags.ShaderDeviceAddressBit
                 | BufferUsageFlags.TransferDstBit
                 | BufferUsageFlags.TransferSrcBit
                 | BufferUsageFlags.IndirectBufferBit,
             memoryUsage: MemoryUsage.GpuOnly,
-            name: "probe cache"
+            name: name
         );
-        Create();
-    }
 
     public override string Name => "screen probes";
 
@@ -478,28 +477,14 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             noiseSeed: context.History.NoiseSeed,
             historyReset: resetThisFrame
         );
-        Dispatch(context: context, pipeline: place, push: ref push, x: (probesX + 7) / 8, y: (probesY + 7) / 8);
-        context.TimeStep("placement");
-
-        // Classify corner/edge gaps per tile, run deterministic prefix-sum allocation (capped at 25 % of base probes),
-        // and place adaptive overflow probes into the unified probe arrays (#411).
-        Dispatch(context: context, pipeline: adaptiveFind, push: ref push, x: probesX, y: probesY);
-        Dispatch(context: context, pipeline: adaptiveAlloc, push: ref push, x: 1, y: 1);
-        Dispatch(context: context, pipeline: adaptivePlace, push: ref push, x: (push.MaxOverflow + 63) / 64, y: 1);
-        context.TimeStep("adaptive placement");
+        RecordPlacement(context: context, push: ref push, probesX: probesX, probesY: probesY);
 
         push.Radiance = LastSteeringCellsAddress(parity);
         push.Filtered = radianceScratch.Address;
         if (CacheBounces && cacheCold)
             WarmCache(context: context, push: ref push, parity: parity);
         FramesRun = (int)(frame.FrameIndex - firstFrame);
-        DispatchIndirect(
-            context: context,
-            pipeline: trace,
-            push: ref push,
-            indirectBuffer: adaptiveBuffer,
-            offset: AdaptiveProbeDispatchOffset
-        );
+        DispatchProbes(context: context, pipeline: trace, push: ref push);
         push.Flags &= ~FlagSelfSteer;
         context.TimeStep("rays");
 
@@ -510,13 +495,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         // spatial filtering (#410). Raw traced rays remain intact in radianceScratch when FilterPasses is 0.
         push.Radiance = radianceScratch.Address;
         push.Filtered = cellHistory[parity].Address;
-        DispatchIndirect(
-            context: context,
-            pipeline: blend,
-            push: ref push,
-            indirectBuffer: adaptiveBuffer,
-            offset: AdaptiveProbeDispatchOffset
-        );
+        DispatchProbes(context: context, pipeline: blend, push: ref push);
         context.TimeStep("cell blend");
 
         // The harmonics project the temporally blended cells of this probe and its neighbors
@@ -524,17 +503,33 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         // integration (#253).
         push.Radiance = cellHistory[parity].Address;
         push.Reach = (uint)Math.Max(FilterPasses, 0);
-        DispatchIndirect(
-            context: context,
-            pipeline: harmonics,
-            push: ref push,
-            indirectBuffer: adaptiveBuffer,
-            offset: AdaptiveProbeDispatchOffset
-        );
+        DispatchProbes(context: context, pipeline: harmonics, push: ref push);
         context.TimeStep("harmonics");
 
         RecordFilter(context: context, push: ref push, parity: parity);
         RecordPixels(context: context, push: ref push, extent: extent);
+    }
+
+    private void DispatchProbes(FrameContext context, Pipeline pipeline, ref ScreenProbePush push) =>
+        DispatchIndirect(
+            context: context,
+            pipeline: pipeline,
+            push: ref push,
+            indirectBuffer: adaptiveBuffer,
+            offset: AdaptiveProbeDispatchOffset
+        );
+
+    private void RecordPlacement(FrameContext context, ref ScreenProbePush push, uint probesX, uint probesY)
+    {
+        Dispatch(context: context, pipeline: place, push: ref push, x: (probesX + 7) / 8, y: (probesY + 7) / 8);
+        context.TimeStep("placement");
+
+        // Classify corner and silhouette gaps per tile, allocate deterministic overflow slots (capped at 25 % of base
+        // probes), and place adaptive probes into the unified probe arrays (#411).
+        Dispatch(context: context, pipeline: adaptiveFind, push: ref push, x: probesX, y: probesY);
+        Dispatch(context: context, pipeline: adaptiveAlloc, push: ref push, x: 1, y: 1);
+        Dispatch(context: context, pipeline: adaptivePlace, push: ref push, x: (push.MaxOverflow + 63) / 64, y: 1);
+        context.TimeStep("adaptive placement");
     }
 
     /// <summary>
@@ -849,20 +844,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                 DstAccessMask = AccessFlags2.TransferWriteBit,
             }
         );
-        foreach (
-            GpuBuffer buffer in records
-                .Concat(histories)
-                .Concat(counts)
-                .Concat(holds)
-                .Concat(cellHistory)
-                .Concat(cellPoints)
-                .Concat(cellMeta)
-                .Concat(probeIrr)
-                .Append(radianceScratch)
-                .Append(reprojected)
-                .Append(lagBuffer)
-                .Append(adaptiveBuffer)
-        )
+        foreach (GpuBuffer buffer in ClearableBuffers())
             context.Vk.CmdFillBuffer(
                 commandBuffer: context.CommandBuffer,
                 dstBuffer: buffer.Handle,
@@ -881,30 +863,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
                 DstAccessMask = AccessFlags2.TransferWriteBit,
             }
         );
-        // Write fixed section byte offsets into AdaptiveHeader (words 8..19) so shaders address every section cleanly
-        // even under dynamic render scale changes (#411).
-        uint* layout = stackalloc uint[12]
-        {
-            adaptiveCandidatesOff,
-            adaptivePixelsOff,
-            adaptiveKept0Off,
-            adaptiveMaxBase,
-            adaptiveTileMap0Off,
-            adaptiveTileMap1Off,
-            adaptiveMaxOverflowCap,
-            adaptiveKept1Off,
-            adaptiveKeptGatheredOff,
-            0,
-            0,
-            0,
-        };
-        context.Vk.CmdUpdateBuffer(
-            commandBuffer: context.CommandBuffer,
-            dstBuffer: adaptiveBuffer.Handle,
-            dstOffset: AdaptiveLayoutOffset,
-            dataSize: 12 * sizeof(uint),
-            pData: layout
-        );
+        adaptiveLayout.WriteHeader(context, adaptiveBuffer);
         Barrier(
             context: context,
             new MemoryBarrier2
@@ -920,6 +879,20 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         frame.Cleared = true;
         frame.LagGrid = default;
     }
+
+    private IEnumerable<GpuBuffer> ClearableBuffers() =>
+        records
+            .Concat(histories)
+            .Concat(counts)
+            .Concat(holds)
+            .Concat(cellHistory)
+            .Concat(cellPoints)
+            .Concat(cellMeta)
+            .Concat(probeIrr)
+            .Append(radianceScratch)
+            .Append(reprojected)
+            .Append(lagBuffer)
+            .Append(adaptiveBuffer);
 
     private static void Barrier(FrameContext context, MemoryBarrier2 barrier)
     {
@@ -1102,6 +1075,20 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         context.Vk.CmdPipelineBarrier2(context.CommandBuffer, &dependency);
     }
 
+    private void BindDispatch(FrameContext context, Pipeline pipeline, ref ScreenProbePush push)
+    {
+        context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Compute, pipeline);
+        fixed (ScreenProbePush* p = &push)
+            context.Vk.CmdPushConstants(
+                commandBuffer: context.CommandBuffer,
+                layout: layouts.ScreenProbeLayout,
+                stageFlags: ShaderStageFlags.ComputeBit,
+                offset: 0,
+                size: (uint)sizeof(ScreenProbePush),
+                pValues: p
+            );
+    }
+
     /// <summary>
     /// Records an indirect compute dispatch from <paramref name="indirectBuffer"/> at <paramref name="offset"/>,
     /// without emitting a barrier after it.
@@ -1114,16 +1101,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         ulong offset
     )
     {
-        context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Compute, pipeline);
-        fixed (ScreenProbePush* p = &push)
-            context.Vk.CmdPushConstants(
-                commandBuffer: context.CommandBuffer,
-                layout: layouts.ScreenProbeLayout,
-                stageFlags: ShaderStageFlags.ComputeBit,
-                offset: 0,
-                size: (uint)sizeof(ScreenProbePush),
-                pValues: p
-            );
+        BindDispatch(context: context, pipeline: pipeline, push: ref push);
         context.Vk.CmdDispatchIndirect(
             commandBuffer: context.CommandBuffer,
             buffer: indirectBuffer.Handle,
@@ -1144,22 +1122,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         ulong offset
     )
     {
-        var barrier = new MemoryBarrier2
-        {
-            SType = StructureType.MemoryBarrier2,
-            SrcStageMask = PipelineStageFlags2.ComputeShaderBit,
-            SrcAccessMask = AccessFlags2.ShaderWriteBit,
-            DstStageMask = PipelineStageFlags2.DrawIndirectBit | PipelineStageFlags2.ComputeShaderBit,
-            DstAccessMask =
-                AccessFlags2.IndirectCommandReadBit | AccessFlags2.ShaderReadBit | AccessFlags2.ShaderWriteBit,
-        };
-        var dependency = new DependencyInfo
-        {
-            SType = StructureType.DependencyInfo,
-            MemoryBarrierCount = 1,
-            PMemoryBarriers = &barrier,
-        };
-        context.Vk.CmdPipelineBarrier2(context.CommandBuffer, &dependency);
+        MemoryBarrier(context, PipelineStageFlags2.ComputeShaderBit | PipelineStageFlags2.DrawIndirectBit);
         DispatchIndirectWithoutBarrier(
             context: context,
             pipeline: pipeline,
@@ -1194,16 +1157,7 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         uint y
     )
     {
-        context.Vk.CmdBindPipeline(context.CommandBuffer, PipelineBindPoint.Compute, pipeline);
-        fixed (ScreenProbePush* p = &push)
-            context.Vk.CmdPushConstants(
-                commandBuffer: context.CommandBuffer,
-                layout: layouts.ScreenProbeLayout,
-                stageFlags: ShaderStageFlags.ComputeBit,
-                offset: 0,
-                size: (uint)sizeof(ScreenProbePush),
-                pValues: p
-            );
+        BindDispatch(context: context, pipeline: pipeline, push: ref push);
         context.Vk.CmdDispatch(commandBuffer: context.CommandBuffer, groupCountX: x, groupCountY: y, groupCountZ: 1);
     }
 
@@ -1283,28 +1237,8 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         harmonicsScratch = Buffer(probes * 7 * 16, "probe harmonics scratch");
         movedCells = Buffer(probes * 24, "probe moved cells");
 
-        adaptiveMaxBase = baseProbes;
-        adaptiveMaxOverflowCap = maxOverflowCap;
-        adaptiveCandidatesOff = (uint)AdaptiveHeaderBytes;
-        adaptivePixelsOff = Align16(adaptiveCandidatesOff + baseProbes * 16u);
-        adaptiveKept0Off = Align16(adaptivePixelsOff + maxOverflowCap * 4u);
-        adaptiveKept1Off = Align16(adaptiveKept0Off + (uint)probes * 8u);
-        adaptiveKeptGatheredOff = Align16(adaptiveKept1Off + (uint)probes * 8u);
-        adaptiveTileMap0Off = Align16(adaptiveKeptGatheredOff + (uint)probes * 8u);
-        adaptiveTileMap1Off = Align16(adaptiveTileMap0Off + baseProbes * 4u);
-        ulong adaptiveBytes = Align16(adaptiveTileMap1Off + baseProbes * 4u);
-        adaptiveBuffer = GpuBuffer.Create(
-            device: device,
-            allocator: allocator,
-            size: Math.Max(adaptiveBytes, AdaptiveHeaderBytes),
-            usage: BufferUsageFlags.StorageBufferBit
-                | BufferUsageFlags.ShaderDeviceAddressBit
-                | BufferUsageFlags.TransferSrcBit
-                | BufferUsageFlags.TransferDstBit
-                | BufferUsageFlags.IndirectBufferBit,
-            memoryUsage: MemoryUsage.GpuOnly,
-            name: "probe adaptive tables"
-        );
+        adaptiveLayout = AdaptiveLayout.Of(baseProbes, maxOverflowCap);
+        adaptiveBuffer = CreateIndirectStorageBuffer(adaptiveLayout.TotalBytes, "probe adaptive tables");
         // A claim per probe ray, then one per probe for the cell of its guide (probe_guide.glsl's guideCell).
         claims = Buffer(probes * (Cells + 1) * 16, "probe cache claims");
         pixelLight = Buffer(pixels * 16, "probe light per pixel");
@@ -1419,5 +1353,73 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         CacheTable.Dispose();
         emptyShare.Dispose();
         emptyAlbedo.Dispose();
+    }
+
+    /// <summary>Byte offsets and capacities of <see cref="adaptiveBuffer"/>, mirrored into AdaptiveHeader (#411).</summary>
+    private readonly record struct AdaptiveLayout(
+        uint CandidatesOff,
+        uint PixelsOff,
+        uint Kept0Off,
+        uint Kept1Off,
+        uint KeptGatheredOff,
+        uint TileMap0Off,
+        uint TileMap1Off,
+        uint MaxBase,
+        uint MaxOverflowCap,
+        ulong TotalBytes
+    )
+    {
+        public static AdaptiveLayout Of(uint baseProbes, uint maxOverflowCap)
+        {
+            ulong probes = baseProbes + (ulong)maxOverflowCap;
+            uint candidatesOff = (uint)AdaptiveHeaderBytes;
+            uint pixelsOff = Align16(candidatesOff + baseProbes * 4u);
+            uint kept0Off = Align16(pixelsOff + maxOverflowCap * 4u);
+            uint kept1Off = Align16(kept0Off + (uint)probes * 8u);
+            uint keptGatheredOff = Align16(kept1Off + (uint)probes * 8u);
+            uint tileMap0Off = Align16(keptGatheredOff + (uint)probes * 8u);
+            uint tileMap1Off = Align16(tileMap0Off + baseProbes * 4u);
+            ulong totalBytes = Math.Max(Align16(tileMap1Off + baseProbes * 4u), AdaptiveHeaderBytes);
+            return new(
+                CandidatesOff: candidatesOff,
+                PixelsOff: pixelsOff,
+                Kept0Off: kept0Off,
+                Kept1Off: kept1Off,
+                KeptGatheredOff: keptGatheredOff,
+                TileMap0Off: tileMap0Off,
+                TileMap1Off: tileMap1Off,
+                MaxBase: baseProbes,
+                MaxOverflowCap: maxOverflowCap,
+                TotalBytes: totalBytes
+            );
+        }
+
+        public void WriteHeader(FrameContext context, GpuBuffer buffer)
+        {
+            // Write fixed section byte offsets into AdaptiveHeader (words 8..19) so shaders address every section
+            // cleanly even under dynamic render scale changes (#411).
+            uint* words = stackalloc uint[12]
+            {
+                CandidatesOff,
+                PixelsOff,
+                Kept0Off,
+                MaxBase,
+                TileMap0Off,
+                TileMap1Off,
+                MaxOverflowCap,
+                Kept1Off,
+                KeptGatheredOff,
+                0,
+                0,
+                0,
+            };
+            context.Vk.CmdUpdateBuffer(
+                commandBuffer: context.CommandBuffer,
+                dstBuffer: buffer.Handle,
+                dstOffset: AdaptiveLayoutOffset,
+                dataSize: 12 * sizeof(uint),
+                pData: words
+            );
+        }
     }
 }

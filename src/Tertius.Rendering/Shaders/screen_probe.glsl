@@ -142,12 +142,10 @@ const uint ProbeHistoryReset = 32u;
 
 // ADAPTIVE CORNER PROBES & PER-PROBE KEPT SHARES (#411).
 // Base probes occupy indices 0 .. baseCount - 1 (one per 16 x 16 tile). Adaptive overflow probes spawned at corner,
-// thin-pillar, and depth-step gaps occupy baseCount .. baseCount + overflowCount - 1 (overflowCount <= probe.maxOverflow)
+// thin-pillar, and silhouette gaps occupy baseCount .. baseCount + overflowCount - 1 (overflowCount <= probe.maxOverflow)
 // and flow through the exact same trace, cell blend, harmonics, filter, and integration pipeline.
-// Each tile's entry in tileAdaptive packs (count << 24) | firstGlobalIndex (0 when a tile has no adaptive probes).
-const uint MaxAdaptivePerTile = 1u;
-const uint AdaptiveIndexMask = 0x00FFFFFFu;
-const uint AdaptiveCountShift = 24u;
+// Each tile holds at most one adaptive probe. tileAdaptive[tile] stores its global probe index (>= baseCount >= 1),
+// or 0 when the tile has no adaptive probe.
 
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer AdaptiveHeader
 {
@@ -157,7 +155,6 @@ layout(buffer_reference, std430, buffer_reference_align = 16) buffer AdaptiveHea
     uvec4 tileMapOffsets; // offset 48: x = tileMap0Off, y = tileMap1Off, z = maxOverflowCap, w = kept1Off
     uvec4 extraOffsets;   // offset 64: x = keptGatheredOff, y/z/w = reserved
 };
-layout(buffer_reference, std430, buffer_reference_align = 16) buffer AdaptiveCandidates { uvec4 v[]; };
 
 uvec2 adaptiveAt(uint bytes)
 {
@@ -171,9 +168,9 @@ AdaptiveHeader adaptiveHeader()
     return AdaptiveHeader(probe.adaptive);
 }
 
-AdaptiveCandidates adaptiveCandidates()
+ProbeUints adaptiveCandidates()
 {
-    return AdaptiveCandidates(adaptiveAt(adaptiveHeader().sectionOffsets.x));
+    return ProbeUints(adaptiveAt(adaptiveHeader().sectionOffsets.x));
 }
 
 ProbeUints adaptivePixels()
@@ -349,23 +346,15 @@ float findBestProbeInTile(
         }
     }
     uint extra = tileMap.u[tileIdx];
-    if (extra != 0u)
+    if (extra != 0u && extra != selfIndex)
     {
-        uint first = extra & AdaptiveIndexMask;
-        uint count = extra >> AdaptiveCountShift;
-        for (uint e = 0u; e < count; e++)
+        ProbeRecord q = readProbe(probe.probeRecords, extra);
+        float w = symmetricPlaneWeight(r, q, planeWidth);
+        if (w > bestWeight)
         {
-            uint idx = first + e;
-            if (idx == selfIndex)
-                continue;
-            ProbeRecord q = readProbe(probe.probeRecords, idx);
-            float w = symmetricPlaneWeight(r, q, planeWidth);
-            if (w > bestWeight)
-            {
-                bestWeight = w;
-                bestIdx = idx;
-                bestQ = q;
-            }
+            bestWeight = w;
+            bestIdx = extra;
+            bestQ = q;
         }
     }
     return bestWeight;

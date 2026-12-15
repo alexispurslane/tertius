@@ -455,16 +455,11 @@ void main()
             {
                 uint tileIdx = probeIndex(other);
                 anyMoved |= movedMaskOf(tileIdx);
-                if (hasAdaptive && abs(dx) <= 1 && abs(dy) <= 1)
+                if (hasAdaptive)
                 {
                     uint extra = tileMap.u[tileIdx];
                     if (extra != 0u)
-                    {
-                        uint first = extra & AdaptiveIndexMask;
-                        uint count = extra >> AdaptiveCountShift;
-                        for (uint e = 0u; e < count; e++)
-                            anyMoved |= movedMaskOf(first + e);
-                    }
+                        anyMoved |= movedMaskOf(extra);
                 }
             }
         }
@@ -494,14 +489,8 @@ void main()
             {
                 uint extra = tileMap.u[tileIdx];
                 if (extra != 0u)
-                {
-                    uint first = extra & AdaptiveIndexMask;
-                    uint count = extra >> AdaptiveCountShift;
-                    for (uint e = 0u; e < count; e++)
-                        visitProbe(first + e, true, center, distanceToEye, s, dominant, cells, cellWeights, above,
-                            diffuseOwn, needDominant, marks, reflectionMarks, g, bestPlace, best, marked, changes,
-                            markTotal);
-                }
+                    visitProbe(extra, true, center, distanceToEye, s, dominant, cells, cellWeights, above, diffuseOwn,
+                        needDominant, marks, reflectionMarks, g, bestPlace, best, marked, changes, markTotal);
             }
         }
     if (marks || g.total <= 1e-4)
@@ -514,8 +503,17 @@ void main()
                 ivec2 other = tile + ivec2(dx, dy);
                 if (any(lessThan(other, ivec2(0))) || any(greaterThanEqual(uvec2(other), probe.probes)))
                     continue;
-                visitProbe(probeIndex(other), false, center, distanceToEye, s, dominant, cells, cellWeights, above,
-                    diffuseOwn, needDominant, marks, reflectionMarks, g, bestPlace, best, marked, changes, markTotal);
+                uint tileIdx = probeIndex(other);
+                visitProbe(tileIdx, false, center, distanceToEye, s, dominant, cells, cellWeights, above, diffuseOwn,
+                    needDominant, marks, reflectionMarks, g, bestPlace, best, marked, changes, markTotal);
+                if (hasAdaptive)
+                {
+                    uint extra = tileMap.u[tileIdx];
+                    if (extra != 0u)
+                        visitProbe(extra, false, center, distanceToEye, s, dominant, cells, cellWeights, above,
+                            diffuseOwn, needDominant, marks, reflectionMarks, g, bestPlace, best, marked, changes,
+                            markTotal);
+                }
             }
     }
     if (g.total <= 1e-4)
@@ -533,6 +531,11 @@ void main()
             addProbeMarks(best, bestProbe.normal, s.normal, reflectionMarks, 1.0, marked, changes);
         markTotal = 1.0;
     }
+    if (g.total <= 1e-8)
+    {
+        out_.v[at] = vec4(0.0);
+        return;
+    }
     // THE KNOWN SHARE, THE OWN BODY and THE HORIZON. The diffuse light's known share counts over the share of the lobe
     // that the pixel's own body leaves open.
     vec3 known = max(g.known * vec3(1.0 / max(ownOpenShare(s), LeastShareAbove), 1.0, 1.0), LeastShareAbove * g.total);
@@ -547,7 +550,7 @@ void main()
         ivec2 own = ivec2(at % uint(viewport.x), at / uint(viewport.x));
         vec3 ownKept = keptShare(imageLoad(openShare, own).r, imageLoad(blockerAlbedo, own).rgb);
         vec3 avgProbeKept = g.kept / max(g.total, 1e-6);
-        irradiance *= ownKept / max(avgProbeKept, ownKept);
+        irradiance *= ownKept / max(max(avgProbeKept, ownKept), vec3(1e-6));
     }
     // THE FOLLOW WEIGHT.
     vec2 shares = markTotal > 0.0 ? marked / markTotal : vec2(0.0);
