@@ -3204,7 +3204,8 @@ public sealed unsafe partial class VulkanRenderer : IRenderer
                 shaders: shaders,
                 layouts: layouts,
                 constants: ShadingConstants,
-                keyFill: keyFillImages
+                keyFill: keyFillImages,
+                surfaces: surfaceHistory
             )
         );
         var composite = new CompositePass(

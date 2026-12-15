@@ -8,6 +8,7 @@
 
 #include "gbuffer_inputs.glsl"
 #include "octahedral.glsl"
+#include "surface_thinness.glsl"
 #include "lighting.glsl"
 #include "exposure.glsl"
 #include "screen.glsl"
@@ -83,5 +84,58 @@ ShadingInput withAmbientFootprint(ShadingInput s, ivec2 pixel)
         s.reflectionFootprint = reflectionFootprintAt(pixel);
     return s;
 }
+
+#ifdef TERTIUS_GBUFFER_SURFACE_TEST
+// Consecutive frames an isolated subpixel surface must stay visible before direct specular restores its full sharpness.
+// Surfaces wider than one render pixel keep full roughness immediately; subpixel features that pop in for 1..2 jitter
+// phases stay rough instead of flashing bright grazing fireflies (#413).
+const uint StableSurfaceAge = 8u;
+
+// Whether `neighbour` lies on the same opaque surface as `(P0, d0, shade0, geo0)` in view space. Checking point-to-plane
+// distance lets wide grazing surfaces stay continuous even where perspective changes raw depth by more than 10 % per pixel.
+bool sameDirectSurface(ivec2 neighbour, ivec2 last, vec3 P0, float d0, vec3 shade0, vec3 geo0)
+{
+    if (any(lessThan(neighbour, ivec2(0))) || any(greaterThan(neighbour, last)))
+        return true;
+    float dq = texelFetch(gbufferDistance, neighbour, 0).r;
+    if (dq <= 0.0)
+        return false;
+    if (!sameSurfaceNormals(texelFetch(gbufferNormal, neighbour, 0), shade0, geo0))
+        return false;
+    vec3 Pq = normalize(viewRayThrough(vec2(neighbour) + 0.5)) * dq;
+    vec3 delta = Pq - P0;
+    return abs(dot(delta, geo0)) <= 2.0 * d0 * frame.params.z + 0.05 * length(delta);
+}
+
+// Whether `pixel` is isolated along `step` (at most one render pixel thick: neither immediate neighbour lies on the same surface).
+bool isolatedDirectAxis(ivec2 pixel, ivec2 step, ivec2 last, vec3 P0, float d0, vec3 shade0, vec3 geo0)
+{
+    return !sameDirectSurface(pixel - step, last, P0, d0, shade0, geo0)
+        && !sameDirectSurface(pixel + step, last, P0, d0, shade0, geo0);
+}
+
+// The surface s of the pixel for direct light (#413): under subpixel camera jitter, a surface at most one render pixel
+// thick along X or Y that only popped in recently (age < StableSurfaceAge) is an intermittent subpixel feature such as
+// a grazing window sill. Widening roughness toward 1 filters the grazing specular spike without adding a cliff on
+// steady >= 1 px features (whose age reaches StableSurfaceAge), wide newly disoccluded surfaces, hair, or native renders.
+ShadingInput withDirectSpecularAA(ShadingInput s, ivec2 pixel, float distanceToEye)
+{
+    if (any(notEqual(frame.renderParams.yz, vec2(0.0))) && s.model != ShadingHair && s.roughness < 1.0)
+    {
+        uint age = surfaceAgeOf(imageLoad(gbufferSurfaceTest, pixel).r);
+        if (age < StableSurfaceAge)
+        {
+            ivec2 last = ivec2(frame.viewport.xy) - 1;
+            if (isolatedDirectAxis(pixel, ivec2(1, 0), last, s.position, distanceToEye, s.normal, s.geometricNormal)
+                || isolatedDirectAxis(pixel, ivec2(0, 1), last, s.position, distanceToEye, s.normal, s.geometricNormal))
+            {
+                float stable = float(max(age, 1u) - 1u) / float(StableSurfaceAge - 1u);
+                s.roughness = mix(1.0, s.roughness, stable);
+            }
+        }
+    }
+    return s;
+}
+#endif
 
 #endif

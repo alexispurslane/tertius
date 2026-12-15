@@ -302,7 +302,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
         GBufferSet = CreateGBufferSetLayout(ShadowSampler);
         PostSet = CreatePostSetLayout(LinearClampSampler);
         GlowSourceSet = CreateImagesLayout(images: 1, sampler: LinearClampSampler, name: "glow source set");
-        GlowHistorySet = CreateImagesLayout(images: 5, sampler: LinearClampSampler, name: "glow history set");
+        GlowHistorySet = CreateImagesLayout(images: 6, sampler: LinearClampSampler, name: "glow history set");
         AtlasSampler = CreateTrilinearClampSampler("impostor atlas sampler");
         AtlasSet = CreateImagesLayout(images: 2, sampler: AtlasSampler, name: "impostor atlas set");
         FaceSurfaceSet = CreateFaceSurfaceSetLayout();
@@ -941,6 +941,8 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
             Image(binding: SunShadowPass.SharesBinding, stages: shading),
             // Forward transparent shaders read background motion as a fragment-only storage image (#401).
             StorageImage(binding: RenderTargets.MotionBinding, stages: ShaderStageFlags.FragmentBit),
+            // Direct lighting reads consecutive surface age from the surface test image (#413).
+            StorageImage(binding: SurfaceHistory.TestBinding, stages: ShaderStageFlags.FragmentBit),
         ];
         // The flags follow the bindings' order in the list.
         Span<DescriptorBindingFlags> flags = stackalloc DescriptorBindingFlags[gbuffer.Length];
@@ -951,6 +953,7 @@ internal sealed unsafe class DescriptorLayouts : IDisposable
                     or ShadowAtlas.BoundsBinding
                     or KeyFillImages.TilesBinding
                     or SunShadowPass.SharesBinding
+                    or SurfaceHistory.TestBinding
             )
                 flags[i] = DescriptorBindingFlags.PartiallyBoundBit;
         return CreateLayout(bindings: gbuffer, name: "g-buffer set", bindingFlags: flags);

@@ -17,8 +17,8 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(set = 3, binding = 0) uniform texture2D lastSurfaceHistory;              // RGBA16F: the last drawn frame's
 layout(set = 3, binding = 1, rgba16f) uniform image2D motionTarget;              // the G-buffer's motion target
-layout(set = 3, binding = 2, rgba16f) uniform writeonly image2D surfaceHistory;  // this frame's: x unused, octahedral
-                                                                                 // geometric normal, roughness
+layout(set = 3, binding = 2, rgba16f) uniform writeonly image2D surfaceHistory;  // this frame's: x consecutive surface age,
+                                                                                 // yz octahedral geometric normal, w roughness
 layout(set = 3, binding = 3, r16ui) uniform writeonly uimage2D surfaceTest;      // the pass bits and the motion facts
                                                                                  // (signals.glsl)
 layout(set = 3, binding = 4, r32f) uniform writeonly image2D deviceDepth;        // this frame's: reversed and infinite,
@@ -65,6 +65,7 @@ void main()
     vec3 point = normalize(ray) * eyeDistance;
     uint bits = (movedSurface(point, motion) ? SurfaceMoved : 0u)
         | (movesOnScreen(motion) ? SurfaceMovesOnScreen : 0u);
+    float age = 1.0;
     if (pass.reset == 0u)
     {
         // The pixel rule (screen.glsl): the taps of the pixel place, tested against the pixel's exact last point, which the
@@ -75,9 +76,19 @@ void main()
         bits |= taps.bits;
         if (taps.pixel)
             imageStore(motionTarget, pixel, vec4(motion.xyz, 1.0));
+        Reprojection r = reprojectionOf(taps.place, surfacePassBits(taps.bits));
+        if (holdsHistory(r))
+        {
+            float lastAge = 0.0;
+            for (uint tap = 0u; tap < 4u; tap++)
+                if (r.weights[tap] > 0.0)
+                    lastAge = max(lastAge, texelFetch(lastSurfaceHistory, tapTexel(r, tap), 0).x);
+            age = min(lastAge + 1.0, MaxSurfaceAge);
+        }
     }
+    bits |= (uint(age) & SurfaceAgeMask) << SurfaceAgeShift;
     imageStore(surfaceTest, pixel, uvec4(bits));
     // The device depth holds the view depth: a half float holds at most 65,504 m.
-    imageStore(surfaceHistory, pixel, vec4(0.0, octEncode(normal), roughness));
+    imageStore(surfaceHistory, pixel, vec4(age, octEncode(normal), roughness));
     imageStore(deviceDepth, pixel, vec4(min(DeviceDepthNear / depth, 1.0)));
 }

@@ -13,6 +13,7 @@ namespace Tertius.Rendering;
 internal sealed class DirectLightPass : RenderPass
 {
     private readonly KeyFillImages? keyFill;
+    private readonly SurfaceHistory surfaces;
     private readonly Pipeline pipeline;
 
     /// <param name="keyFill">The tile records under <see cref="KeyAndFill"/>, or null under <see cref="EveryLightPair"/>.</param>
@@ -21,10 +22,12 @@ internal sealed class DirectLightPass : RenderPass
         ShaderLibrary shaders,
         DescriptorLayouts layouts,
         ShaderConstants constants,
-        KeyFillImages? keyFill
+        KeyFillImages? keyFill,
+        SurfaceHistory surfaces
     )
     {
         this.keyFill = keyFill;
+        this.surfaces = surfaces;
         pipeline = new GraphicsPipelineDesc
         {
             Name = "direct light",
@@ -50,6 +53,7 @@ internal sealed class DirectLightPass : RenderPass
         // Always, even in a frame without shadow maps: the descriptor promises this layout whenever the shader runs.
         barriers.Image(context.Shadows.Image, ImageUse.SampledFragment);
         context.ShadowAtlas?.DeclareSampled(barriers, ImageUse.SampledFragment);
+        barriers.Image(surfaces.Test, ImageUse.StorageFragment);
         barriers.Buffer(context.Exposure.Buffer, BufferUse.ShaderRead);
         if (keyFill is not null)
             barriers.Buffer(keyFill.Tiles, BufferUse.ShaderRead);
