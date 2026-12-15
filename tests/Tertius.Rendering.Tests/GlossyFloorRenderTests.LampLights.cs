@@ -342,9 +342,9 @@ public sealed partial class GlossyFloorRenderTests
 
     /// <summary>
     /// The doorway walk of <see cref="DoorwayOverAFloor"/> with its two cube lamps replaced by vertical glowing capsules
-    /// that optionally hold tube lights of the same place, size and surface radiance (#355).
+    /// that hold tube lights of the same place, size and surface radiance (#355).
     /// </summary>
-    private static RenderSnapshot DoorwayWithTubeLights(VulkanRenderer renderer, float roughness, bool holdLight = true)
+    private static RenderSnapshot DoorwayWithTubeLights(VulkanRenderer renderer, float roughness)
     {
         RenderSnapshot scene = DoorwayOverAFloor(renderer, roughness);
         scene.Instances.RemoveRange(scene.Instances.Count - LampSides.Length, LampSides.Length);
@@ -364,28 +364,25 @@ public sealed partial class GlossyFloorRenderTests
                     scale: Vector3.One,
                     chainDepth: TestChains.CamerasFrame,
                     radius: centerHeight,
-                    entity: holdLight ? entity : 0
+                    entity: entity
                 )
             );
-            if (holdLight)
-            {
-                scene.Lights.Add(
-                    new TubeRenderLight(
-                        EntityIndex: entity,
-                        EntityGeneration: 0,
-                        Position: center,
-                        PreviousPosition: center,
-                        Axis: Vector3.UnitY,
-                        PreviousAxis: Vector3.UnitY,
-                        Color: Vector3.One,
-                        Power: power,
-                        Radius: TubeLampRadius,
-                        Length: TubeLampLength,
-                        CastsShadow: true,
-                        ChainDepth: TestChains.CamerasFrame
-                    )
-                );
-            }
+            scene.Lights.Add(
+                new TubeRenderLight(
+                    EntityIndex: entity,
+                    EntityGeneration: 0,
+                    Position: center,
+                    PreviousPosition: center,
+                    Axis: Vector3.UnitY,
+                    PreviousAxis: Vector3.UnitY,
+                    Color: Vector3.One,
+                    Power: power,
+                    Radius: TubeLampRadius,
+                    Length: TubeLampLength,
+                    CastsShadow: true,
+                    ChainDepth: TestChains.CamerasFrame
+                )
+            );
             entity++;
         }
         return scene;

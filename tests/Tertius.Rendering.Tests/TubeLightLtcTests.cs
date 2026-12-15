@@ -4,9 +4,9 @@ namespace Tertius.Rendering.Tests;
 
 /// <summary>
 /// A tube light's specular share through the lobe's LTC (ARCHITECTURE.md, "Tube lights"): the capsule's exact silhouette
-/// integrated in LTC space and blended with lobe strips in the grazing tail (#355). The LTC oracle integrates the same
-/// LTC over a 512-segment polygon of the exact capsule silhouette, cut at the LTC's horizon; the lobe oracle integrates
-/// the GGX BRDF directly over the capsule's surface.
+/// integrated in LTC space and blended with lobe strips in the grazing tail (#355). The LTC oracle computes the 2D
+/// gnomonic convex hull of the two end spheres' 256-vertex tangent circles (with no shared silhouette math), cut at
+/// the LTC's horizon; the lobe oracle integrates the GGX BRDF directly over the capsule's surface.
 /// </summary>
 public sealed class TubeLightLtcTests
 {
@@ -168,6 +168,52 @@ public sealed class TubeLightLtcTests
     }
 
     [Fact]
+    public void AHorizonThroughASubdividedCapArcClipsCleanly()
+    {
+        // A near-touching capsule at a grazing mirror view forces adaptive chord halving (dot < 0.85) on a cap arc
+        // whose LTC image crosses the z = 0 horizon. Every subdivided cap vertex must stay strictly convex so TubeClip
+        // sees at most one exit and one entry crossing.
+        var toView = Direction(zenithDegrees: 72, azimuthDegrees: 0);
+        LtcMatrix inverse = LtcTable.Shared.Sample(roughness: 0.06, nDotV: toView.Z);
+        foreach (double height in new[] { 0.02, 0.06, 0.12, 0.18 })
+        {
+            var toCenter = new Double3(-0.35, 0.05, height);
+            var halfSegment = new Double3(0, 0.3, 0);
+            const double radius = 0.22;
+            var tube = new TubeView(toCenter: toCenter, halfSegment: halfSegment, radius: radius);
+            double share = tube.LtcShare(normal: Double3.UnitZ, toView: toView, inverse: inverse);
+            (double oracle, _) = SilhouetteOracleShare(
+                new(ToCenter: toCenter, HalfSegment: halfSegment, Radius: radius, ToView: toView, Roughness: 0.06),
+                inverse
+            );
+            share
+                .Should()
+                .BeApproximately(
+                    oracle,
+                    0.008,
+                    "a subdivided cap arc crossing the LTC horizon stays strictly convex (height {0})",
+                    height
+                );
+        }
+    }
+
+    [Fact]
+    public void AnExtremeAspectRatioTubeComputesCapAnglesWithoutUnderflow()
+    {
+        // halfLength / radius = 1e14 (within ARCHITECTURE.md's 2^63 m legal segment length): cancelling r and cosE in
+        // CapGeometry keeps atan2's arguments in [-1, 1] instead of clamping against 1e-12.
+        var toView = Direction(zenithDegrees: 45, azimuthDegrees: 0);
+        LtcMatrix inverse = LtcTable.Shared.Sample(roughness: 0.25, nDotV: toView.Z);
+        var toCenter = new Double3(0, 0, 100);
+        var halfSegment = new Double3(1e12, 0, 0);
+        const double radius = 0.01;
+        var tube = new TubeView(toCenter: toCenter, halfSegment: halfSegment, radius: radius);
+        double share = tube.LtcShare(normal: Double3.UnitZ, toView: toView, inverse: inverse);
+        double.IsFinite(share).Should().BeTrue("extreme aspect ratio tubes stay finite");
+        share.Should().BePositive("a wide overhead tube still sends specular light");
+    }
+
+    [Fact]
     public void ATubeLightGrazingSweepMatchesTheLobeOverTheCapsule()
     {
         ConcurrentBag<string> misses = [];
@@ -300,97 +346,82 @@ public sealed class TubeLightLtcTests
         return (EdgeSum(kept) / Math.PI, cut);
     }
 
+    /// <summary>
+    /// Independent capsule silhouette oracle: a capsule is the convex hull of its two end spheres, so its spherical
+    /// silhouette is the convex hull of the two end spheres' tangent circles in the gnomonic plane perpendicular to
+    /// the nearest point on the segment (which strictly separates the capsule from the origin). Uses no CapGeometry,
+    /// eHat, alpha, cosAxis, or singleDisk logic from production code.
+    /// </summary>
     private static List<Double3> ExactCapsuleSilhouette(Double3 toCenter, Double3 halfSegment, double radius)
     {
-        double halfLength = halfSegment.Length;
-        Double3 axis = halfLength > 0 ? halfSegment / halfLength : Double3.UnitY;
-        double along = Double3.Dot(toCenter, axis);
-        Double3 across = toCenter - along * axis;
-        double axisDist = across.Length;
-        Double3 pMinus = toCenter - halfSegment,
-            pPlus = toCenter + halfSegment;
-        if (halfLength <= 1e-9 * radius || axisDist <= radius * (1 + 1e-7))
-            return DiskSilhouette(pMinus.LengthSquared <= pPlus.LengthSquared ? pMinus : pPlus, radius);
+        double hSq = halfSegment.LengthSquared;
+        double tNearest = hSq > 0 ? Math.Clamp(-Double3.Dot(toCenter, halfSegment) / hSq, -1, 1) : 0;
+        Double3 refDir = (toCenter + tNearest * halfSegment).Normalized();
+        (Double3 b1, Double3 b2) = RectView.Basis(refDir);
+        if (Double3.Dot(Double3.Cross(b1, b2), refDir) < 0)
+            b2 = -b2;
 
-        Double3 uHat = across / axisDist;
-        var vHat = Double3.Cross(axis, uHat);
-        double cosAxis = Math.Sqrt(Math.Max(1 - radius * radius / (axisDist * axisDist), 0));
-        List<Double3> pts = [];
-        AppendOracleCap(
-            pts: pts,
-            end: pPlus,
-            zEnd: along + halfLength,
-            sigma: +1,
-            reverse: true,
-            axis: axis,
-            uHat: uHat,
-            vHat: vHat,
-            axisDist: axisDist,
-            radius: radius,
-            cosAxis: cosAxis
-        );
-        AppendOracleCap(
-            pts: pts,
-            end: pMinus,
-            zEnd: along - halfLength,
-            sigma: -1,
-            reverse: false,
-            axis: axis,
-            uHat: uHat,
-            vHat: vHat,
-            axisDist: axisDist,
-            radius: radius,
-            cosAxis: cosAxis
-        );
+        List<(double X, double Y)> projected = [with(2 * OracleCapSegments)];
+        AppendSphereTangentCircle(projected: projected, center: toCenter - halfSegment, radius: radius, refDir: refDir, b1: b1, b2: b2);
+        AppendSphereTangentCircle(projected: projected, center: toCenter + halfSegment, radius: radius, refDir: refDir, b1: b1, b2: b2);
+
+        List<(double X, double Y)> hull = ConvexHull2D(projected);
+        List<Double3> pts = [with(hull.Count)];
+        foreach ((double x, double y) in hull)
+            pts.Add((refDir + x * b1 + y * b2).Normalized());
         return pts;
     }
 
-    private static List<Double3> DiskSilhouette(Double3 near, double radius)
-    {
-        double d = near.Length;
-        Double3 dir = near / d;
-        double s = Math.Min(radius / d, 0.9999),
-            c = Math.Sqrt(1 - s * s);
-        (Double3 first, Double3 second) = RectView.Basis(dir);
-        Double3 center = dir * (c * c);
-        double rad = s * c;
-        int total = 2 * OracleCapSegments;
-        List<Double3> pts = [with(total)];
-        for (int i = 0; i < total; i++)
-        {
-            double phi = 2 * Math.PI * i / total;
-            pts.Add(center + rad * (Math.Cos(phi) * first + Math.Sin(phi) * second));
-        }
-        return pts;
-    }
-
-    private static void AppendOracleCap(
-        List<Double3> pts,
-        Double3 end,
-        double zEnd,
-        int sigma,
-        bool reverse,
-        Double3 axis,
-        Double3 uHat,
-        Double3 vHat,
-        double axisDist,
+    private static void AppendSphereTangentCircle(
+        List<(double X, double Y)> projected,
+        Double3 center,
         double radius,
-        double cosAxis
+        Double3 refDir,
+        Double3 b1,
+        Double3 b2
     )
     {
-        double dEnd = end.Length;
-        double sinE = Math.Min(radius / dEnd, 0.9999),
-            cosE = Math.Sqrt(1 - sinE * sinE);
-        double rEnd = radius * cosE;
-        Double3 diskCenter = end * (cosE * cosE);
-        Double3 eHat = (axis * axisDist - uHat * zEnd) * (sigma / dEnd);
-        double alpha = Math.Atan2(radius * cosAxis / rEnd, sigma * radius * zEnd / (axisDist * dEnd * cosE));
-        for (int j = 0; j <= OracleCapSegments; j++)
+        double d = center.Length;
+        Double3 dir = center / d;
+        double s = Math.Min(radius / d, 0.9999),
+            c = Math.Sqrt(1 - s * s);
+        (Double3 u, Double3 v) = RectView.Basis(dir);
+        Double3 diskCenter = dir * (c * c);
+        double rad = s * c;
+        for (int i = 0; i < OracleCapSegments; i++)
         {
-            double t = (double)j / OracleCapSegments;
-            double phi = reverse ? alpha - 2 * alpha * t : -alpha + 2 * alpha * t;
-            pts.Add(diskCenter + rEnd * (Math.Cos(phi) * eHat + Math.Sin(phi) * vHat));
+            double phi = 2 * Math.PI * i / OracleCapSegments;
+            Double3 p = diskCenter + rad * (Math.Cos(phi) * u + Math.Sin(phi) * v);
+            double depth = Double3.Dot(p, refDir);
+            projected.Add((Double3.Dot(p, b1) / depth, Double3.Dot(p, b2) / depth));
         }
+    }
+
+    private static List<(double X, double Y)> ConvexHull2D(List<(double X, double Y)> points)
+    {
+        points.Sort((a, b) => a.X != b.X ? a.X.CompareTo(b.X) : a.Y.CompareTo(b.Y));
+        static double Cross((double X, double Y) o, (double X, double Y) a, (double X, double Y) b) =>
+            (a.X - o.X) * (b.Y - o.Y) - (a.Y - o.Y) * (b.X - o.X);
+
+        List<(double X, double Y)> lower = [];
+        foreach ((double X, double Y) p in points)
+        {
+            while (lower.Count >= 2 && Cross(lower[^2], lower[^1], p) <= 0)
+                lower.RemoveAt(lower.Count - 1);
+            lower.Add(p);
+        }
+        List<(double X, double Y)> upper = [];
+        for (int i = points.Count - 1; i >= 0; i--)
+        {
+            (double X, double Y) p = points[i];
+            while (upper.Count >= 2 && Cross(upper[^2], upper[^1], p) <= 0)
+                upper.RemoveAt(upper.Count - 1);
+            upper.Add(p);
+        }
+        lower.RemoveAt(lower.Count - 1);
+        upper.RemoveAt(upper.Count - 1);
+        lower.AddRange(upper);
+        return lower;
     }
 
     private static List<Double3> CutAtHorizon(List<Double3> polygon)

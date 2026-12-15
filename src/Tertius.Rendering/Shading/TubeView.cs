@@ -9,7 +9,13 @@ namespace Tertius.Rendering;
 internal readonly record struct TubeView
 {
     /// <summary>Maximum angular step, in rad, along a capsule end-cap silhouette arc before subdivision.</summary>
-    private const double CapStep = Math.PI / 8;
+    private const double CapStep = Math.PI / 16;
+
+    /// <summary>
+    /// Uniform radius factor √((π/16) / sin(π/16)) for a full 32-gon single-disk silhouette: keeps every subdivided
+    /// vertex on one circle (strictly convex) while matching the circle's area to 0.00 %.
+    /// </summary>
+    private static readonly double FullDiskRadiusScale = Math.Sqrt(CapStep / Math.Sin(CapStep));
 
     /// <summary>Minimum dot product between two consecutive LTC-space cap vertices before adaptive subdivision.</summary>
     private const double ChordDot = 0.85;
@@ -115,10 +121,11 @@ internal readonly record struct TubeView
             (Double3 dir, double sine) = frame.NearDisk();
             double cosine = Math.Sqrt(1 - sine * sine);
             (Double3 uAx, Double3 vAx) = RectView.Basis(dir);
+            double diskScale = sine * cosine * FullDiskRadiusScale;
             clip.AddArc(
                 center: inverse.Transform(dir * (cosine * cosine)),
-                axisA: inverse.Transform(uAx * (sine * cosine)),
-                axisB: inverse.Transform(vAx * (sine * cosine)),
+                axisA: inverse.Transform(uAx * diskScale),
+                axisB: inverse.Transform(vAx * diskScale),
                 phiStart: 0,
                 phiEnd: 2 * Math.PI
             );
@@ -147,20 +154,51 @@ internal readonly record struct TubeView
     /// Unit-scaled capsule silhouette frame shared by <see cref="LtcShare"/> and <see cref="LobeStrips.OverTube"/> so
     /// both paths classify inside/end-on capsules and place the two end-sphere tangent caps identically.
     /// </summary>
-    internal readonly record struct CapsuleSilhouette(
-        Double3 Center,
-        Double3 HalfSegment,
-        Double3 Axis,
-        Double3 UHat,
-        Double3 VHat,
-        double Radius,
-        double HalfLength,
-        double Along,
-        double AxisDist,
-        bool Inside,
-        bool SingleDisk
-    )
+    internal readonly struct CapsuleSilhouette
     {
+        private readonly Double3 halfSegment;
+        private readonly Double3 axis;
+        private readonly Double3 uHat;
+        private readonly double radius;
+        private readonly double halfLength;
+        private readonly double along;
+        private readonly double axisDist;
+
+        private CapsuleSilhouette(
+            Double3 center,
+            Double3 halfSegment,
+            Double3 axis,
+            Double3 uHat,
+            Double3 vHat,
+            double radius,
+            double halfLength,
+            double along,
+            double axisDist,
+            bool inside,
+            bool singleDisk
+        )
+        {
+            Center = center;
+            this.halfSegment = halfSegment;
+            this.axis = axis;
+            this.uHat = uHat;
+            VHat = vHat;
+            this.radius = radius;
+            this.halfLength = halfLength;
+            this.along = along;
+            this.axisDist = axisDist;
+            Inside = inside;
+            SingleDisk = singleDisk;
+        }
+
+        public Double3 Center { get; }
+
+        public Double3 VHat { get; }
+
+        public bool Inside { get; }
+
+        public bool SingleDisk { get; }
+
         public static CapsuleSilhouette Of(Double3 toCenter, Double3 halfSegment, double radius)
         {
             double scale = 1 / Math.Max(Math.Max(Math.Max(toCenter.Length, halfSegment.Length), radius), 1e-6);
@@ -179,48 +217,45 @@ internal readonly record struct TubeView
             bool singleDisk = halfLength <= ShortSegmentRatio * r || (!beside && axisDist <= r * (1 + 1e-6));
             Double3 uHat = !singleDisk && axisDist > 0 ? across / axisDist : Double3.UnitX;
             return new(
-                Center: c,
-                HalfSegment: h,
-                Axis: axis,
-                UHat: uHat,
-                VHat: Double3.Cross(axis, uHat),
-                Radius: r,
-                HalfLength: halfLength,
-                Along: along,
-                AxisDist: axisDist,
-                Inside: nearestSq <= r * r,
-                SingleDisk: singleDisk
+                center: c,
+                halfSegment: h,
+                axis: axis,
+                uHat: uHat,
+                vHat: Double3.Cross(axis, uHat),
+                radius: r,
+                halfLength: halfLength,
+                along: along,
+                axisDist: axisDist,
+                inside: nearestSq <= r * r,
+                singleDisk: singleDisk
             );
         }
 
         public (Double3 Direction, double Sine) NearDisk()
         {
-            Double3 pMinus = Center - HalfSegment,
-                pPlus = Center + HalfSegment;
+            Double3 pMinus = Center - halfSegment,
+                pPlus = Center + halfSegment;
             Double3 closerEnd = pMinus.LengthSquared <= pPlus.LengthSquared ? pMinus : pPlus;
-            Double3 near = HalfLength <= ShortSegmentRatio * Radius ? Center : closerEnd;
+            Double3 near = halfLength <= ShortSegmentRatio * radius ? Center : closerEnd;
             double d = Math.Max(near.Length, 1e-6);
-            return (near / d, Math.Min(Radius / d, SphereView.MaxSine));
+            return (near / d, Math.Min(radius / d, SphereView.MaxSine));
         }
 
         public (Double3 DiskCenter, Double3 OutwardAxis, double DiskRadius, double ExposedHalfAngle) CapGeometry(
             double sigma
         )
         {
-            Double3 pEnd = Center + sigma * HalfSegment;
-            double zEnd = Along + sigma * HalfLength;
+            Double3 pEnd = Center + sigma * halfSegment;
+            double zEnd = along + sigma * halfLength;
             double dEnd = Math.Max(pEnd.Length, 1e-6);
-            double sinE = Math.Min(Radius / dEnd, SphereView.MaxSine);
+            double sinE = Math.Min(radius / dEnd, SphereView.MaxSine);
             double cosE = Math.Sqrt(1 - sinE * sinE);
-            double rEnd = Radius * cosE;
+            double rEnd = radius * cosE;
 
-            Double3 eHat = (Axis * AxisDist - UHat * zEnd) * (sigma / dEnd);
-            double sinAxis = Radius / AxisDist;
+            Double3 eHat = (axis * axisDist - uHat * zEnd) * (sigma / dEnd);
+            double sinAxis = radius / axisDist;
             double cosAxis = Math.Sqrt(Math.Max(1 - sinAxis * sinAxis, 0));
-            double alpha = Math.Atan2(
-                Math.Max(Radius * cosAxis / Math.Max(rEnd, 1e-12), 0),
-                sigma * Radius * zEnd / Math.Max(AxisDist * dEnd * cosE, 1e-12)
-            );
+            double alpha = Math.Atan2(cosAxis, sigma * sinAxis * (zEnd / dEnd));
             return (pEnd * (cosE * cosE), eHat, rEnd, alpha);
         }
     }
@@ -252,27 +287,17 @@ internal readonly record struct TubeView
         public void AddArc(Double3 center, Double3 axisA, Double3 axisB, double phiStart, double phiEnd)
         {
             double span = phiEnd - phiStart;
-            double spanAbs = Math.Abs(span);
-            int segments = Math.Clamp((int)Math.Ceiling(spanAbs / CapStep), 2, 16);
-            double dphi = spanAbs / segments;
-            double rho = 1;
-            if (dphi > 1e-5)
-            {
-                double target = spanAbs / Math.Max(Math.Sin(dphi), 1e-12);
-                int km2 = segments - 2;
-                rho = km2 == 0 ? 0.5 * target : (-1 + Math.Sqrt(1 + km2 * target)) / km2;
-            }
+            int segments = Math.Clamp((int)Math.Ceiling(Math.Abs(span) / CapStep), 2, 32);
 
-            Double3 PointAt(double phi, double radial) =>
-                (center + radial * (Math.Cos(phi) * axisA + Math.Sin(phi) * axisB)).NormalizedOr(Double3.Zero);
+            Double3 PointAt(double phi) =>
+                (center + Math.Cos(phi) * axisA + Math.Sin(phi) * axisB).NormalizedOr(Double3.Zero);
 
-            AddVertex(PointAt(phiStart, 1));
+            AddVertex(PointAt(phiStart));
             for (int s = 0; s < segments; s++)
             {
                 double aPhi = phiStart + span * ((double)s / segments);
                 double bPhi = phiStart + span * ((double)(s + 1) / segments);
-                double endRad = s + 1 == segments ? 1 : rho;
-                Double3 uB = PointAt(bPhi, endRad);
+                Double3 uB = PointAt(bPhi);
                 if (Double3.Dot(prev, uB) >= ChordDot)
                 {
                     AddVertex(uB);
@@ -282,13 +307,11 @@ internal readonly record struct TubeView
                 for (int step = 0; step < 32 && curT < 1 - 1e-6; step++)
                 {
                     double dt = 1 - curT;
-                    double rad = endRad;
-                    Double3 uNext = PointAt(aPhi + (bPhi - aPhi) * (curT + dt), rad);
+                    Double3 uNext = PointAt(aPhi + (bPhi - aPhi) * (curT + dt));
                     while (dt > 1.0 / 64 && Double3.Dot(prev, uNext) < ChordDot)
                     {
                         dt *= 0.5;
-                        rad = 1;
-                        uNext = PointAt(aPhi + (bPhi - aPhi) * (curT + dt), rad);
+                        uNext = PointAt(aPhi + (bPhi - aPhi) * (curT + dt));
                     }
                     AddVertex(uNext);
                     curT += dt;

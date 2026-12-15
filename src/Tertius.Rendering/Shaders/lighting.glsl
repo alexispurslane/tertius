@@ -583,6 +583,33 @@ float stripsIntegral3(vec3 N, vec3 V, vec3 center, vec3 middle, vec3 along, vec3
     return sum;
 }
 
+// LobeStrips.Lens.Singular: aligns a disk of `radius` around `dir` with the fast and slow singular vectors of the
+// half-vector Jacobian J, shared by stripsOverDisk and stripsOverTube's singleDisk branch.
+void stripDiskAxes(vec3 N, vec3 V, vec3 dir, float radius,
+    out vec3 along, out vec3 across, out vec3 alongRate, out vec3 acrossRate)
+{
+    vec3 first;
+    vec3 second;
+    stripBasis(dir, first, second);
+    vec3 r1 = stripRate3(N, V, dir, first);
+    vec3 r2 = stripRate3(N, V, dir, second);
+    float rateScale = max(max(length(r1), length(r2)), 1e-12);
+    vec3 u1 = r1 / rateScale;
+    vec3 u2 = r2 / rateScale;
+    float a = dot(u1, u1);
+    float b = dot(u1, u2);
+    float c = dot(u2, u2);
+    float diff = a - c;
+    float disc = sqrt(diff * diff + 4.0 * b * b);
+    vec2 v = a >= c ? vec2(0.5 * (diff + disc), b) : vec2(b, 0.5 * (-diff + disc));
+    float lenSq = dot(v, v);
+    vec2 fast = lenSq > 1e-24 ? v * inversesqrt(lenSq) : vec2(1.0, 0.0);
+    along = (first * fast.x + second * fast.y) * radius;
+    across = (-first * fast.y + second * fast.x) * radius;
+    alongRate = (r1 * fast.x + r2 * fast.y) * radius;
+    acrossRate = (-r1 * fast.y + r2 * fast.x) * radius;
+}
+
 // LobeStrips.OverDisk: computes (weight, integral) in one pass with no StripLens live before or after.
 void stripsOverDisk(vec3 N, vec3 V, vec3 L, float radius, float nv, float alpha, float clearance,
     out float weight, out float integral)
@@ -595,26 +622,11 @@ void stripsOverDisk(vec3 N, vec3 V, vec3 L, float radius, float nv, float alpha,
         integral = 0.0;
         return;
     }
-    vec3 first;
-    vec3 second;
-    stripBasis(L, first, second);
-    vec3 r1 = stripRate3(N, V, L, first);
-    vec3 r2 = stripRate3(N, V, L, second);
-    float rateScale = max(max(length(r1), length(r2)), 1e-12);
-    vec3 u1 = r1 / rateScale;
-    vec3 u2 = r2 / rateScale;
-    float a = dot(u1, u1);
-    float b = dot(u1, u2);
-    float c = dot(u2, u2);
-    float diff = a - c;
-    float disc = sqrt(diff * diff + 4.0 * b * b);
-    vec2 v = a >= c ? vec2(0.5 * (diff + disc), b) : vec2(b, 0.5 * (-diff + disc));
-    float lenSq = dot(v, v);
-    vec2 fast = lenSq > 1e-24 ? v * inversesqrt(lenSq) : vec2(1.0, 0.0);
-    vec3 along = (first * fast.x + second * fast.y) * radius;
-    vec3 across = (-first * fast.y + second * fast.x) * radius;
-    vec3 alongRate = (r1 * fast.x + r2 * fast.y) * radius;
-    vec3 acrossRate = (-r1 * fast.y + r2 * fast.x) * radius;
+    vec3 along;
+    vec3 across;
+    vec3 alongRate;
+    vec3 acrossRate;
+    stripDiskAxes(N, V, L, radius, along, across, alongRate, acrossRate);
     vec2 metrics = stripMetricsFromRates3(N, V, L, along, across, alongRate, acrossRate, alpha);
     weight = stripWeight(metrics.x, metrics.y, clearance);
     integral = weight > 0.0
@@ -668,12 +680,13 @@ void stripsOverQuad(vec3 N, vec3 V, vec3 center, vec3 c, vec3 w, vec3 h,
         : 0.0;
 }
 
-// TubeView.CapStep, ChordDot, ShortSegmentRatio (#355).
-const float TubeCapStep = PI / 8.0;
+// TubeView.CapStep, FullDiskRadiusScale, ChordDot, ShortSegmentRatio (#355).
+const float TubeCapStep = PI / 16.0;
+const float TubeFullDiskRadiusScale = 1.0032189;
 const float TubeChordDot = 0.85;
 const float TubeShortSegmentRatio = 1e-6;
 
-// LobeStrips.EndCap: cap disk center, outer tip and projected radius for stripsOverTube.
+// TubeView.CapsuleSilhouette.CapGeometry: cap disk center, outer tip and projected radius for stripsOverTube.
 void tubeEndCap(vec3 pEnd, float zEnd, float sigma, vec3 axis, vec3 uHat, float axisDist, float radius,
     out vec3 diskCenter, out vec3 tip, out float rEnd)
 {
@@ -770,28 +783,9 @@ void stripsOverTube(vec3 N, vec3 V, vec3 toCenter, vec3 halfSegment, float radiu
             return;
         float sine = min(r / d, SphereMaxSine);
         float diskRadius = sine / sqrt(max(1.0 - sine * sine, 1e-12));
-        vec3 first;
-        vec3 second;
-        stripBasis(stripDir, first, second);
-        vec3 r1 = stripRate3(N, V, stripDir, first);
-        vec3 r2 = stripRate3(N, V, stripDir, second);
-        float rateScale = max(max(length(r1), length(r2)), 1e-12);
-        vec3 u1 = r1 / rateScale;
-        vec3 u2 = r2 / rateScale;
-        float a = dot(u1, u1);
-        float b = dot(u1, u2);
-        float cc = dot(u2, u2);
-        float diff = a - cc;
-        float disc = sqrt(diff * diff + 4.0 * b * b);
-        vec2 v = a >= cc ? vec2(0.5 * (diff + disc), b) : vec2(b, 0.5 * (-diff + disc));
-        float lenSq = dot(v, v);
-        vec2 fast = lenSq > 1e-24 ? v * inversesqrt(lenSq) : vec2(1.0, 0.0);
+        stripDiskAxes(N, V, stripDir, diskRadius, stripAlong, stripAcross, alongRate, acrossRate);
         middle = stripDir;
-        stripAlong = (first * fast.x + second * fast.y) * diskRadius;
-        stripAcross = (-first * fast.y + second * fast.x) * diskRadius;
         twistAxis = vec3(0.0);
-        alongRate = (r1 * fast.x + r2 * fast.y) * diskRadius;
-        acrossRate = (-r1 * fast.y + r2 * fast.x) * diskRadius;
         s = 0.0;
         alongLength = true;
     }
@@ -1184,9 +1178,10 @@ float tubeLtcShare(uint index, vec3 position, vec3 N, vec3 V, float nv, float ro
                 vec3 uAx;
                 vec3 vAx;
                 stripBasis(dir, uAx, vAx);
+                float diskScale = sine * cosine * TubeFullDiskRadiusScale;
                 center = ltcMap(inverse, dir * (cosine * cosine));
-                axisA = ltcMap(inverse, uAx * (sine * cosine));
-                axisB = ltcMap(inverse, vAx * (sine * cosine));
+                axisA = ltcMap(inverse, uAx * diskScale);
+                axisB = ltcMap(inverse, vAx * diskScale);
                 phiStart = 0.0;
                 span = 2.0 * PI;
             }
@@ -1208,9 +1203,7 @@ float tubeLtcShare(uint index, vec3 position, vec3 N, vec3 V, float nv, float ro
                 float cosE = sqrt(1.0 - sinE * sinE);
                 float rEnd = r * cosE;
                 vec3 eHat = (axis * axisDist - uHat * zEnd) * (sigma / dEnd);
-                float sinA = max(r * cosAxis / max(rEnd, 1e-12), 0.0);
-                float cosA = sigma * r * zEnd / max(axisDist * dEnd * cosE, 1e-12);
-                float alpha = stripAtanPos(sinA, cosA);
+                float alpha = stripAtanPos(cosAxis, sigma * sinAxis * (zEnd / dEnd));
                 center = ltcMap(inverse, pEnd * (cosE * cosE));
                 axisA = ltcMap(inverse, eHat * rEnd);
                 axisB = ltcMap(inverse, vHat * rEnd);
@@ -1219,17 +1212,7 @@ float tubeLtcShare(uint index, vec3 position, vec3 N, vec3 V, float nv, float ro
             }
         }
 
-        float spanAbs = abs(span);
-        int segments = clamp(int(ceil(spanAbs / TubeCapStep)), 2, 16);
-        float dphi = spanAbs / float(segments);
-        float rho = 1.0;
-        if (dphi > 1e-5)
-        {
-            float target = spanAbs / max(sin(dphi), 1e-12);
-            int km2 = segments - 2;
-            rho = km2 == 0 ? 0.5 * target : (-1.0 + sqrt(1.0 + float(km2) * target)) / float(km2);
-        }
-
+        int segments = clamp(int(ceil(abs(span) / TubeCapStep)), 2, 32);
         int seg = -1;
         float curT = 0.0;
         [[dont_unroll]]
@@ -1247,16 +1230,15 @@ float tubeLtcShare(uint index, vec3 position, vec3 N, vec3 V, float nv, float ro
                     break;
                 float aPhi = phiStart + span * (float(seg) / float(segments));
                 float bPhi = phiStart + span * (float(seg + 1) / float(segments));
-                float endRad = (seg + 1 == segments) ? 1.0 : rho;
                 float dt = 1.0 - curT;
                 float phi = aPhi + (bPhi - aPhi) * (curT + dt);
-                uNext = normalizedOr(center + endRad * (cos(phi) * axisA + sin(phi) * axisB), vec3(0.0));
+                uNext = normalizedOr(center + cos(phi) * axisA + sin(phi) * axisB, vec3(0.0));
                 [[dont_unroll]]
                 for (int halve = 0; halve < 6 && dt > 1.0 / 64.0 && dot(clip.prev, uNext) < TubeChordDot; halve++)
                 {
                     dt *= 0.5;
                     phi = aPhi + (bPhi - aPhi) * (curT + dt);
-                    uNext = normalizedOr(center + (cos(phi) * axisA + sin(phi) * axisB), vec3(0.0));
+                    uNext = normalizedOr(center + cos(phi) * axisA + sin(phi) * axisB, vec3(0.0));
                 }
                 curT += dt;
                 if (curT >= 1.0 - 1e-6)

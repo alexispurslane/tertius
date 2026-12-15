@@ -265,8 +265,8 @@ public sealed class TubeLightTests
     public void AMirrorShowsTheInsideOfAThickTubesImageWithinThreePercentBelowTheTubesFaceRadiance(double viewTilt)
     {
         // A black glossy mirror of roughness 0 and F0 = 0.04 at the origin, normal +Z, seen from viewTilt rad off its
-        // normal, and a tube 1 m above it across the plane of view, whose middle the mirror ray meets. The floored α adds
-        // to the half-widths of the widened lobe, 0.1 across this tube and 0.36 along it, which takes 2.5 %.
+        // normal, and a tube 1 m above it across the plane of view, whose middle the mirror ray meets. The floored lobe
+        // sits well inside the capsule's silhouette, so the LTC integral stays within 3 % below the tube's face radiance.
         var mirror = new MaterialSample(BaseColor: Double3.Zero, Metallic: 0, Roughness: 0, Reflectance: 0.5);
         var toView = new Double3(0, Math.Sin(viewTilt), Math.Cos(viewTilt));
         Double3 mirrorRay = Mirror(Double3.UnitZ, toView);
