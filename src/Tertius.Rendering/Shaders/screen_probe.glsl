@@ -133,6 +133,7 @@ const uint ProbeBounces = 4u;
 // its rays from the preceding warm-up trace's cells at the same tile index (#410).
 const uint ProbeSelfSteer = 8u;
 #define RAY_SCENE_BOUNCES ((probe.flags & ProbeBounces) != 0u)
+#define RAY_SCENE_SELF_STEER ((probe.flags & ProbeSelfSteer) != 0u)
 
 // THE LAG (#327, screen_probe_lag.comp). The lag buffer holds the lag field, a vec4 for each of the LagRegions regions
 // across and down the screen, and from LagSamplesFrom on the tiles' samples, 2 vec4 for each probe tile, in the rows of

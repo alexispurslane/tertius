@@ -143,14 +143,6 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private const ulong CacheUpdateListBytes = 8 * (ulong)CacheCells;
     private const ulong CacheRayJobsBytes = 4 * CacheMaxPlannedRays;
     private const ulong CacheRayLightsBytes = 16 * CacheMaxPlannedRays;
-    private const ulong CachePooledBytes = 16 * (ulong)CacheCells;
-    private const ulong CacheTableBytes =
-        CacheCellsOffset
-        + CacheCellsBytes
-        + CacheUpdateListBytes
-        + CacheRayJobsBytes
-        + CacheRayLightsBytes
-        + CachePooledBytes;
 
     // Offsets into CacheHeader for demand and the flat update's indirect dispatches (probe_cache.glsl).
     private const ulong CacheDemandOffset = 48;
@@ -249,7 +241,6 @@ internal sealed unsafe class ScreenProbePass : RenderPass
     private readonly Pipeline cachePlan;
     private readonly Pipeline cacheUpdate;
     private readonly Pipeline cacheReduce;
-    private readonly Pipeline cachePool;
     private readonly Pipeline cacheWarmUpdate;
     private GpuBuffer claims;
 
@@ -307,8 +298,18 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         this.scene = scene;
         this.contact = contact;
         set = layouts.AllocateScreenProbeSet();
-        emptyShare = CreateEmptyContact(ContactOcclusionPass.ShareFormat, "probes' unused open share");
-        emptyAlbedo = CreateEmptyContact(ContactOcclusionPass.AlbedoFormat, "probes' unused blockers' albedo");
+        emptyShare = CompositePass.CreateEmpty(
+            device: device,
+            allocator: allocator,
+            format: ContactOcclusionPass.ShareFormat,
+            name: "probes' unused open share"
+        );
+        emptyAlbedo = CompositePass.CreateEmpty(
+            device: device,
+            allocator: allocator,
+            format: ContactOcclusionPass.AlbedoFormat,
+            name: "probes' unused blockers' albedo"
+        );
         Pipeline Kernel(string name, string shader, bool cacheWarmUp = false) =>
             new ComputePipelineDesc
             {
@@ -333,27 +334,12 @@ internal sealed unsafe class ScreenProbePass : RenderPass
         cachePlan = Kernel("probe cache plan", "screen_probe_cache_plan.comp");
         cacheUpdate = Kernel("probe cache update", "screen_probe_cache.comp");
         cacheReduce = Kernel("probe cache reduce", "screen_probe_cache_reduce.comp");
-        cachePool = Kernel("probe cache pool", "screen_probe_cache_pool.comp");
         cacheWarmUpdate = Kernel("probe cache warm-up update", "screen_probe_cache.comp", cacheWarmUp: true);
 
-        CacheTable = CreateCacheTable(device: device, allocator: allocator);
-        Create();
-    }
-
-    public override string Name => "screen probes";
-
-    /// <summary>The probes across and down the targets' extent.</summary>
-    private static (uint X, uint Y) ProbesOf(Extent2D extent) =>
-        ((extent.Width + Tile - 1) / Tile, (extent.Height + Tile - 1) / Tile);
-
-    private GpuImage CreateEmptyContact(Format format, string name) =>
-        CompositePass.CreateEmpty(device: device, allocator: allocator, format: format, name: name);
-
-    private static GpuBuffer CreateCacheTable(VulkanDevice device, DeviceAllocator allocator) =>
-        GpuBuffer.Create(
+        CacheTable = GpuBuffer.Create(
             device: device,
             allocator: allocator,
-            size: CacheTableBytes,
+            size: CacheCellsOffset + CacheCellsBytes + CacheUpdateListBytes + CacheRayJobsBytes + CacheRayLightsBytes,
             usage: BufferUsageFlags.StorageBufferBit
                 | BufferUsageFlags.ShaderDeviceAddressBit
                 | BufferUsageFlags.TransferDstBit
@@ -362,6 +348,14 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             memoryUsage: MemoryUsage.GpuOnly,
             name: "probe cache"
         );
+        Create();
+    }
+
+    public override string Name => "screen probes";
+
+    /// <summary>The probes across and down the targets' extent.</summary>
+    private static (uint X, uint Y) ProbesOf(Extent2D extent) =>
+        ((extent.Width + Tile - 1) / Tile, (extent.Height + Tile - 1) / Tile);
 
     public override void Prepare(FrameContext context)
     {
@@ -596,7 +590,6 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             }
             Dispatch(context: context, pipeline: cacheSweep, push: ref push, x: CacheCells / 64, y: 1);
             DispatchIndirect(context: context, pipeline: cacheWarmUpdate, push: ref push, offset: 0);
-            DispatchIndirect(context: context, pipeline: cachePool, push: ref push, offset: 0);
             EmptyCacheList(context);
             frame.FrameIndex++;
             push.FrameIndex = frame.FrameIndex;

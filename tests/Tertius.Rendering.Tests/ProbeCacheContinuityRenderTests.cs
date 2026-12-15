@@ -4,9 +4,9 @@ using Tertius.Testing;
 namespace Tertius.Rendering.Tests;
 
 /// <summary>
-/// Continuity and spatial pooling of the screen probes' hash grid cache (issue #404): walking across a power-of-two
+/// Continuity of the screen probes' hash grid cache across distance shells (issue #404): walking across a power-of-two
 /// distance shell keeps warm parent-level bounce light instead of dropping to black, deterministic rendering holds
-/// across shell crossings, and coplanar neighbor pooling never leaks across thin walls at coarser cell levels.
+/// across shell crossings, and parent-level fallback never leaks across a thin dividing wall into a dark room.
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class ProbeCacheContinuityRenderTests
@@ -62,8 +62,8 @@ public sealed class ProbeCacheContinuityRenderTests
     }
 
     /// <summary>
-    /// Two renderers stepping across a distance shell with cascade parent fallback and coplanar pooling active produce
-    /// bit-for-bit identical HDR output.
+    /// Two renderers stepping across a distance shell with cascade parent fallback active produce bit-for-bit
+    /// identical HDR output.
     /// </summary>
     [Fact]
     public void CrossingADistanceShellDrawsTheSameImageTwice()
@@ -76,15 +76,17 @@ public sealed class ProbeCacheContinuityRenderTests
         for (int at = 0; at < first.Length; at++)
             differ += BitConverter.SingleToInt32Bits(first[at]) != BitConverter.SingleToInt32Bits(second[at]) ? 1 : 0;
 
-        differ.Should().Be(0, "cascade fallback and coplanar pooling stay bit-for-bit deterministic");
+        differ.Should().Be(0, "cascade parent fallback stays bit-for-bit deterministic");
     }
 
     /// <summary>
-    /// At 10 m distance (0.5 m cache cells), ±0.5 m coplanar neighbor pooling spans far past a 2 cm dividing wall.
-    /// Keeping both sides active in the cache simultaneously must still leave the dark room black.
+    /// A 2 cm dividing wall sits inside a 0.5 m parent cell (x = 1.24..1.26 inside [1.0, 1.5]). After warming the lit
+    /// room's 0.5 m floor cells, moving the camera into the dark room closer to the far floor puts the dark side into
+    /// brand-new cold 0.25 m cells whose parent L + 1 cell is anchored on the lit side. Parent fallback must still
+    /// block the leak through cacheSeesAt and leave the dark room black.
     /// </summary>
     [Fact]
-    public void CoplanarPoolingNeverLeaksAcrossAThinWallAtCoarserCells()
+    public void ParentLevelFallbackNeverLeaksAcrossAThinWallDuringShellCrossing()
     {
         VulkanRenderer renderer = Headless();
         try
@@ -93,15 +95,16 @@ public sealed class ProbeCacheContinuityRenderTests
             Look(scene: scene, position: new(3.0f, 0, 0));
             float lit = FilmMeanLuminance(renderer: renderer, scene: scene, frames: 30);
 
-            Look(scene: scene, position: new(-1.0f, 0, 0));
-            float dark = FilmMeanLuminance(renderer: renderer, scene: scene, frames: 20);
+            Look(scene: scene, position: new(0.2f, 0, -4.0f));
+            Film(renderer: renderer, scene: scene, frames: 2);
+            float dark = MeanAllProbeLuminance(renderer);
 
             lit.Should()
                 .BeGreaterThan(
                     1.05f * CoarseGlowingRoomWithoutCache(),
                     "the lit room's 0.5 m floor cells carry multi-bounce cache light"
                 );
-            dark.Should().BeLessThan(1e-3f, "coplanar pooling never crosses the 2 cm wall into the dark room");
+            dark.Should().BeLessThan(1e-3f, "parent-level fallback never crosses the 2 cm wall into the dark room");
         }
         finally
         {
@@ -184,6 +187,24 @@ public sealed class ProbeCacheContinuityRenderTests
         return (float)(sum / (Width * Height));
     }
 
+    private static float MeanAllProbeLuminance(VulkanRenderer renderer)
+    {
+        (float[] records, float[] cells) = renderer.ReadScreenProbes();
+        double sum = 0;
+        int count = 0;
+        for (int probe = 0; probe < records.Length / 8; probe++)
+        {
+            if (records[8 * probe + 3] <= 0)
+                continue;
+            for (int cell = 0; cell < 64; cell++)
+            {
+                sum += Luminance(cells, 4 * (64 * probe + cell));
+                count++;
+            }
+        }
+        return count > 0 ? (float)(sum / count) : 0;
+    }
+
     private static float MeanReceiverProbeLuminance(VulkanRenderer renderer)
     {
         (float[] records, float[] cells) = renderer.ReadScreenProbes();
@@ -256,7 +277,7 @@ public sealed class ProbeCacheContinuityRenderTests
             new(BaseColor: new(x: 0.8f, y: 0.8f, z: 0.8f, w: 1), Roughness: 1, Reflectance: 0, Emissive: new(4, 4, 4))
         );
         RenderSnapshot scene = Gpu.DarkSnapshot();
-        const float Wall = 1.03f;
+        const float Wall = 1.24f;
         const float Thin = 0.02f;
         const float Thick = 0.2f;
         const float Left = -3.0f;
