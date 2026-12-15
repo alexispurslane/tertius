@@ -70,10 +70,7 @@ uint findPreviousProbe(ivec2 tile, ProbeRecord r)
 {
     if (r.distance <= 0.0 || (probe.flags & ProbeHistoryReset) != 0u)
         return ProbeNone;
-    ivec2 prevViewport = ivec2(frame.previousViewport.xy);
-    if (!all(greaterThan(prevViewport, ivec2(0))))
-        return ProbeNone;
-    bool cutWarmup = (probe.flags & ProbeCutWarmup) != 0u;
+    bool cutWarmup = probeIsCutWarmup();
     vec3 lastPoint;
     float lastDist;
     uvec2 prevProbes;
@@ -91,6 +88,9 @@ uint findPreviousProbe(ivec2 tile, ProbeRecord r)
     }
     else
     {
+        ivec2 prevViewport = ivec2(frame.previousViewport.xy);
+        if (!all(greaterThan(prevViewport, ivec2(0))))
+            return ProbeNone;
         vec2 center = vec2(r.pixel) + 0.5;
         vec4 motion = imageLoad(motionTarget, r.pixel);
         vec2 prevUv = readPlace(center, motion);
@@ -113,7 +113,7 @@ uint findPreviousProbe(ivec2 tile, ProbeRecord r)
         vec2 tileCenterUv = readPlace((vec2(tile) + 0.5) * float(ProbeTile), motion);
         vec2 prevPixel = clamp(tileCenterUv, vec2(0.0), vec2(1.0)) * frame.previousViewport.xy;
         prevTile = clamp(ivec2(floor(prevPixel / float(ProbeTile))), ivec2(0), ivec2(prevProbes) - 1);
-        turned = frame.previousTurn.xyz != vec3(0.0);
+        turned = probeHasTurn();
         tag = inViewport ? 0u : ProbeSteerOnlyBit;
     }
     AdaptiveHeader hdr = adaptiveHeader();

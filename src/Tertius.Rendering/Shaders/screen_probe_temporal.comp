@@ -322,7 +322,7 @@ void main()
     // The holds of the diffuse light and of the reflection from the last frames (THE HOLD).
     vec3 lightHold = vec3(0.0);
     vec3 reflectionHold = vec3(0.0);
-    if ((probe.flags & ProbeCutWarmup) != 0u)
+    if (probeIsCutWarmup())
     {
         // Same-frame cut warm-up sub-frame (#402): read the preceding sub-frame at the exact same pixel and exposure.
         vec4 record = lastHistory.v[at];

@@ -83,12 +83,12 @@ void main()
         return;
     }
 
-    bool turned = frame.previousTurn.xyz != vec3(0.0);
+    bool turned = probeHasTurn();
     if (cell == 0u)
     {
         ProbeRecord q = readProbe(probe.lastRecords, prevProbe);
         prevNormal = turned ? fromLastAxes(q.normal) : q.normal;
-        prevPos = (turned ? fromLastAxes(q.position) : q.position) + frame.previousEye.xyz;
+        prevPos = (turned ? fromLastAxes(q.position) : q.position) + probePreviousEye();
     }
     // Pool 5 x 5 coplanar neighborhood raw vs previous irradiance across lanes 0..24 in parallel (base + adaptive).
     if (cell < 25u)
@@ -165,7 +165,7 @@ void main()
     bool parallaxCompatible = distance(r.position, prevPos) <= 0.5 * CellAngle * min(prev.a, raw.a);
     bool cellCompatible = horizonCompatible && parallaxCompatible;
 
-    bool cutWarmup = (probe.flags & ProbeCutWarmup) != 0u;
+    bool cutWarmup = probeIsCutWarmup();
     bool held = prevState < 0.0;
     // During same-frame camera-cut warm-up (cutWarmup), blend 64-cell history immediately instead of stalling for
     // ProbeRevealWarmup sub-frames so harmonics sparkle weighting sees blended probes before frame 0 renders (#402).

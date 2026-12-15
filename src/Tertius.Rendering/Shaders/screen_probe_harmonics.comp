@@ -97,7 +97,7 @@ float probeEffectiveAge(ProbeRecord r)
         return LongCap;
     ivec2 last;
     ivec2 texel;
-    if ((probe.flags & ProbeCutWarmup) != 0u)
+    if (probeIsCutWarmup())
     {
         last = ivec2(frame.viewport.xy);
         texel = clamp(r.pixel, ivec2(0), last - 1);

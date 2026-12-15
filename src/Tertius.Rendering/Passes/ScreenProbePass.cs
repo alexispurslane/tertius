@@ -236,9 +236,9 @@ internal sealed unsafe class ScreenProbePass : RenderPass
 
     /// <summary>
     /// The probe-pipeline sub-frames run inside a history-reset frame after <see cref="WarmCache"/> (#402). Twelve
-    /// sub-frames match <c>ShortCap</c> (12) and advance past <c>ProbeRevealWarmup</c> (8) plus <c>ProbeHistoryCap</c>
-    /// (2) so frame 0 opens with warm 64-cell probe history, filtered ray steering, taught cell guides, and a full
-    /// short pixel temporal history.
+    /// sub-frames fill 12 frames of the long pixel history (three times <c>ShortCap</c> = 4) and advance past
+    /// <c>ProbeRevealWarmup</c> (8) plus <c>ProbeHistoryCap</c> (2) so frame 0 opens with warm 64-cell probe history,
+    /// filtered ray steering, taught cell guides, and a mature pixel history.
     /// </summary>
     private const int CutWarmUpProbeFrames = 12;
 
@@ -700,15 +700,16 @@ internal sealed unsafe class ScreenProbePass : RenderPass
             Adaptive = adaptiveBuffer.Address,
         };
 
-    // THE CUT'S WARM-UP (issue #234, docs/research/issue-234/README.md). A cache that starts over, or a camera that cuts to
-    // a place whose cells the cache lacks, gives the probes' rays no light from the cache. Each frame then adds about one
-    // bounce, so the light of a room lit by its bounces fades in over 2 s. A cold frame instead runs CutWarmUpFrames frames
-    // of the cache inside itself, before its own probes' rays: each with its own frame index, as the next frame would run
-    // them, so that the parity of the cells' light alternates and the sweep frees nothing early. The first
-    // CutWarmUpTraces of them trace the probes' rays, which make and claim the cells; the sweep after each trace anchors
-    // the claims of that trace alone. Each of these frames' updates replaces the light of every cell with the mean of
-    // 4 rays (screen_probe_cache.comp under ShaderConstants.CacheWarmUp), so it adds one whole bounce. Then the frame
-    // traces its own rays, which read the warm cache, and runs its own sweep and update.
+    // THE CUT'S WARM-UP (issues #234, #402, docs/research/issue-234/README.md). A cache that starts over, or a camera
+    // that cuts to a place whose cells the cache lacks, gives the probes' rays no light from the cache. Each frame then
+    // adds about one bounce, so the light of a room lit by its bounces fades in over 2 s. A cold frame instead runs
+    // CutWarmUpFrames frames of the cache inside itself, before its own probes' rays: each with its own frame index, as
+    // the next frame would run them, so that the parity of the cells' light alternates and the sweep frees nothing
+    // early. The first CutWarmUpTraces of them trace the probes' rays, which make and claim the cells and teach cell
+    // guides; the sweep after each trace anchors the claims of that trace alone. The first CutWarmUpReplaceFrames steps
+    // replace each cell's light with the mean of 4 rays (samples = 1.0, filterPass == 0) so each step adds one whole
+    // bounce; the remaining steps blend into the running mean up to CacheMaxSamples (filterPass != 0) to smooth 4-ray
+    // warm-up variance before the post-cache probe sub-frames run.
     private void WarmCache(FrameContext context, ref ScreenProbePush push, int parity)
     {
         uint baseFlags = push.Flags;

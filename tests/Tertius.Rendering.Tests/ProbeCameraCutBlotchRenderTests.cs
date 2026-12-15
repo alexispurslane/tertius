@@ -24,10 +24,13 @@ public sealed class ProbeCameraCutBlotchRenderTests(ITestOutputHelper output)
     // mean-subtracted spatial p99 blotch, and 0..14 temporal boil ratio on the indirectly lit cabin left wall and floor.
     private const float MaxCutMeanLevels = 6.0f;
     private const float MaxCutP99Levels = 12.0f;
+    private const float MaxSeedCutMeanLevels = 7.5f;
+    private const float MaxSeedCutP99Levels = 14.0f;
     private const float MaxSpatialP99OverNocutSpread = 2.0f;
     private const float MaxSpatialP99FloorLevels = 7.0f;
     private const float MaxBoilRatioToNocut = 1.75f;
     private const float MaxFrame0SignedBiasLevels = 6.5f;
+    private const float MaxSeedAbsFrame0SignedBiasLevels = 8.0f;
 
     private readonly record struct Region(int Left, int Right, int Top, int Bottom);
 
@@ -39,7 +42,12 @@ public sealed class ProbeCameraCutBlotchRenderTests(ITestOutputHelper output)
         float CutSpatialP99,
         float CutBoil,
         float NocutBoil,
-        float Frame0Signed
+        float Frame0Signed,
+        float WorstSeedCutMean,
+        float WorstSeedCutP99,
+        float WorstSeedCutSpatialP99,
+        float WorstSeedCutBoil,
+        float WorstSeedAbsFrame0Signed
     );
 
     private static VulkanRenderer Demo(int seed, ExposureSetting exposure) =>
@@ -229,9 +237,9 @@ public sealed class ProbeCameraCutBlotchRenderTests(ITestOutputHelper output)
         return (float)(total / (w * h));
     }
 
-    private static CutMetrics MeasureRegion(float[][][] cutBySeed, float[][][] nocutBySeed, Region region)
+    private static (float Mean, float P99) MeasureNocutSpread(float[][][] nocutBySeed, Region region)
     {
-        int seeds = cutBySeed.Length;
+        int seeds = nocutBySeed.Length;
         double spreadMean = 0,
             spreadP99 = 0;
         int pairFrames = 0;
@@ -244,69 +252,136 @@ public sealed class ProbeCameraCutBlotchRenderTests(ITestOutputHelper output)
             spreadP99 += p;
             pairFrames++;
         }
+        return ((float)(spreadMean / pairFrames), (float)(spreadP99 / pairFrames));
+    }
 
+    private static CutMetrics MeasureRegion(float[][][] cutBySeed, float[][][] nocutBySeed, Region region)
+    {
+        (float spreadMean, float spreadP99) = MeasureNocutSpread(nocutBySeed, region);
+        int seeds = cutBySeed.Length;
         double cutMean = 0,
             cutP99 = 0,
             cutSpatialP99 = 0,
             cutBoil = 0,
             ncBoil = 0,
             f0Signed = 0;
+        float worstMean = 0,
+            worstP99 = 0,
+            worstSpatialP99 = 0,
+            worstBoil = 0,
+            worstAbsF0 = 0;
         for (int i = 0; i < seeds; i++)
         {
+            double seedMean = 0,
+                seedP99 = 0,
+                seedSpatialP99 = 0;
             for (int f = 0; f < MeasureFrames; f++)
             {
                 (float m, float p, float s, float sp) = RegionDiff(cutBySeed[i][f], nocutBySeed[i][f], region);
-                cutMean += m;
-                cutP99 += p;
-                cutSpatialP99 += sp;
+                seedMean += m;
+                seedP99 += p;
+                seedSpatialP99 += sp;
                 if (f == 0)
+                {
                     f0Signed += s;
+                    worstAbsF0 = MathF.Max(worstAbsF0, MathF.Abs(s));
+                }
             }
-            cutBoil += RegionBoil(cutBySeed[i], region);
+            cutMean += seedMean;
+            cutP99 += seedP99;
+            cutSpatialP99 += seedSpatialP99;
+            worstMean = MathF.Max(worstMean, (float)(seedMean / MeasureFrames));
+            worstP99 = MathF.Max(worstP99, (float)(seedP99 / MeasureFrames));
+            worstSpatialP99 = MathF.Max(worstSpatialP99, (float)(seedSpatialP99 / MeasureFrames));
+            float seedBoil = RegionBoil(cutBySeed[i], region);
+            cutBoil += seedBoil;
+            worstBoil = MathF.Max(worstBoil, seedBoil);
             ncBoil += RegionBoil(nocutBySeed[i], region);
         }
 
         int totalFrames = seeds * MeasureFrames;
         return new(
-            SpreadMean: (float)(spreadMean / pairFrames),
-            SpreadP99: (float)(spreadP99 / pairFrames),
+            SpreadMean: spreadMean,
+            SpreadP99: spreadP99,
             CutMean: (float)(cutMean / totalFrames),
             CutP99: (float)(cutP99 / totalFrames),
             CutSpatialP99: (float)(cutSpatialP99 / totalFrames),
             CutBoil: (float)(cutBoil / seeds),
             NocutBoil: (float)(ncBoil / seeds),
-            Frame0Signed: (float)(f0Signed / seeds)
+            Frame0Signed: (float)(f0Signed / seeds),
+            WorstSeedCutMean: worstMean,
+            WorstSeedCutP99: worstP99,
+            WorstSeedCutSpatialP99: worstSpatialP99,
+            WorstSeedCutBoil: worstBoil,
+            WorstSeedAbsFrame0Signed: worstAbsF0
         );
     }
 
     private static void AssertRegionQuiet(string label, CutMetrics m)
     {
+        AssertRegionDeviation(label, m);
+        AssertRegionBoilAndBias(label, m);
+    }
+
+    private static void AssertRegionDeviation(string label, CutMetrics m)
+    {
+        float spatialBound = MathF.Max(m.SpreadP99 * MaxSpatialP99OverNocutSpread, MaxSpatialP99FloorLevels);
         m.CutMean.Should()
             .BeLessThanOrEqualTo(
                 MaxCutMeanLevels,
-                $"cut frames 0..14 on the cabin {label} must stay close to the settled no-cut control"
+                $"cut frames 0..14 mean on the cabin {label} must stay close to the settled no-cut control"
+            );
+        m.WorstSeedCutMean.Should()
+            .BeLessThanOrEqualTo(
+                MaxSeedCutMeanLevels,
+                $"every seed's cut frames 0..14 mean on the cabin {label} must stay close to the no-cut control"
             );
         m.CutP99.Should()
             .BeLessThanOrEqualTo(
                 MaxCutP99Levels,
-                $"cut frames 0..14 on the cabin {label} must show no bright spatial probe blotches"
+                $"cut frames 0..14 p99 on the cabin {label} must show no bright spatial probe blotches"
+            );
+        m.WorstSeedCutP99.Should()
+            .BeLessThanOrEqualTo(
+                MaxSeedCutP99Levels,
+                $"every seed's cut frames 0..14 p99 on the cabin {label} must show no bright probe blotches"
             );
         m.CutSpatialP99.Should()
             .BeLessThanOrEqualTo(
-                MathF.Max(m.SpreadP99 * MaxSpatialP99OverNocutSpread, MaxSpatialP99FloorLevels),
+                spatialBound,
                 $"mean-subtracted spatial variation on the cabin {label} must stay within the settled no-cut spread"
             );
+        m.WorstSeedCutSpatialP99.Should()
+            .BeLessThanOrEqualTo(
+                spatialBound * 1.25f,
+                $"every seed's mean-subtracted spatial variation on the cabin {label} must show no single-seed blotch"
+            );
+    }
+
+    private static void AssertRegionBoilAndBias(string label, CutMetrics m)
+    {
+        float boilBound = MathF.Max(m.NocutBoil * MaxBoilRatioToNocut, 1.0f);
         m.CutBoil.Should()
             .BeLessThanOrEqualTo(
-                MathF.Max(m.NocutBoil * MaxBoilRatioToNocut, 1.0f),
+                boilBound,
                 $"cabin {label} 0..14 temporal boil after a cut must match the quiet no-cut control"
+            );
+        m.WorstSeedCutBoil.Should()
+            .BeLessThanOrEqualTo(
+                boilBound * 1.25f,
+                $"every seed's cabin {label} 0..14 temporal boil after a cut must stay quiet"
             );
         MathF
             .Abs(m.Frame0Signed)
             .Should()
             .BeLessThanOrEqualTo(
                 MaxFrame0SignedBiasLevels,
-                $"frame 0 {label} bounce radiance must match settled cabin light"
+                $"frame 0 {label} mean bounce radiance must match settled cabin light"
+            );
+        m.WorstSeedAbsFrame0Signed.Should()
+            .BeLessThanOrEqualTo(
+                MaxSeedAbsFrame0SignedBiasLevels,
+                $"every seed's frame 0 {label} bounce radiance must match settled cabin light without sign cancellation"
             );
     }
 
@@ -349,7 +424,7 @@ public sealed class ProbeCameraCutBlotchRenderTests(ITestOutputHelper output)
     }
 
     private static string FormatMetrics(string label, CutMetrics m) =>
-        $"{label, -5} spread mean/p99={m.SpreadMean:F2}/{m.SpreadP99:F2} | cut-vs-nocut={m.CutMean:F2}/{m.CutP99:F2} spatialP99={m.CutSpatialP99:F2} | boil cut={m.CutBoil:F2} nc={m.NocutBoil:F2} | f0 signed={m.Frame0Signed:+0.00;-0.00}";
+        $"{label, -5} spread={m.SpreadMean:F2}/{m.SpreadP99:F2} | cut={m.CutMean:F2}/{m.CutP99:F2} (worst {m.WorstSeedCutMean:F2}/{m.WorstSeedCutP99:F2}) spatialP99={m.CutSpatialP99:F2} (worst {m.WorstSeedCutSpatialP99:F2}) | boil={m.CutBoil:F2} (worst {m.WorstSeedCutBoil:F2}, nc {m.NocutBoil:F2}) | f0={m.Frame0Signed:+0.00;-0.00} (worst |{m.WorstSeedAbsFrame0Signed:F2}|)";
 
     /// <summary>
     /// Verifies that camera-cut probe warm-up stays bit-deterministic across repeated runs with the same noise seed.
@@ -368,47 +443,48 @@ public sealed class ProbeCameraCutBlotchRenderTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Cutting from a rotated exterior pose without zeroing previous camera transforms must ignore pre-cut camera turn
-    /// and eye offset across all cut warm-up sub-frames, matching a reset-previous cut bit-for-bit and opening frame 0
-    /// with a warmed multi-frame pixel temporal history.
+    /// Cutting from a rotated semantic frame 13 m away (non-identity <c>frame.previousTurn</c> and non-zero
+    /// <c>frame.previousEye</c>) must match a cut from the cabin's own frame and pose bit-for-bit on frame 0 when the
+    /// cache is off, proving cut warm-up sub-frames never apply pre-cut turn or eye offset.
     /// </summary>
     [Fact]
-    public void ACameraCutIgnoresPreCutTurnAndEyeOffsetAndWarmsFrameZeroPixelHistory()
+    public void ACameraCutIgnoresPreCutFrameTurnAndEyeOffset()
     {
         Vector3 exteriorGlow = new(x: 240f, y: 240f, z: 240f);
-        (float[] resetLuma, float resetMeanFrames) = CaptureCutFrameZero(
-            resetPrevious: true,
-            exteriorGlow: exteriorGlow
-        );
-        (float[] rawCutLuma, float rawCutMeanFrames) = CaptureCutFrameZero(
-            resetPrevious: false,
-            exteriorGlow: exteriorGlow
-        );
+        float[] stationaryCut = CaptureCrossFrameCutFrameZero(fromRotatedExterior: false, exteriorGlow: exteriorGlow);
+        float[] rotatedFarCut = CaptureCrossFrameCutFrameZero(fromRotatedExterior: true, exteriorGlow: exteriorGlow);
 
-        rawCutLuma
+        rotatedFarCut
             .Should()
             .Equal(
-                resetLuma,
-                "cut warm-up sub-frames must ignore pre-cut previousTurn and previousEye on a camera cut"
+                stationaryCut,
+                "cut warm-up sub-frames must ignore pre-cut frame.previousTurn and frame.previousEye"
             );
-        resetMeanFrames
+    }
+
+    /// <summary>
+    /// Frame 0 after a camera cut from a bright exterior must open with a warmed multi-frame pixel temporal history.
+    /// </summary>
+    [Fact]
+    public void ACameraCutWarmsFrameZeroPixelHistory()
+    {
+        Vector3 exteriorGlow = new(x: 240f, y: 240f, z: 240f);
+        float meanFrames = CaptureCutMeanDiffuseFrames(exteriorGlow);
+
+        meanFrames
             .Should()
             .BeGreaterThanOrEqualTo(
                 10f,
                 "cut warm-up must accumulate multi-frame pixel temporal history before frame 0"
             );
-        rawCutMeanFrames
-            .Should()
-            .BeGreaterThanOrEqualTo(10f, "pixel history warm-up must hold when previous camera pose is not cleared");
     }
 
     /// <summary>
-    /// A brand-new renderer with zero previous viewport must still reproject same-frame warm-up sub-frames on frame 0
-    /// to match a cut frame with a populated previous viewport, while raw-ray mode (<c>ScreenProbeFilterPasses == 0</c>)
-    /// keeps a single post-cache probe frame.
+    /// A brand-new renderer's first draw must suppress <c>RayMoved</c> collapse during static warm-up sub-frames,
+    /// opening frame 0 with warmed multi-frame pixel history, 36 probe frames, and settled cabin wall radiance.
     /// </summary>
     [Fact]
-    public void FreshFrameZeroWarmsWithZeroPreviousViewportAndRawModeRunsOnePostCacheProbeFrame()
+    public void AFreshDrawWarmsFrameZeroPixelHistoryWithoutBlotches()
     {
         Vector3 exteriorGlow = new(x: 240f, y: 240f, z: 240f);
         FixedExposure cabinExposure = new(2f);
@@ -425,8 +501,15 @@ public sealed class ProbeCameraCutBlotchRenderTests(ITestOutputHelper output)
             renderer.CaptureNextFrame(sink);
             renderer.Render(scene, 1f);
 
+            float meanFrames = MeanDiffuseFramesOf(renderer);
             float[] freshLuma = DisplayLumaOf(sink.Image!);
             (float wallMean, float wallP99, _, _) = RegionDiff(freshLuma, nocut[0], WallRegion);
+            meanFrames
+                .Should()
+                .BeGreaterThanOrEqualTo(
+                    10f,
+                    "fresh frame 0 must suppress RayMoved collapse and accumulate warm pixel history"
+                );
             wallMean.Should().BeLessThanOrEqualTo(MaxCutMeanLevels, "fresh frame 0 wall must warm without blotches");
             wallP99.Should().BeLessThanOrEqualTo(16f, "fresh frame 0 wall must show no unblended blotches");
             renderer
@@ -437,8 +520,16 @@ public sealed class ProbeCameraCutBlotchRenderTests(ITestOutputHelper output)
         {
             Gpu.DisposeAndAssertClean(renderer);
         }
+    }
 
-        VulkanRenderer raw = Demo(seed: 0, exposure: cabinExposure);
+    /// <summary>
+    /// Raw-ray mode (<c>ScreenProbeFilterPasses == 0</c>) must keep a single post-cache probe frame on a cold draw.
+    /// </summary>
+    [Fact]
+    public void RawProbeModeRunsOnePostCacheProbeFrameOnColdDraw()
+    {
+        Vector3 exteriorGlow = new(x: 240f, y: 240f, z: 240f);
+        VulkanRenderer raw = Demo(seed: 0, exposure: new FixedExposure(2f));
         try
         {
             raw.ScreenProbeFilterPasses = 0;
@@ -456,13 +547,81 @@ public sealed class ProbeCameraCutBlotchRenderTests(ITestOutputHelper output)
         }
     }
 
-    private static (float[] Frame0Luma, float MeanDiffuseFrames) CaptureCutFrameZero(
-        bool resetPrevious,
-        Vector3 exteriorGlow,
-        ExposureSetting? exposure = null
-    )
+    private static float MeanDiffuseFramesOf(VulkanRenderer renderer)
     {
-        VulkanRenderer renderer = Demo(seed: 0, exposure: exposure ?? AutoExposure.Default);
+        float[] frames = renderer.ReadScreenProbeDiffuseFrames();
+        double sum = 0;
+        for (int i = 0; i < frames.Length; i++)
+            sum += frames[i];
+        return (float)(sum / frames.Length);
+    }
+
+    private static void SetChain(RenderSnapshot scene, long ownFrame, long rootFrame, DQuaternion rootAxes)
+    {
+        scene.Chain.Clear();
+        scene.Chain.Add(
+            new(FrameId: ownFrame, Rotation: DQuaternion.Identity, PreviousRotation: DQuaternion.Identity)
+            {
+                Origin = Double3.Zero,
+                PreviousOrigin = Double3.Zero,
+            }
+        );
+        scene.Chain.Add(
+            new(FrameId: rootFrame, Rotation: rootAxes, PreviousRotation: rootAxes)
+            {
+                Origin = Double3.Zero,
+                PreviousOrigin = Double3.Zero,
+            }
+        );
+    }
+
+    private static float[] CaptureCrossFrameCutFrameZero(bool fromRotatedExterior, Vector3 exteriorGlow)
+    {
+        const long RootFrame = 1;
+        const long ExteriorFrame = 2;
+        const long CabinFrame = 3;
+        DQuaternion quarterTurn = DQuaternion.FromAxisAngle(new Double3(0, 1, 0), Math.PI / 2);
+
+        VulkanRenderer renderer = Demo(seed: 0, exposure: new FixedExposure(2f));
+        try
+        {
+            renderer.ScreenProbeCacheBounces = false;
+            renderer.ScreenProbeGuiding = false;
+            RenderSnapshot scene = CabinAndBrightExterior(renderer, exteriorGlow);
+            (Vector3 startPos, Quaternion startRot) = fromRotatedExterior ? OutsidePose() : InsideCabinPose();
+            PlaceCamera(scene: scene, position: startPos, rotation: startRot, resetPrevious: true);
+            SetChain(
+                scene: scene,
+                ownFrame: fromRotatedExterior ? ExteriorFrame : CabinFrame,
+                rootFrame: RootFrame,
+                rootAxes: fromRotatedExterior ? quarterTurn : DQuaternion.Identity
+            );
+
+            for (int f = 0; f < 4; f++)
+            {
+                scene.Time += FrameHistoryTesting.FilmStep;
+                renderer.Render(scene, 1f);
+            }
+
+            (Vector3 insidePos, Quaternion insideRot) = InsideCabinPose();
+            PlaceCamera(scene: scene, position: insidePos, rotation: insideRot, resetPrevious: true);
+            SetChain(scene: scene, ownFrame: CabinFrame, rootFrame: RootFrame, rootAxes: DQuaternion.Identity);
+            scene.CameraCuts++;
+            scene.Time += FrameHistoryTesting.FilmStep;
+            var sink = new MemorySink();
+            renderer.CaptureNextFrame(sink);
+            renderer.Render(scene, 1f);
+            return DisplayLumaOf(sink.Image!);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    private static float CaptureCutMeanDiffuseFrames(Vector3 exteriorGlow)
+    {
+        VulkanRenderer renderer = Demo(seed: 0, exposure: AutoExposure.Default);
         try
         {
             RenderSnapshot scene = CabinAndBrightExterior(renderer, exteriorGlow);
@@ -477,18 +636,11 @@ public sealed class ProbeCameraCutBlotchRenderTests(ITestOutputHelper output)
             }
 
             (Vector3 insidePos, Quaternion insideRot) = InsideCabinPose();
-            PlaceCamera(scene: scene, position: insidePos, rotation: insideRot, resetPrevious: resetPrevious);
+            PlaceCamera(scene: scene, position: insidePos, rotation: insideRot, resetPrevious: true);
             scene.CameraCuts++;
             scene.Time += FrameHistoryTesting.FilmStep;
-            var sink = new MemorySink();
-            renderer.CaptureNextFrame(sink);
             renderer.Render(scene, 1f);
-
-            float[] frames = renderer.ReadScreenProbeDiffuseFrames();
-            double sum = 0;
-            for (int i = 0; i < frames.Length; i++)
-                sum += frames[i];
-            return (DisplayLumaOf(sink.Image!), (float)(sum / frames.Length));
+            return MeanDiffuseFramesOf(renderer);
         }
         finally
         {

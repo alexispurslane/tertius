@@ -156,6 +156,32 @@ const uint ProbeCutWarmup = 64u;
 #define RAY_SCENE_BOUNCES ((probe.flags & ProbeBounces) != 0u)
 #define RAY_SCENE_SELF_STEER ((probe.flags & ProbeSelfSteer) != 0u)
 
+// Whether this dispatch is a same-frame camera-cut warm-up sub-frame (sub-frames 1..N-1 of a history-reset draw, #402).
+bool probeIsCutWarmup()
+{
+    return (probe.flags & ProbeCutWarmup) != 0u;
+}
+
+// Whether this dispatch must suppress inter-frame moved-hit marking (all sub-frames of a history-reset draw, #402):
+// nothing moves between static warm-up sub-frames, and first-frame or newly entered instances carry RayMoved.
+bool probeSuppressesMotion()
+{
+    return (probe.flags & (ProbeHistoryReset | ProbeCutWarmup)) != 0u;
+}
+
+// Whether previous-frame probe directions and positions need turning into this frame's axes (#241, #402).
+// Same-frame cut warm-up sub-frames share this frame's axes even when FrameHistory carries a pre-cut turn.
+bool probeHasTurn()
+{
+    return !probeIsCutWarmup() && frame.previousTurn.xyz != vec3(0.0);
+}
+
+// Previous-frame eye offset relative to this frame's eye (#402): zero across same-frame cut warm-up sub-frames.
+vec3 probePreviousEye()
+{
+    return probeIsCutWarmup() ? vec3(0.0) : frame.previousEye.xyz;
+}
+
 // ADAPTIVE CORNER PROBES & PER-PROBE KEPT SHARES (#411).
 // Base probes occupy indices 0 .. baseCount - 1 (one per 16 x 16 tile). Adaptive overflow probes spawned at corner,
 // thin-pillar, and silhouette gaps occupy baseCount .. baseCount + overflowCount - 1 (overflowCount <= probe.maxOverflow)
