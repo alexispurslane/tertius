@@ -878,6 +878,19 @@ public sealed class FlushPropContactOcclusionRenderTests
         return scene;
     }
 
+    private static (float Mean, float MaxStep) RowSmoothness(float[] hdr, int y, int x0)
+    {
+        const int count = 48;
+        float[] row = new float[count];
+        for (int i = 0; i < count; i++)
+            row[i] = Luminance(hdr, y * Width + x0 + i);
+        float mean = row.Average();
+        float maxStep = Enumerable
+            .Range(1, count - 1)
+            .Max(i => MathF.Abs(row[i] - row[i - 1]) / MathF.Max(mean, 1e-4f));
+        return (mean, maxStep);
+    }
+
     /// <summary>
     /// On a rough metallic grazing floor (roughness 0.64) in front of a 1.2 m wall (open ~= 0.75, like the Blue Danube
     /// boarding ramp base), bent-cone specular occlusion must use the L-space GGX cone (half-angle 2 * atan(alpha)) so
@@ -900,6 +913,12 @@ public sealed class FlushPropContactOcclusionRenderTests
             frames: 30,
             screenProbes: false
         );
+        float[] frame1 = SettleScene(
+            contactOcclusion: true,
+            buildScene: r => RampBaseGrazingScene(r, look),
+            frames: 1,
+            screenProbes: false
+        );
         Vector2 bandCenter = Gpu.Project(
             point: new(0f, -1.8f, -15.15f),
             cameraRotation: look,
@@ -915,29 +934,111 @@ public sealed class FlushPropContactOcclusionRenderTests
         int y = Math.Clamp((int)bandCenter.Y, 1, Height - 2);
         int yTight = Math.Clamp((int)tightCenter.Y, 1, Height - 2);
         int x0 = Math.Clamp((int)bandCenter.X - 24, 1, Width - 50);
-        float[] row = new float[48];
-        float offMean = 0,
-            tightOn = 0,
-            tightOff = 0;
-        for (int i = 0; i < row.Length; i++)
-        {
-            row[i] = Luminance(on, y * Width + x0 + i);
-            offMean += Luminance(off, y * Width + x0 + i);
-            tightOn += Luminance(on, yTight * Width + x0 + i);
-            tightOff += Luminance(off, yTight * Width + x0 + i);
-        }
-        float onMean = row.Average();
-        float kept = onMean / MathF.Max(offMean / row.Length, 1e-6f);
+        (float onMean, float maxStep) = RowSmoothness(on, y, x0);
+        (float offMean, _) = RowSmoothness(off, y, x0);
+        (float tightOn, _) = RowSmoothness(on, yTight, x0);
+        (float tightOff, _) = RowSmoothness(off, yTight, x0);
+        (_, float f1Step) = RowSmoothness(frame1, y, x0);
+        float kept = onMean / MathF.Max(offMean, 1e-6f);
         float tightKept = tightOn / MathF.Max(tightOff, 1e-6f);
-        float maxStep = Enumerable
-            .Range(1, row.Length - 1)
-            .Max(i => MathF.Abs(row[i] - row[i - 1]) / MathF.Max(onMean, 1e-4f));
 
         TestReport.Write(
-            $"ramp-base grazing band: kept={kept:F3}, tightKept={tightKept:F3}, max adjacent step={maxStep:F3}"
+            $"ramp-base grazing band: kept={kept:F3}, tightKept={tightKept:F3}, max step={maxStep:F3}, frame1 step={f1Step:F3}"
         );
         kept.Should().BeInRange(0.55f, 0.92f, "mild grazing occlusion at 0.85 m must attenuate smoothly");
         tightKept.Should().BeInRange(0.35f, 0.80f, "moderate grazing occlusion at 0.50 m must not crush to black");
-        maxStep.Should().BeLessThan(0.10f, "a uniform contact band must stay spatially smooth without speckles");
+        maxStep.Should().BeLessThan(0.05f, "a uniform contact band must stay spatially smooth without speckles");
+        f1Step.Should().BeLessThan(0.06f, "co-planar spatial filtering must suppress single-frame contact speckles");
+    }
+
+    private static MeshData TiltedFloorMesh(float floorY, float normalTiltZ)
+    {
+        Vector3 n = Vector3.Normalize(new(0f, 1f, normalTiltZ));
+        Vector4 t = new(Vector3.UnitX, 1f);
+        Vertex[] verts =
+        [
+            new()
+            {
+                Position = new(-20f, floorY, 2f),
+                Normal = n,
+                Tangent = t,
+                TexCoord = new(0, 0),
+            },
+            new()
+            {
+                Position = new(20f, floorY, 2f),
+                Normal = n,
+                Tangent = t,
+                TexCoord = new(1, 0),
+            },
+            new()
+            {
+                Position = new(20f, floorY, -35f),
+                Normal = n,
+                Tangent = t,
+                TexCoord = new(1, 1),
+            },
+            new()
+            {
+                Position = new(-20f, floorY, -35f),
+                Normal = n,
+                Tangent = t,
+                TexCoord = new(0, 1),
+            },
+        ];
+        return new(verts, [0, 1, 2, 0, 2, 3]);
+    }
+
+    /// <summary>
+    /// On a flat grazing floor whose smooth vertex normals tilt toward or away from the camera (like curved bay deck
+    /// panels on Blue Danube), depth-reconstructed faceNormalAt and horizonCosine's frontZ guard must prevent the flat
+    /// floor from self-occluding at adaptive wide radii (#423).
+    /// </summary>
+    [Theory]
+    [InlineData(-0.14f)]
+    [InlineData(-0.08f)]
+    public void ASmoothTiltedFlatGrazingFloorDoesNotSelfOccludeAtWideRadius(float normalTiltZ)
+    {
+        VulkanRenderer renderer = CreateRenderer(contactOcclusion: true, screenProbes: false);
+        try
+        {
+            const float floorY = -1.8f;
+            MeshId floorMesh = renderer.CreateMesh(TiltedFloorMesh(floorY, normalTiltZ));
+            MaterialId floorMat = renderer.CreateMaterial(WhiteMatteMaterial);
+            Quaternion look = PitchToward(-1.4f, 17f);
+            RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY);
+            scene.Lights.Clear();
+            scene.Instances.Add(
+                Gpu.Instance(
+                    mesh: floorMesh,
+                    material: floorMat,
+                    position: Vector3.Zero,
+                    scale: Vector3.One,
+                    chainDepth: TestChains.CamerasFrame,
+                    entity: 1
+                )
+            );
+            scene.Camera.Rotation = look;
+            scene.Camera.PreviousRotation = look;
+            for (int frame = 0; frame < 12; frame++)
+            {
+                scene.Time += 1.0 / 60;
+                renderer.Render(scene, 1f);
+            }
+            float[] rgba = renderer.ReadOpenShareRgba()!;
+            Vector2 p = Gpu.Project(point: new(0f, floorY, -17.5f), cameraRotation: look, width: Width, height: Height);
+            int cx = Math.Clamp((int)p.X, 4, Width - 5);
+            int cy = Math.Clamp((int)p.Y, 2, Height - 3);
+            float minOpen = Enumerable.Range(-4, 9).Min(dx => rgba[4 * (cy * Width + cx + dx)]);
+
+            TestReport.Write($"tilted flat grazing floor (tiltZ={normalTiltZ:F2}): min open={minOpen:F4}");
+            minOpen
+                .Should()
+                .BeGreaterThan(0.99f, "a flat floor with smooth-tilted vertex normals must not self-occlude");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
     }
 }
