@@ -555,10 +555,7 @@ void main()
         uint cand = wgGatherId[slot];
         if (cand == 0xFFFFFFFFu)
             continue;
-        vec4 recA = wgRecA[slot];
-        vec4 recB = wgRecB[slot];
-        uint pk = floatBitsToUint(recB.w);
-        ProbeRecord q = ProbeRecord(recA.xyz, recA.w, recB.xyz, ivec2(pk & 0xFFFFu, pk >> 16));
+        ProbeRecord q = unpackProbe(wgRecA[slot], wgRecB[slot]);
         vec4 preKept = contactOcclusionOn ? unpackKept(wgKept[slot]) : vec4(0.0);
         visitLoadedProbe(cand, q, preKept, true, true, center, distanceToEye, s, dominant, cells, cellWeights, above,
             diffuseOwn, needDominant, marks, reflectionMarks, g, bestPlace, best, marked, changes, markTotal);

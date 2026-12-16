@@ -19,6 +19,18 @@ layout(buffer_reference, std430, buffer_reference_align = 16) buffer LocalTileOc
     uvec4 occ[];
 };
 
+// Fixed 128-bit layout for tileOcc and cross-frame fullTileOcc: soft layers occupy bits 0..15 and hard lights occupy
+// bits 16..127 (covering all 64 tracked stationary hard lights in 16..79) so softCount changes never shift hard bits.
+uint fullOccSoftBit(uint layer)
+{
+    return layer;
+}
+
+uint fullOccHardBit(uint bit)
+{
+    return uint(MaxSoftLayers) + bit;
+}
+
 uint localTileIndex(ivec2 tile, ivec2 tileGrid)
 {
     return uint(tile.y) * uint(tileGrid.x) + uint(tile.x);

@@ -4,8 +4,9 @@
 // - OR-dilates localTileVis (5x5 for soft layers, 3x3 for hard lights), push.tileOcc (3x3), and previous-frame exact
 //   64-pixel push.prevFullOcc (3x3) in LDS.
 // - On stationary lights and calm smooth tiles whose entire 3x3 neighborhood had zero shadow hits across all 64 pixels
-//   last frame and zero coarse hits this frame, Subgroup 0 (lanes 0..31) certifies up to 4 lights per step using 8
-//   frame-rotating 8-Queens rays in one unified BVH loop while Subgroup 1 skips BVH traversal.
+//   last frame and zero coarse hits this frame, the first 32 lanes (gl_LocalInvocationIndex < 32u, Subgroup 0 on
+//   Wave32) certify up to 4 lights per step using 8 frame-rotating 8-Queens rays in one unified BVH loop while lanes
+//   32..63 skip BVH traversal.
 // - Keeps total compiled code size well inside RDNA's 32 KiB L0 instruction cache (3 BVH loops total).
 #extension GL_GOOGLE_include_directive : require
 #include "local_shadow_common.glsl"
@@ -198,10 +199,11 @@ void main()
                 continue;
             uint bit = light.shadow.y;
             uint visBit = push.softCount + bit;
+            uint occBit = fullOccHardBit(bit);
             if (bit >= 64u || visBit >= 128u || ((push.stationaryHardMask[bit >> 5u] >> (bit & 31u)) & 1u) == 0u)
                 continue;
             if (((visMask[visBit >> 5u] >> (visBit & 31u)) & 1u) == 0u
-                || ((occMask[visBit >> 5u] >> (visBit & 31u)) & 1u) != 0u)
+                || ((occMask[occBit >> 5u] >> (occBit & 31u)) & 1u) != 0u)
                 continue;
             if (!tileLightReaches(light, tMin, tMax))
                 continue;
@@ -227,14 +229,16 @@ void main()
             if (gl_LocalInvocationIndex == 0u && tileReaches)
             {
                 tileHolds[layer] = LocalTileShadowed;
-                atomicOr(thisFullOcc[0], 1u << layer);
+                uint occBit = fullOccSoftBit(layer);
+                atomicOr(thisFullOcc[occBit >> 5u], 1u << (occBit & 31u));
             }
             continue;
         }
         activeSoftMask |= 1u << layer;
+        uint softOccBit = fullOccSoftBit(layer);
         if (smoothTile
             && ((push.stationarySoftMask >> layer) & 1u) != 0u
-            && ((occMask[layer >> 5u] >> (layer & 31u)) & 1u) == 0u)
+            && ((occMask[softOccBit >> 5u] >> (softOccBit & 31u)) & 1u) == 0u)
             batchSoftMask |= 1u << layer;
     }
 
@@ -359,7 +363,7 @@ void main()
                     if (hit > 0.0)
                     {
                         hit += offset;
-                        laneFullOcc0 |= 1u << layer;
+                        laneFullOcc0 |= 1u << fullOccSoftBit(layer);
                     }
                 }
             }
@@ -385,9 +389,11 @@ void main()
             if (bit >= 128u)
                 continue;
             uint visBit = push.softCount + bit;
+            uint occBit = fullOccHardBit(bit);
             if (visBit < 128u && ((visMask[visBit >> 5u] >> (visBit & 31u)) & 1u) == 0u)
             {
-                laneHardOcc[visBit >> 5u] |= 1u << (visBit & 31u);
+                if (occBit < 128u)
+                    laneHardOcc[occBit >> 5u] |= 1u << (occBit & 31u);
                 continue;
             }
             if (!tileLightReaches(light, tMin, tMax))
@@ -408,8 +414,8 @@ void main()
             float reach = d * 0.999 - light.spotRadius.y - offset;
             if (reach <= 0.0 || rayIsClearIn(frame.rayScene.xy, frame.rayScene.zw, position + turned * offset, L, reach, RayCasterMask))
                 mask[bit >> 5u] |= 1u << (bit & 31u);
-            else if (visBit < 128u)
-                laneHardOcc[visBit >> 5u] |= 1u << (visBit & 31u);
+            else if (occBit < 128u)
+                laneHardOcc[occBit >> 5u] |= 1u << (occBit & 31u);
         }
         for (uint w = 0u; w < 4u; w++)
             if (laneHardOcc[w] != 0u)

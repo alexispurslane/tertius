@@ -7,9 +7,9 @@
 // than the path trace's at roughness 0.1, and each lamp a round halo of 45 % more pixels.
 //
 // Each ray counts by the pixel's own lobe toward the ray's hit over the density with which the ray's sender drew it
-// (borrowedRayWeight). The sample is the ratio estimate Σ w L / Σ w over the rays toward hits in the pixel's own core,
+// (addSenderOriginRay). The sample is the ratio estimate Σ w L / Σ w over the rays toward hits in the pixel's own core,
 // or over the rays outside it where no ray in the core weighs above 0 (fittingRaysOf). It keeps the path trace's sharp
-// edges and halos, but its normalization loses about a quarter of a small lamp's reflected light (borrowedRayWeight).
+// edges and halos, but its normalization loses about a quarter of a small lamp's reflected light (#284).
 //
 // The rays draw only the lobe's 7.2° core (#281, reflection_core.glsl), and five rays per pixel left the core's estimate
 // grainy at roughness 0.2 and 0.25. So a pixel also takes up to FootprintBlocks block rays from the screen footprint of
@@ -144,7 +144,7 @@ FittingRays noRays()
 }
 
 // The rays that fit a pixel, apart by whether the direction toward their hit lies in the pixel's own core
-// (borrowedRayWeight).
+// (addSenderOriginRay).
 struct CoreSplit
 {
     FittingRays core;
@@ -167,32 +167,6 @@ void addSenderOriginRay(inout CoreSplit rays, inout float nearestHit, TracingPix
         addRay(rays.outside, record, min(weight, vec3(MostRatioWeight)), record.light.rgb, brings);
     if (h > 0.0 && (nearestHit == 0.0 || h < nearestHit))
         nearestHit = h;
-}
-
-bool blockSenderOrigin(ivec2 block, ivec2 receiverPixel, TracingPixel p, bool allowSamePixel, out vec3 senderOrigin)
-{
-    uvec4 packed = BlockSenderTable(trace.blockSenders).senders[blockSenderIndex(block)];
-    if (packed.x == 0u)
-        return false;
-    ivec2 chosen = 2 * block + ivec2(int(packed.y & 1u), int(packed.y >> 1u));
-    if (allowSamePixel && all(equal(chosen, receiverPixel)))
-    {
-        senderOrigin = p.origin;
-        return true;
-    }
-#ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
-    vec3 cMirror = octDecode(unpackSnorm2x16(packed.w));
-    if (distance(reflect(-p.V, p.normal), cMirror) > 2.0 * LobeFitShare * atan(p.alpha))
-        return false;
-#endif
-    vec3 cGeom = octDecode(unpackSnorm2x16(packed.z));
-    if (dot(p.s.geometricNormal, cGeom) < SameNormalCosine)
-        return false;
-    vec3 cPoint = normalize(viewRayThrough(vec2(chosen) + 0.5)) * uintBitsToFloat(packed.x);
-    if (abs(dot(p.point - cPoint, cGeom)) > PlaneFitShare * p.viewDepth)
-        return false;
-    senderOrigin = cPoint + cGeom * originOffsetAt(cPoint);
-    return true;
 }
 
 void addFootprintRays(inout CoreSplit rays, ivec2 pixel, TracingPixel p, ReflectionCore pCore,

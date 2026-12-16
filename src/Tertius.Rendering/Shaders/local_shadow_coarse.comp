@@ -120,7 +120,10 @@ void main()
             if (clear)
                 vis[layer >> 5u] |= 1u << (layer & 31u);
             else
-                occ[layer >> 5u] |= 1u << (layer & 31u);
+            {
+                uint occBit = fullOccSoftBit(layer);
+                occ[occBit >> 5u] |= 1u << (occBit & 31u);
+            }
         }
 
         if (push.hardCount > 0u)
@@ -150,7 +153,11 @@ void main()
                 if (clear)
                     vis[visBit >> 5u] |= 1u << (visBit & 31u);
                 else
-                    occ[visBit >> 5u] |= 1u << (visBit & 31u);
+                {
+                    uint occBit = fullOccHardBit(bit);
+                    if (occBit < 128u)
+                        occ[occBit >> 5u] |= 1u << (occBit & 31u);
+                }
             }
         }
     }

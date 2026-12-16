@@ -87,9 +87,9 @@ internal struct GpuTopInstance
 
 /// <summary>
 /// The ray scene of the screen probes (issue #223): the acceleration structures that the probe rays trace. Each static
-/// mesh gets one bottom level, built once when an instance first uses it. Each posed or deformed copy gets one bottom
-/// level in every frame, after the deform pass writes its vertices, so movers keep their bounce light. One top level per
-/// frame holds every placed instance that draws, but glass, with its camera-relative rows, as the G-buffer draws it.
+/// mesh group gets one cached bottom level, built once when first used. Each posed or deformed group caches one bottom
+/// level per frame slot, skipping builds when unchanged and refitting with UpdateKhr while pose drift stays small. One
+/// top level per frame holds every placed instance that draws, except glass, with its camera-relative rows.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -230,6 +230,9 @@ internal sealed unsafe class RayScenePass : RenderPass
     /// <summary>The deformed bottom-level builds or updates recorded in the last prepared frame. A test hook.</summary>
     internal int LastDeformedBuilds { get; private set; }
 
+    /// <summary>The in-place UpdateKhr deformed bottom-level refits recorded in the last prepared frame. A test hook.</summary>
+    internal int LastDeformedUpdates { get; private set; }
+
     /// <summary>The persistent deformed bottom levels cached across all frame slots. A test hook.</summary>
     internal int CachedDeformedLevels => slots.Sum(slot => slot.DeformedCache.Count);
 
@@ -314,6 +317,11 @@ internal sealed unsafe class RayScenePass : RenderPass
         CollectPlacedInstances(context: context, slot: slot, scene: scene);
 
         LastDeformedBuilds = slot.Deformed.Count;
+        int deformedUpdates = 0;
+        foreach (DeformedBuild build in slot.Deformed)
+            if (build.IsUpdate)
+                deformedUpdates++;
+        LastDeformedUpdates = deformedUpdates;
         InstanceCount = slot.Tops.Count;
         (GpuBuffer table, _) = slot.EnsureHostBuffers(device, allocator);
         CollectionsMarshal.AsSpan(slot.Rays).CopyTo(new Span<GpuRayInstance>(table.Mapped, slot.Rays.Count));
@@ -625,14 +633,14 @@ internal sealed unsafe class RayScenePass : RenderPass
                 entry.Submitted
                 && entry.Level is not null
                 && !cachedKey.HasRebasedMember(meshes)
-                && entry.PoseLength == currentPoses.Length
+                && entry.MatchesPoseLength(currentPoses.Length)
             )
             {
                 entry.LastUsedRun = slot.RunCount;
-                if (SamePose(entry.CommittedPoses.AsSpan(0, entry.PoseLength), currentPoses))
+                if (entry.MatchesCommittedPose(currentPoses))
                     return (CachedAddress: entry.Level.Address, BuildIndex: -1);
 
-                float driftSq = MaxPoseDriftSq(entry.LastBuiltPoses.AsSpan(0, entry.PoseLength), currentPoses);
+                float driftSq = entry.MaxDriftSquaredFromBuild(currentPoses);
                 bool canUpdate = driftSq <= 1.5f;
                 entry.StagePoses(currentPoses, fullBuild: !canUpdate);
                 slot.DirtyDeformed.Add(entry);
@@ -662,21 +670,6 @@ internal sealed unsafe class RayScenePass : RenderPass
         return (CachedAddress: 0, BuildIndex: buildIndex);
     }
 
-    private static bool SamePose(ReadOnlySpan<Vector4> committed, ReadOnlySpan<Vector4> now) =>
-        MemoryMarshal.Cast<Vector4, uint>(committed).SequenceEqual(MemoryMarshal.Cast<Vector4, uint>(now));
-
-    private static float MaxPoseDriftSq(ReadOnlySpan<Vector4> built, ReadOnlySpan<Vector4> now)
-    {
-        float maxSq = 0f;
-        for (int i = 0; i < built.Length; i++)
-        {
-            float dSq = Vector4.DistanceSquared(built[i], now[i]);
-            if (!(dSq <= maxSq))
-                maxSq = dSq;
-        }
-        return float.IsFinite(maxSq) ? maxSq : float.PositiveInfinity;
-    }
-
     /// <summary>
     /// Resolves a static geometry group against the submitted cache or this frame's pending builds without allocating on
     /// steady-state cache hits.
@@ -698,6 +691,8 @@ internal sealed unsafe class RayScenePass : RenderPass
             if (built.Submitted)
             {
                 statics[cachedKey] = built with { LastUsedFrame = frame };
+                if (hasTransforms && entity != default)
+                    entityStaticKeys[new EntityStaticKey(entity, mask, cutout)] = cachedKey;
                 return (StaticAddress: built.Level.Address, PendingStaticKey: null);
             }
             Destroy(built.Level);
@@ -720,10 +715,17 @@ internal sealed unsafe class RayScenePass : RenderPass
             return (StaticAddress: 0, PendingStaticKey: existingPending);
 
         var key = new GroupKey(members);
-        if (hasTransforms && entity != default)
-            entityStaticKeys[new EntityStaticKey(entity, mask, cutout)] = key;
+        EntityStaticKey? entityKey =
+            hasTransforms && entity != default ? new EntityStaticKey(entity, mask, cutout) : null;
         pendingKeys.Add(key);
-        pendingStatics.Add(new PendingStaticBuild(Key: key, Geometries: specs.ToArray(), HasTransforms: hasTransforms));
+        pendingStatics.Add(
+            new PendingStaticBuild(
+                Key: key,
+                Geometries: specs.ToArray(),
+                HasTransforms: hasTransforms,
+                EntityKey: entityKey
+            )
+        );
         return (StaticAddress: 0, PendingStaticKey: key);
     }
 
@@ -905,7 +907,11 @@ internal sealed unsafe class RayScenePass : RenderPass
     public override void Drew()
     {
         foreach (PendingStaticBuild pending in pendingStatics)
+        {
             statics[pending.Key] = statics[pending.Key] with { Submitted = true };
+            if (pending.EntityKey is { } entityKey)
+                entityStaticKeys[entityKey] = pending.Key;
+        }
         if (activeSlot is { } slot)
         {
             foreach (CachedDeformedLevel dirty in slot.DirtyDeformed)
@@ -1625,7 +1631,12 @@ internal sealed unsafe class RayScenePass : RenderPass
 
     private readonly record struct GeometrySpec(int Mesh, bool HasTransform, GpuTransform3x4 Transform);
 
-    private readonly record struct PendingStaticBuild(GroupKey Key, GeometrySpec[] Geometries, bool HasTransforms);
+    private readonly record struct PendingStaticBuild(
+        GroupKey Key,
+        GeometrySpec[] Geometries,
+        bool HasTransforms,
+        EntityStaticKey? EntityKey
+    );
 
     private readonly record struct BottomLevelBatch(
         AccelerationStructureGeometryKHR[] Geometries,
@@ -1780,19 +1791,43 @@ internal sealed unsafe class RayScenePass : RenderPass
 
     private sealed class CachedDeformedLevel
     {
+        private Vector4[] committedPoses = [];
+        private Vector4[] lastBuiltPoses = [];
+        private Vector4[] pendingPoses = [];
+        private int poseLength;
+        private int pendingPoseLength;
+        private bool pendingFullBuild;
+
         public Level? Level { get; private set; }
         public bool HasCachedSizes { get; private set; }
         public ulong AccelSize { get; private set; }
         public ulong BuildScratchSize { get; private set; }
         public ulong UpdateScratchSize { get; private set; }
-        public Vector4[] CommittedPoses = [];
-        public Vector4[] LastBuiltPoses = [];
-        public Vector4[] PendingPoses = [];
-        public int PoseLength { get; private set; }
-        private int pendingPoseLength;
-        private bool pendingFullBuild;
         public bool Submitted { get; private set; }
         public long LastUsedRun { get; set; }
+
+        public bool MatchesPoseLength(int length) => poseLength == length;
+
+        public bool MatchesCommittedPose(ReadOnlySpan<Vector4> current) =>
+            poseLength == current.Length
+            && MemoryMarshal
+                .Cast<Vector4, uint>(committedPoses.AsSpan(0, poseLength))
+                .SequenceEqual(MemoryMarshal.Cast<Vector4, uint>(current));
+
+        public float MaxDriftSquaredFromBuild(ReadOnlySpan<Vector4> current)
+        {
+            if (poseLength != current.Length)
+                return float.PositiveInfinity;
+            ReadOnlySpan<Vector4> built = lastBuiltPoses.AsSpan(0, poseLength);
+            float maxSq = 0f;
+            for (int i = 0; i < built.Length; i++)
+            {
+                float dSq = Vector4.DistanceSquared(built[i], current[i]);
+                if (!(dSq <= maxSq))
+                    maxSq = dSq;
+            }
+            return float.IsFinite(maxSq) ? maxSq : float.PositiveInfinity;
+        }
 
         public void SetSizes(ulong accelSize, ulong buildScratch, ulong updateScratch)
         {
@@ -1819,25 +1854,25 @@ internal sealed unsafe class RayScenePass : RenderPass
 
         public void StagePoses(ReadOnlySpan<Vector4> poses, bool fullBuild)
         {
-            if (PendingPoses.Length < poses.Length)
-                PendingPoses = new Vector4[Math.Max(poses.Length, PendingPoses.Length * 2)];
-            poses.CopyTo(PendingPoses);
+            if (pendingPoses.Length < poses.Length)
+                pendingPoses = new Vector4[Math.Max(poses.Length, pendingPoses.Length * 2)];
+            poses.CopyTo(pendingPoses);
             pendingPoseLength = poses.Length;
             pendingFullBuild = fullBuild;
         }
 
         public void Commit()
         {
-            if (CommittedPoses.Length < pendingPoseLength)
-                CommittedPoses = new Vector4[Math.Max(pendingPoseLength, CommittedPoses.Length * 2)];
-            PendingPoses.AsSpan(0, pendingPoseLength).CopyTo(CommittedPoses);
+            if (committedPoses.Length < pendingPoseLength)
+                committedPoses = new Vector4[Math.Max(pendingPoseLength, committedPoses.Length * 2)];
+            pendingPoses.AsSpan(0, pendingPoseLength).CopyTo(committedPoses);
             if (pendingFullBuild)
             {
-                if (LastBuiltPoses.Length < pendingPoseLength)
-                    LastBuiltPoses = new Vector4[Math.Max(pendingPoseLength, LastBuiltPoses.Length * 2)];
-                PendingPoses.AsSpan(0, pendingPoseLength).CopyTo(LastBuiltPoses);
+                if (lastBuiltPoses.Length < pendingPoseLength)
+                    lastBuiltPoses = new Vector4[Math.Max(pendingPoseLength, lastBuiltPoses.Length * 2)];
+                pendingPoses.AsSpan(0, pendingPoseLength).CopyTo(lastBuiltPoses);
             }
-            PoseLength = pendingPoseLength;
+            poseLength = pendingPoseLength;
             Submitted = true;
         }
     }
@@ -1901,9 +1936,9 @@ internal sealed unsafe class RayScenePass : RenderPass
                     );
                     float limitSq = 4e-12f * scaleSq;
                     if (
-                        Vector4.DistanceSquared(a.Row0, b.Row0) > limitSq
-                        || Vector4.DistanceSquared(a.Row1, b.Row1) > limitSq
-                        || Vector4.DistanceSquared(a.Row2, b.Row2) > limitSq
+                        !(Vector4.DistanceSquared(a.Row0, b.Row0) <= limitSq)
+                        || !(Vector4.DistanceSquared(a.Row1, b.Row1) <= limitSq)
+                        || !(Vector4.DistanceSquared(a.Row2, b.Row2) <= limitSq)
                     )
                         return false;
                 }

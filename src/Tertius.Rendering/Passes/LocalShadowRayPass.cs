@@ -23,9 +23,9 @@ internal struct LocalShadowRayPush
 /// <summary>
 /// Hardware ray shadows for near lights in the main view (#15, #306), in <see cref="FrameGraph.Stage.DirectLight"/>
 /// before key and fill and the direct pass. Runs a 4×4 Latin-square coarse pre-trace into its tile visibility image,
-/// traces active lights per 8×8 tile with exact tile-AABB and 3×3-dilated visibility culling (plus Subgroup-0 rotating
-/// 8-Queens unoccluded-tile certification guarded by previous-frame full 64-pixel tile occlusion), and runs a
-/// deterministic blocker-distance penumbra filter for the top <see cref="MaxSoftLights"/> sized lights.
+/// traces active lights per 8×8 tile with exact tile-AABB and 3×3-dilated visibility culling (plus rotating 8-Queens
+/// unoccluded-tile certification on the first 32 lanes, guarded by previous-frame full 64-pixel tile occlusion), and
+/// runs a deterministic blocker-distance penumbra filter for the top <see cref="MaxSoftLights"/> sized lights.
 /// </summary>
 internal sealed unsafe class LocalShadowRayPass : RenderPass
 {
@@ -72,6 +72,8 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
     private ulong pendingHardValid;
     private Quaternion committedCameraRotation;
     private Quaternion pendingCameraRotation;
+    private Extent2D committedExtent;
+    private Extent2D pendingExtent;
     private bool hasCommittedHistory;
     private bool pendingRan;
 
@@ -120,6 +122,9 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
 
     public override string Name => "local shadow rays";
 
+    /// <summary>Whether the last recorded frame bound previous-frame full-tile occlusion history. A test hook.</summary>
+    internal bool LastUsedPrevFullOcc { get; private set; }
+
     public override void Prepare(FrameContext context) => pendingRan = false;
 
     public override void Record(FrameContext context)
@@ -129,6 +134,7 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
         int hardCount = context.Scene.LocalRayLightCount;
         if (softCount == 0 && hardCount == 0)
         {
+            LastUsedPrevFullOcc = false;
             if (mask.State.Layout == ImageLayout.Undefined)
                 barriers.Image(mask, ImageUse.StorageFragment, discard: true);
             if (shares.State.Layout == ImageLayout.Undefined)
@@ -172,6 +178,7 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
         pendingHard.AsSpan().CopyTo(committedHard);
         committedHardValid = pendingHardValid;
         committedCameraRotation = pendingCameraRotation;
+        committedExtent = pendingExtent;
         hasCommittedHistory = true;
     }
 
@@ -184,6 +191,7 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
             softCount: softCount,
             hardCount: hardCount
         );
+        LastUsedPrevFullOcc = canUsePrevOcc;
 
         LocalShadowRayPush push = default;
         for (int i = 0; i < softCount; i++)
@@ -242,7 +250,7 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
         int hardCount
     )
     {
-        StagePendingLights(scene: context.Scene, softCount: softCount, hardCount: hardCount);
+        StagePendingLights(scene: context.Scene, extent: context.Extent, softCount: softCount, hardCount: hardCount);
         if (ReusableOcclusionHistoryEye(context) is not { } prevEye)
             return (0u, 0UL, false);
 
@@ -251,7 +259,7 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
         return (softMask, hardMask, true);
     }
 
-    private void StagePendingLights(PreparedScene scene, int softCount, int hardCount)
+    private void StagePendingLights(PreparedScene scene, Extent2D extent, int softCount, int hardCount)
     {
         ReadOnlySpan<PreparedLight> lights = scene.Lights.AsSpan(0, scene.LightCount);
         pendingSoftCount = softCount;
@@ -276,12 +284,19 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
             }
         }
         pendingCameraRotation = scene.Camera.Rotation;
+        pendingExtent = extent;
     }
 
     private Vector3? ReusableOcclusionHistoryEye(FrameContext context)
     {
         PreparedScene scene = context.Scene;
-        if (context.History.Reset || !hasCommittedHistory || scene.Constants.PreviousTurn.W < 0.9999f)
+        if (
+            context.History.Reset
+            || !hasCommittedHistory
+            || context.Extent.Width != committedExtent.Width
+            || context.Extent.Height != committedExtent.Height
+            || scene.Constants.PreviousTurn.W < 0.9999f
+        )
             return null;
 
         Vector4 pe = scene.Constants.PreviousEye;
@@ -353,6 +368,7 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
         context.TimeStep("filter");
     }
 
+    /// <summary>Rebuilds screen-sized local shadow images and tile buffers for <paramref name="resized"/> after device idle.</summary>
     public void Resize(RenderTargets resized)
     {
         DestroyImages();
