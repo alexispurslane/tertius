@@ -631,26 +631,26 @@ internal sealed unsafe class RayScenePass : RenderPass
         {
             if (
                 entry.Submitted
-                && entry.Level is not null
+                && entry.Level is { } level
                 && !cachedKey.HasRebasedMember(meshes)
-                && entry.MatchesPoseLength(currentPoses.Length)
+                && entry.ClassifyPose(currentPoses, maxUpdateDriftSq: 1.5f) is var match
+                && match != DeformedPoseMatch.Mismatch
             )
             {
                 entry.LastUsedRun = slot.RunCount;
-                if (entry.MatchesCommittedPose(currentPoses))
-                    return (CachedAddress: entry.Level.Address, BuildIndex: -1);
+                if (match == DeformedPoseMatch.Same)
+                    return (CachedAddress: level.Address, BuildIndex: -1);
 
-                float driftSq = entry.MaxDriftSquaredFromBuild(currentPoses);
-                bool canUpdate = driftSq <= 1.5f;
-                entry.StagePoses(currentPoses, fullBuild: !canUpdate);
-                slot.DirtyDeformed.Add(entry);
-                int updateBuildIdx = slot.Deformed.Count;
-                int updateStart = slot.DeformedGeometries.Count;
-                slot.DeformedGeometries.AddRange(specs);
-                slot.Deformed.Add(
-                    new DeformedBuild(Start: updateStart, Count: specs.Length, Target: entry, IsUpdate: canUpdate)
+                return (
+                    CachedAddress: 0,
+                    BuildIndex: QueueDeformedBuild(
+                        slot: slot,
+                        target: entry,
+                        poses: currentPoses,
+                        specs: specs,
+                        isUpdate: match == DeformedPoseMatch.Refit
+                    )
                 );
-                return (CachedAddress: 0, BuildIndex: updateBuildIdx);
             }
 
             if (entry.Level is { } oldLevel)
@@ -658,16 +658,35 @@ internal sealed unsafe class RayScenePass : RenderPass
             slot.DeformedCache.Remove(cachedKey);
         }
 
-        var newKey = new DeformedGroupKey(lookupKey);
         var fresh = new CachedDeformedLevel { LastUsedRun = slot.RunCount };
-        fresh.StagePoses(currentPoses, fullBuild: true);
-        slot.DeformedCache[newKey] = fresh;
-        slot.DirtyDeformed.Add(fresh);
+        slot.DeformedCache[new DeformedGroupKey(lookupKey)] = fresh;
+        return (
+            CachedAddress: 0,
+            BuildIndex: QueueDeformedBuild(
+                slot: slot,
+                target: fresh,
+                poses: currentPoses,
+                specs: specs,
+                isUpdate: false
+            )
+        );
+    }
+
+    private static int QueueDeformedBuild(
+        Slot slot,
+        CachedDeformedLevel target,
+        ReadOnlySpan<Vector4> poses,
+        ReadOnlySpan<GeometrySpec> specs,
+        bool isUpdate
+    )
+    {
+        target.StagePoses(poses, fullBuild: !isUpdate);
+        slot.DirtyDeformed.Add(target);
         int buildIndex = slot.Deformed.Count;
         int start = slot.DeformedGeometries.Count;
         slot.DeformedGeometries.AddRange(specs);
-        slot.Deformed.Add(new DeformedBuild(Start: start, Count: specs.Length, Target: fresh, IsUpdate: false));
-        return (CachedAddress: 0, BuildIndex: buildIndex);
+        slot.Deformed.Add(new DeformedBuild(Start: start, Count: specs.Length, Target: target, IsUpdate: isUpdate));
+        return buildIndex;
     }
 
     /// <summary>
@@ -684,6 +703,8 @@ internal sealed unsafe class RayScenePass : RenderPass
         long frame
     )
     {
+        EntityStaticKey? entityKey =
+            hasTransforms && entity != default ? new EntityStaticKey(entity, mask, cutout) : null;
         Dictionary<GroupKey, StaticLevel>.AlternateLookup<ReadOnlySpan<GroupMember>> staticsLookup =
             statics.GetAlternateLookup<ReadOnlySpan<GroupMember>>();
         if (staticsLookup.TryGetValue(members, out GroupKey? cachedKey, out StaticLevel built))
@@ -691,8 +712,8 @@ internal sealed unsafe class RayScenePass : RenderPass
             if (built.Submitted)
             {
                 statics[cachedKey] = built with { LastUsedFrame = frame };
-                if (hasTransforms && entity != default)
-                    entityStaticKeys[new EntityStaticKey(entity, mask, cutout)] = cachedKey;
+                if (entityKey is { } refreshKey)
+                    entityStaticKeys[refreshKey] = cachedKey;
                 return (StaticAddress: built.Level.Address, PendingStaticKey: null);
             }
             Destroy(built.Level);
@@ -700,13 +721,10 @@ internal sealed unsafe class RayScenePass : RenderPass
         }
 
         if (
-            hasTransforms
-            && entity != default
-            && ResolveTolerantStaticGroup(new EntityStaticKey(entity, mask, cutout), members, frame) is { } tolAddress
+            entityKey is { } lookupEntityKey
+            && ResolveTolerantStaticGroup(lookupEntityKey, members, frame) is { } tolAddress
         )
-        {
             return (StaticAddress: tolAddress, PendingStaticKey: null);
-        }
 
         HashSet<GroupKey>.AlternateLookup<ReadOnlySpan<GroupMember>> pendingLookup = pendingKeys.GetAlternateLookup<
             ReadOnlySpan<GroupMember>
@@ -715,8 +733,6 @@ internal sealed unsafe class RayScenePass : RenderPass
             return (StaticAddress: 0, PendingStaticKey: existingPending);
 
         var key = new GroupKey(members);
-        EntityStaticKey? entityKey =
-            hasTransforms && entity != default ? new EntityStaticKey(entity, mask, cutout) : null;
         pendingKeys.Add(key);
         pendingStatics.Add(
             new PendingStaticBuild(
@@ -1789,6 +1805,14 @@ internal sealed unsafe class RayScenePass : RenderPass
         public DeformedGroupKey Create(DeformedLookupKey alternate) => new(alternate);
     }
 
+    private enum DeformedPoseMatch
+    {
+        Mismatch,
+        Same,
+        Refit,
+        Rebuild,
+    }
+
     private sealed class CachedDeformedLevel
     {
         private Vector4[] committedPoses = [];
@@ -1806,27 +1830,22 @@ internal sealed unsafe class RayScenePass : RenderPass
         public bool Submitted { get; private set; }
         public long LastUsedRun { get; set; }
 
-        public bool MatchesPoseLength(int length) => poseLength == length;
-
-        public bool MatchesCommittedPose(ReadOnlySpan<Vector4> current) =>
-            poseLength == current.Length
-            && MemoryMarshal
-                .Cast<Vector4, uint>(committedPoses.AsSpan(0, poseLength))
-                .SequenceEqual(MemoryMarshal.Cast<Vector4, uint>(current));
-
-        public float MaxDriftSquaredFromBuild(ReadOnlySpan<Vector4> current)
+        public DeformedPoseMatch ClassifyPose(ReadOnlySpan<Vector4> current, float maxUpdateDriftSq)
         {
             if (poseLength != current.Length)
-                return float.PositiveInfinity;
+                return DeformedPoseMatch.Mismatch;
+            if (
+                MemoryMarshal
+                    .Cast<Vector4, uint>(committedPoses.AsSpan(0, poseLength))
+                    .SequenceEqual(MemoryMarshal.Cast<Vector4, uint>(current))
+            )
+                return DeformedPoseMatch.Same;
+
             ReadOnlySpan<Vector4> built = lastBuiltPoses.AsSpan(0, poseLength);
-            float maxSq = 0f;
             for (int i = 0; i < built.Length; i++)
-            {
-                float dSq = Vector4.DistanceSquared(built[i], current[i]);
-                if (!(dSq <= maxSq))
-                    maxSq = dSq;
-            }
-            return float.IsFinite(maxSq) ? maxSq : float.PositiveInfinity;
+                if (!(Vector4.DistanceSquared(built[i], current[i]) <= maxUpdateDriftSq))
+                    return DeformedPoseMatch.Rebuild;
+            return DeformedPoseMatch.Refit;
         }
 
         public void SetSizes(ulong accelSize, ulong buildScratch, ulong updateScratch)
