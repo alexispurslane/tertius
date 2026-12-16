@@ -5,6 +5,8 @@
 
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 #include "frame.glsl"
 // Under TERTIUS_REFLECTION_RAYS, which the two ray passes define, a reflection ray traces the ray scene
 // (traceThroughTheRayScene), and a hit that the screen does not show is lit with the shadow rays of ShadowMapsRays.
@@ -236,7 +238,16 @@ layout(push_constant, std430) uniform ScreenTracePush
     uvec2 instances;
     uvec2 cache;
     uvec2 claims;            // always 0: a reflection ray's read of the cache makes no cell (CacheNone)
+    uvec2 blockSenders;      // prepacked per-2x2-block sender surface table (uvec4 per block)
 } trace;
+
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer BlockSenderTable { uvec4 senders[]; };
+
+uint blockSenderIndex(ivec2 block)
+{
+    uint blocksX = (uint(frame.viewport.x) + 1u) >> 1u;
+    return uint(block.y) * blocksX + uint(block.x);
+}
 
 #ifdef TERTIUS_REFLECTION_RAYS
 #define RAY_SCENE_PUSH trace
@@ -360,14 +371,29 @@ const float LobeFitShare = 0.5;
 // fit"). The chord between the directions keeps its precision at the roughness floor's lobe of 0.004 rad, and up to
 // MaxRoughness it stays within 0.25 % of its angle. The bound is the angle, not its chord through sin, whose absolute
 // error the Vulkan spec allows up to 2^-11, half the bound at the roughness floor.
+bool mirrorFitsLobe(TracingPixel p, vec3 senderMirror)
+{
+    return distance(reflect(-p.V, p.normal), senderMirror) <= 2.0 * LobeFitShare * atan(p.alpha);
+}
+
 bool insideLobe(TracingPixel p, TracingPixel c)
 {
-    return distance(reflect(-p.V, p.normal), reflect(-c.V, c.normal)) <= 2.0 * LobeFitShare * atan(p.alpha);
+    return mirrorFitsLobe(p, reflect(-c.V, c.normal));
 }
 #endif
 
 // How far a pixel's point can lie off a neighbor's plane and still fit it, as a share of the pixel's view depth.
 const float PlaneFitShare = 0.1;
+
+bool senderNormalFits(TracingPixel p, vec3 senderGeomNormal)
+{
+    return dot(p.s.geometricNormal, senderGeomNormal) >= SameNormalCosine;
+}
+
+bool senderPlaneFits(TracingPixel p, vec3 senderPoint, vec3 senderGeomNormal)
+{
+    return abs(dot(p.point - senderPoint, senderGeomNormal)) <= PlaneFitShare * p.viewDepth;
+}
 
 // Whether the block's ray of the kind from its chosen pixel c fits the pixel p, so that p may take its light (the leaving
 // light pass's plan, and the resolve's estimate from the rays that fit a pixel, #255, #284): c's plane passes p's
@@ -375,12 +401,49 @@ const float PlaneFitShare = 0.1;
 // specular history, a reflection ray must also lie inside p's reflection lobe.
 bool fits(TracingPixel p, TracingPixel c)
 {
-    bool fit = abs(dot(p.point - c.point, c.s.geometricNormal)) <= PlaneFitShare * p.viewDepth
-        && dot(p.s.geometricNormal, c.s.geometricNormal) >= SameNormalCosine;
+    bool fit = senderPlaneFits(p, c.point, c.s.geometricNormal) && senderNormalFits(p, c.s.geometricNormal);
 #ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
     fit = fit && insideLobe(p, c);
 #endif
     return fit;
+}
+
+// Packs a 2x2 block's chosen sender surface into the 16-byte BlockSenders record (depth bits, sub-pixel corner,
+// octahedral geometric normal, octahedral mirror direction). dist == 0 marks an empty block.
+uvec4 packBlockSender(ivec2 chosen, TracingPixel p)
+{
+    float dist = texelFetch(gbufferDistance, chosen, 0).r;
+    uint corner = uint(chosen.x & 1) | (uint(chosen.y & 1) << 1u);
+    uint packedGeom = packSnorm2x16(texelFetch(gbufferNormal, chosen, 0).ba);
+    uint packedMirror = packSnorm2x16(octEncode(reflect(-p.V, p.normal)));
+    return uvec4(floatBitsToUint(dist), corner, packedGeom, packedMirror);
+}
+
+// Unpacks BlockSenders for `block`, tests the shared sender-fit predicates against receiver `p`, and outputs its
+// offset ray origin.
+bool blockSenderOrigin(ivec2 block, ivec2 receiverPixel, TracingPixel p, bool allowSamePixel, out vec3 senderOrigin)
+{
+    uvec4 packed = BlockSenderTable(trace.blockSenders).senders[blockSenderIndex(block)];
+    if (packed.x == 0u)
+        return false;
+    ivec2 chosen = 2 * block + ivec2(int(packed.y & 1u), int(packed.y >> 1u));
+    if (allowSamePixel && all(equal(chosen, receiverPixel)))
+    {
+        senderOrigin = p.origin;
+        return true;
+    }
+#ifdef TERTIUS_PRECISE_SPECULAR_HISTORY
+    if (!mirrorFitsLobe(p, octDecode(unpackSnorm2x16(packed.w))))
+        return false;
+#endif
+    vec3 cGeom = octDecode(unpackSnorm2x16(packed.z));
+    if (!senderNormalFits(p, cGeom))
+        return false;
+    vec3 cPoint = normalize(viewRayThrough(vec2(chosen) + 0.5)) * uintBitsToFloat(packed.x);
+    if (!senderPlaneFits(p, cPoint, cGeom))
+        return false;
+    senderOrigin = cPoint + cGeom * originOffsetAt(cPoint);
+    return true;
 }
 
 // The density per steradian of a reflection ray along `direction` from the pixel: the draw of its lobe's core
@@ -614,28 +677,6 @@ vec3 specularWeightOf(TracingPixel p, SurfaceLobes lobes, MaterialFactors factor
 vec3 rebuiltHitOf(TracingPixel sender, vec3 direction, float hitDistance)
 {
     return sender.origin + direction * hitDistance;
-}
-
-// The weight of a reflection ray's light at a receiving pixel that takes the rays of several senders, one ray from each
-// (#284): the receiver's specularWeightOf toward the ray's hit, over `density`, the density with which the ray's own
-// sender drew it, for the ratio estimate Σ w L / Σ w. The receiver and the senders can be any tracing pixels, the
-// receiver itself among them for its own ray. The direction toward the hit runs from the receiver's own origin to the
-// sender's rebuilt hit (rebuiltHitOf). A miss, of hit distance 0, keeps `direction`. A ray of density 0 weighs 0.
-// `inCore` tells whether the direction toward the hit lies in the receiver's own core (reflection_core.glsl): the rays
-// estimate the core's light, L_rays(core), and the probes carry the rest of the lobe (#281), so the resolve takes the
-// rays outside the core only where no ray in it weighs above 0 (FittingRays). A ray that the receiver's lobe would
-// rarely draw counts little against the rays that its lobe favors, however near its sender lies.
-// The ratio's variance is lower than that of the sum Σ w L over every sender's density, and the sum widened a smooth
-// floor's lamp halos to 265 pixels, against the path trace's 201. But the ratio's normalization loses light where a few
-// rays bring much of it: the lamps' halos held 27.7 % less light than the path trace's at roughness 0.1 and 25.5 % less
-// at 0.2, where the pixels' own rays alone held 9.5 % and 7.3 % less (#284).
-vec3 borrowedRayWeight(TracingPixel receiver, SurfaceLobes lobes, MaterialFactors factors, TracingPixel sender,
-    vec3 direction, float hitDistance, float density, out bool inCore)
-{
-    vec3 toward = hitDistance > 0.0 ? normalize(rebuiltHitOf(sender, direction, hitDistance) - receiver.origin)
-                                    : direction;
-    inCore = reflectionDensity(receiver, toward) > 0.0;
-    return density > 0.0 ? specularWeightOf(receiver, lobes, factors, toward, density) : vec3(0.0);
 }
 
 // The half bits of log2 of a density: a reflection ray's density passes 65,504, the largest half float, at the roughness

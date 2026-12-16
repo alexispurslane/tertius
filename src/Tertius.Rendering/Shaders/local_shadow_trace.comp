@@ -1,10 +1,13 @@
 #version 460
 // Unified local light ray shadow trace (#15, LocalShadowRayPass.cs):
-// - Computes the 8x8 tile's exact world-space AABB in LDS for zero-error reach/rect-plane/spot-cone culling.
-// - OR-dilates localTileVis in LDS (lanes 0..24): 5x5 tiles for soft-layer bits (matching local_shadow_soft_filter's
-//   12 px search radius) and 3x3 tiles for hard-mask bits, skipping full-res tracing for fully occluded lights.
-// - Iterates over tile-active lights uniformly so all 64 lanes trace the same light together with
-//   gl_RayFlagsTerminateOnFirstHitEXT.
+// - Computes the 8x8 tile's exact world-space AABB and geometric plane continuity in LDS.
+// - OR-dilates localTileVis (5x5 for soft layers, 3x3 for hard lights), push.tileOcc (3x3), and previous-frame exact
+//   64-pixel push.prevFullOcc (3x3) in LDS.
+// - On stationary lights and calm smooth tiles whose entire 3x3 neighborhood had zero shadow hits across all 64 pixels
+//   last frame and zero coarse hits this frame, the first 32 lanes (gl_LocalInvocationIndex < 32u, Subgroup 0 on
+//   Wave32) certify up to 4 lights per step using 8 frame-rotating 8-Queens rays in one unified BVH loop while lanes
+//   32..63 skip BVH traversal.
+// - Keeps total compiled code size well inside RDNA's 32 KiB L0 instruction cache (3 BVH loops total).
 #extension GL_GOOGLE_include_directive : require
 #include "local_shadow_common.glsl"
 #include "shadow_rays.glsl"
@@ -19,38 +22,68 @@ layout(push_constant, std430) uniform LocalShadowRayPush
     uint lightIndices[MaxSoftLayers];
     uint softCount;
     uint hardCount;
+    uvec2 tileOcc;
+    uvec2 prevFullOcc;
+    uvec2 currFullOcc;
+    uvec2 stationaryHardMask;
+    uint stationarySoftMask;
+    uint queenFrame;
 } push;
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
+const uint QueenCols[8] = uint[8](3u, 6u, 2u, 7u, 1u, 4u, 0u, 5u);
+
 shared uint tileHolds[MaxSoftLayers];
 shared uint dilatedVis[4];
+shared uint dilatedOcc[4];
+shared uint thisFullOcc[4];
 shared uint tileMinU[3];
 shared uint tileMaxU[3];
-shared uint tileHasSurface;
+shared uint tileSurfaceCount;
+shared vec3 tileRefPos;
+shared vec3 tileRefNormal;
+shared uint tileCoplanar;
+shared uint failSoft;
+shared uint failHard[2];
+shared uint hardSmallIdx[64];
+shared uint activeHardSmall[2];
+shared vec4 queenPosOff[8];
+shared uvec2 queenNormals[8];
 
 void main()
 {
     if (gl_LocalInvocationIndex < push.softCount)
         tileHolds[gl_LocalInvocationIndex] = 0u;
     if (gl_LocalInvocationIndex < 4u)
+    {
         dilatedVis[gl_LocalInvocationIndex] = 0u;
+        dilatedOcc[gl_LocalInvocationIndex] = 0u;
+        thisFullOcc[gl_LocalInvocationIndex] = 0u;
+    }
+    if (gl_LocalInvocationIndex < 2u)
+    {
+        failHard[gl_LocalInvocationIndex] = 0u;
+        activeHardSmall[gl_LocalInvocationIndex] = 0u;
+    }
     if (gl_LocalInvocationIndex < 3u)
     {
         tileMinU[gl_LocalInvocationIndex] = 0xffffffffu;
         tileMaxU[gl_LocalInvocationIndex] = 0u;
     }
     if (gl_LocalInvocationIndex == 0u)
-        tileHasSurface = 0u;
+    {
+        tileSurfaceCount = 0u;
+        tileCoplanar = 1u;
+        failSoft = 0u;
+    }
     barrier();
 
     ivec2 viewport = ivec2(frame.viewport.xy);
     ivec2 tileGrid = (viewport + 7) / 8;
+    bool hasOccTable = any(notEqual(push.tileOcc, uvec2(0u)));
+    bool hasPrevFull = any(notEqual(push.prevFullOcc, uvec2(0u)));
 
-    // Coarse visibility OR-dilation in LDS (lanes 0..24):
-    // - Soft-layer bits (0..push.softCount - 1, all in vis.x) dilate over the 5x5 tile neighborhood so wide soft
-    //   penumbrae (up to SearchRadius = 12 px) remain smooth across 8-pixel tile boundaries.
-    // - Hard-mask bits (push.softCount..127) dilate over the 3x3 tile neighborhood.
     uint softMask = push.softCount > 0u ? ((1u << push.softCount) - 1u) : 0u;
     if (gl_LocalInvocationIndex < 25u)
     {
@@ -66,6 +99,14 @@ void main()
                 if (v.y != 0u) atomicOr(dilatedVis[1], v.y);
                 if (v.z != 0u) atomicOr(dilatedVis[2], v.z);
                 if (v.w != 0u) atomicOr(dilatedVis[3], v.w);
+                uint nbIdx = localTileIndex(nb, tileGrid);
+                uvec4 oc = hasOccTable ? LocalTileOccTable(push.tileOcc).occ[nbIdx] : uvec4(0u);
+                if (hasPrevFull)
+                    oc |= LocalTileOccTable(push.prevFullOcc).occ[nbIdx];
+                if (oc.x != 0u) atomicOr(dilatedOcc[0], oc.x);
+                if (oc.y != 0u) atomicOr(dilatedOcc[1], oc.y);
+                if (oc.z != 0u) atomicOr(dilatedOcc[2], oc.z);
+                if (oc.w != 0u) atomicOr(dilatedOcc[3], oc.w);
             }
             else
             {
@@ -84,6 +125,8 @@ void main()
     vec3 normal = vec3(0.0);
     bool fiber = false;
     float offset = 0.0;
+    uint queenShift = (gl_WorkGroupID.x * 3u + gl_WorkGroupID.y * 5u + push.queenFrame) & 7u;
+    bool isQueenPixel = gl_LocalInvocationID.x == ((QueenCols[gl_LocalInvocationID.y] + queenShift) & 7u);
     if (surface)
     {
         position = normalize(viewRayThrough(vec2(pixel) + 0.5)) * distanceToEye;
@@ -92,18 +135,30 @@ void main()
         normal = octDecode(normals.ba);
         fiber = modelOfWord(texelFetch(gbufferShading, pixel, 0).a) == ShadingHair;
         offset = originOffsetAt(position);
-        atomicOr(tileHasSurface, 1u);
+        if (!fiber)
+            atomicAdd(tileSurfaceCount, 1u);
+        else
+            atomicOr(tileSurfaceCount, 0x100u);
         atomicMin(tileMinU[0], floatToOrderedUint(position.x));
         atomicMin(tileMinU[1], floatToOrderedUint(position.y));
         atomicMin(tileMinU[2], floatToOrderedUint(position.z));
         atomicMax(tileMaxU[0], floatToOrderedUint(position.x));
         atomicMax(tileMaxU[1], floatToOrderedUint(position.y));
         atomicMax(tileMaxU[2], floatToOrderedUint(position.z));
+        if (isQueenPixel)
+        {
+            queenPosOff[gl_LocalInvocationID.y] = vec4(position, offset);
+            queenNormals[gl_LocalInvocationID.y] = uvec2(packSnorm2x16(normals.rg), packSnorm2x16(normals.ba));
+        }
+        if (gl_LocalInvocationIndex == 0u)
+        {
+            tileRefPos = position;
+            tileRefNormal = normal;
+        }
     }
     barrier();
 
-    // Entire 8x8 tile is sky/impostor: skip all light loops and rays.
-    if (tileHasSurface == 0u)
+    if (tileSurfaceCount == 0u)
     {
         if (inBounds)
         {
@@ -114,14 +169,54 @@ void main()
         }
         if (gl_LocalInvocationIndex < push.softCount)
             imageStore(localShadowTiles, ivec3(gl_WorkGroupID.xy, int(gl_LocalInvocationIndex)), uvec4(0u));
+        if (gl_LocalInvocationIndex == 0u && any(notEqual(push.currFullOcc, uvec2(0u))))
+            LocalTileOccTable(push.currFullOcc).occ[localTileIndex(ivec2(gl_WorkGroupID.xy), tileGrid)] = uvec4(0u);
         return;
     }
 
     vec3 tMin = vec3(orderedUintToFloat(tileMinU[0]), orderedUintToFloat(tileMinU[1]), orderedUintToFloat(tileMinU[2]));
     vec3 tMax = vec3(orderedUintToFloat(tileMaxU[0]), orderedUintToFloat(tileMaxU[1]), orderedUintToFloat(tileMaxU[2]));
     uvec4 visMask = uvec4(dilatedVis[0], dilatedVis[1], dilatedVis[2], dilatedVis[3]);
+    uvec4 occMask = uvec4(dilatedOcc[0], dilatedOcc[1], dilatedOcc[2], dilatedOcc[3]);
 
-    // Soft-filtered top-16 lights: uniform workgroup culling + wave-coherent trace.
+    bool hasStationary = push.stationarySoftMask != 0u || any(notEqual(push.stationaryHardMask, uvec2(0u)));
+    bool allSmoothCandidates = hasStationary && hasOccTable && hasPrevFull && tileSurfaceCount == 64u;
+    if (allSmoothCandidates)
+    {
+        float planeDist = abs(dot(position - tileRefPos, tileRefNormal));
+        if (dot(normal, tileRefNormal) < 0.88 || dot(shadingNormal, normal) < 0.88
+            || planeDist > max(0.03, 0.018 * distanceToEye))
+            atomicAnd(tileCoplanar, 0u);
+    }
+    bool wantStationaryHard = allSmoothCandidates && push.hardCount > 0u && push.hardCount <= 64u
+        && any(notEqual(push.stationaryHardMask, uvec2(0u)));
+    if (wantStationaryHard)
+    {
+        for (uint i = gl_LocalInvocationIndex; i < frame.counts.x; i += 64u)
+        {
+            GpuLight light = lights[i];
+            if (light.shadow.x != LocalRayShadowSlot || light.shadow.z != 0u)
+                continue;
+            uint bit = light.shadow.y;
+            uint visBit = push.softCount + bit;
+            uint occBit = fullOccHardBit(bit);
+            if (bit >= 64u || visBit >= 128u || ((push.stationaryHardMask[bit >> 5u] >> (bit & 31u)) & 1u) == 0u)
+                continue;
+            if (((visMask[visBit >> 5u] >> (visBit & 31u)) & 1u) == 0u
+                || ((occMask[occBit >> 5u] >> (occBit & 31u)) & 1u) != 0u)
+                continue;
+            if (!tileLightReaches(light, tMin, tMax))
+                continue;
+            hardSmallIdx[bit] = i;
+            atomicOr(activeHardSmall[bit >> 5u], 1u << (bit & 31u));
+        }
+    }
+    if (allSmoothCandidates)
+        barrier();
+
+    bool smoothTile = allSmoothCandidates && tileCoplanar != 0u;
+    uint activeSoftMask = 0u;
+    uint batchSoftMask = 0u;
     for (uint layer = 0u; layer < push.softCount; layer++)
     {
         GpuLight light = lights[push.lightIndices[layer]];
@@ -130,15 +225,120 @@ void main()
         if (!tileReaches || !coarseVis)
         {
             if (inBounds)
-            {
-                float culledHit = (surface && tileReaches) ? offset : -1.0;
-                imageStore(localShadowHits, ivec3(pixel, int(layer)), vec4(culledHit));
-            }
+                imageStore(localShadowHits, ivec3(pixel, int(layer)), vec4((surface && tileReaches) ? offset : -1.0));
             if (gl_LocalInvocationIndex == 0u && tileReaches)
+            {
                 tileHolds[layer] = LocalTileShadowed;
+                uint occBit = fullOccSoftBit(layer);
+                atomicOr(thisFullOcc[occBit >> 5u], 1u << (occBit & 31u));
+            }
             continue;
         }
+        activeSoftMask |= 1u << layer;
+        uint softOccBit = fullOccSoftBit(layer);
+        if (smoothTile
+            && ((push.stationarySoftMask >> layer) & 1u) != 0u
+            && ((occMask[softOccBit >> 5u] >> (softOccBit & 31u)) & 1u) == 0u)
+            batchSoftMask |= 1u << layer;
+    }
 
+    uvec2 batchHardSmall = smoothTile && wantStationaryHard
+        ? uvec2(activeHardSmall[0], activeHardSmall[1])
+        : uvec2(0u);
+
+    if (batchSoftMask != 0u || any(notEqual(batchHardSmall, uvec2(0u))))
+    {
+        if (gl_LocalInvocationIndex < 32u)
+        {
+            uint slot = gl_LocalInvocationIndex >> 3u;
+            uint qRow = gl_LocalInvocationIndex & 7u;
+            vec4 po = queenPosOff[qRow];
+            uvec2 pn = queenNormals[qRow];
+            vec3 qShading = octDecode(unpackSnorm2x16(pn.x));
+            vec3 qNormal = octDecode(unpackSnorm2x16(pn.y));
+
+            uint sMask = batchSoftMask;
+            uvec2 hMask = batchHardSmall;
+            while (sMask != 0u || any(notEqual(hMask, uvec2(0u))))
+            {
+                uint bLightIdx[4];
+                uint bFailTag[4];
+                uint bCount = 0u;
+                while (sMask != 0u && bCount < 4u)
+                {
+                    uint l = uint(findLSB(sMask));
+                    sMask &= sMask - 1u;
+                    bLightIdx[bCount] = push.lightIndices[l];
+                    bFailTag[bCount] = l;
+                    bCount++;
+                }
+                for (uint w = 0u; w < 2u && bCount < 4u; w++)
+                {
+                    while (hMask[w] != 0u && bCount < 4u)
+                    {
+                        uint sub = uint(findLSB(hMask[w]));
+                        hMask[w] &= hMask[w] - 1u;
+                        uint bit = (w << 5u) + sub;
+                        bLightIdx[bCount] = hardSmallIdx[bit];
+                        bFailTag[bCount] = 16u + bit;
+                        bCount++;
+                    }
+                }
+                if (slot < bCount)
+                {
+                    GpuLight light = lights[bLightIdx[slot]];
+                    vec3 L;
+                    float d;
+                    bool takes;
+                    if (localLightReaches(light, po.xyz, qShading, qNormal, false, L, d, takes) && takes)
+                    {
+                        vec3 turned = dot(qNormal, L) < 0.0 ? -qNormal : qNormal;
+                        float reach = d * 0.999 - light.spotRadius.y - po.w;
+                        if (reach > 0.0 && !rayIsClearIn(frame.rayScene.xy, frame.rayScene.zw, po.xyz + turned * po.w, L, reach, RayCasterMask))
+                        {
+                            uint tag = bFailTag[slot];
+                            if (tag < 16u)
+                                atomicOr(failSoft, 1u << tag);
+                            else
+                            {
+                                uint bit = tag - 16u;
+                                atomicOr(failHard[bit >> 5u], 1u << (bit & 31u));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        barrier();
+
+        uint certifiedSoft = batchSoftMask & ~failSoft;
+        activeSoftMask &= ~certifiedSoft;
+        for (uint m = certifiedSoft; m != 0u; m &= m - 1u)
+        {
+            uint layer = uint(findLSB(m));
+            float outHit = -1.0;
+            if (inBounds)
+            {
+                GpuLight cLight = lights[push.lightIndices[layer]];
+                vec3 L;
+                float d;
+                bool takes;
+                outHit = localLightReaches(cLight, position, shadingNormal, normal, false, L, d, takes)
+                    ? (takes ? 0.0 : offset)
+                    : -1.0;
+                imageStore(localShadowHits, ivec3(pixel, int(layer)), vec4(outHit));
+            }
+            if (outHit >= 0.0)
+                atomicOr(tileHolds[layer], outHit > 0.0 ? LocalTileShadowed : LocalTileLit);
+        }
+        batchHardSmall &= ~uvec2(failHard[0], failHard[1]);
+    }
+
+    uint laneFullOcc0 = 0u;
+    for (uint rem = activeSoftMask; rem != 0u; rem &= rem - 1u)
+    {
+        uint layer = uint(findLSB(rem));
+        GpuLight light = lights[push.lightIndices[layer]];
         float hit = -1.0;
         if (surface)
         {
@@ -161,7 +361,10 @@ void main()
                 {
                     hit = casterDistanceIn(frame.rayScene.xy, frame.rayScene.zw, position + turned * offset, L, reach);
                     if (hit > 0.0)
+                    {
                         hit += offset;
+                        laneFullOcc0 |= 1u << fullOccSoftBit(layer);
+                    }
                 }
             }
         }
@@ -170,11 +373,13 @@ void main()
         if (hit >= 0.0)
             atomicOr(tileHolds[layer], hit > 0.0 ? LocalTileShadowed : LocalTileLit);
     }
+    if (laneFullOcc0 != 0u)
+        atomicOr(thisFullOcc[0], laneFullOcc0);
 
-    // Overflow or zero-radius hard lights: pack visibility bits into RGBA32UI.
     if (push.hardCount > 0u)
     {
         uvec4 mask = uvec4(0u);
+        uvec4 laneHardOcc = uvec4(0u);
         for (uint i = 0u; i < frame.counts.x; i++)
         {
             GpuLight light = lights[i];
@@ -184,8 +389,13 @@ void main()
             if (bit >= 128u)
                 continue;
             uint visBit = push.softCount + bit;
+            uint occBit = fullOccHardBit(bit);
             if (visBit < 128u && ((visMask[visBit >> 5u] >> (visBit & 31u)) & 1u) == 0u)
+            {
+                if (occBit < 128u)
+                    laneHardOcc[occBit >> 5u] |= 1u << (occBit & 31u);
                 continue;
+            }
             if (!tileLightReaches(light, tMin, tMax))
                 continue;
             if (!surface)
@@ -195,13 +405,21 @@ void main()
             bool takes;
             if (!localLightReaches(light, position, shadingNormal, normal, fiber, L, d, takes) || !takes)
                 continue;
+            if (bit < 64u && ((batchHardSmall[bit >> 5u] >> (bit & 31u)) & 1u) != 0u)
+            {
+                mask[bit >> 5u] |= 1u << (bit & 31u);
+                continue;
+            }
             vec3 turned = dot(normal, L) < 0.0 ? -normal : normal;
             float reach = d * 0.999 - light.spotRadius.y - offset;
-            bool clear = reach <= 0.0
-                || rayIsClearIn(frame.rayScene.xy, frame.rayScene.zw, position + turned * offset, L, reach, RayCasterMask);
-            if (clear)
+            if (reach <= 0.0 || rayIsClearIn(frame.rayScene.xy, frame.rayScene.zw, position + turned * offset, L, reach, RayCasterMask))
                 mask[bit >> 5u] |= 1u << (bit & 31u);
+            else if (occBit < 128u)
+                laneHardOcc[occBit >> 5u] |= 1u << (occBit & 31u);
         }
+        for (uint w = 0u; w < 4u; w++)
+            if (laneHardOcc[w] != 0u)
+                atomicOr(thisFullOcc[w], laneHardOcc[w]);
         if (inBounds)
             imageStore(localShadowMaskOut, pixel, mask);
     }
@@ -211,5 +429,10 @@ void main()
     {
         uint layer = gl_LocalInvocationIndex;
         imageStore(localShadowTiles, ivec3(gl_WorkGroupID.xy, int(layer)), uvec4(tileHolds[layer]));
+    }
+    if (gl_LocalInvocationIndex == 0u && any(notEqual(push.currFullOcc, uvec2(0u))))
+    {
+        LocalTileOccTable(push.currFullOcc).occ[localTileIndex(ivec2(gl_WorkGroupID.xy), tileGrid)] =
+            uvec4(thisFullOcc[0], thisFullOcc[1], thisFullOcc[2], thisFullOcc[3]);
     }
 }

@@ -65,9 +65,9 @@ struct ForwardProbe
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer ForwardProbes { ForwardProbe p[]; };
 
-// Each lane's ray light (rgb, a whether it left the ray scene), then its harmonics' terms, which the workgroup sums.
+// Shared reduction scratch: 64 vec4s (1,024 bytes), preserving 8-wave/SIMD occupancy on RDNA while summing hidden
+// counts and, for middle probes only, the 9 SH bands sequentially in deterministic tree order.
 shared vec4 rayLight[64];
-shared vec3 terms[64][9];
 
 // How far a ray from `offset` inside a box, along the box's axes from its middle, travels along the unit direction d
 // before it leaves the box: the nearest of its three pairs of faces. Each of `axes` holds a unit axis in xyz and the half
@@ -96,20 +96,15 @@ vec4 rayLightAlong(vec3 center, vec4 axes[3], vec3 offset, vec4 hemisphere, vec3
     return vec4(light, hitsHiddenFace(h, d) ? KeptHidden : KeptHit);
 }
 
-// Sums rayLight and terms over the workgroup's lanes into lane 0's entries, in a fixed tree, so that the same rays give
+// Sums rayLight over the workgroup's lanes into lane 0's entry, in a fixed tree, so that the same rays give
 // the same sums.
-void sumLanes(uint lane, bool withTerms)
+void sumLanes(uint lane)
 {
     for (uint stride = 32u; stride > 0u; stride >>= 1u)
     {
         barrier();
         if (lane < stride)
-        {
             rayLight[lane] += rayLight[lane + stride];
-            if (withTerms)
-                for (int i = 0; i < 9; i++)
-                    terms[lane][i] += terms[lane + stride][i];
-        }
     }
     barrier();
 }
@@ -126,7 +121,7 @@ void tracePuff(uint puff, uint lane)
     vec3 d = equalAreaDirection((vec2(lane % PuffCells, lane / PuffCells) + 0.5) / float(PuffCells));
     float spread = sqrt(4.0 * PI / float(PuffCells * PuffCells));
     rayLight[lane] = vec4(rayLightAlong(q.positionRadius.xyz, axes, vec3(0.0), vec4(0.0), d, spread).rgb, 0.0);
-    sumLanes(lane, false);
+    sumLanes(lane);
     if (lane == 0u)
         ProbeVectors(forward.puffLight).v[puff] = vec4(rayLight[0].rgb / float(PuffCells * PuffCells), 0.0);
 }
@@ -179,24 +174,24 @@ void traceProbePart(uint probe, uint part, uint lane)
     }
     ProbeVectors(forward.light).v[probe * OwnRecordVectors + OwnHarmonicVectors + cell] =
         vec4(sum, missed) / float(OwnRaysPerCell);
+    ProbeVectors partials = ProbeVectors(forward.partials);
+    uint at = (probe * OwnGroups + part) * 9u;
     if (needHarmonics)
-        for (int i = 0; i < 9; i++)
-            terms[lane][i] = cellTerms[i];
-    rayLight[lane] = vec4(0.0, 0.0, 0.0, hidden);
-    sumLanes(lane, needHarmonics);
-    if (lane == 0u)
     {
-        ProbeVectors partials = ProbeVectors(forward.partials);
-        uint at = (probe * OwnGroups + part) * 9u;
-        if (needHarmonics)
+        for (uint i = 0u; i < 9u; i++)
         {
-            for (uint i = 0u; i < 9u; i++)
-                partials.v[at + i] = vec4(terms[0][i], i == 0u ? rayLight[0].a : 0.0);
+            rayLight[lane] = vec4(cellTerms[i], i == 0u ? hidden : 0.0);
+            sumLanes(lane);
+            if (lane == 0u)
+                partials.v[at + i] = rayLight[0];
         }
-        else
-        {
+    }
+    else
+    {
+        rayLight[lane] = vec4(0.0, 0.0, 0.0, hidden);
+        sumLanes(lane);
+        if (lane == 0u)
             partials.v[at] = vec4(0.0, 0.0, 0.0, rayLight[0].a);
-        }
     }
 }
 

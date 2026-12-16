@@ -1,7 +1,7 @@
 #version 460
-// Coarse visibility pre-trace for local light ray shadows (#15):
+// Coarse visibility and occlusion pre-trace for local light ray shadows (#15):
 // 4x4 Latin-square stride (1/16 rays): an 8x8 workgroup covers 4x4 tiles (32x32 px) with offset (block.y & 3, block.x & 3).
-// Writes per-8x8-tile 128-bit visibility masks into localTileVisOut (RGBA32UI).
+// Writes per-8x8-tile 128-bit visibility masks into localTileVisOut (RGBA32UI) and 128-bit occlusion masks into push.tileOcc.
 #extension GL_GOOGLE_include_directive : require
 #include "local_shadow_common.glsl"
 #include "shadow_rays.glsl"
@@ -13,6 +13,12 @@ layout(push_constant, std430) uniform LocalShadowRayPush
     uint lightIndices[MaxSoftLayers];
     uint softCount;
     uint hardCount;
+    uvec2 tileOcc;
+    uvec2 prevFullOcc;
+    uvec2 currFullOcc;
+    uvec2 stationaryHardMask;
+    uint stationarySoftMask;
+    uint queenFrame;
 } push;
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -21,6 +27,7 @@ const uint TilesPerGroupSide = 4u;
 const uint TilesPerGroup = 16u;
 
 shared uint tileVis[TilesPerGroup][4];
+shared uint tileOcc[TilesPerGroup][4];
 shared uint groupMinU[3];
 shared uint groupMaxU[3];
 shared uint groupHasSurface;
@@ -29,10 +36,11 @@ void main()
 {
     if (gl_LocalInvocationIndex < TilesPerGroup)
     {
-        tileVis[gl_LocalInvocationIndex][0] = 0u;
-        tileVis[gl_LocalInvocationIndex][1] = 0u;
-        tileVis[gl_LocalInvocationIndex][2] = 0u;
-        tileVis[gl_LocalInvocationIndex][3] = 0u;
+        for (uint w = 0u; w < 4u; w++)
+        {
+            tileVis[gl_LocalInvocationIndex][w] = 0u;
+            tileOcc[gl_LocalInvocationIndex][w] = 0u;
+        }
     }
     if (gl_LocalInvocationIndex < 3u)
     {
@@ -87,6 +95,7 @@ void main()
     barrier();
 
     uvec4 vis = uvec4(0u);
+    uvec4 occ = uvec4(0u);
     if (groupHasSurface != 0u)
     {
         vec3 gMin = vec3(orderedUintToFloat(groupMinU[0]), orderedUintToFloat(groupMinU[1]), orderedUintToFloat(groupMinU[2]));
@@ -110,6 +119,11 @@ void main()
                 || rayIsClearIn(frame.rayScene.xy, frame.rayScene.zw, position + turned * offset, L, reach, RayCasterMask);
             if (clear)
                 vis[layer >> 5u] |= 1u << (layer & 31u);
+            else
+            {
+                uint occBit = fullOccSoftBit(layer);
+                occ[occBit >> 5u] |= 1u << (occBit & 31u);
+            }
         }
 
         if (push.hardCount > 0u)
@@ -138,16 +152,23 @@ void main()
                     || rayIsClearIn(frame.rayScene.xy, frame.rayScene.zw, position + turned * offset, L, reach, RayCasterMask);
                 if (clear)
                     vis[visBit >> 5u] |= 1u << (visBit & 31u);
+                else
+                {
+                    uint occBit = fullOccHardBit(bit);
+                    if (occBit < 128u)
+                        occ[occBit >> 5u] |= 1u << (occBit & 31u);
+                }
             }
         }
     }
 
     uvec2 localTile = gl_LocalInvocationID.xy >> 1u;
     uint tIdx = localTile.y * TilesPerGroupSide + localTile.x;
-    if (vis.x != 0u) atomicOr(tileVis[tIdx][0], vis.x);
-    if (vis.y != 0u) atomicOr(tileVis[tIdx][1], vis.y);
-    if (vis.z != 0u) atomicOr(tileVis[tIdx][2], vis.z);
-    if (vis.w != 0u) atomicOr(tileVis[tIdx][3], vis.w);
+    for (uint w = 0u; w < 4u; w++)
+    {
+        if (vis[w] != 0u) atomicOr(tileVis[tIdx][w], vis[w]);
+        if (occ[w] != 0u) atomicOr(tileOcc[tIdx][w], occ[w]);
+    }
     barrier();
 
     ivec2 tileGrid = (viewport + 7) / 8;
@@ -160,6 +181,10 @@ void main()
             imageStore(localTileVisOut, tileCoord,
                 uvec4(tileVis[gl_LocalInvocationIndex][0], tileVis[gl_LocalInvocationIndex][1],
                       tileVis[gl_LocalInvocationIndex][2], tileVis[gl_LocalInvocationIndex][3]));
+            if (any(notEqual(push.tileOcc, uvec2(0u))))
+                LocalTileOccTable(push.tileOcc).occ[localTileIndex(tileCoord, tileGrid)] =
+                    uvec4(tileOcc[gl_LocalInvocationIndex][0], tileOcc[gl_LocalInvocationIndex][1],
+                          tileOcc[gl_LocalInvocationIndex][2], tileOcc[gl_LocalInvocationIndex][3]);
         }
     }
 }

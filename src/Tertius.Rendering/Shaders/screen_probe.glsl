@@ -331,13 +331,16 @@ ivec2 probeTileOf(uint index, ProbeRecord r)
     return index < baseCount ? ivec2(index % probe.probes.x, index / probe.probes.x) : (r.pixel / int(ProbeTile));
 }
 
+ProbeRecord unpackProbe(vec4 a, vec4 b)
+{
+    uint packed = floatBitsToUint(b.w);
+    return ProbeRecord(a.xyz, a.w, b.xyz, ivec2(packed & 0xFFFFu, packed >> 16));
+}
+
 ProbeRecord readProbe(uvec2 address, uint index)
 {
     ProbeVectors records = ProbeVectors(address);
-    vec4 a = records.v[2u * index];
-    vec4 b = records.v[2u * index + 1u];
-    uint packed = floatBitsToUint(b.w);
-    return ProbeRecord(a.xyz, a.w, b.xyz, ivec2(packed & 0xFFFFu, packed >> 16));
+    return unpackProbe(records.v[2u * index], records.v[2u * index + 1u]);
 }
 
 void writeProbe(uint index, ProbeRecord r)

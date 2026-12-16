@@ -1098,10 +1098,17 @@ internal struct ScreenTracePushConstants
     /// <summary>Always 0: a reflection ray's read of the cache proposes no anchor, so it needs no claims.</summary>
     public ulong Claims;
 
+    /// <summary>Device address of the prepacked 16-byte per-2x2-block sender table, or 0.</summary>
+    public ulong BlockSenders;
+
     /// <summary>
     /// The push constants of <paramref name="frame"/>, with the ray scene of <paramref name="rays"/>.
     /// </summary>
-    public static ScreenTracePushConstants Of(FrameHistory.PendingFrame frame, RaySceneReads rays) =>
+    public static ScreenTracePushConstants Of(
+        FrameHistory.PendingFrame frame,
+        RaySceneReads rays,
+        ulong blockSenders = 0
+    ) =>
         new()
         {
             TopLevel = rays.TopLevel,
@@ -1109,6 +1116,7 @@ internal struct ScreenTracePushConstants
             Cache = rays.Cache,
             FrameIndex = rays.FrameIndex,
             NoiseIndex = frame.NoiseIndex,
+            BlockSenders = blockSenders,
         };
 }
 

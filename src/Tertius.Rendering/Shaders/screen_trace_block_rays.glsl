@@ -19,7 +19,12 @@ void main()
     ivec2 chosen;
     TracingPixel p;
     RayRecord record = noRay();
-    if (chosenPixelOf(block, chosen, p))
+    bool hasChosen = chosenPixelOf(block, chosen, p);
+    if (any(notEqual(trace.blockSenders, uvec2(0u))))
+        BlockSenderTable(trace.blockSenders).senders[blockSenderIndex(block)] = hasChosen
+            ? packBlockSender(chosen, p)
+            : uvec4(0u);
+    if (hasChosen)
         record = recordOf(traceFrom(chosen, block, p));
     imageStore(blockLight, block, record.light);
     imageStore(blockRay, block, record.ray);

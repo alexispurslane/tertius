@@ -1306,6 +1306,424 @@ public sealed class LocalShadowRayRenderTests
         }
     }
 
+    private static readonly Vector3 SubTilePinWallTarget = new(0.020f, 0.012f, -2.5f);
+
+    private static RenderSnapshot MakeSubTilePinScene(
+        MeshId box,
+        MaterialId white,
+        bool withPin,
+        bool soft,
+        Vector3 pinHalfway
+    )
+    {
+        RenderSnapshot s = Dark();
+        s.Lights.Add(ShadowingPoint(position: Vector3.Zero, intensity: 45f, radius: soft ? 0.002f : 0f, entity: 100));
+        s.Instances.Add(Slab(box: box, material: white, min: new(-6f, -4f, -2.7f), max: new(6f, 4f, -2.5f), entity: 1));
+        if (withPin)
+        {
+            s.Instances.Add(
+                Slab(
+                    box: box,
+                    material: white,
+                    min: pinHalfway - new Vector3(0.003f, 0.003f, 0.003f),
+                    max: pinHalfway + new Vector3(0.003f, 0.003f, 0.003f),
+                    entity: 2
+                ) with
+                {
+                    Flags = RenderFlags.CastsShadow,
+                }
+            );
+        }
+        return s;
+    }
+
+    private static float PixelLuma(float[] hdr, int x, int y, int width = Width)
+    {
+        int idx = (y * width + x) * 4;
+        return 0.2126f * hdr[idx] + 0.7152f * hdr[idx + 1] + 0.0722f * hdr[idx + 2];
+    }
+
+    private static float MinPinLuma(float[] hdr, int pinPxX, int pinPxY, int width = Width) =>
+        MathF.Min(
+            PixelLuma(hdr: hdr, x: pinPxX, y: pinPxY, width: width),
+            MathF.Min(
+                PixelLuma(hdr: hdr, x: pinPxX - 1, y: pinPxY, width: width),
+                PixelLuma(hdr: hdr, x: pinPxX + 1, y: pinPxY, width: width)
+            )
+        );
+
+    /// <summary>
+    /// A sub-tile 6 mm × 6 mm pin blocker (missed by the 4×4 Latin-square coarse pre-trace) casts an unbroken shadow
+    /// across 10 consecutive frames under a stationary hard light by retaining fullTileOcc history.
+    /// </summary>
+    [Fact]
+    public void ASubTileHardPinBlockerOverACoplanarWallStaysShadowedAcrossRotatingPhases()
+    {
+        VulkanRenderer renderer = Renderer(cascadedLights: 0);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+            Vector2 targetPx = Gpu.Project(point: SubTilePinWallTarget, width: Width, height: Height);
+            int pinPxX = (int)targetPx.X;
+            int pinPxY = (int)targetPx.Y;
+
+            RenderSnapshot hardPin = MakeSubTilePinScene(
+                box: box,
+                white: white,
+                withPin: true,
+                soft: false,
+                pinHalfway: SubTilePinWallTarget * 0.5f
+            );
+            for (int frame = 0; frame < 10; frame++)
+            {
+                hardPin.Time = frame / 60.0;
+                renderer.Render(hardPin, 1f);
+                float[] hdr = renderer.ReadHdr();
+                float calmLit = PixelLuma(hdr: hdr, x: pinPxX - 24, y: pinPxY);
+                calmLit.Should().BeGreaterThan(0.1f);
+                MinPinLuma(hdr: hdr, pinPxX: pinPxX, pinPxY: pinPxY)
+                    .Should()
+                    .BeLessThan(
+                        0.05f * calmLit,
+                        $"frame {frame} sub-tile 6 mm hard-shadowed pin must never drop out across rotating phases"
+                    );
+            }
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A newly appearing sub-coarse wire on row 179 of an already-certified calm wall fails the 8-Queens certification
+    /// check and casts a visible soft shadow immediately.
+    /// </summary>
+    [Fact]
+    public void ANewlyAppearingSubTileSoftBlockerRejectsCalmTileCertification()
+    {
+        VulkanRenderer renderer = Renderer(cascadedLights: 0);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+            RenderSnapshot calmSoft = MakeSubTilePinScene(
+                box: box,
+                white: white,
+                withPin: false,
+                soft: true,
+                pinHalfway: Vector3.Zero
+            );
+            for (int f = 0; f < 2; f++)
+            {
+                calmSoft.Time = f / 60.0;
+                renderer.Render(calmSoft, 1f);
+            }
+
+            float halfH = 2.5f * MathF.Tan(MathF.PI / 6f);
+            float row179Y = (1f - 179.5f / Height * 2f) * halfH;
+            RenderSnapshot softNewWire = MakeSubTilePinScene(
+                box: box,
+                white: white,
+                withPin: false,
+                soft: true,
+                pinHalfway: Vector3.Zero
+            );
+            softNewWire.Instances.Add(
+                Slab(
+                    box: box,
+                    material: white,
+                    min: new(0.0005f, row179Y * 0.5f - 0.003f, -1.253f),
+                    max: new(0.032f, row179Y * 0.5f + 0.003f, -1.247f),
+                    entity: 2
+                ) with
+                {
+                    Flags = RenderFlags.CastsShadow,
+                }
+            );
+            softNewWire.Time = 2.0 / 60.0;
+            renderer.Render(softNewWire, 1f);
+            float[] softWireHdr = renderer.ReadHdr();
+            float softLitRef = PixelLuma(hdr: softWireHdr, x: 290, y: 179);
+            float softRow179Min = Enumerable.Range(321, 6).Min(x => PixelLuma(hdr: softWireHdr, x: x, y: 179));
+            softRow179Min
+                .Should()
+                .BeLessThan(
+                    0.35f * softLitRef,
+                    "8-Queens failSoft must reject certification when a new sub-coarse wire hits row 179"
+                );
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// An outer 5×5 tile whose 32×32 shared-memory soft-filter halo is unanimously lit writes visibility share 1.0.
+    /// </summary>
+    [Fact]
+    public void AnUnanimousLitSoftShadowHaloWindowWritesFullVisibilityShare()
+    {
+        VulkanRenderer renderer = Renderer(cascadedLights: 0);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+            RenderSnapshot halfBlocker = Dark();
+            halfBlocker.Lights.Add(ShadowingPoint(position: Vector3.Zero, intensity: 45f, radius: 0.08f, entity: 100));
+            halfBlocker.Instances.Add(
+                Slab(box: box, material: white, min: new(-6f, -4f, -2.7f), max: new(6f, 4f, -2.5f), entity: 1)
+            );
+            halfBlocker.Instances.Add(
+                Slab(box: box, material: white, min: new(0.018f, -2f, -1.26f), max: new(3f, 2f, -1.24f), entity: 2) with
+                {
+                    Flags = RenderFlags.CastsShadow,
+                }
+            );
+            renderer.Render(halfBlocker, 1f);
+            float[] haloHdr = renderer.ReadHdr();
+            float farLit = PixelLuma(hdr: haloHdr, x: 270, y: 180);
+            float outerHaloTile = PixelLuma(hdr: haloHdr, x: 307, y: 180);
+            outerHaloTile
+                .Should()
+                .BeGreaterThan(0.95f * farLit, "unanimous-lit 32x32 LDS halo window in tile 38 must write share 1.0");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// Changing softCount when a soft light enters the view must not shift a stationary hard light's occlusion bit in
+    /// prevFullOcc or drop its sub-tile 6 mm pin shadow.
+    /// </summary>
+    [Fact]
+    public void AStationaryHardLightKeepsASubTilePinShadowedWhenASoftLightEntersTheView()
+    {
+        VulkanRenderer renderer = Renderer(cascadedLights: 0);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+            Vector2 targetPx = Gpu.Project(point: SubTilePinWallTarget, width: Width, height: Height);
+            int pinPxX = (int)targetPx.X;
+            int pinPxY = (int)targetPx.Y;
+
+            // Frames 0..2: only the stationary hard light (softCount = 0, hard bit = 0) casting the sub-tile pin shadow.
+            RenderSnapshot scene = MakeSubTilePinScene(
+                box: box,
+                white: white,
+                withPin: true,
+                soft: false,
+                pinHalfway: SubTilePinWallTarget * 0.5f
+            );
+            for (int f = 0; f < 3; f++)
+            {
+                scene.Time = f / 60.0;
+                renderer.Render(scene, 1f);
+            }
+
+            // Frame 3 (queenFrame = 3, where Queen row 2 samples lx = 3, missing pin at lx = 2): a soft light enters
+            // the view, changing softCount from 0 to 1 while hard bit 0 stays stationary. A softCount-shifted
+            // prevFullOcc reads bit 1 instead of bit 0 and lets 8-Queens drop the hard pin shadow.
+            scene.Lights.Add(ShadowingPoint(position: new(3.5f, 2f, -1.5f), intensity: 2f, radius: 0.05f, entity: 101));
+            for (int f = 3; f < 7; f++)
+            {
+                scene.Time = f / 60.0;
+                renderer.Render(scene, 1f);
+                renderer.LastScene.SoftLocalRayLightCount.Should().Be(1, "the added soft light must enter softCount");
+                float[] hdr = renderer.ReadHdr();
+                float calmLit = PixelLuma(hdr: hdr, x: pinPxX - 24, y: pinPxY);
+                calmLit.Should().BeGreaterThan(0.1f);
+                MinPinLuma(hdr: hdr, pinPxX: pinPxX, pinPxY: pinPxY)
+                    .Should()
+                    .BeLessThan(
+                        0.05f * calmLit,
+                        $"frame {f}: a stationary hard light must keep its sub-tile pin shadowed when softCount changes"
+                    );
+            }
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    private static VulkanRenderer DynamicScaleRenderer() =>
+        Gpu.CreateOffscreen(
+            options: new()
+            {
+                Width = Width,
+                Height = Height,
+                FramesInFlight = 2,
+                Validation = true,
+                Impostors = false,
+                ScreenTrace = new NoScreenTrace(),
+                EnvironmentMap = new NoEnvironmentMap(),
+                LocalShadows = LocalShadowAtlas.Default,
+                Subsurface = new NoSubsurface(),
+                Exposure = new FixedExposure(0),
+                Bloom = new NoBloom(),
+                Upscaling = new Fsr3Upscaling(FrameTimeTarget.Default, 0),
+                CascadedLights = 0,
+                RayShadows = true,
+                WarmUpFrames = 0,
+            },
+            createOutput: (device, allocator, extent) =>
+                new HeadlessTarget(device: device, allocator: allocator, extent: extent, bgra: false),
+            headless: false
+        );
+
+    private static void FeedOverBudgetTimings(VulkanRenderer renderer) =>
+        renderer.ScaleController!.Measure(
+            new(
+                renderer.DrawnFrames - 1,
+                new PassTiming[]
+                {
+                    new("G-buffer", 100) { Stage = FrameGraph.Stage.GBuffer },
+                    new("exposure", 0) { Stage = FrameGraph.Stage.Exposure },
+                    new("FSR 3.1", 1) { Stage = FrameGraph.Stage.Upscale },
+                    new("bloom", 1) { Stage = FrameGraph.Stage.Bloom },
+                    new("tone map", 100) { Stage = FrameGraph.Stage.ToneMap },
+                },
+                202
+            )
+        );
+
+    /// <summary>
+    /// When dynamic render scaling changes context.Extent without a history reset or output resize, LocalShadowRayPass
+    /// disables previous-frame tile-indexed fullTileOcc reuse so the shader never reads wrong tile rows or uninitialized
+    /// buffer memory.
+    /// </summary>
+    [Fact]
+    public void ADynamicRenderScaleExtentChangeDisablesPreviousFullTileOcclusionHistory()
+    {
+        VulkanRenderer renderer = DynamicScaleRenderer();
+        try
+        {
+            LocalShadowRayPass localPass = renderer.Graph.Passes.OfType<LocalShadowRayPass>().Single();
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+            RenderSnapshot scene = MakeSubTilePinScene(
+                box: box,
+                white: white,
+                withPin: true,
+                soft: false,
+                pinHalfway: SubTilePinWallTarget * 0.5f
+            );
+
+            for (int f = 0; f < FrameHistory.CatchUpDraws + 2; f++)
+            {
+                scene.Time = f / 60.0;
+                renderer.Render(scene, 1f);
+            }
+
+            Vector4 startViewport = renderer.LastScene.Constants.Viewport;
+            bool sawExtentChange = false;
+            for (int f = 0; f < 20; f++)
+            {
+                FeedOverBudgetTimings(renderer);
+                Vector4 before = renderer.LastScene.Constants.Viewport;
+                scene.Time += 1.0 / 60.0;
+                renderer.Render(scene, 1f);
+                if (renderer.LastScene.Constants.Viewport != before)
+                {
+                    sawExtentChange = true;
+                    localPass
+                        .LastUsedPrevFullOcc.Should()
+                        .BeFalse("prevFullOcc must be disabled on the frame render extent changes");
+                    break;
+                }
+            }
+
+            sawExtentChange.Should().BeTrue($"dynamic scale must step from {startViewport.X}x{startViewport.Y}");
+            Gpu.AssertClean(renderer);
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// A frame that throws between LocalShadowRayPass.Record and submission must not commit pending light history, so
+    /// the retried frame keeps the last submitted stationary-light history and shadows the sub-tile pin cleanly.
+    /// </summary>
+    [Fact]
+    public void AThrownFrameBeforeSubmitDoesNotCommitLocalShadowOcclusionHistory()
+    {
+        VulkanRenderer renderer = Renderer(cascadedLights: 0);
+        try
+        {
+            var thrower = new ThrowOncePass();
+            renderer.Graph.Add(FrameGraph.Stage.Readback, thrower);
+            LocalShadowRayPass localPass = renderer.Graph.Passes.OfType<LocalShadowRayPass>().Single();
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+            Vector2 targetPx = Gpu.Project(point: SubTilePinWallTarget, width: Width, height: Height);
+            int pinPxX = (int)targetPx.X;
+            int pinPxY = (int)targetPx.Y;
+
+            RenderSnapshot stationary = MakeSubTilePinScene(
+                box: box,
+                white: white,
+                withPin: true,
+                soft: false,
+                pinHalfway: SubTilePinWallTarget * 0.5f
+            );
+            for (int f = 0; f < 2; f++)
+            {
+                stationary.Time = f / 60.0;
+                renderer.Render(stationary, 1f);
+            }
+            localPass.LastUsedPrevFullOcc.Should().BeTrue("two submitted frames establish local shadow history");
+
+            // Throw after LocalShadowRayPass.Record on a frame with no local lights (pendingRan == false).
+            RenderSnapshot noLights = Dark();
+            noLights.Time = 2.0 / 60.0;
+            thrower.Armed = true;
+            Action failedTry = () => renderer.Render(noLights, 1f);
+            failedTry.Should().Throw<SimulatedRenderThrow>();
+            Gpu.AssertClean(renderer);
+
+            // Retrying the original stationary frame must still reuse the committed history and keep the pin shadowed.
+            stationary.Time = 2.0 / 60.0;
+            renderer.Render(stationary, 1f);
+            localPass
+                .LastUsedPrevFullOcc.Should()
+                .BeTrue("a thrown unsubmitted frame must not clear committed local shadow history");
+            float[] hdr = renderer.ReadHdr();
+            float calmLit = PixelLuma(hdr: hdr, x: pinPxX - 24, y: pinPxY);
+            MinPinLuma(hdr: hdr, pinPxX: pinPxX, pinPxY: pinPxY)
+                .Should()
+                .BeLessThan(0.05f * calmLit, "the sub-tile pin stays shadowed after retrying a thrown frame");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    private sealed class ThrowOncePass : RenderPass
+    {
+        public bool Armed { get; set; }
+
+        public override string Name => "throw once";
+
+        public override void Record(FrameContext context)
+        {
+            if (!Armed)
+                return;
+            Armed = false;
+            throw new SimulatedRenderThrow();
+        }
+    }
+
+    private sealed class SimulatedRenderThrow() : Exception("Simulated throw before frame submit.");
+
     private static void AssertLitPixelsUnchanged(Capture reference, Capture image, int least, string what)
     {
         int lit = 0;

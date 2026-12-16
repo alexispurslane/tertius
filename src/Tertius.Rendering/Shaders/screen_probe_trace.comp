@@ -78,6 +78,7 @@ shared vec4 probeGuide[GuideLobes];
 // step back (THE MOVED HITS), those of a still instance where the ray scene does not hold it.
 shared vec4 probeHemisphere;
 shared vec4 probeBack[3];
+shared uvec2 blockRayMask[BlockCount];
 
 uvec2 cellPlace(uint cell)
 {
@@ -172,7 +173,7 @@ void shareRays(uint cell)
             blockByRank[rank] = cell;
     }
     barrier();
-    if (!lowBlock[blockOf(cell)])
+    if (importance[cell] > 0.0 && !lowBlock[blockOf(cell)])
     {
         uint rank = 0u;
         for (uint c = 0u; c < CellCount; c++)
@@ -489,8 +490,14 @@ void main()
         uint b = cell * 4u;
         blockImportance[cell] = uintBitsToFloat(rays[b]) + uintBitsToFloat(rays[b + 1u])
             + uintBitsToFloat(rays[b + 2u]) + uintBitsToFloat(rays[b + 3u]);
+        blockRayMask[cell] = uvec2(0u);
     }
     barrier();
+    uint endBlock = blockOf(ends);
+    if (cell < 32u)
+        atomicOr(blockRayMask[endBlock].x, 1u << cell);
+    else
+        atomicOr(blockRayMask[endBlock].y, 1u << (cell - 32u));
     float weightedSum = 0.0;
     for (uint b = 0u; b < BlockCount; b++)
         weightedSum += blockImportance[b];
@@ -543,33 +550,45 @@ void main()
     vec3 sum = vec3(0.0);
     float total = 0.0;
     float covered = 0.0;
-    uint block = kinds[cell] == 2u ? blockOf(cell) : None;
+    uint ownBlock = blockOf(cell);
+    uint block = kinds[cell] == 2u ? ownBlock : None;
     vec2 shares = block == None ? vec2(0.0) : blockShares(cell, r.normal);
-    for (uint j = 0u; j < CellCount; j++)
+    uvec2 bRays = blockRayMask[ownBlock];
+    for (uint w = 0u; w < 2u; w++)
     {
-        float share = shareOfRay(j, cell, block, shares, r.normal);
-        if (share <= 0.0)
-            continue;
-        sum += share * results[j].rgb;
-        covered += share * rayDirections[j].w;
-        total += share * dot(results[j].rgb, vec3(0.2126, 0.7152, 0.0722));
+        for (uint bits = bRays[w]; bits != 0u; bits &= bits - 1u)
+        {
+            uint j = (w << 5u) + uint(findLSB(bits));
+            float share = shareOfRay(j, cell, block, shares, r.normal);
+            if (share <= 0.0)
+                continue;
+            sum += share * results[j].rgb;
+            covered += share * rayDirections[j].w;
+            total += share * dot(results[j].rgb, vec3(0.2126, 0.7152, 0.0722));
+        }
     }
     // A number from 0 to 1 of this cell in this frame, independent of the rays' places (cellJitter).
     float pick = float(probeHash((index * CellCount + cell) ^ probeHash(probeNoiseIndex() ^ PickSalt)) >> 8) / 16777216.0;
     uint chosen = None;
     float below = 0.0;
-    for (uint j = 0u; j < CellCount; j++)
+    bool foundPick = false;
+    for (uint w = 0u; w < 2u && !foundPick; w++)
     {
-        float share = shareOfRay(j, cell, block, shares, r.normal);
-        if (share <= 0.0)
-            continue;
-        if (chosen == None)
-            chosen = j;
-        below += share * dot(results[j].rgb, vec3(0.2126, 0.7152, 0.0722));
-        if (total > 0.0 && pick * total < below)
+        for (uint bits = bRays[w]; bits != 0u; bits &= bits - 1u)
         {
-            chosen = j;
-            break;
+            uint j = (w << 5u) + uint(findLSB(bits));
+            float share = shareOfRay(j, cell, block, shares, r.normal);
+            if (share <= 0.0)
+                continue;
+            if (chosen == None)
+                chosen = j;
+            below += share * dot(results[j].rgb, vec3(0.2126, 0.7152, 0.0722));
+            if (total > 0.0 && pick * total < below)
+            {
+                chosen = j;
+                foundPick = true;
+                break;
+            }
         }
     }
     cells.v[index * CellCount + cell] = vec4(sum / CellSolidAngle, chosen == None ? MissDistance : results[chosen].a);

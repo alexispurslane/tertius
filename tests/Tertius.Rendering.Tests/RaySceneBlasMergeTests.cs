@@ -485,6 +485,387 @@ public sealed class RaySceneBlasMergeTests
         }
     }
 
+    /// <summary>
+    /// A posed deformed rig held at a constant pose skips BLAS rebuilds once frame slots warm up, updates its BLAS and
+    /// shadow immediately on small and large pose changes, and retires its cached deformed BLAS after leaving the scene.
+    /// </summary>
+    [Fact]
+    public void StationaryPosedRigSkipsBottomLevelRebuildsAfterWarmingSlotsAndUpdatesShadowWhenPoseChanges()
+    {
+        VulkanRenderer renderer = Renderer(screenProbes: false);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshData cyl = Primitives.BendingCylinder(radius: 0.35f, length: 1.0f);
+            MeshId cylMesh = renderer.CreateMesh(cyl);
+            MaterialId white = renderer.CreateMaterial(White);
+            RayScenePass rayScene = renderer.Graph.Passes.OfType<RayScenePass>().Single();
+
+            RenderSnapshot MakeSnapshot(Vector3 tipShift)
+            {
+                RenderSnapshot s = Gpu.DarkSnapshot();
+                s.Lights.Add(
+                    Gpu.Spot(
+                        position: new(0f, 3.5f, -5f),
+                        direction: -Vector3.UnitY,
+                        color: Vector3.One,
+                        intensity: 180f,
+                        innerConeAngle: 0.75f,
+                        outerConeAngle: 0.95f,
+                        chainDepth: TestChains.CamerasFrame
+                    ) with
+                    {
+                        CastsShadow = true,
+                        EntityIndex = 100,
+                    }
+                );
+                s.Instances.Add(Floor(box, white));
+                s.Instances.Add(
+                    Gpu.Instance(
+                        mesh: cylMesh,
+                        material: white,
+                        position: new(0f, -0.3f, -5f),
+                        scale: Vector3.One,
+                        flags: Caster,
+                        chainDepth: TestChains.CamerasFrame,
+                        entity: 91,
+                        part: 0
+                    )
+                );
+                RigPose rest = cyl.Rigging!.Rig.Rest;
+                Pose[] joints = [.. rest.Joints];
+                joints[1] = joints[1] with { Position = joints[1].Position + tipShift };
+                s.AddRigPose(
+                    instance: 1,
+                    joints: joints,
+                    previousJoints: joints,
+                    weights: rest.Weights.AsSpan(),
+                    previousWeights: rest.Weights.AsSpan()
+                );
+                return s;
+            }
+
+            RenderSnapshot stationary = MakeSnapshot(Vector3.Zero);
+            renderer.Render(stationary, 1f);
+            renderer.Render(stationary, 1f);
+            rayScene.CachedDeformedLevels.Should().BeGreaterThan(0, "each active slot caches the deformed BLAS");
+
+            renderer.Render(stationary, 1f);
+            rayScene
+                .LastDeformedBuilds.Should()
+                .Be(0, "an unchanged rig pose reuses its slot's cached deformed BLAS without rebuilding");
+            renderer.Render(stationary, 1f);
+            rayScene.LastDeformedBuilds.Should().Be(0, "both frame slots skip builds while the pose stays constant");
+
+            float[] restHdr = renderer.ReadHdr();
+            float restSideLit = MeanLumaAround(restHdr, new(1.15f, -1f, -5f));
+            float restUnderShadow = MeanLumaAround(restHdr, new(0f, -1f, -5f));
+            restSideLit.Should().BeGreaterThan(0.1f, "floor beside the upright cylinder is lit");
+            restUnderShadow.Should().BeLessThan(0.05f * restSideLit, "upright cylinder shadows the floor beneath it");
+
+            // Small pose step (UpdateKhr refit path): shift top joint +0.95 m along +X so shadow reaches x ≈ +1.15 m.
+            RenderSnapshot bentSmall = MakeSnapshot(new(0.95f, 0f, 0f));
+            renderer.Render(bentSmall, 1f);
+            rayScene.LastDeformedBuilds.Should().Be(1, "changing the rig pose updates the deformed BLAS immediately");
+            rayScene.LastDeformedUpdates.Should().Be(1, "small pose drift within 1.5 uses in-place UpdateKhr refit");
+            float[] smallHdr = renderer.ReadHdr();
+            MeanLumaAround(smallHdr, new(1.15f, -1f, -5f))
+                .Should()
+                .BeLessThan(0.15f * restSideLit, "refitted deformed BLAS casts a shadow at the new bent tip position");
+
+            // Large pose jump (full BuildKhr fallback path, driftSq > 1.5): swing top joint to -2.0 m along -X.
+            RenderSnapshot bentLarge = MakeSnapshot(new(-2.0f, 0f, 0f));
+            renderer.Render(bentLarge, 1f);
+            rayScene.LastDeformedBuilds.Should().Be(1, "a large pose jump rebuilds the deformed BLAS immediately");
+            rayScene.LastDeformedUpdates.Should().Be(0, "large pose drift above 1.5 forces a full BuildKhr rebuild");
+            float[] largeHdr = renderer.ReadHdr();
+            MeanLumaAround(largeHdr, new(1.15f, -1f, -5f))
+                .Should()
+                .BeGreaterThan(0.8f * restSideLit, "old bent tip shadow clears immediately after the large pose jump");
+
+            // Remove the deformed instance and verify per-slot retirement.
+            RenderSnapshot floorOnly = Gpu.DarkSnapshot();
+            floorOnly.Lights.Add(stationary.Lights[0]);
+            floorOnly.Instances.Add(Floor(box, white));
+            for (int f = 0; f < 6; f++)
+                renderer.Render(floorOnly, 1f);
+            rayScene
+                .CachedDeformedLevels.Should()
+                .Be(0, "unused deformed BLAS entries retire after two unreferenced slot runs");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    /// <summary>
+    /// Property test across 24 seeded arbitrary 3D orientations: a rigidly rotating multi-transform M2 static entity
+    /// absorbs float32 relative-matrix roundoff to reuse its single cached BLAS with zero managed heap allocations,
+    /// while genuine sub-part motion still triggers a fresh static BLAS build and accurate shadow update.
+    /// </summary>
+    [Fact]
+    public void RigidlyRotatingMultiTransformEntityReusesOneCachedStaticBlasWithZeroManagedAllocations()
+    {
+        VulkanRenderer renderer = Renderer(screenProbes: false);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+            RayScenePass rayScene = renderer.Graph.Passes.OfType<RayScenePass>().Single();
+
+            Vector3 pivot = new(0f, 0.3f, -6f);
+            Vector3 localOffset1 = new(1.35f, 0.28f, -0.22f);
+            var localRot1 = Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll(0.41f, -0.27f, 0.19f));
+
+            RenderSnapshot BuildRigidSnapshot(Quaternion entityRot, Vector3 extraChildShift)
+            {
+                RenderSnapshot s = Gpu.DarkSnapshot();
+                s.Lights.Add(
+                    Gpu.Spot(
+                        position: new(0f, 3.5f, -6f),
+                        direction: -Vector3.UnitY,
+                        color: Vector3.One,
+                        intensity: 180f,
+                        innerConeAngle: 0.75f,
+                        outerConeAngle: 0.95f,
+                        chainDepth: TestChains.CamerasFrame
+                    ) with
+                    {
+                        CastsShadow = true,
+                        EntityIndex = 100,
+                    }
+                );
+                s.Instances.Add(Floor(box, white));
+                s.Instances.Add(
+                    Gpu.Instance(
+                        mesh: box,
+                        material: white,
+                        position: pivot,
+                        rotation: entityRot,
+                        scale: new(0.75f, 0.45f, 0.65f),
+                        flags: Caster,
+                        chainDepth: TestChains.CamerasFrame,
+                        entity: 84,
+                        part: 0
+                    )
+                );
+                Vector3 childWorldPos = pivot + Vector3.Transform(localOffset1 + extraChildShift, entityRot);
+                var childWorldRot = Quaternion.Normalize(entityRot * localRot1);
+                s.Instances.Add(
+                    Gpu.Instance(
+                        mesh: box,
+                        material: white,
+                        position: childWorldPos,
+                        rotation: childWorldRot,
+                        scale: new(0.6f, 0.4f, 0.6f),
+                        flags: Caster,
+                        chainDepth: TestChains.CamerasFrame,
+                        entity: 84,
+                        part: 1
+                    )
+                );
+                return s;
+            }
+
+            for (int warm = 0; warm < 4; warm++)
+                renderer.Render(BuildRigidSnapshot(Quaternion.Identity, Vector3.Zero), 1f);
+            rayScene.StaticLevels.Should().Be(2, "floor plus one merged M2 static BLAS");
+
+            var rng = new Random(20261215);
+            var orientations = new Quaternion[24];
+            for (int i = 0; i < orientations.Length; i++)
+            {
+                float yaw = (float)(rng.NextDouble() * Math.PI * 2.0);
+                float pitch = (float)((rng.NextDouble() - 0.5) * Math.PI);
+                float roll = (float)((rng.NextDouble() - 0.5) * Math.PI * 2.0);
+                orientations[i] = Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll(yaw, pitch, roll));
+            }
+
+            // Pre-build snapshots outside the allocation measurement window so only Render() is measured.
+            RenderSnapshot[] snapshots = [.. orientations.Select(q => BuildRigidSnapshot(q, Vector3.Zero))];
+            int maxLevels = 0;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            foreach (RenderSnapshot snap in snapshots)
+            {
+                renderer.Render(snap, 1f);
+                maxLevels = Math.Max(maxLevels, rayScene.StaticLevels);
+            }
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            maxLevels.Should().Be(2, "rigid 3D rotation float32 ULP drift must reuse the existing M2 static BLAS");
+            allocated.Should().Be(0, "steady-state rigid M2 rotations must allocate zero managed heap bytes");
+
+            // Now move child part 1 relative to part 0 so its shadow shifts onto (-1.7, -1, -6).
+            RenderSnapshot articulated = BuildRigidSnapshot(Quaternion.Identity, new(-2.55f, -0.28f, 0.22f));
+            renderer.Render(articulated, 1f);
+            rayScene.StaticLevels.Should().BeGreaterThan(2, "genuine sub-part motion builds a new M2 static BLAS");
+            float[] hdr = renderer.ReadHdr();
+            float litRight = MeanLumaAround(hdr, new(1.7f, -1f, -6f));
+            float shadowLeft = MeanLumaAround(hdr, new(-1.55f, -1f, -6f));
+            litRight.Should().BeGreaterThan(0.08f, "child 1's old floor shadow clears after sub-part articulation");
+            shadowLeft.Should().BeLessThan(0.05f * litRight, "child 1 casts a shadow at its new articulated place");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    private static RenderSnapshot RollbackSnapshot(
+        MeshId box,
+        MeshData cyl,
+        MeshId cylMesh,
+        MaterialId white,
+        Vector3 tipShift,
+        Quaternion entityRot,
+        Vector3 extraChildShift
+    )
+    {
+        Vector3 pivot = new(-1.2f, 0.3f, -6f);
+        Vector3 localOffset1 = new(1.1f, 0.25f, -0.2f);
+        var localRot1 = Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll(0.41f, -0.27f, 0.19f));
+        RenderSnapshot s = Gpu.DarkSnapshot();
+        s.Instances.Add(Floor(box, white));
+        s.Instances.Add(
+            Gpu.Instance(
+                mesh: cylMesh,
+                material: white,
+                position: new(1.2f, -0.3f, -5f),
+                scale: Vector3.One,
+                flags: Caster,
+                chainDepth: TestChains.CamerasFrame,
+                entity: 91,
+                part: 0
+            )
+        );
+        s.Instances.Add(
+            Gpu.Instance(
+                mesh: box,
+                material: white,
+                position: pivot,
+                rotation: entityRot,
+                scale: new(0.75f, 0.45f, 0.65f),
+                flags: Caster,
+                chainDepth: TestChains.CamerasFrame,
+                entity: 84,
+                part: 0
+            )
+        );
+        s.Instances.Add(
+            Gpu.Instance(
+                mesh: box,
+                material: white,
+                position: pivot + Vector3.Transform(localOffset1 + extraChildShift, entityRot),
+                rotation: Quaternion.Normalize(entityRot * localRot1),
+                scale: new(0.6f, 0.4f, 0.6f),
+                flags: Caster,
+                chainDepth: TestChains.CamerasFrame,
+                entity: 84,
+                part: 1
+            )
+        );
+        RigPose rest = cyl.Rigging!.Rig.Rest;
+        Pose[] joints = [.. rest.Joints];
+        joints[1] = joints[1] with { Position = joints[1].Position + tipShift };
+        s.AddRigPose(
+            instance: 1,
+            joints: joints,
+            previousJoints: joints,
+            weights: rest.Weights.AsSpan(),
+            previousWeights: rest.Weights.AsSpan()
+        );
+        return s;
+    }
+
+    /// <summary>
+    /// A frame that throws after RayScenePass prepares and records must not commit staged deformed poses or overwrite
+    /// the static M2 entity-key index, so retrying with the prior state reuses both cached bottom levels.
+    /// </summary>
+    [Fact]
+    public void AThrownFrameBeforeSubmitDoesNotCommitDeformedPosesOrStaticEntityKeys()
+    {
+        VulkanRenderer renderer = Renderer(screenProbes: false);
+        try
+        {
+            var thrower = new ThrowOncePass();
+            renderer.Graph.Add(FrameGraph.Stage.Readback, thrower);
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MeshData cyl = Primitives.BendingCylinder(radius: 0.35f, length: 1.0f);
+            MeshId cylMesh = renderer.CreateMesh(cyl);
+            MaterialId white = renderer.CreateMaterial(White);
+            RayScenePass rayScene = renderer.Graph.Passes.OfType<RayScenePass>().Single();
+
+            RenderSnapshot baseline = RollbackSnapshot(
+                box: box,
+                cyl: cyl,
+                cylMesh: cylMesh,
+                white: white,
+                tipShift: Vector3.Zero,
+                entityRot: Quaternion.Identity,
+                extraChildShift: Vector3.Zero
+            );
+            for (int f = 0; f < 4; f++)
+                renderer.Render(baseline, 1f);
+            rayScene.StaticLevels.Should().Be(2, "floor plus one committed M2 static BLAS");
+            rayScene.LastDeformedBuilds.Should().Be(0, "warmed slots reuse the stationary deformed BLAS");
+
+            RenderSnapshot mutated = RollbackSnapshot(
+                box: box,
+                cyl: cyl,
+                cylMesh: cylMesh,
+                white: white,
+                tipShift: new(0.8f, 0f, 0f),
+                entityRot: Quaternion.Identity,
+                extraChildShift: new(-2.1f, 0f, 0f)
+            );
+            thrower.Armed = true;
+            Action failedTry = () => renderer.Render(mutated, 1f);
+            failedTry.Should().Throw<SimulatedRenderThrow>();
+            Gpu.AssertClean(renderer);
+
+            var rigidRot = Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll(0.73f, -0.31f, 0.44f));
+            renderer.Render(
+                RollbackSnapshot(
+                    box: box,
+                    cyl: cyl,
+                    cylMesh: cylMesh,
+                    white: white,
+                    tipShift: Vector3.Zero,
+                    entityRot: rigidRot,
+                    extraChildShift: Vector3.Zero
+                ),
+                1f
+            );
+            rayScene
+                .LastDeformedBuilds.Should()
+                .Be(0, "a thrown frame's staged rig pose must not overwrite committed deformed poses");
+            rayScene
+                .StaticLevels.Should()
+                .Be(2, "a thrown frame must not overwrite entityStaticKeys or detach the committed M2 static BLAS");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
+    private sealed class ThrowOncePass : RenderPass
+    {
+        public bool Armed { get; set; }
+
+        public override string Name => "throw once";
+
+        public override void Record(FrameContext context)
+        {
+            if (!Armed)
+                return;
+            Armed = false;
+            throw new SimulatedRenderThrow();
+        }
+    }
+
+    private sealed class SimulatedRenderThrow() : Exception("Simulated throw before frame submit.");
+
     private static RenderInstance Floor(MeshId box, MaterialId material) =>
         Gpu.Instance(
             mesh: box,

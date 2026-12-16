@@ -280,6 +280,9 @@ uint cacheFind(uvec2 key, bool insert)
 // CacheGuardLift of `cellSize`. A wall or a step lower than the lift does not block it.
 bool cacheSees(vec3 position, vec3 normal, vec3 anchor, vec3 anchorNormal, float cellSize)
 {
+    vec3 surfDelta = anchor - position;
+    if (dot(surfDelta, surfDelta) < 2.25e-4 && dot(normal, anchorNormal) > 0.99 && abs(dot(surfDelta, normal)) < 2.0e-3)
+        return true;
     float lift = CacheGuardLift * cellSize;
     vec3 from = position + normal * (originOffsetAt(position) + lift);
     vec3 to = anchor + anchorNormal * (originOffsetAt(anchor) + lift);
