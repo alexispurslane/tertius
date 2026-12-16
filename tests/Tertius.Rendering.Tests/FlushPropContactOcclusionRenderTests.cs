@@ -953,7 +953,7 @@ public sealed class FlushPropContactOcclusionRenderTests
 
     private static MeshData TiltedFloorMesh(float floorY, float normalTiltZ)
     {
-        Vector3 n = Vector3.Normalize(new(0f, 1f, normalTiltZ));
+        var n = Vector3.Normalize(new(0f, 1f, normalTiltZ));
         Vector4 t = new(Vector3.UnitX, 1f);
         Vertex[] verts =
         [
