@@ -28,13 +28,13 @@ layout(set = 3, binding = 2, SPECULAR_HISTORY_FORMAT) uniform readonly image2D i
 
 #include "reflection_sharing_prototype.glsl"
 
-// True under the screen tracer and RendererOptions.ContactOcclusion (ShaderConstants.ContactOcclusionOn): the pixel's
-// diffuse indirect light keeps its kept share (contact_share.glsl). The probes' light holds it already, so the
-// composite multiplies only the environment's.
+// True under the screen tracer and RendererOptions.ContactOcclusion (ShaderConstants.ContactOcclusionOn): diffuse and
+// rough-specular indirect light apply contactKept (contact_share.glsl). The screen probes' integration holds it already,
+// so the composite applies it only to the environment light when probes are off (#70, #423).
 layout(constant_id = 13) const bool contactOcclusionOn = false;
-// The open share of each pixel (contact_occlusion.comp): r the share, from 0 to 1. Without the switch, a 1 × 1 image
-// that the composite does not read.
-layout(set = 3, binding = 5, rg16f) uniform readonly image2D openShare;
+// The visibility of each pixel (contact_occlusion.comp): R open share from 0 to 1, G history length, BA octahedral
+// world-space bent normal. Without the switch, a 1 x 1 image that the composite does not read.
+layout(set = 3, binding = 5, rgba16f) uniform readonly image2D openShare;
 // The albedo of each pixel's blockers (THE BLOCKERS' OWN LIGHT in contact_occlusion.comp), or a 1 × 1 image as above.
 layout(set = 3, binding = 6, rgba8) uniform readonly image2D blockerAlbedo;
 #include "contact_share.glsl"
@@ -102,7 +102,14 @@ void main()
     vec3 indirectDiffuse = factors.diffuse * indirect.diffuse;
     vec3 indirectSpecular = factors.specular * indirect.specular;
     if (contactOcclusionOn && !screenProbesOn())
-        indirectDiffuse *= keptShare(imageLoad(openShare, pixel).r, imageLoad(blockerAlbedo, pixel).rgb);
+    {
+        vec4 ownOc = imageLoad(openShare, pixel);
+        vec3 ownAlbedo = imageLoad(blockerAlbedo, pixel).rgb;
+        vec4 ownKept = contactKept(ownOc, ownAlbedo, V, s.geometricNormal, s.roughness);
+        indirectDiffuse *= ownKept.rgb;
+        vec3 specBounce = min(indirectSpecular, factors.specular * ownAlbedo * indirect.diffuse);
+        indirectSpecular = mix(specBounce, indirectSpecular, ownKept.a);
+    }
     // The rays' core corrects the probes' read: indirect.specular holds X, so the mix is L_lobe + c (L_rays(core) − L_core)
     // (reflection_core.glsl, #281).
     float share = rayCoreWeightOf(s.roughness);

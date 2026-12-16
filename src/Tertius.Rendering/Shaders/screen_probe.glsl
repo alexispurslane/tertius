@@ -17,6 +17,7 @@
 #include "exposure.glsl"
 #include "harmonics.glsl"
 
+// Must match ProbeTilePixels in contact_occlusion.comp (and ScreenProbePass.TileSize).
 const uint ProbeTile = 16u;
 const uint ProbeCells = 8u;
 const uint CellCount = ProbeCells * ProbeCells;
@@ -255,30 +256,30 @@ ProbeUints tileAdaptivePrevious()
     return ProbeUints(adaptiveAt(off));
 }
 
-vec3 unpackKept(uvec2 packed)
+vec4 unpackKept(uvec2 packed)
 {
-    return vec3(unpackHalf2x16(packed.x), unpackHalf2x16(packed.y).x);
+    return vec4(unpackHalf2x16(packed.x), unpackHalf2x16(packed.y));
 }
 
-uvec2 packKept(vec3 kept)
+uvec2 packKept(vec4 kept)
 {
-    vec3 c = clamp(kept, 0.0, 1.0);
-    return uvec2(packHalf2x16(c.rg), packHalf2x16(vec2(c.b, 0.0)));
+    vec4 c = clamp(kept, 0.0, 1.0);
+    return uvec2(packHalf2x16(c.rg), packHalf2x16(c.ba));
 }
 
-// Reads the raw per-probe keptShare written by placement (before coplanar harmonics gathering).
-vec3 readRawProbeKept(uint index)
+// Reads the raw per-probe keptShare (rgb diffuse kept, a specular cone open) written by placement (#411, #423).
+vec4 readRawProbeKept(uint index)
 {
     return unpackKept(probeKeptCurrent().u[index]);
 }
 
-vec3 readPreviousProbeKept(uint index)
+vec4 readPreviousProbeKept(uint index)
 {
     return unpackKept(probeKeptPrevious().u[index]);
 }
 
-// Reads the coplanar harmonics-gathered keptShare matching the probe's spherical harmonics (#411).
-vec3 readProbeKept(uint index)
+// Reads the coplanar harmonics-gathered keptShare (rgb diffuse kept, a specular cone open) (#411, #423).
+vec4 readProbeKept(uint index)
 {
     return unpackKept(probeKeptGathered().u[index]);
 }
@@ -288,12 +289,12 @@ vec3 readProbeKept(uint index)
 // over the same window as per-pixel contact occlusion while resetting to 1 on newly revealed surfaces.
 const float ProbeKeptAlpha = 1.0 / LongCap;
 
-void writeProbeKept(uint index, vec3 kept)
+void writeProbeKept(uint index, vec4 kept)
 {
     probeKeptCurrent().u[index] = packKept(kept);
 }
 
-void writeGatheredProbeKept(uint index, vec3 kept)
+void writeGatheredProbeKept(uint index, vec4 kept)
 {
     probeKeptGathered().u[index] = packKept(kept);
 }

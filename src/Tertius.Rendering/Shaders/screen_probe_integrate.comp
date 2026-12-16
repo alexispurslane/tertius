@@ -41,18 +41,18 @@
 // L_lobe mixes the cells' read and the harmonics' by wide, so X mixes them by wide / (1 − c). wide is above 0 only above
 // roughness 0.447, where c is at most 0.15 under the default MaxRoughness of 0.5, so X never falls below 0.
 //
-// THE BLOCKERS THAT THE PROBES SEE (#308). The diffuse light keeps the pixel's kept share (contact_share.glsl): its
-// open share from the contact occlusion (contact_occlusion.comp), the share of its hemisphere that no surface within
-// 0.25 m blocks, and the blocked rest times the blockers' albedo. But the probes' rays already found the blockers that
-// they see from their own places, with those blockers' own light, so their light already holds what those blockers
-// hide and give back. Contact occlusion must take away only what the probes could not see blocked. So the diffuse
-// light stored here is multiplied by the pixel's kept share over the larger of the pixel's and the probes' kept share
-// (probesKept), in each color, at most 1. A blocker smaller than a probe's tile, as a boot on a floor, closes the
-// pixel's share but not the probes', whose rays pass by it, and the pixel darkens as before. A large blocker near the
-// pixel closes the probes' shares too, though less than the pixel's, since the probes sit farther from it than the
-// contact occlusion's reach: a gray junction keeps 0.85 of its light without contact occlusion on average, and 0.73
-// without the division (ContactOcclusionJunctionRenderTests). The stored light so holds the kept share, and the
-// composite, the screen tracer's leaving light and the accumulation's fill read the same light (sceneIndirectLight).
+// THE BLOCKERS THAT THE PROBES SEE (#308, #411, #423). Contact occlusion (contact_occlusion.comp) writes each pixel's
+// RGBA16F visibility (R open share, G history length, BA octahedral bent normal) over an adaptive per-slice world reach
+// of 0.25 m up to 2.5 m along foreshortened grazing slices. contactKept (contact_share.glsl) derives the pixel's
+// diffuse kept share (RGB) and reflection-space rough-specular visibility (A). Because the probes' rays already see
+// blockers visible from their own places, diffuse irradiance is scaled by ownKept.rgb / avgProbeKept.rgb (clamped to 1,
+// treating 0 / 0 as 1) and rough-specular reflection blends toward the blocker's two-hemisphere bounce irradiance
+// (probeIrradianceAlong + floor leaving bounce) by ownKept.a / avgProbeKept.a (clamped to 1, treating 0 / 0 as 1),
+// where per-probe specOpen lives in the fourth fp16 slot of ProbeKeptWords. A blocker smaller than a probe's tile or
+// hidden inside a foreshortened tile's depth blind spot closes the pixel's share more than the probes', so the pixel
+// darkens smoothly. A large close wall closes both pixel and probes together, so the foot keeps what the probes already
+// saw. The stored light holds these kept shares, so the composite, the screen tracer's leaving light, and the
+// accumulation's fill read the same light (sceneIndirectLight).
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -65,7 +65,7 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(constant_id = 13) const bool contactOcclusionOn = false;
-layout(set = 3, binding = 2, rg16f) uniform readonly image2D openShare;     // contact occlusion's: share, length
+layout(set = 3, binding = 2, rgba16f) uniform readonly image2D openShare;    // contact occlusion: share, length, bent oct xy
 layout(set = 3, binding = 3, rgba8) uniform readonly image2D blockerAlbedo; // contact occlusion's blockers' albedo
 
 const float TentPixels = float(ProbeTile);
@@ -254,7 +254,7 @@ struct Gathered
 {
     vec3 diffuse;
     vec3 dominant;
-    vec3 kept;
+    vec4 kept;
     vec3 reflection;
     vec3 known;
     float total;
@@ -304,6 +304,15 @@ void accumulateHarmonics(
         er += 0.25 * (c4 * yd[4] + c5 * yd[5] + c6 * yd[6] + c7 * yd[7] + c8 * yd[8]);
         dominantSum += weight * er;
     }
+}
+
+// Evaluates one probe's clamped SH irradiance along `dir` for blocker bounce estimation (#423).
+vec3 probeIrradianceAlong(uint n, vec3 dir)
+{
+    vec3 irradiance = vec3(0.0);
+    vec3 unused = vec3(0.0);
+    accumulateHarmonics(n, 1.0, dir, vec3(0.0), false, irradiance, unused);
+    return max(irradiance, vec3(0.0));
 }
 
 // THE OWN BODY (#366). The share of the pixel's diffuse lobe that its own body leaves open, by the rule of the direct
@@ -440,7 +449,7 @@ void main()
     Gathered g;
     g.diffuse = vec3(0.0);
     g.dominant = vec3(0.0);
-    g.kept = vec3(0.0);
+    g.kept = vec4(0.0);
     g.reflection = vec3(0.0);
     g.known = vec3(0.0);
     g.total = 0.0;
@@ -544,15 +553,35 @@ void main()
     vec3 irradiance = max(g.diffuse, vec3(0.0)) / known.x;
     // THE CORE'S CORRECTION.
     vec3 reflection = mix(g.reflection / known.y, max(g.dominant, vec3(0.0)) / known.z, harmonicsShare);
-    // THE BLOCKERS THAT THE PROBES SEE (plane-aware per-probe keptShare, #308, #411).
+    // THE BLOCKERS THAT THE PROBES SEE (plane-aware per-probe keptShare + rough specular cone occlusion, #308, #411, #423).
     if (contactOcclusionOn)
     {
-        // The pixel again from the output's index: the pixel itself, kept across the probe loops, took the integrate
-        // from 120 to 144 VGPRs and from 12 to 10 waves per SIMD on RADV, as in #281.
+        // Recompute pixel coordinates and material terms here so none stay live across the probe loops above (#281).
         ivec2 own = ivec2(at % uint(viewport.x), at / uint(viewport.x));
-        vec3 ownKept = keptShare(imageLoad(openShare, own).r, imageLoad(blockerAlbedo, own).rgb);
-        vec3 avgProbeKept = g.kept / max(g.total, 1e-6);
-        irradiance *= ownKept / max(max(avgProbeKept, ownKept), vec3(1e-6));
+        vec4 ownOc = imageLoad(openShare, own);
+        vec3 ownAlbedo = imageLoad(blockerAlbedo, own).rgb;
+        vec2 ownSpec = specularAt(own).rg;
+        vec4 ownKept = contactKept(ownOc, ownAlbedo, V, s.geometricNormal, ownSpec.y);
+        vec4 avgProbeKept = g.kept / max(g.total, 1e-6);
+        irradiance *= vec3(
+            avgProbeKept.r > 1e-6 && ownKept.r < avgProbeKept.r ? ownKept.r / avgProbeKept.r : 1.0,
+            avgProbeKept.g > 1e-6 && ownKept.g < avgProbeKept.g ? ownKept.g / avgProbeKept.g : 1.0,
+            avgProbeKept.b > 1e-6 && ownKept.b < avgProbeKept.b ? ownKept.b / avgProbeKept.b : 1.0
+        );
+        float specVis = avgProbeKept.a > 1e-6 && ownKept.a < avgProbeKept.a ? ownKept.a / avgProbeKept.a : 1.0;
+        if (specVis < 0.999 && best != 0xFFFFFFFFu)
+        {
+            vec3 bent = octDecode(ownOc.ba);
+            vec3 horiz = bent - dot(bent, s.geometricNormal) * s.geometricNormal;
+            vec3 blockerDir = normalizedOr(horiz, s.geometricNormal);
+            ProbeRecord bestProbe = readProbe(probe.probeRecords, best);
+            vec3 ownBase = texelFetch(gbufferBaseColor, own, 0).rgb;
+            vec3 floorLeaving = ownBase * (1.0 - ownSpec.x) * irradiance + mix(vec3(0.04), ownBase, ownSpec.x) * reflection;
+            float blockerAbove = lobeShare(blockerDir, bestProbe.normal);
+            vec3 blockerIrr = probeIrradianceAlong(best, blockerDir) + (1.0 - blockerAbove) * floorLeaving;
+            vec3 specBounce = min(reflection, ownAlbedo * blockerIrr);
+            reflection = mix(specBounce, reflection, specVis);
+        }
     }
     // THE FOLLOW WEIGHT.
     vec2 shares = markTotal > 0.0 ? marked / markTotal : vec2(0.0);

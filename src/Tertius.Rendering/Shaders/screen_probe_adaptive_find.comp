@@ -17,7 +17,7 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(constant_id = 13) const bool contactOcclusionOn = false;
-layout(set = 3, binding = 2, rg16f) uniform readonly image2D openShare;
+layout(set = 3, binding = 2, rgba16f) uniform readonly image2D openShare;
 
 // Plane tolerance for adaptive gap classification: wider than integration's 0.03 so shallow console bezels, armrests,
 // and cloth folds do not spawn extra probes while 90-deg creases (cos^4 = 0) and >= 20 % silhouette/pillar depth steps

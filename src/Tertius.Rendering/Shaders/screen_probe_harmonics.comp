@@ -261,7 +261,7 @@ void main()
         sums[i] = ownWeight * ownLight * y[i];
     float weights = ownWeight * ownShare;
     // Keep contact-occlusion keptShare strictly un-sparkle-weighted so cell 0's sparkle weight never skews it (#411).
-    vec3 keptSum = cell == 0u ? baseWeight * readRawProbeKept(index) : vec3(0.0);
+    vec4 keptSum = cell == 0u ? baseWeight * readRawProbeKept(index) : vec4(0.0);
     float keptWeight = baseWeight;
     for (uint h = 0u; h < hoodCount; h++)
     {
@@ -305,6 +305,6 @@ void main()
     if (cell == 0u)
     {
         writeHarmonics(index, c, probeEffectiveAge(r));
-        writeGatheredProbeKept(index, r.distance > 0.0 ? keptSum / max(keptWeight, 1e-6) : vec3(1.0));
+        writeGatheredProbeKept(index, r.distance > 0.0 ? keptSum / max(keptWeight, 1e-6) : vec4(1.0));
     }
 }
