@@ -1,9 +1,9 @@
 // The share of indirect light that a pixel keeps under contact occlusion (contact_occlusion.comp, #70, #308, #423):
 // - Diffuse: keptShare(open, blockerAlbedo) = open + (1 - open) * blockerAlbedo.
 // - Rough specular: specularConeOpen intersects the pixel's bent visibility cone (axis bentNormal, Oat and Sander
-//   2007 solid-angle half-angle acos(1 - open)) with the GGX half-maximum reflection cone (axis reflectDir, half-angle
-//   atan(sqrt(sqrt(2) - 1) * alpha)), normalized by the unoccluded hemisphere intersection around geomNormal so open
-//   grazing floors keep exactly 1.
+//   2007 solid-angle half-angle acos(1 - open)) with the L-space GGX reflection cone (axis reflectDir, half-angle
+//   2 * atan(alpha), spanning 0 to pi/2), normalized by the unoccluded hemisphere intersection around geomNormal so
+//   open grazing floors keep exactly 1.
 #ifndef TERTIUS_CONTACT_SHARE_GLSL
 #define TERTIUS_CONTACT_SHARE_GLSL
 
@@ -33,17 +33,17 @@ float sphericalCapIntersection(float a, float b, float d)
     return max((3.14159265358979 - beta - a1 * c1 - a2 * c2) / 3.14159265358979, 0.0);
 }
 
-// Normalized open share of a GGX half-maximum specular cone around reflectDir (half-angle atan(sqrt(sqrt(2) - 1) *
-// alpha), where D(theta_h) = 0.5 * D(0)) inside the pixel's bent visibility cone (solid-angle half-angle
-// acos(1 - open), axis bentNormal, Oat and Sander 2007) relative to its unoccluded share above geomNormal.
+// Normalized open share of a GGX L-space specular cone around reflectDir (half-angle 2 * atan(alpha), mapping the
+// 50% energy GGX half-vector angle theta_h = atan(alpha) into reflection space from 0 to pi/2) inside the pixel's bent
+// visibility cone (solid-angle half-angle acos(1 - open), axis bentNormal, Oat and Sander 2007) relative to its
+// unoccluded share above geomNormal.
 float specularConeOpen(float open, vec3 bentNormal, vec3 geomNormal, vec3 reflectDir, float alpha)
 {
     if (open >= 0.9999)
         return 1.0;
     const float halfPi = 1.57079632679490;
-    const float ggxHalfMax = 0.64359425290558; // sqrt(sqrt(2) - 1)
     float coneAngle = acos(clamp(1.0 - open, 0.0, 1.0));
-    float lobeAngle = atan(max(ggxHalfMax * alpha, 0.001303));
+    float lobeAngle = 2.0 * atan(max(alpha, 0.002025));
     float bentSep = acos(clamp(dot(bentNormal, reflectDir), -1.0, 1.0));
     float normSep = acos(clamp(dot(geomNormal, reflectDir), -1.0, 1.0));
     float visible = sphericalCapIntersection(coneAngle, lobeAngle, bentSep);

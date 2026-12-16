@@ -291,7 +291,7 @@ public sealed class FlushPropContactOcclusionRenderTests
             );
             float[] off = SettleScene(contactOcclusion: false, buildScene: r => GrazingDeckScene(r, out _));
 
-            List<(int X, int Y)> footPixels = FloorPatch(look, [0.45f, 0.85f, 1.25f], [-0.45f, 0f, 0.45f]);
+            List<(int X, int Y)> footPixels = FloorPatch(look, [0.35f, 0.65f, 0.95f], [-0.45f, 0f, 0.45f]);
             List<(int X, int Y)> openPixels = FloorPatch(look, [6.5f, 8.0f, 9.5f], [-0.45f, 0f, 0.45f]);
             float[] traced = TracePixels(dumpRoot, [.. footPixels, .. openPixels], look);
 
@@ -316,10 +316,14 @@ public sealed class FlushPropContactOcclusionRenderTests
                 .BeLessThan(0.55f, "the path trace shows a strong grazing contact shadow at the crate base");
             onRatio
                 .Should()
-                .BeLessThan(0.65f, "bent-cone horizon occlusion must ground the flush bright crate on the rough floor");
+                .BeInRange(
+                    ptRatio,
+                    0.85f,
+                    "L-space bent-cone horizon occlusion must ground the flush bright crate without crushing past the path trace"
+                );
             onRatio
                 .Should()
-                .BeLessThan(offRatio - 0.20f, "contact occlusion must substantially darken the crate foot over off");
+                .BeLessThan(offRatio - 0.25f, "contact occlusion must substantially darken the crate foot over off");
             (onOpen / offOpen)
                 .Should()
                 .BeInRange(0.92f, 1.08f, "the open grazing floor away from the crate must keep its light");
@@ -608,7 +612,7 @@ public sealed class FlushPropContactOcclusionRenderTests
             frames: 30,
             screenProbes: false
         );
-        List<(int X, int Y)> footPixels = FloorPatch(look, [0.45f, 0.85f, 1.25f], [-0.45f, 0f, 0.45f]);
+        List<(int X, int Y)> footPixels = FloorPatch(look, [0.35f, 0.65f, 0.95f], [-0.45f, 0f, 0.45f]);
         float ratio = MeanLuminance(on, footPixels) / MeanLuminance(off, footPixels);
         TestReport.Write($"probe-off rough metallic crate foot on/off: {ratio:F3}");
         ratio
@@ -846,5 +850,94 @@ public sealed class FlushPropContactOcclusionRenderTests
         minOpenDot
             .Should()
             .BeGreaterThan(0.999f, "open flat surfaces must keep bentNormal aligned with the geometric normal");
+    }
+
+    private static RenderSnapshot RampBaseGrazingScene(VulkanRenderer renderer, Quaternion look)
+    {
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        MaterialId floor = renderer.CreateMaterial(WhiteRoughMetalMaterial);
+        MaterialId ramp = renderer.CreateMaterial(DarkWallMaterial);
+        RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY);
+        scene.Lights.Clear();
+        scene.Ambient = new()
+        {
+            SkyColor = new(6, 6, 6),
+            GroundColor = new(1, 1, 1),
+            Intensity = 1,
+        };
+        scene.Instances.Add(
+            Slab(box: box, material: floor, min: new(-20, -2.0f, -35), max: new(20, -1.8f, 4), entity: 1)
+        );
+        // Wide 1.2 m dark ramp wall at z = -16 m: at 0.85 m in front of it, open ~= 0.75 (mild-to-moderate grazing
+        // horizon occlusion), where an H-space cone crashes to pitch black while a true L-space GGX lobe keeps ~0.55+.
+        scene.Instances.Add(
+            Slab(box: box, material: ramp, min: new(-8.0f, -1.8f, -17.5f), max: new(8.0f, -0.6f, -16.0f), entity: 2)
+        );
+        scene.Camera.Rotation = look;
+        scene.Camera.PreviousRotation = look;
+        return scene;
+    }
+
+    /// <summary>
+    /// On a rough metallic grazing floor (roughness 0.64) in front of a 1.2 m wall (open ~= 0.75, like the Blue Danube
+    /// boarding ramp base), bent-cone specular occlusion must use the L-space GGX cone (half-angle 2 * atan(alpha)) so
+    /// the floor attenuates smoothly instead of crushing to pitch black, and the uniform horizontal contact band must
+    /// stay spatially smooth without grainy speckles (#423).
+    /// </summary>
+    [Fact]
+    public void MildGrazingOcclusionAttenuatesRoughSpecularSmoothlyWithoutBlackCrushOrSpeckles()
+    {
+        Quaternion look = PitchToward(-1.3f, 16f);
+        float[] on = SettleScene(
+            contactOcclusion: true,
+            buildScene: r => RampBaseGrazingScene(r, look),
+            frames: 30,
+            screenProbes: false
+        );
+        float[] off = SettleScene(
+            contactOcclusion: false,
+            buildScene: r => RampBaseGrazingScene(r, look),
+            frames: 30,
+            screenProbes: false
+        );
+        Vector2 bandCenter = Gpu.Project(
+            point: new(0f, -1.8f, -15.15f),
+            cameraRotation: look,
+            width: Width,
+            height: Height
+        );
+        Vector2 tightCenter = Gpu.Project(
+            point: new(0f, -1.8f, -15.50f),
+            cameraRotation: look,
+            width: Width,
+            height: Height
+        );
+        int y = Math.Clamp((int)bandCenter.Y, 1, Height - 2);
+        int yTight = Math.Clamp((int)tightCenter.Y, 1, Height - 2);
+        int x0 = Math.Clamp((int)bandCenter.X - 24, 1, Width - 50);
+        float[] row = new float[48];
+        float offMean = 0,
+            tightOn = 0,
+            tightOff = 0;
+        for (int i = 0; i < row.Length; i++)
+        {
+            row[i] = Luminance(on, y * Width + x0 + i);
+            offMean += Luminance(off, y * Width + x0 + i);
+            tightOn += Luminance(on, yTight * Width + x0 + i);
+            tightOff += Luminance(off, yTight * Width + x0 + i);
+        }
+        float onMean = row.Average();
+        float kept = onMean / MathF.Max(offMean / row.Length, 1e-6f);
+        float tightKept = tightOn / MathF.Max(tightOff, 1e-6f);
+        float maxStep = Enumerable
+            .Range(1, row.Length - 1)
+            .Max(i => MathF.Abs(row[i] - row[i - 1]) / MathF.Max(onMean, 1e-4f));
+
+        TestReport.Write(
+            $"ramp-base grazing band: kept={kept:F3}, tightKept={tightKept:F3}, max adjacent step={maxStep:F3}"
+        );
+        kept.Should().BeInRange(0.55f, 0.92f, "mild grazing occlusion at 0.85 m must attenuate smoothly");
+        tightKept.Should().BeInRange(0.35f, 0.80f, "moderate grazing occlusion at 0.50 m must not crush to black");
+        maxStep.Should().BeLessThan(0.10f, "a uniform contact band must stay spatially smooth without speckles");
     }
 }

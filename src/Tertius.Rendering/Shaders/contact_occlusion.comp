@@ -56,7 +56,7 @@ const float MaxRadius = 2.5;
 const float FootprintRadiusShare = 0.25;
 const float MinFootprintCosine = 0.08;
 const float ProbeTilePixels = 16.0;
-const float MaxRadiusPixels = 48.0;
+const float MaxRadiusPixels = 32.0;
 
 // The share of the active radius over which a blocker's weight falls to 0 at its edge, so that a blocker moving across
 // the edge fades instead of popping.
@@ -131,7 +131,7 @@ float horizonCosine(vec2 position, vec3 point, vec3 normal, float radius, float 
     vec3 ray = viewRayThrough(position);
     float along = dot(surfaceNormal, ray);
     float frontZ = dot(surfaceNormal, centerRay) * centerZ / along;
-    if (along * along <= 1e-12 * dot(ray, ray) || !(frontZ > 0.0))
+    if (along * along <= 0.04 * dot(ray, ray) || !(frontZ > 0.0) || abs(frontZ - centerZ) > 0.02 * centerZ)
     {
         ray = centerRay;
         frontZ = centerZ;
@@ -276,6 +276,46 @@ void reprojectLast(Reprojection r, vec3 fallbackBent, out vec2 lastShare, out ve
 // Each pixel's share of this draw, in the fresh-share image: NoShare for a pixel without a surface.
 const float NoShare = -1.0;
 
+// Reconstructs the local triangle's geometric plane normal from gbufferDistance using minimum-depth-difference
+// neighbors so smooth-shaded vertex normals (curved deck panels or faceted spheres, #81, #423) do not self-occlude
+// their own flat geometry at adaptive wide radii. Falls back to vertexNormal at silhouettes, thin features, or edges.
+vec3 faceNormalAt(ivec2 pixel, vec3 point, float eyeDistance, vec3 vertexNormal)
+{
+    ivec2 vp = ivec2(frame.viewport.xy) - 1;
+    ivec2 pL = max(pixel - ivec2(1, 0), ivec2(0));
+    ivec2 pR = min(pixel + ivec2(1, 0), vp);
+    ivec2 pU = max(pixel - ivec2(0, 1), ivec2(0));
+    ivec2 pD = min(pixel + ivec2(0, 1), vp);
+    float dL = texelFetch(gbufferDistance, pL, 0).r;
+    float dR = texelFetch(gbufferDistance, pR, 0).r;
+    float dU = texelFetch(gbufferDistance, pU, 0).r;
+    float dD = texelFetch(gbufferDistance, pD, 0).r;
+    bool okL = pL.x != pixel.x && dL > 0.0;
+    bool okR = pR.x != pixel.x && dR > 0.0;
+    bool okU = pU.y != pixel.y && dU > 0.0;
+    bool okD = pD.y != pixel.y && dD > 0.0;
+    if ((!okL && !okR) || (!okU && !okD))
+        return vertexNormal;
+    bool useR = okR && (!okL || abs(dR - eyeDistance) < abs(eyeDistance - dL));
+    bool useD = okD && (!okU || abs(dD - eyeDistance) < abs(eyeDistance - dU));
+    ivec2 px = useR ? pR : pL;
+    ivec2 py = useD ? pD : pU;
+    float dxDist = useR ? dR : dL;
+    float dyDist = useD ? dD : dU;
+    vec3 rx = viewRayThrough(vec2(px) + 0.5);
+    vec3 ry = viewRayThrough(vec2(py) + 0.5);
+    vec3 dpX = rx * (dxDist / length(rx)) - point;
+    vec3 dpY = ry * (dyDist / length(ry)) - point;
+    vec3 n = cross(useD ? dpY : -dpY, useR ? dpX : -dpX);
+    float len = length(n);
+    if (len <= 1e-8)
+        return vertexNormal;
+    n /= len;
+    if (dot(n, vertexNormal) < 0.0)
+        n = -n;
+    return dot(n, vertexNormal) > 0.85 ? n : vertexNormal;
+}
+
 // The first dispatch: each pixel's share, bent normal, and blocker albedo of this draw alone.
 void writeFreshShare(ivec2 pixel)
 {
@@ -288,7 +328,8 @@ void writeFreshShare(ivec2 pixel)
     {
         vec3 ray = viewRayThrough(center);
         vec3 point = ray * (eyeDistance / length(ray));
-        vec3 normal = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
+        vec3 vertexNormal = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
+        vec3 normal = faceNormalAt(pixel, point, eyeDistance, vertexNormal);
         vec2 noise = vec2(blueNoiseBytesOf(pixel, pass.noiseIndex)) / 256.0;
         vec3 bentNormal;
         fresh = openShareAt(center, point, normal, noise.y, noise.x, albedo, bentNormal);
@@ -311,36 +352,78 @@ void blendShare(ivec2 pixel)
         return;
     }
 
-    // THE CLAMP (#260): move last frame's open share into the 3 x 3 fresh neighborhood range so moving blockers leave
-    // no dark trail, and accelerate bent-normal convergence whenever the open share is clamped out of its box.
+    // THE CLAMP (#260) AND CO-PLANAR DENOISE (#423): gather the 3 x 3 fresh neighborhood range to clamp moving blockers
+    // without dark trails, and apply a plane-and-normal-preserving Gaussian filter across co-planar neighbors so
+    // adaptive wide-radius blue-noise slices smooth out without crossing wall-floor creases or depth silhouettes.
+    vec2 center = vec2(pixel) + 0.5;
+    float centerDist = texelFetch(gbufferDistance, pixel, 0).r;
+    vec3 centerRay = viewRayThrough(center);
+    vec3 centerPoint = centerRay * (centerDist / length(centerRay));
+    vec3 centerNormal = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
+    float centerViewDepth = dot(centerPoint, frame.cameraForward.xyz);
+    float centerPixelWorld = centerViewDepth * 2.0 * length(frame.cameraUp.xyz) * frame.viewport.w;
+    float planeTol = max(0.015, 0.005 * centerViewDepth);
+    float maxWorldDist = max(MinRadius, 4.0 * centerPixelWorld);
+    float maxWorldDistSq = maxWorldDist * maxWorldDist;
+    vec3 freshBent = octDecode(freshData.ba);
+
     ivec2 first = max(pixel - 1, ivec2(0));
     ivec2 last = min(pixel + 1, ivec2(frame.viewport.xy) - 1);
     float low = fresh, high = fresh;
+    float shareSum = 4.0 * fresh;
+    vec3 bentFilterSum = 4.0 * freshBent;
+    float weightSum = 4.0;
     for (int y = first.y; y <= last.y; y++)
         for (int x = first.x; x <= last.x; x++)
         {
-            float neighbor = imageLoad(freshShare, ivec2(x, y)).r;
-            if (neighbor != NoShare)
-            {
-                low = min(low, neighbor);
-                high = max(high, neighbor);
-            }
+            if (x == pixel.x && y == pixel.y)
+                continue;
+            ivec2 np = ivec2(x, y);
+            vec4 nData = imageLoad(freshShare, np);
+            float neighbor = nData.r;
+            if (neighbor == NoShare)
+                continue;
+            low = min(low, neighbor);
+            high = max(high, neighbor);
+            float nDist = texelFetch(gbufferDistance, np, 0).r;
+            if (nDist <= 0.0)
+                continue;
+            vec3 nNormal = octDecode(texelFetch(gbufferNormal, np, 0).ba);
+            float nDot = dot(centerNormal, nNormal);
+            if (nDot <= 0.90)
+                continue;
+            vec3 nRay = viewRayThrough(vec2(np) + 0.5);
+            vec3 nPoint = nRay * (nDist / length(nRay));
+            vec3 dp = nPoint - centerPoint;
+            float distSq = dot(dp, dp);
+            if (distSq >= maxWorldDistSq)
+                continue;
+            float planeErr = abs(dot(dp, centerNormal));
+            if (planeErr >= planeTol)
+                continue;
+            float spatial = (x == pixel.x || y == pixel.y) ? 2.0 : 1.0;
+            float w = spatial * smoothstep(0.90, 0.99, nDot) * (1.0 - planeErr / planeTol) * (1.0 - distSq / maxWorldDistSq);
+            shareSum += w * neighbor;
+            bentFilterSum += w * octDecode(nData.ba);
+            weightSum += w;
         }
-    vec2 center = vec2(pixel) + 0.5;
+    float filteredFresh = shareSum / weightSum;
+    float filteredBentLen = length(bentFilterSum);
+    vec3 filteredBent = filteredBentLen > 1e-5 ? bentFilterSum / filteredBentLen : freshBent;
+
     vec4 motion = imageLoad(motionTarget, pixel);
     Reprojection r = reprojectionOf(readPlace(center, motion), surfacePassBits(imageLoad(surfaceTest, pixel).r));
-    vec3 freshBent = octDecode(freshData.ba);
     vec2 lastShare;
     vec3 lastBent;
-    reprojectLast(r, freshBent, lastShare, lastBent);
+    reprojectLast(r, filteredBent, lastShare, lastBent);
     float frames = min(lastShare.y + 1.0, Cap);
     float clampedLast = clamp(lastShare.x, low, high);
-    float share = mix(clampedLast, fresh, 1.0 / frames);
+    float share = mix(clampedLast, filteredFresh, 1.0 / frames);
     float clampCut = clamp(abs(lastShare.x - clampedLast) * 4.0, 0.0, 1.0);
     float bentAlpha = mix(1.0 / frames, 1.0, clampCut);
-    vec3 bentSum = mix(lastBent, freshBent, bentAlpha);
+    vec3 bentSum = mix(lastBent, filteredBent, bentAlpha);
     float bentLen = length(bentSum);
-    vec3 blendedBent = bentLen > 1e-5 ? bentSum / bentLen : freshBent;
+    vec3 blendedBent = bentLen > 1e-5 ? bentSum / bentLen : filteredBent;
     vec4 packed = vec4(share, frames, octEncode(blendedBent));
     imageStore(history, pixel, packed);
     imageStore(openShare, pixel, packed);
