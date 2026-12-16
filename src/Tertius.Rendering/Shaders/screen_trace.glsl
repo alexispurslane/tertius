@@ -5,6 +5,8 @@
 
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 #include "frame.glsl"
 // Under TERTIUS_REFLECTION_RAYS, which the two ray passes define, a reflection ray traces the ray scene
 // (traceThroughTheRayScene), and a hit that the screen does not show is lit with the shadow rays of ShadowMapsRays.
@@ -236,7 +238,16 @@ layout(push_constant, std430) uniform ScreenTracePush
     uvec2 instances;
     uvec2 cache;
     uvec2 claims;            // always 0: a reflection ray's read of the cache makes no cell (CacheNone)
+    uvec2 blockSenders;      // prepacked per-2x2-block sender surface table (uvec4 per block)
 } trace;
+
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer BlockSenderTable { uvec4 senders[]; };
+
+uint blockSenderIndex(ivec2 block)
+{
+    uint blocksX = (uint(frame.viewport.x) + 1u) >> 1u;
+    return uint(block.y) * blocksX + uint(block.x);
+}
 
 #ifdef TERTIUS_REFLECTION_RAYS
 #define RAY_SCENE_PUSH trace

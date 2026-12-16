@@ -1306,6 +1306,162 @@ public sealed class LocalShadowRayRenderTests
         }
     }
 
+    /// <summary>
+    /// A sub-tile 6 mm × 6 mm pin blocker (missed by the 4×4 Latin-square coarse pre-trace) casts an unbroken shadow
+    /// across 10 consecutive frames under both hard and soft stationary lights, catches newly appeared sub-tile
+    /// blockers placed on a Queen pixel, and preserves unanimous lit outer penumbra-halo tiles.
+    /// </summary>
+    [Fact]
+    public void ASubTilePinBlockerOverACoplanarWallStaysContinuouslyShadowedAndSoftHaloOuterTilesStayLit()
+    {
+        VulkanRenderer renderer = Renderer(cascadedLights: 0);
+        try
+        {
+            MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+            MaterialId white = renderer.CreateMaterial(White);
+
+            // At 640x360, receiver wall z = -2.5 has pixel width 8.019 mm.
+            // Pixel (321, 180) sits in 4x4 block (80, 45), where Latin-square coarse samples offset (45 & 3, 80 & 3) = (1, 0) -> (321, 180)?
+            // In block (80, 44) (pixels 320..323, 176..179), Latin-square samples offset (44 & 3, 80 & 3) = (0, 0) -> (320, 176)!
+            // So a 6 mm x 6 mm pin projecting onto pixel (322.5, 178.5) (world x = +0.020 m, y = +0.012 m on z = -2.5)
+            // misses every 4x4 Latin-square coarse sample in the entire image, relying 100% on fullTileOcc across frames 1..9!
+            Vector3 wallPinTarget = new(0.020f, 0.012f, -2.5f);
+            Vector2 targetPx = Gpu.Project(point: wallPinTarget, width: Width, height: Height);
+            int pinPxX = (int)targetPx.X;
+            int pinPxY = (int)targetPx.Y;
+
+            RenderSnapshot MakePinScene(bool withPin, bool soft, Vector3 pinHalfway)
+            {
+                RenderSnapshot s = Dark();
+                s.Lights.Add(
+                    ShadowingPoint(position: Vector3.Zero, intensity: 45f, radius: soft ? 0.002f : 0f, entity: 100)
+                );
+                s.Instances.Add(
+                    Slab(box: box, material: white, min: new(-6f, -4f, -2.7f), max: new(6f, 4f, -2.5f), entity: 1)
+                );
+                if (withPin)
+                {
+                    s.Instances.Add(
+                        Slab(
+                            box: box,
+                            material: white,
+                            min: pinHalfway - new Vector3(0.003f, 0.003f, 0.003f),
+                            max: pinHalfway + new Vector3(0.003f, 0.003f, 0.003f),
+                            entity: 2
+                        ) with
+                        {
+                            Flags = RenderFlags.CastsShadow,
+                        }
+                    );
+                }
+                return s;
+            }
+
+            float LumaAtPixel(float[] hdr, int x, int y)
+            {
+                int idx = (y * Width + x) * 4;
+                return 0.2126f * hdr[idx] + 0.7152f * hdr[idx + 1] + 0.0722f * hdr[idx + 2];
+            }
+
+            // 1. Hard-light sub-tile 6 mm pin across 10 consecutive 60 fps frames (kills omitting fullTileOcc hard bit S02).
+            double simTime = 0.0;
+            RenderSnapshot hardPin = MakePinScene(withPin: true, soft: false, pinHalfway: wallPinTarget * 0.5f);
+            for (int frame = 0; frame < 10; frame++)
+            {
+                hardPin.Time = simTime;
+                simTime += 1.0 / 60.0;
+                renderer.Render(hardPin, 1f);
+                float[] hdr = renderer.ReadHdr();
+                float calmLit = LumaAtPixel(hdr, pinPxX - 24, pinPxY);
+                float shadowed = MathF.Min(
+                    LumaAtPixel(hdr, pinPxX, pinPxY),
+                    MathF.Min(LumaAtPixel(hdr, pinPxX - 1, pinPxY), LumaAtPixel(hdr, pinPxX + 1, pinPxY))
+                );
+                calmLit.Should().BeGreaterThan(0.1f);
+                shadowed
+                    .Should()
+                    .BeLessThan(
+                        0.05f * calmLit,
+                        $"frame {frame} sub-tile 6 mm hard-shadowed pin must never drop out across rotating phases"
+                    );
+            }
+
+            // 2. Soft-light newly appearing sub-tile blocker on an already-certified calm wall (kills ignoring ~failSoft S01),
+            //    plus outer penumbra-halo tile check 16 pixels outside a half-plane blocker at x >= +0.036 m (pixel 324+,
+            //    so tile 38 = pixels 304..311 has nearBits == 3 from tile 40 while its [-12,+19] halo 292..323 is 100% lit,
+            //    killing S03).
+            simTime += 2.0;
+            RenderSnapshot calmSoft = MakePinScene(withPin: false, soft: true, pinHalfway: Vector3.Zero);
+            calmSoft.Time = simTime;
+            renderer.Render(calmSoft, 1f);
+            simTime += 1.0 / 60.0;
+            calmSoft.Time = simTime;
+            renderer.Render(calmSoft, 1f);
+
+            // In 4x4 blocks y = 44 (rows 176..179), Latin-square samples row 176 + (block.x & 3):
+            // block.x = 80 -> row 176, block.x = 81 -> row 177, so row 179 is never sampled by coarse pre-trace in
+            // tile (40, 22), while Subgroup-0 8-Queens always traces one ray on row 179 (ly = 3) every frame.
+            float halfH = 2.5f * MathF.Tan(MathF.PI / 6f);
+            float row179Y = (1f - 179.5f / Height * 2f) * halfH;
+            RenderSnapshot softNewWire = Dark();
+            softNewWire.Lights.Add(ShadowingPoint(position: Vector3.Zero, intensity: 45f, radius: 0.002f, entity: 100));
+            softNewWire.Instances.Add(
+                Slab(box: box, material: white, min: new(-6f, -4f, -2.7f), max: new(6f, 4f, -2.5f), entity: 1)
+            );
+            softNewWire.Instances.Add(
+                Slab(
+                    box: box,
+                    material: white,
+                    min: new(0.0005f, row179Y * 0.5f - 0.003f, -1.253f),
+                    max: new(0.032f, row179Y * 0.5f + 0.003f, -1.247f),
+                    entity: 2
+                ) with
+                {
+                    Flags = RenderFlags.CastsShadow,
+                }
+            );
+            simTime += 1.0 / 60.0;
+            softNewWire.Time = simTime;
+            renderer.Render(softNewWire, 1f);
+            float[] softWireHdr = renderer.ReadHdr();
+            float softLitRef = LumaAtPixel(softWireHdr, 290, 179);
+            float softRow179Min = float.PositiveInfinity;
+            for (int x = 321; x <= 326; x++)
+                softRow179Min = MathF.Min(softRow179Min, LumaAtPixel(softWireHdr, x, 179));
+            softRow179Min
+                .Should()
+                .BeLessThan(
+                    0.35f * softLitRef,
+                    "Subgroup-0 8-Queens failSoft must reject certification when a new sub-coarse wire hits row 179"
+                );
+
+            // Outer 5x5 tile (tile 38 = x 304..311) next to a soft shadow starting at x = 324 (world x >= +0.036 m on z = -2.5):
+            RenderSnapshot halfBlocker = Dark();
+            halfBlocker.Lights.Add(ShadowingPoint(position: Vector3.Zero, intensity: 45f, radius: 0.08f, entity: 100));
+            halfBlocker.Instances.Add(
+                Slab(box: box, material: white, min: new(-6f, -4f, -2.7f), max: new(6f, 4f, -2.5f), entity: 1)
+            );
+            halfBlocker.Instances.Add(
+                Slab(box: box, material: white, min: new(0.018f, -2f, -1.26f), max: new(3f, 2f, -1.24f), entity: 2) with
+                {
+                    Flags = RenderFlags.CastsShadow,
+                }
+            );
+            halfBlocker.Time = simTime + 2.0;
+            renderer.Render(halfBlocker, 1f);
+            float[] haloHdr = renderer.ReadHdr();
+            float farLit = LumaAtPixel(haloHdr, 270, 180);
+            float outerHaloTile = LumaAtPixel(haloHdr, 307, 180);
+            outerHaloTile
+                .Should()
+                .BeGreaterThan(0.95f * farLit, "unanimous-lit 32x32 LDS halo window in tile 38 must write share 1.0");
+        }
+        finally
+        {
+            Gpu.DisposeAndAssertClean(renderer);
+        }
+    }
+
     private static void AssertLitPixelsUnchanged(Capture reference, Capture image, int least, string what)
     {
         int lit = 0;

@@ -62,7 +62,11 @@ internal sealed unsafe class ScreenTraceKernel : IDisposable
             layout: layouts.ScreenTraceLayout,
             passSet: images.Sets[context.History.Parity]
         );
-        var push = ScreenTracePushConstants.Of(frame: context.History, rays: rays?.Invoke() ?? RaySceneReads.None);
+        var push = ScreenTracePushConstants.Of(
+            frame: context.History,
+            rays: rays?.Invoke() ?? RaySceneReads.None,
+            blockSenders: images.BlockSenders.Address
+        );
         context.Vk.CmdPushConstants(
             commandBuffer: context.CommandBuffer,
             layout: layouts.ScreenTraceLayout,
@@ -187,6 +191,7 @@ internal sealed class ScreenTraceRaysPass(ScreenTraceKernel kernel, ScreenTraceI
 
         foreach (GpuImage image in (GpuImage[])[images.BlockLight, images.BlockRay, images.OwnLight, images.OwnRay])
             barriers.Image(image, ImageUse.StorageCompute);
+        barriers.Buffer(images.BlockSenders, BufferUse.ComputeWrite);
         // A hit reads the light that the leaving light pass wrote at its pixel.
         barriers.Image(images.HitLight, ImageUse.StorageCompute);
         // A hit reads the age that the leaving light pass wrote at its pixel.
@@ -210,6 +215,7 @@ internal sealed class ScreenTraceResolvePass(ScreenTraceKernel kernel, ScreenTra
         ScreenTraceKernel.DeclareSurfaces(context);
         foreach (GpuImage image in images.Records)
             context.Barriers.Image(image, ImageUse.StorageCompute);
+        context.Barriers.Buffer(images.BlockSenders, BufferUse.ComputeRead);
         context.Barriers.Image(images.Specular.Sample(0), ImageUse.StorageCompute, discard: true);
         if (images.Specular.SampleAge(0) is { } age)
             context.Barriers.Image(age, ImageUse.StorageCompute, discard: true);

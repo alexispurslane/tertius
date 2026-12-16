@@ -305,9 +305,9 @@ vec3 hitRadiance(RayHit h, vec3 origin, vec3 direction, float spread, uint claim
     HitPlace place = hitPlaceOf(h, instance, mesh, direction);
     if (place.hidden)
         return vec3(0.0);
+    vec3 normal = place.normal;
     uvec3 c = place.corners;
     vec3 b = place.b;
-    vec3 normal = place.normal;
     float worldArea = place.worldArea;
 
     vec2 uv0 = vertexUv(mesh, c.x), uv1 = vertexUv(mesh, c.y), uv2 = vertexUv(mesh, c.z);
@@ -339,7 +339,9 @@ vec3 hitRadiance(RayHit h, vec3 origin, vec3 direction, float spread, uint claim
     if (frame.screenProbes.w == 3u)
         return s.baseColor * 0.05 + glowSent(m.emissive, instance.flags & RayHoldsLight);
     SurfaceLobes lobes = lobesOf(s, V);
-    vec3 directDiffuse = hitDirectDiffuse(s, lobes, direction, claimRay);
+    vec3 directDiffuse = any(greaterThan(lobes.diffuseColor, vec3(0.0)))
+        ? hitDirectDiffuse(s, lobes, direction, claimRay)
+        : vec3(0.0);
     vec3 indirect = lobes.diffuseColor / PI * cachedIrradiance(s.position, normal, claimRay);
     return directDiffuse + indirect + glowSent(m.emissive, instance.flags & RayHoldsLight);
 }

@@ -19,7 +19,21 @@ void main()
     ivec2 chosen;
     TracingPixel p;
     RayRecord record = noRay();
-    if (chosenPixelOf(block, chosen, p))
+    bool hasChosen = chosenPixelOf(block, chosen, p);
+    if (any(notEqual(trace.blockSenders, uvec2(0u))))
+    {
+        uvec4 senderPacked = uvec4(0u);
+        if (hasChosen)
+        {
+            float dist = texelFetch(gbufferDistance, chosen, 0).r;
+            uint corner = uint(chosen.x & 1) | (uint(chosen.y & 1) << 1u);
+            uint packedGeom = packSnorm2x16(texelFetch(gbufferNormal, chosen, 0).ba);
+            uint packedMirror = packSnorm2x16(octEncode(reflect(-p.V, p.normal)));
+            senderPacked = uvec4(floatBitsToUint(dist), corner, packedGeom, packedMirror);
+        }
+        BlockSenderTable(trace.blockSenders).senders[blockSenderIndex(block)] = senderPacked;
+    }
+    if (hasChosen)
         record = recordOf(traceFrom(chosen, block, p));
     imageStore(blockLight, block, record.light);
     imageStore(blockRay, block, record.ray);

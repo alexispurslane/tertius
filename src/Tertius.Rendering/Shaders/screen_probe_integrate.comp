@@ -68,6 +68,13 @@ layout(constant_id = 13) const bool contactOcclusionOn = false;
 layout(set = 3, binding = 2, rgba16f) uniform readonly image2D openShare;    // contact occlusion: share, length, bent oct xy
 layout(set = 3, binding = 3, rgba8) uniform readonly image2D blockerAlbedo; // contact occlusion's blockers' albedo
 
+shared uint wgAnyMovedX;
+shared uint wgAnyMovedY;
+shared uint wgGatherId[18];
+shared vec4 wgRecA[18];
+shared vec4 wgRecB[18];
+shared uvec2 wgKept[18];
+
 const float TentPixels = float(ProbeTile);
 const float PlaneWidth = 0.03;
 
@@ -330,10 +337,8 @@ float ownOpenShare(ShadingInput s)
     return s.model == ShadingHair ? 1.0 : lobeShare(s.normal, s.geometricNormal);
 }
 
-// Adds probe n, of record q, to g at `weight`, for the pixel's shading s, its reflection's dominant direction and the
-// cells around it (cellsAround), and the share of the diffuse lobe above the pixel's own plane.
-void addProbe(inout Gathered g, uint n, ProbeRecord q, float weight, ShadingInput s, vec3 dominant, uint cells[9],
-    float cellWeights[9], float above, float diffuseOwn, bool needDominant)
+void addProbeWithKept(inout Gathered g, uint n, ProbeRecord q, vec4 preloadedKept, bool hasPreloadedKept, float weight,
+    ShadingInput s, vec3 dominant, uint cells[9], float cellWeights[9], float above, float diffuseOwn, bool needDominant)
 {
     float diffuse = lobeShare(s.normal, q.normal);
     // The power 4 as two squares, which pow does not compile to.
@@ -350,10 +355,69 @@ void addProbe(inout Gathered g, uint n, ProbeRecord q, float weight, ShadingInpu
     }
     accumulateHarmonics(n, weight, s.normal, dominant, needDominant, g.diffuse, g.dominant);
     if (contactOcclusionOn)
-        g.kept += weight * readProbeKept(n);
+        g.kept += weight * (hasPreloadedKept ? preloadedKept : readProbeKept(n));
     g.reflection += weight * cellLight(n, cells, cellWeights);
     g.known += weight * vec3(diffuse, cell, lobeShare(dominant, q.normal));
     g.total += weight;
+}
+
+void addProbe(inout Gathered g, uint n, ProbeRecord q, float weight, ShadingInput s, vec3 dominant, uint cells[9],
+    float cellWeights[9], float above, float diffuseOwn, bool needDominant)
+{
+    addProbeWithKept(g, n, q, vec4(0.0), false, weight, s, dominant, cells, cellWeights, above, diffuseOwn, needDominant);
+}
+
+void visitLoadedProbe(
+    uint n,
+    ProbeRecord q,
+    vec4 preloadedKept,
+    bool hasPreloadedKept,
+    bool inGather,
+    vec2 center,
+    float distanceToEye,
+    ShadingInput s,
+    vec3 dominant,
+    uint cells[9],
+    float cellWeights[9],
+    float above,
+    float diffuseOwn,
+    bool needDominant,
+    bool marks,
+    uvec2 reflectionMarks,
+    inout Gathered g,
+    inout float bestPlace,
+    inout uint best,
+    inout vec2 marked,
+    inout vec2 changes,
+    inout float markTotal
+)
+{
+    vec3 diff = q.position - s.position;
+    float plane = max(abs(dot(diff, s.geometricNormal)), abs(dot(diff, q.normal))) / (PlaneWidth * distanceToEye);
+    float place = exp(-0.5 * plane * plane);
+    float normalMatch = max(dot(q.normal, s.geometricNormal), 0.0);
+    float normalSq = normalMatch * normalMatch;
+    vec2 apart = abs(vec2(q.pixel) + 0.5 - center);
+    float fallbackScore = place * (0.05 + 0.95 * normalSq) * max(1.0 - (apart.x + apart.y) / (4.0 * TentPixels), 0.05);
+    if (fallbackScore > bestPlace)
+    {
+        bestPlace = fallbackScore;
+        best = n;
+    }
+    vec2 reach = max(1.0 - apart / MovedReach, 0.0);
+    float markWeight = place * reach.x * reach.y;
+    if (marks)
+    {
+        addProbeMarks(n, q.normal, s.normal, reflectionMarks, markWeight, marked, changes);
+        markTotal += markWeight;
+    }
+    if (!inGather)
+        return;
+    vec2 offset = apart / TentPixels;
+    float weight = place * normalSq * max(1.0 - offset.x, 0.0) * max(1.0 - offset.y, 0.0);
+    if (weight <= 1e-4)
+        return;
+    addProbeWithKept(g, n, q, preloadedKept, hasPreloadedKept, weight, s, dominant, cells, cellWeights, above, diffuseOwn, needDominant);
 }
 
 // Evaluates one candidate probe (base or adaptive, #411) for pixel integration, fallback tracking, and moved marks.
@@ -382,40 +446,68 @@ void visitProbe(
     ProbeRecord q = readProbe(probe.probeRecords, n);
     if (q.distance <= 0.0)
         return;
-    vec3 diff = q.position - s.position;
-    float plane = max(abs(dot(diff, s.geometricNormal)), abs(dot(diff, q.normal))) / (PlaneWidth * distanceToEye);
-    float place = exp(-0.5 * plane * plane);
-    float normalMatch = max(dot(q.normal, s.geometricNormal), 0.0);
-    float normalSq = normalMatch * normalMatch;
-    vec2 apart = abs(vec2(q.pixel) + 0.5 - center);
-    // Fallback score weighs both plane agreement and normal agreement (plus screen proximity) so a foreground leg or
-    // perpendicular wall whose position crosses the floor's infinite plane never beats a coplanar floor probe, while
-    // keeping a 0.05 normal floor (~lobeShare(90 deg)^4) so a 1-pixel handrail top bevel prefers its adjacent handrail
-    // face (place ~ 0.8) over a distant unrelated horizontal surface with tiny place (#411).
-    float fallbackScore = place * (0.05 + 0.95 * normalSq) * max(1.0 - (apart.x + apart.y) / (4.0 * TentPixels), 0.05);
-    if (fallbackScore > bestPlace)
-    {
-        bestPlace = fallbackScore;
-        best = n;
-    }
-    vec2 reach = max(1.0 - apart / MovedReach, 0.0);
-    float markWeight = place * reach.x * reach.y;
-    if (marks)
-    {
-        addProbeMarks(n, q.normal, s.normal, reflectionMarks, markWeight, marked, changes);
-        markTotal += markWeight;
-    }
-    if (!inGather)
-        return;
-    vec2 offset = apart / TentPixels;
-    float weight = place * normalSq * max(1.0 - offset.x, 0.0) * max(1.0 - offset.y, 0.0);
-    if (weight <= 1e-4)
-        return;
-    addProbe(g, n, q, weight, s, dominant, cells, cellWeights, above, diffuseOwn, needDominant);
+    visitLoadedProbe(n, q, vec4(0.0), false, inGather, center, distanceToEye, s, dominant, cells, cellWeights, above,
+        diffuseOwn, needDominant, marks, reflectionMarks, g, bestPlace, best, marked, changes, markTotal);
 }
 
 void main()
 {
+    ivec2 tile = ivec2(gl_WorkGroupID.xy) >> 1;
+    ProbeUints tileMap = tileAdaptiveCurrent();
+    bool hasAdaptive = adaptiveHeader().probeDispatch.w > 0u;
+    if (gl_LocalInvocationIndex == 0u)
+    {
+        wgAnyMovedX = 0u;
+        wgAnyMovedY = 0u;
+    }
+    if (gl_LocalInvocationIndex < 18u)
+    {
+        uint t9 = gl_LocalInvocationIndex >> 1u;
+        bool isExtra = (gl_LocalInvocationIndex & 1u) != 0u;
+        ivec2 other = tile + ivec2(int(t9 % 3u) - 1, int(t9 / 3u) - 1);
+        uint loaded = 0xFFFFFFFFu;
+        if (all(greaterThanEqual(other, ivec2(0))) && all(lessThan(uvec2(other), probe.probes)))
+        {
+            uint tileIdx = probeIndex(other);
+            uint cand = isExtra ? (hasAdaptive ? tileMap.u[tileIdx] : 0u) : tileIdx;
+            if (!isExtra || cand != 0u)
+            {
+                ProbeVectors recs = ProbeVectors(probe.probeRecords);
+                vec4 recA = recs.v[2u * cand];
+                if (recA.w > 0.0)
+                {
+                    loaded = cand;
+                    wgRecA[gl_LocalInvocationIndex] = recA;
+                    wgRecB[gl_LocalInvocationIndex] = recs.v[2u * cand + 1u];
+                    if (contactOcclusionOn)
+                        wgKept[gl_LocalInvocationIndex] = probeKeptGathered().u[cand];
+                }
+            }
+        }
+        wgGatherId[gl_LocalInvocationIndex] = loaded;
+    }
+    barrier();
+    if (gl_LocalInvocationIndex < 25u)
+    {
+        ivec2 other = tile + ivec2(int(gl_LocalInvocationIndex % 5u) - 2, int(gl_LocalInvocationIndex / 5u) - 2);
+        if (all(greaterThanEqual(other, ivec2(0))) && all(lessThan(uvec2(other), probe.probes)))
+        {
+            uint tileIdx = probeIndex(other);
+            uvec2 mv = movedMaskOf(tileIdx);
+            if (hasAdaptive)
+            {
+                uint extra = tileMap.u[tileIdx];
+                if (extra != 0u)
+                    mv |= movedMaskOf(extra);
+            }
+            if (mv.x != 0u)
+                atomicOr(wgAnyMovedX, mv.x);
+            if (mv.y != 0u)
+                atomicOr(wgAnyMovedY, mv.y);
+        }
+    }
+    barrier();
+
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
     ivec2 viewport = ivec2(frame.viewport.xy);
     if (any(greaterThanEqual(pixel, viewport)))
@@ -439,13 +531,9 @@ void main()
     float alpha = flooredRoughness(s.roughness);
     alpha *= alpha;
     float wide = clamp((alpha - CellLobeAlpha) / (1.0 - CellLobeAlpha), 0.0, 1.0);
-    // THE CORE'S CORRECTION: the harmonics' share of the stored read, wide / (1 − c). It is computed here, so that one
-    // value instead of the roughness and wide stays live across the probe loops below: carried to the end, they took the
-    // integrate from 120 to 144 VGPRs and from 12 to 10 waves per SIMD on RADV, 0.063 ms on the deck (#281).
     float core = screenTraceOn ? rayCoreWeightOf(s.roughness) : 0.0;
     float harmonicsShare = min(wide / max(1.0 - core, 1e-6), 1.0);
     vec2 center = vec2(pixel) + 0.5;
-    ivec2 tile = ivec2(center / float(ProbeTile));
     Gathered g;
     g.diffuse = vec3(0.0);
     g.dominant = vec3(0.0);
@@ -455,55 +543,26 @@ void main()
     g.total = 0.0;
     float bestPlace = 0.0;
     uint best = 0xFFFFFFFFu;
-    ProbeUints tileMap = tileAdaptiveCurrent();
-    bool hasAdaptive = adaptiveHeader().probeDispatch.w > 0u;
-    uvec2 anyMoved = uvec2(0u);
-    for (int dy = -2; dy <= 2; dy++)
-        for (int dx = -2; dx <= 2; dx++)
-        {
-            ivec2 other = tile + ivec2(dx, dy);
-            if (all(greaterThanEqual(other, ivec2(0))) && all(lessThan(uvec2(other), probe.probes)))
-            {
-                uint tileIdx = probeIndex(other);
-                anyMoved |= movedMaskOf(tileIdx);
-                if (hasAdaptive)
-                {
-                    uint extra = tileMap.u[tileIdx];
-                    if (extra != 0u)
-                        anyMoved |= movedMaskOf(extra);
-                }
-            }
-        }
+    uvec2 anyMoved = uvec2(wgAnyMovedX, wgAnyMovedY);
     bool marks = any(notEqual(anyMoved, uvec2(0u)));
-    // The cells that mark the reflection. Diffuse light reads each probe's irradiance-weighted impact and speed
-    // directly from word 5 of probe.moved (THE DIFFUSE IMPACT in screen_probe_trace.comp, #403).
     uvec2 reflectionMarks = marks ? reflectionCells(anyMoved, cells, cellWeights, dominant, wide) : uvec2(0u);
-    // The weights of the probes that mark the diffuse light (x) and the reflection (y), their weighted speeds/changes
-    // (x: diffuse smoothstep speed, y: reflection change per frame), and the weight of all the probes.
     vec2 marked = vec2(0.0);
     vec2 changes = vec2(0.0);
     float markTotal = 0.0;
     bool needDominant = harmonicsShare > 0.0;
-    // Gather the 3 x 3 neighborhood (base + adaptive probes) first. Outer-ring 5 x 5 tiles only contribute moved marks
-    // or fallback candidates when g.total <= 1e-4, so skipping them on calm covered pixels is bit-identical and avoids
-    // 16 unnecessary probe-record reads per pixel (#411).
-    for (int dy = -1; dy <= 1; dy++)
-        for (int dx = -1; dx <= 1; dx++)
-        {
-            ivec2 other = tile + ivec2(dx, dy);
-            if (any(lessThan(other, ivec2(0))) || any(greaterThanEqual(uvec2(other), probe.probes)))
-                continue;
-            uint tileIdx = probeIndex(other);
-            visitProbe(tileIdx, true, center, distanceToEye, s, dominant, cells, cellWeights, above, diffuseOwn,
-                needDominant, marks, reflectionMarks, g, bestPlace, best, marked, changes, markTotal);
-            if (hasAdaptive)
-            {
-                uint extra = tileMap.u[tileIdx];
-                if (extra != 0u)
-                    visitProbe(extra, true, center, distanceToEye, s, dominant, cells, cellWeights, above, diffuseOwn,
-                        needDominant, marks, reflectionMarks, g, bestPlace, best, marked, changes, markTotal);
-            }
-        }
+    for (uint slot = 0u; slot < 18u; slot++)
+    {
+        uint cand = wgGatherId[slot];
+        if (cand == 0xFFFFFFFFu)
+            continue;
+        vec4 recA = wgRecA[slot];
+        vec4 recB = wgRecB[slot];
+        uint pk = floatBitsToUint(recB.w);
+        ProbeRecord q = ProbeRecord(recA.xyz, recA.w, recB.xyz, ivec2(pk & 0xFFFFu, pk >> 16));
+        vec4 preKept = contactOcclusionOn ? unpackKept(wgKept[slot]) : vec4(0.0);
+        visitLoadedProbe(cand, q, preKept, true, true, center, distanceToEye, s, dominant, cells, cellWeights, above,
+            diffuseOwn, needDominant, marks, reflectionMarks, g, bestPlace, best, marked, changes, markTotal);
+    }
     if (marks || g.total <= 1e-4)
     {
         for (int dy = -2; dy <= 2; dy++)

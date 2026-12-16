@@ -1,23 +1,31 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Silk.NET.Vulkan;
 
 namespace Tertius.Rendering;
 
-/// <summary>Push constants for <see cref="LocalShadowRayPass"/>: soft layer light indices and active light counts.</summary>
+/// <summary>Push constants for <see cref="LocalShadowRayPass"/>: soft layer light indices, counts, and tile tables.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct LocalShadowRayPush
 {
     public fixed uint LightIndices[LocalShadowRayPass.MaxSoftLights];
     public uint SoftCount;
     public uint HardCount;
+    public ulong TileOcc;
+    public ulong PrevFullOcc;
+    public ulong CurrFullOcc;
+    public ulong StationaryHardMask;
+    public uint StationarySoftMask;
+    public uint QueenFrame;
 }
 
 /// <summary>
 /// Hardware ray shadows for near lights in the main view (#15, #306), in <see cref="FrameGraph.Stage.DirectLight"/>
 /// before key and fill and the direct pass. Runs a 4×4 Latin-square coarse pre-trace into its tile visibility image,
-/// traces active lights per 8×8 tile with exact tile-AABB and 3×3-dilated visibility culling, and runs a deterministic
-/// blocker-distance penumbra filter for the top <see cref="MaxSoftLights"/> sized lights.
+/// traces active lights per 8×8 tile with exact tile-AABB and 3×3-dilated visibility culling (plus Subgroup-0 rotating
+/// 8-Queens unoccluded-tile certification guarded by previous-frame full 64-pixel tile occlusion), and runs a
+/// deterministic blocker-distance penumbra filter for the top <see cref="MaxSoftLights"/> sized lights.
 /// </summary>
 internal sealed unsafe class LocalShadowRayPass : RenderPass
 {
@@ -36,6 +44,7 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
     /// <summary>The storage images bound in <see cref="DescriptorLayouts.LocalShadowRaySet"/>.</summary>
     public const int StorageImageCount = 5;
 
+    private const int MaxTrackedHardLights = 64;
     private const Format MaskFormat = Format.R32G32B32A32Uint;
     private const Format HitsFormat = Format.R16Sfloat;
     private const Format SharesFormat = Format.R8Unorm;
@@ -50,12 +59,29 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
     private readonly Pipeline coarse;
     private readonly Pipeline trace;
     private readonly Pipeline softFilter;
+    private readonly GpuBuffer[] tileOcc = new GpuBuffer[2];
+    private readonly GpuBuffer[] fullTileOcc = new GpuBuffer[2];
+
+    private readonly GpuLight[] committedSoft = new GpuLight[MaxSoftLights];
+    private readonly GpuLight[] pendingSoft = new GpuLight[MaxSoftLights];
+    private readonly GpuLight[] committedHard = new GpuLight[MaxTrackedHardLights];
+    private readonly GpuLight[] pendingHard = new GpuLight[MaxTrackedHardLights];
+    private int committedSoftCount;
+    private int pendingSoftCount;
+    private ulong committedHardValid;
+    private ulong pendingHardValid;
+    private Quaternion committedCameraRotation;
+    private Quaternion pendingCameraRotation;
+    private bool hasCommittedHistory;
+    private bool pendingRan;
+
     private RenderTargets targets;
     private GpuImage mask;
     private GpuImage hits;
     private GpuImage shares;
     private GpuImage tiles;
     private GpuImage tileVis;
+    private ulong tileCount;
 
     public LocalShadowRayPass(
         VulkanDevice device,
@@ -94,6 +120,8 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
 
     public override string Name => "local shadow rays";
 
+    public override void Prepare(FrameContext context) => pendingRan = false;
+
     public override void Record(FrameContext context)
     {
         BarrierBatch barriers = context.Barriers;
@@ -101,7 +129,6 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
         int hardCount = context.Scene.LocalRayLightCount;
         if (softCount == 0 && hardCount == 0)
         {
-            // Keep both G-buffer storage images out of ImageLayout.Undefined when no local ray lights run.
             if (mask.State.Layout == ImageLayout.Undefined)
                 barriers.Image(mask, ImageUse.StorageFragment, discard: true);
             if (shares.State.Layout == ImageLayout.Undefined)
@@ -128,21 +155,50 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
         if (softCount > 0)
             RecordSoftFilter(context: context, softCount: softCount, groupsX: groupsX, groupsY: groupsY);
 
-        // For the corner pass of key and fill and the direct pass, which read both as fragment-only storage images.
         barriers.Image(shares, ImageUse.StorageFragment);
         barriers.Image(mask, ImageUse.StorageFragment);
+        pendingRan = true;
+    }
+
+    public override void Drew()
+    {
+        if (!pendingRan)
+        {
+            hasCommittedHistory = false;
+            return;
+        }
+        pendingSoft.AsSpan(0, pendingSoftCount).CopyTo(committedSoft);
+        committedSoftCount = pendingSoftCount;
+        pendingHard.AsSpan().CopyTo(committedHard);
+        committedHardValid = pendingHardValid;
+        committedCameraRotation = pendingCameraRotation;
+        hasCommittedHistory = true;
     }
 
     private void RecordCoarseAndTrace(FrameContext context, int softCount, int hardCount, uint groupsX, uint groupsY)
     {
         BarrierBatch barriers = context.Barriers;
+        int parity = context.History.Parity;
+        (uint statSoft, ulong statHard, bool canUsePrevOcc) = StageAndClassifyStationaryLights(
+            context: context,
+            softCount: softCount,
+            hardCount: hardCount
+        );
+
         LocalShadowRayPush push = default;
         for (int i = 0; i < softCount; i++)
             push.LightIndices[i] = context.Scene.SoftLocalRayLights[i];
         push.SoftCount = (uint)softCount;
         push.HardCount = (uint)hardCount;
+        push.TileOcc = tileOcc[parity].Address;
+        push.PrevFullOcc = canUsePrevOcc ? fullTileOcc[1 - parity].Address : 0UL;
+        push.CurrFullOcc = fullTileOcc[parity].Address;
+        push.StationaryHardMask = statHard;
+        push.StationarySoftMask = statSoft;
+        push.QueenFrame = context.History.NoiseIndex & 7u;
 
         barriers.Image(tileVis, ImageUse.StorageCompute, discard: true);
+        barriers.Buffer(tileOcc[parity], BufferUse.ComputeWrite);
         context.BeginComputePass(pipeline: coarse, layout: layouts.LocalShadowRayLayout, passSet: set);
         context.Vk.CmdPushConstants(
             commandBuffer: context.CommandBuffer,
@@ -161,6 +217,10 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
         context.TimeStep("coarse");
 
         barriers.Image(tileVis, ImageUse.StorageCompute);
+        barriers.Buffer(tileOcc[parity], BufferUse.ComputeRead);
+        if (canUsePrevOcc)
+            barriers.Buffer(fullTileOcc[1 - parity], BufferUse.ComputeRead);
+        barriers.Buffer(fullTileOcc[parity], BufferUse.ComputeWrite);
         barriers.Image(hits, ImageUse.StorageCompute, discard: true);
         barriers.Image(shares, ImageUse.StorageCompute, discard: true);
         barriers.Image(tiles, ImageUse.StorageCompute, discard: true);
@@ -174,6 +234,106 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
             groupCountZ: 1
         );
         context.TimeStep("trace");
+    }
+
+    private (uint SoftMask, ulong HardMask, bool ValidPrev) StageAndClassifyStationaryLights(
+        FrameContext context,
+        int softCount,
+        int hardCount
+    )
+    {
+        StagePendingLights(scene: context.Scene, softCount: softCount, hardCount: hardCount);
+        if (ReusableOcclusionHistoryEye(context) is not { } prevEye)
+            return (0u, 0UL, false);
+
+        uint softMask = ClassifyStationarySoft(softCount, prevEye);
+        ulong hardMask = ClassifyStationaryHard(hardCount, prevEye);
+        return (softMask, hardMask, true);
+    }
+
+    private void StagePendingLights(PreparedScene scene, int softCount, int hardCount)
+    {
+        ReadOnlySpan<PreparedLight> lights = scene.Lights.AsSpan(0, scene.LightCount);
+        pendingSoftCount = softCount;
+        for (int l = 0; l < softCount; l++)
+            pendingSoft[l] = GpuLight.From(lights[(int)scene.SoftLocalRayLights[l]]);
+
+        pendingHardValid = 0UL;
+        if (hardCount is > 0 and <= MaxTrackedHardLights)
+        {
+            for (int i = 0; i < lights.Length; i++)
+            {
+                var gl = GpuLight.From(lights[i]);
+                if (
+                    gl.Shadow.X == GpuLight.LocalRayShadowSlot
+                    && gl.Shadow.Z == 0u
+                    && gl.Shadow.Y < MaxTrackedHardLights
+                )
+                {
+                    pendingHard[gl.Shadow.Y] = gl;
+                    pendingHardValid |= 1UL << (int)gl.Shadow.Y;
+                }
+            }
+        }
+        pendingCameraRotation = scene.Camera.Rotation;
+    }
+
+    private Vector3? ReusableOcclusionHistoryEye(FrameContext context)
+    {
+        PreparedScene scene = context.Scene;
+        if (context.History.Reset || !hasCommittedHistory || scene.Constants.PreviousTurn.W < 0.9999f)
+            return null;
+
+        Vector4 pe = scene.Constants.PreviousEye;
+        var prevEye = new Vector3(pe.X, pe.Y, pe.Z);
+        float dotQ = Math.Clamp(MathF.Abs(Quaternion.Dot(committedCameraRotation, pendingCameraRotation)), 0f, 1f);
+        float sinHalf = MathF.Sqrt(MathF.Max(0f, 1f - dotQ * dotQ));
+        float pixelAngle = MathF.Max(scene.Camera.PixelAngle, 1e-5f);
+        return (2f * sinHalf + prevEye.Length() / 1.5f) / pixelAngle <= 6.5f ? prevEye : null;
+    }
+
+    private uint ClassifyStationarySoft(int softCount, Vector3 prevEye)
+    {
+        uint softMask = 0u;
+        int compareSoft = Math.Min(softCount, committedSoftCount);
+        for (int l = 0; l < compareSoft; l++)
+            if (SameWorldLight(prev: in committedSoft[l], curr: in pendingSoft[l], prevEye: prevEye))
+                softMask |= 1u << l;
+        return softMask;
+    }
+
+    private ulong ClassifyStationaryHard(int hardCount, Vector3 prevEye)
+    {
+        if (hardCount is <= 0 or > MaxTrackedHardLights)
+            return 0UL;
+        ulong hardMask = 0UL;
+        ulong both = pendingHardValid & committedHardValid;
+        for (int b = 0; b < MaxTrackedHardLights; b++)
+            if (
+                ((both >> b) & 1UL) != 0UL
+                && SameWorldLight(prev: in committedHard[b], curr: in pendingHard[b], prevEye: prevEye)
+            )
+                hardMask |= 1UL << b;
+        return hardMask;
+    }
+
+    private static bool SameWorldLight(in GpuLight prev, in GpuLight curr, Vector3 prevEye)
+    {
+        if (MathF.Abs(prev.IntensityKind.W - curr.IntensityKind.W) > 0.1f)
+            return false;
+        if (MathF.Abs(prev.PositionReach.W - curr.PositionReach.W) > 1e-2f)
+            return false;
+        if (MathF.Abs(prev.SpotRadius.Y - curr.SpotRadius.Y) > 1e-4f)
+            return false;
+        Vector3 expectedPos = new Vector3(prev.PositionReach.X, prev.PositionReach.Y, prev.PositionReach.Z) + prevEye;
+        var currPos = new Vector3(curr.PositionReach.X, curr.PositionReach.Y, curr.PositionReach.Z);
+        if (Vector3.DistanceSquared(expectedPos, currPos) > 1e-4f)
+            return false;
+        if (Vector4.DistanceSquared(prev.DirectionCosOuter, curr.DirectionCosOuter) > 1e-5f)
+            return false;
+        if (Vector4.DistanceSquared(prev.HalfHeight, curr.HalfHeight) > 1e-5f)
+            return false;
+        return true;
     }
 
     private void RecordSoftFilter(FrameContext context, int softCount, uint groupsX, uint groupsY)
@@ -193,14 +353,11 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
         context.TimeStep("filter");
     }
 
-    /// <summary>
-    /// Recreates the images at the size of <paramref name="resized"/> and rewrites the pass set and the G-buffer set's
-    /// bindings. The device must be idle, and the targets resized first.
-    /// </summary>
     public void Resize(RenderTargets resized)
     {
         DestroyImages();
         targets = resized;
+        hasCommittedHistory = false;
         CreateImages();
         WriteDescriptors();
     }
@@ -214,6 +371,7 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
             (targets.Extent.Width + GroupSize - 1) / GroupSize,
             (targets.Extent.Height + GroupSize - 1) / GroupSize
         );
+        tileCount = Math.Max(1UL, (ulong)tileExtent.Width * tileExtent.Height);
         mask = GpuImage.Create(
             device: device,
             allocator: allocator,
@@ -235,6 +393,25 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
             mipLevels: 1,
             name: "local shadow tile vis"
         );
+        for (int i = 0; i < 2; i++)
+        {
+            tileOcc[i] = GpuBuffer.Create(
+                device: device,
+                allocator: allocator,
+                size: tileCount * 16UL,
+                usage: BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit,
+                memoryUsage: MemoryUsage.GpuOnly,
+                name: $"local shadow tile occ {i}"
+            );
+            fullTileOcc[i] = GpuBuffer.Create(
+                device: device,
+                allocator: allocator,
+                size: tileCount * 16UL,
+                usage: BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit,
+                memoryUsage: MemoryUsage.GpuOnly,
+                name: $"local shadow full tile occ {i}"
+            );
+        }
     }
 
     private void WriteDescriptors()
@@ -268,5 +445,9 @@ internal sealed unsafe class LocalShadowRayPass : RenderPass
         shares.Dispose();
         tiles.Dispose();
         tileVis.Dispose();
+        tileOcc[0].Dispose();
+        tileOcc[1].Dispose();
+        fullTileOcc[0].Dispose();
+        fullTileOcc[1].Dispose();
     }
 }

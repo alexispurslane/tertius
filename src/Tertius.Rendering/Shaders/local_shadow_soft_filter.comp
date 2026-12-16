@@ -1,7 +1,10 @@
 #version 460
-// Deterministic blocker-distance screen-space penumbra filter for local ray shadows (#15), mirroring #325
-// (sun_shadow_filter.comp). One 3D workgroup per (8x8 tile, soft layer). Penumbra half-width on a plane square to the
-// light is r = R_eff * t / max(d - t, 1e-3), clamped to SearchRadius render pixels.
+// Deterministic blocker-distance screen-space penumbra filter for local ray shadows (#15):
+// - Unanimous 5x5 coarse tiles exit immediately before reading localShadowHits or writing localShadowShares.
+// - Remaining candidate tiles cooperatively preload their exact 32x32 [-12, +19] r16f shadow-hit window into 2 KiB LDS
+//   while tracking exact lit/shadow presence; if the 32x32 window is unanimous, all 64 pixels exit immediately.
+// - Constant golden-angle disc tables and exact same-sign tap skipping eliminate redundant gbufferDistance fetches and
+//   all runtime sin/cos/sqrt calls while producing identical penumbra fractions.
 #extension GL_GOOGLE_include_directive : require
 #include "local_shadow_common.glsl"
 
@@ -10,6 +13,12 @@ layout(push_constant, std430) uniform LocalShadowRayPush
     uint lightIndices[MaxSoftLayers];
     uint softCount;
     uint hardCount;
+    uvec2 tileOcc;
+    uvec2 prevFullOcc;
+    uvec2 currFullOcc;
+    uvec2 stationaryHardMask;
+    uint stationarySoftMask;
+    uint queenFrame;
 } push;
 
 layout(set = 3, binding = 1, r16f) uniform readonly image2DArray localShadowHits;
@@ -21,16 +30,25 @@ const int SearchTaps = 16;
 const int FilterTaps = 24;
 const float LeastCosine = 0.1;
 
+const vec2 SearchDisc[16] = vec2[16](
+    vec2(2.12132034, 0.00000000), vec2(-2.70926626, 2.48190982), vec2(0.41469663, -4.72525414), vec2(3.41485463, 4.45407317),
+    vec2(-6.26667825, -1.10848715), vec2(5.93634470, -3.77621657), vec2(-1.98559114, 7.38630001), vec2(-3.78673760, -7.29113286),
+    vec2(8.21570593, 3.00036265), vec2(-8.54707304, 3.52810748), vec2(4.12025401, -8.80474343), vec2(3.04476286, 9.70718389),
+    vec2(-9.17695069, -5.31823054), vec2(10.76560781, -2.36678864), vec2(-6.57008289, 9.34526676), vec2(-1.51784123, -11.71307637));
+
+const vec2 FilterDisc[24] = vec2[24](
+    vec2(0.14433757, 0.00000000), vec2(-0.18434222, 0.16887257), vec2(0.02821653, -0.32151282), vec2(0.23235143, 0.30306129),
+    vec2(-0.42639345, -0.07542300), vec2(0.40391710, -0.25693899), vec2(-0.13510236, 0.50257406), vec2(-0.25765486, -0.49609875),
+    vec2(0.55900798, 0.20414882), vec2(-0.58155466, 0.24005731), vec2(0.28034778, -0.59908691), vec2(0.20716987, 0.66049020),
+    vec2(-0.62441240, -0.36185975), vec2(0.73250683, -0.16103957), vec2(-0.44703752, 0.63586486), vec2(-0.10327601, -0.79697390),
+    vec2(0.63401345, 0.53434721), vec2(-0.85318337, 0.03528181), vec2(0.62233178, -0.61930323), vec2(-0.04163641, 0.90042568),
+    vec2(-0.59215068, -0.70959442), vec2(0.93803206, 0.12621089), vec2(-0.79479267, 0.55299603), vec2(0.21718308, -0.96540053));
+
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 shared uint nearHolds;
-
-vec2 discTap(int i, int n)
-{
-    float r = sqrt((float(i) + 0.5) / float(n));
-    float a = float(i) * 2.39996323;
-    return r * vec2(cos(a), sin(a));
-}
+shared uint haloFlags;
+shared uint haloHits[512]; // 32x32 fp16 values packed 2 per uint (2 KiB LDS)
 
 struct Receiver
 {
@@ -62,25 +80,11 @@ float bandDistance(Receiver r, vec3 q)
     return sqrt(dot(across, across) + along * along * r.cosine * r.cosine);
 }
 
-float hardAt(ivec2 pixel, vec2 offset, int layer)
+float readHaloHit(ivec2 localQ)
 {
-    ivec2 q = ivec2(floor(vec2(pixel) + 0.5 + offset));
-    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(frame.viewport.xy))))
-        return -1.0;
-    return imageLoad(localShadowHits, ivec3(q, layer)).r;
-}
-
-float neighbour(ivec2 pixel, vec2 offset, int layer, out vec3 position)
-{
-    ivec2 q = ivec2(floor(vec2(pixel) + 0.5 + offset));
-    position = vec3(0.0);
-    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(frame.viewport.xy))))
-        return -1.0;
-    float distanceToEye = texelFetch(gbufferDistance, q, 0).r;
-    if (distanceToEye <= 0.0)
-        return -1.0;
-    position = surfacePos(q, distanceToEye);
-    return imageLoad(localShadowHits, ivec3(q, layer)).r;
+    uint idx = uint(localQ.y) * 32u + uint(localQ.x);
+    vec2 pair = unpackHalf2x16(haloHits[idx >> 1u]);
+    return (idx & 1u) == 0u ? pair.x : pair.y;
 }
 
 float penumbraRadius(float h, float d, float emitterRadius)
@@ -88,36 +92,48 @@ float penumbraRadius(float h, float d, float emitterRadius)
     return emitterRadius * h / max(d - h, 1e-3);
 }
 
-float share(ivec2 pixel, int layer, float hard, Receiver r, float d, float emitterRadius)
+float share(ivec2 pixel, ivec2 haloOrigin, int layer, float hard, Receiver r, float d, float emitterRadius)
 {
+    bool hardBlocked = hard > 0.0;
     bool disagree = false;
-    for (int i = 0; i < SearchTaps && !disagree; i++)
-    {
-        float h = hardAt(pixel, discTap(i, SearchTaps) * SearchRadius, layer);
-        disagree = h >= 0.0 && (h > 0.0) != (hard > 0.0);
-    }
-    if (!disagree)
-        return hard > 0.0 ? 0.0 : 1.0;
-
-    float radius = hard > 0.0 ? penumbraRadius(hard, d, emitterRadius) : 0.0;
-    float deepest = -1e30;
-    bool anyLit = hard == 0.0;
-    bool anyShadow = hard > 0.0;
     for (int i = 0; i < SearchTaps; i++)
     {
-        vec3 q;
-        float h = neighbour(pixel, discTap(i, SearchTaps) * SearchRadius, layer, q);
-        if (h < 0.0 || !onPlane(r, q))
+        ivec2 q = ivec2(floor(vec2(pixel) + 0.5 + SearchDisc[i]));
+        float h = readHaloHit(q - haloOrigin);
+        if (h >= 0.0 && (h > 0.0) != hardBlocked)
+        {
+            disagree = true;
+            break;
+        }
+    }
+    if (!disagree)
+        return hardBlocked ? 0.0 : 1.0;
+
+    float radius = hardBlocked ? penumbraRadius(hard, d, emitterRadius) : 0.0;
+    float deepest = -1e30;
+    bool anyLit = !hardBlocked;
+    bool anyShadow = hardBlocked;
+    for (int i = 0; i < SearchTaps; i++)
+    {
+        ivec2 q = ivec2(floor(vec2(pixel) + 0.5 + SearchDisc[i]));
+        float h = readHaloHit(q - haloOrigin);
+        if (h < 0.0 || (h > 0.0) == hardBlocked)
             continue;
-        if (h == 0.0)
+        float distanceToEye = texelFetch(gbufferDistance, q, 0).r;
+        if (distanceToEye <= 0.0)
+            continue;
+        vec3 posQ = surfacePos(q, distanceToEye);
+        if (!onPlane(r, posQ))
+            continue;
+        if (hardBlocked)
         {
             anyLit = true;
-            continue;
+            break;
         }
         anyShadow = true;
         float band = penumbraRadius(h, d, emitterRadius);
-        float reach = band - bandDistance(r, q);
-        if (hard == 0.0 && reach > deepest)
+        float reach = band - bandDistance(r, posQ);
+        if (reach > deepest)
         {
             deepest = reach;
             radius = band;
@@ -130,22 +146,25 @@ float share(ivec2 pixel, int layer, float hard, Receiver r, float d, float emitt
 
     radius = min(radius, SearchRadius * r.footprint * r.cosine);
     if (radius < 0.5 * r.footprint)
-        return hard > 0.0 ? 0.0 : 1.0;
+        return hardBlocked ? 0.0 : 1.0;
 
-    float lit = hard > 0.0 ? 0.0 : 1.0;
+    ivec2 viewport = ivec2(frame.viewport.xy);
+    float lit = hardBlocked ? 0.0 : 1.0;
     float count = 1.0;
     for (int i = 0; i < FilterTaps; i++)
     {
-        vec2 t = discTap(i, FilterTaps) * radius;
+        vec2 t = FilterDisc[i] * radius;
         vec3 point = r.position + r.across * t.x + r.along * (t.y / r.cosine);
         ivec2 q = ivec2(floor(pixelOf(point)));
-        if (q == pixel || any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(frame.viewport.xy))))
+        if (q == pixel || any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, viewport)))
+            continue;
+        ivec2 localQ = q - haloOrigin;
+        bool inHalo = all(greaterThanEqual(localQ, ivec2(0))) && all(lessThan(localQ, ivec2(32)));
+        float h = inHalo ? readHaloHit(localQ) : imageLoad(localShadowHits, ivec3(q, layer)).r;
+        if (h < 0.0)
             continue;
         float distanceToEye = texelFetch(gbufferDistance, q, 0).r;
         if (distanceToEye <= 0.0 || !onPlane(r, surfacePos(q, distanceToEye)))
-            continue;
-        float h = imageLoad(localShadowHits, ivec3(q, layer)).r;
-        if (h < 0.0)
             continue;
         count += 1.0;
         lit += h == 0.0 ? 1.0 : 0.0;
@@ -156,58 +175,96 @@ float share(ivec2 pixel, int layer, float hard, Receiver r, float d, float emitt
 void main()
 {
     int layer = int(gl_WorkGroupID.z);
+    ivec2 viewport = ivec2(frame.viewport.xy);
+    ivec2 tileGrid = (viewport + 7) / 8;
     if (gl_LocalInvocationIndex == 0u)
+    {
         nearHolds = 0u;
+        haloFlags = 0u;
+    }
     barrier();
     if (gl_LocalInvocationIndex < 25u)
     {
         uint i = gl_LocalInvocationIndex;
         ivec2 tile = ivec2(gl_WorkGroupID.xy) + ivec2(int(i % 5u), int(i / 5u)) - 2;
-        if (all(greaterThanEqual(tile, ivec2(0))) && all(lessThan(tile, (ivec2(frame.viewport.xy) + 7) / 8)))
+        if (all(greaterThanEqual(tile, ivec2(0))) && all(lessThan(tile, tileGrid)))
             atomicOr(nearHolds, imageLoad(localShadowTiles, ivec3(tile, layer)).r);
     }
     barrier();
 
+    uint nearBits = nearHolds;
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(pixel, ivec2(frame.viewport.xy))))
+    bool inBounds = all(lessThan(pixel, viewport));
+    if (nearBits != (LocalTileLit | LocalTileShadowed))
+    {
+        if (inBounds)
+        {
+            float unanimous = (nearBits & LocalTileShadowed) == 0u
+                ? 1.0
+                : (imageLoad(localShadowHits, ivec3(pixel, layer)).r > 0.0 ? 0.0 : 1.0);
+            imageStore(localShadowShares, ivec3(pixel, layer), vec4(unanimous));
+        }
+        return;
+    }
+
+    ivec2 haloOrigin = ivec2(gl_WorkGroupID.xy) * 8 - 12;
+    uint laneFlags = 0u;
+    for (uint pairIdx = gl_LocalInvocationIndex; pairIdx < 512u; pairIdx += 64u)
+    {
+        uint linear = pairIdx << 1u;
+        ivec2 q0 = haloOrigin + ivec2(int(linear & 31u), int(linear >> 5u));
+        ivec2 q1 = q0 + ivec2(1, 0);
+        float h0 = (all(greaterThanEqual(q0, ivec2(0))) && all(lessThan(q0, viewport)))
+            ? imageLoad(localShadowHits, ivec3(q0, layer)).r : -1.0;
+        float h1 = (all(greaterThanEqual(q1, ivec2(0))) && all(lessThan(q1, viewport)))
+            ? imageLoad(localShadowHits, ivec3(q1, layer)).r : -1.0;
+        haloHits[pairIdx] = packHalf2x16(vec2(h0, h1));
+        if (h0 == 0.0 || h1 == 0.0)
+            laneFlags |= LocalTileLit;
+        if (h0 > 0.0 || h1 > 0.0)
+            laneFlags |= LocalTileShadowed;
+    }
+    if (laneFlags != 0u)
+        atomicOr(haloFlags, laneFlags);
+    barrier();
+
+    if (!inBounds)
         return;
 
-    float hard = imageLoad(localShadowHits, ivec3(pixel, layer)).r;
+    float hard = readHaloHit(pixel - haloOrigin);
+    if (haloFlags != (LocalTileLit | LocalTileShadowed))
+    {
+        imageStore(localShadowShares, ivec3(pixel, layer), vec4(hard > 0.0 ? 0.0 : 1.0));
+        return;
+    }
     float value = 1.0;
     if (hard >= 0.0)
     {
-        if (nearHolds != (LocalTileLit | LocalTileShadowed))
+        float distanceToEye = texelFetch(gbufferDistance, pixel, 0).r;
+        GpuLight light = lights[push.lightIndices[layer]];
+        float emitterRadius = localLightRadius(light);
+        if (distanceToEye <= 0.0 || emitterRadius <= 0.0)
         {
             value = hard > 0.0 ? 0.0 : 1.0;
         }
         else
         {
-            float distanceToEye = texelFetch(gbufferDistance, pixel, 0).r;
-            GpuLight light = lights[push.lightIndices[layer]];
-            float emitterRadius = localLightRadius(light);
-            if (distanceToEye <= 0.0 || emitterRadius <= 0.0)
-            {
-                value = hard > 0.0 ? 0.0 : 1.0;
-            }
-            else
-            {
-                Receiver r;
-                r.position = surfacePos(pixel, distanceToEye);
-                vec3 normal = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
-                r.footprint = 2.0 * length(frame.cameraUp.xyz) * frame.viewport.w
-                    * max(dot(r.position, frame.cameraForward.xyz), 0.0);
-                vec3 toCenter = light.positionReach.xyz - r.position;
-                float d = length(toCenter);
-                vec3 L = toCenter / max(d, 1e-6);
-                float cosine = dot(normal, L);
-                r.normal = cosine < 0.0 ? -normal : normal;
-                r.cosine = max(abs(cosine), LeastCosine);
-                vec3 inPlane = L - r.normal * dot(L, r.normal);
-                vec3 side = abs(r.normal.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-                r.along = dot(inPlane, inPlane) > 1e-8 ? normalize(inPlane) : normalize(cross(r.normal, side));
-                r.across = cross(r.normal, r.along);
-                value = share(pixel, layer, hard, r, d, emitterRadius);
-            }
+            Receiver r;
+            r.position = surfacePos(pixel, distanceToEye);
+            vec3 normal = octDecode(texelFetch(gbufferNormal, pixel, 0).ba);
+            r.footprint = 2.0 * length(frame.cameraUp.xyz) * frame.viewport.w
+                * max(dot(r.position, frame.cameraForward.xyz), 0.0);
+            vec3 toCenter = light.positionReach.xyz - r.position;
+            float d = length(toCenter);
+            vec3 L = toCenter / max(d, 1e-6);
+            float cosine = dot(normal, L);
+            r.normal = cosine < 0.0 ? -normal : normal;
+            r.cosine = max(abs(cosine), LeastCosine);
+            vec3 inPlane = L - r.normal * dot(L, r.normal);
+            vec3 side = abs(r.normal.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+            r.along = dot(inPlane, inPlane) > 1e-8 ? normalize(inPlane) : normalize(cross(r.normal, side));
+            r.across = cross(r.normal, r.along);
+            value = share(pixel, haloOrigin, layer, hard, r, d, emitterRadius);
         }
     }
     imageStore(localShadowShares, ivec3(pixel, layer), vec4(value));

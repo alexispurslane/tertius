@@ -2,6 +2,9 @@
 #ifndef TERTIUS_LOCAL_SHADOW_COMMON_GLSL
 #define TERTIUS_LOCAL_SHADOW_COMMON_GLSL
 
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
 #include "frame.glsl"
 #include "gbuffer_inputs.glsl"
 #include "screen.glsl"
@@ -10,6 +13,16 @@
 const int MaxSoftLayers = 16;
 const uint LocalTileLit = 1u;
 const uint LocalTileShadowed = 2u;
+
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer LocalTileOccTable
+{
+    uvec4 occ[];
+};
+
+uint localTileIndex(ivec2 tile, ivec2 tileGrid)
+{
+    return uint(tile.y) * uint(tileGrid.x) + uint(tile.x);
+}
 
 // Order-preserving float <-> uint mapping for exact shared-memory atomicMin / atomicMax AABB reductions.
 uint floatToOrderedUint(float f)

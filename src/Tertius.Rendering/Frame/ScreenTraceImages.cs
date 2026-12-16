@@ -120,6 +120,9 @@ internal sealed class ScreenTraceImages : IDisposable
     /// <summary>The own-ray list for glossy reflections, in the layout of <see cref="OwnRayList"/>.</summary>
     public GpuBuffer OwnRays { get; private set; }
 
+    /// <summary>Prepacked per-2×2-block sender surface records (16 bytes/block) written by block rays and read by resolve.</summary>
+    public GpuBuffer BlockSenders { get; private set; }
+
     /// <summary>The tracer set of each parity of the drawn frames: the one that a draw of that parity binds.</summary>
     public DescriptorSet[] Sets { get; }
 
@@ -153,7 +156,8 @@ internal sealed class ScreenTraceImages : IDisposable
         nameof(OwnLight),
         nameof(OwnRay),
         nameof(HitLight),
-        nameof(OwnRays)
+        nameof(OwnRays),
+        nameof(BlockSenders)
     )]
     private void Create()
     {
@@ -168,6 +172,14 @@ internal sealed class ScreenTraceImages : IDisposable
         HitLight = CreateImage(extent: extent, format: HitLightFormat, name: "screen trace hit light");
 
         OwnRays = CreateOwnRayList(extent);
+        BlockSenders = GpuBuffer.Create(
+            device: device,
+            allocator: allocator,
+            size: Math.Max(16UL, (ulong)blocks.Width * blocks.Height * 16UL),
+            usage: BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit,
+            memoryUsage: MemoryUsage.GpuOnly,
+            name: "screen trace block senders"
+        );
         lightAges = Specular.KeepsLightAge
             ?
             [
@@ -286,5 +298,6 @@ internal sealed class ScreenTraceImages : IDisposable
         LightChangeMask?.Dispose();
         LightChangeMask = null;
         OwnRays.Dispose();
+        BlockSenders.Dispose();
     }
 }
