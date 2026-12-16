@@ -565,12 +565,7 @@ public sealed class FlushPropContactOcclusionRenderTests
     {
         MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
         MaterialId floor = renderer.CreateMaterial(
-            new(
-                BaseColor: Vector4.One,
-                Roughness: 0.51f,
-                Reflectance: 0.5f,
-                Model: new StandardShading(Metallic: 1f)
-            )
+            new(BaseColor: Vector4.One, Roughness: 0.51f, Reflectance: 0.5f, Model: new StandardShading(Metallic: 1f))
         );
         MaterialId wall = renderer.CreateMaterial(
             new(BaseColor: new(x: 0, y: 0, z: 0, w: 1), Roughness: 0.9f, Reflectance: 0, Emissive: new(6f, 6f, 6f))
