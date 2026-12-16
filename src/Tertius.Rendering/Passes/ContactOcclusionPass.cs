@@ -5,12 +5,14 @@ using Silk.NET.Vulkan;
 namespace Tertius.Rendering;
 
 /// <summary>
-/// The contact occlusion pass, under <see cref="ScreenTrace"/> and <see cref="RendererOptions.ContactOcclusion"/> (issue
-/// #70): two dispatches of contact_occlusion.comp after the pixel slabs. The first writes each pixel's fresh share, the
-/// share of its diffuse indirect light that geometry within 0.25 m lets through in this draw. The second clamps each
-/// pixel's history to the range of the fresh shares in its 3 x 3 and blends the fresh share into it (issue #260). The
-/// pixel's diffuse indirect light keeps its kept share (contact_share.glsl): the screen probes' integration applies it,
-/// and with the probes off the composite.
+/// The contact occlusion pass, under <see cref="ScreenTrace"/> and <see cref="RendererOptions.ContactOcclusion"/> (issues
+/// #70, #260, #308, #423): two dispatches of contact_occlusion.comp after the pixel slabs. The first writes each pixel's
+/// fresh RGBA16F visibility (R open share, BA octahedral world-space bent normal) over an adaptive per-slice world reach
+/// from 0.25 m up to 2.5 m along foreshortened grazing slices. The second runs a co-planar 3 x 3 Gaussian bilateral
+/// filter, clamps each pixel's history to the raw 3 x 3 fresh open-share range, and blends the filtered fresh open share
+/// and bent normal into the history. Both diffuse and rough-specular indirect light read the resulting visibility via
+/// contactKept (contact_share.glsl): the screen probes' integration applies it normalized by per-probe visibility, and
+/// with the probes off the composite applies it to the environment light.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -103,7 +105,10 @@ internal sealed unsafe class ContactOcclusionPass : RenderPass
     /// <summary>The visibility cone of each pixel after the pass: R open share, G history length, BA octahedral bent normal.</summary>
     public GpuImage OpenShare { get; private set; }
 
-    /// <summary>Each pixel's share of this draw alone, before the history: R the share, or -1 for a pixel without a surface.</summary>
+    /// <summary>
+    /// Each pixel's visibility of this draw alone, before spatial filtering and history: R open share (or -1 for a
+    /// pixel without a surface), G unused, BA octahedral world-space bent normal (#423).
+    /// </summary>
     private GpuImage freshShare;
 
     /// <summary>

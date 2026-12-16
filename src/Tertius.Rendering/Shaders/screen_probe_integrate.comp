@@ -41,18 +41,18 @@
 // L_lobe mixes the cells' read and the harmonics' by wide, so X mixes them by wide / (1 − c). wide is above 0 only above
 // roughness 0.447, where c is at most 0.15 under the default MaxRoughness of 0.5, so X never falls below 0.
 //
-// THE BLOCKERS THAT THE PROBES SEE (#308). The diffuse light keeps the pixel's kept share (contact_share.glsl): its
-// open share from the contact occlusion (contact_occlusion.comp), the share of its hemisphere that no surface within
-// 0.25 m blocks, and the blocked rest times the blockers' albedo. But the probes' rays already found the blockers that
-// they see from their own places, with those blockers' own light, so their light already holds what those blockers
-// hide and give back. Contact occlusion must take away only what the probes could not see blocked. So the diffuse
-// light stored here is multiplied by the pixel's kept share over the larger of the pixel's and the probes' kept share
-// (probesKept), in each color, at most 1. A blocker smaller than a probe's tile, as a boot on a floor, closes the
-// pixel's share but not the probes', whose rays pass by it, and the pixel darkens as before. A large blocker near the
-// pixel closes the probes' shares too, though less than the pixel's, since the probes sit farther from it than the
-// contact occlusion's reach: a gray junction keeps 0.85 of its light without contact occlusion on average, and 0.73
-// without the division (ContactOcclusionJunctionRenderTests). The stored light so holds the kept share, and the
-// composite, the screen tracer's leaving light and the accumulation's fill read the same light (sceneIndirectLight).
+// THE BLOCKERS THAT THE PROBES SEE (#308, #411, #423). Contact occlusion (contact_occlusion.comp) writes each pixel's
+// RGBA16F visibility (R open share, G history length, BA octahedral bent normal) over an adaptive per-slice world reach
+// of 0.25 m up to 2.5 m along foreshortened grazing slices. contactKept (contact_share.glsl) derives the pixel's
+// diffuse kept share (RGB) and reflection-space rough-specular visibility (A). Because the probes' rays already see
+// blockers visible from their own places, diffuse irradiance is scaled by ownKept.rgb / avgProbeKept.rgb (clamped to 1,
+// treating 0 / 0 as 1) and rough-specular reflection blends toward the blocker's two-hemisphere bounce irradiance
+// (probeIrradianceAlong + floor leaving bounce) by ownKept.a / avgProbeKept.a (clamped to 1, treating 0 / 0 as 1),
+// where per-probe specOpen lives in the fourth fp16 slot of ProbeKeptWords. A blocker smaller than a probe's tile or
+// hidden inside a foreshortened tile's depth blind spot closes the pixel's share more than the probes', so the pixel
+// darkens smoothly. A large close wall closes both pixel and probes together, so the foot keeps what the probes already
+// saw. The stored light holds these kept shares, so the composite, the screen tracer's leaving light, and the
+// accumulation's fill read the same light (sceneIndirectLight).
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
 #include "screen_probe.glsl"
@@ -563,8 +563,12 @@ void main()
         vec2 ownSpec = specularAt(own).rg;
         vec4 ownKept = contactKept(ownOc, ownAlbedo, V, s.geometricNormal, ownSpec.y);
         vec4 avgProbeKept = g.kept / max(g.total, 1e-6);
-        irradiance *= ownKept.rgb / max(max(avgProbeKept.rgb, ownKept.rgb), vec3(1e-6));
-        float specVis = ownKept.a / max(max(avgProbeKept.a, ownKept.a), 1e-6);
+        irradiance *= vec3(
+            avgProbeKept.r > 1e-6 && ownKept.r < avgProbeKept.r ? ownKept.r / avgProbeKept.r : 1.0,
+            avgProbeKept.g > 1e-6 && ownKept.g < avgProbeKept.g ? ownKept.g / avgProbeKept.g : 1.0,
+            avgProbeKept.b > 1e-6 && ownKept.b < avgProbeKept.b ? ownKept.b / avgProbeKept.b : 1.0
+        );
+        float specVis = avgProbeKept.a > 1e-6 && ownKept.a < avgProbeKept.a ? ownKept.a / avgProbeKept.a : 1.0;
         if (specVis < 0.999 && best != 0xFFFFFFFFu)
         {
             vec3 bent = octDecode(ownOc.ba);

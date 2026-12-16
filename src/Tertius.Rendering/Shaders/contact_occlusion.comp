@@ -55,6 +55,7 @@ const float MinRadius = 0.25;
 const float MaxRadius = 2.5;
 const float FootprintRadiusShare = 0.25;
 const float MinFootprintCosine = 0.08;
+// Must match ProbeTile in screen_probe.glsl (and ScreenProbePass.TileSize).
 const float ProbeTilePixels = 16.0;
 const float MaxRadiusPixels = 32.0;
 

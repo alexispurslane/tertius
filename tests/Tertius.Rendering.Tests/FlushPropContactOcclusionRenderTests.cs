@@ -556,6 +556,103 @@ public sealed class FlushPropContactOcclusionRenderTests
             );
     }
 
+    private static RenderSnapshot CloseEmissiveWallScene(
+        VulkanRenderer renderer,
+        Quaternion look,
+        float floorTop,
+        float wallZ
+    )
+    {
+        MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
+        MaterialId floor = renderer.CreateMaterial(
+            new(
+                BaseColor: Vector4.One,
+                Roughness: 0.51f,
+                Reflectance: 0.5f,
+                Model: new StandardShading(Metallic: 1f)
+            )
+        );
+        MaterialId wall = renderer.CreateMaterial(
+            new(BaseColor: new(x: 0, y: 0, z: 0, w: 1), Roughness: 0.9f, Reflectance: 0, Emissive: new(6f, 6f, 6f))
+        );
+        RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY);
+        scene.Lights.Clear();
+        scene.Ambient = new()
+        {
+            SkyColor = new(0.2f, 0.2f, 0.2f),
+            GroundColor = new(0.2f, 0.2f, 0.2f),
+            Intensity = 1,
+        };
+        scene.Instances.Add(
+            Slab(
+                box: box,
+                material: floor,
+                min: new(-4, floorTop - 0.2f, wallZ),
+                max: new(4, floorTop, wallZ + 0.05f),
+                entity: 1
+            )
+        );
+        scene.Instances.Add(
+            Slab(
+                box: box,
+                material: wall,
+                min: new(-4, floorTop, wallZ - 0.2f),
+                max: new(4, floorTop + 3, wallZ),
+                entity: 2
+            )
+        );
+        scene.Camera.Rotation = look;
+        scene.Camera.PreviousRotation = look;
+        return scene;
+    }
+
+    /// <summary>
+    /// At a close emissive wall-floor junction on a rough grazing floor, both the pixel and its probes can hit
+    /// specularConeOpen == 0.0 simultaneously (when the grazing reflection cone lies completely inside the blocked
+    /// hemisphere). Per-probe normalization must treat 0 / 0 as 1.0 so the foot preserves the probe reflection of
+    /// the bright emissive wall instead of crushing it to black (#423).
+    /// </summary>
+    [Fact]
+    public void ACloseEmissiveWallOnARoughGrazingFloorPreservesProbeReflectionWhenBothSpecConesClose()
+    {
+        Quaternion look = Gpu.PitchDown(6 * MathF.PI / 180);
+        const float floorTop = -0.07f;
+        const float wallZ = -0.60f;
+        float[] on = SettleScene(
+            contactOcclusion: true,
+            buildScene: r => CloseEmissiveWallScene(renderer: r, look: look, floorTop: floorTop, wallZ: wallZ)
+        );
+        float[] off = SettleScene(
+            contactOcclusion: false,
+            buildScene: r => CloseEmissiveWallScene(renderer: r, look: look, floorTop: floorTop, wallZ: wallZ)
+        );
+        List<(int X, int Y)> foot = [];
+        foreach (float dz in new[] { 0.015f, 0.025f, 0.035f })
+        foreach (float x in new[] { -0.12f, 0f, 0.12f })
+        {
+            Vector2 p = Gpu.Project(
+                point: new(x, floorTop, wallZ + dz),
+                cameraRotation: look,
+                width: Width,
+                height: Height
+            );
+            foot.Add(((int)p.X, (int)p.Y));
+        }
+        float onLum = MeanLuminance(on, foot);
+        float offLum = MeanLuminance(off, foot);
+        float ratio = onLum / MathF.Max(offLum, 1e-6f);
+        TestReport.Write(
+            $"close emissive wall on rough grazing floor: on={onLum:F3}, off={offLum:F3}, ratio={ratio:F3}"
+        );
+        offLum.Should().BeGreaterThan(0.5f, "probes must reflect the close bright emissive wall onto the floor");
+        ratio
+            .Should()
+            .BeGreaterThan(
+                0.85f,
+                "0 / 0 per-probe specular normalization must preserve probe reflection instead of crushing to black"
+            );
+    }
+
     private static RenderSnapshot EnvDeckScene(VulkanRenderer renderer, Quaternion look)
     {
         MeshId box = renderer.CreateMesh(Primitives.Box(new(0.5f)));
@@ -995,17 +1092,19 @@ public sealed class FlushPropContactOcclusionRenderTests
     /// floor from self-occluding at adaptive wide radii (#423).
     /// </summary>
     [Theory]
-    [InlineData(-0.14f)]
-    [InlineData(-0.08f)]
-    public void ASmoothTiltedFlatGrazingFloorDoesNotSelfOccludeAtWideRadius(float normalTiltZ)
+    [InlineData(-0.14f, 17.5f)]
+    [InlineData(-0.08f, 17.5f)]
+    [InlineData(0.14f, 17.5f)]
+    [InlineData(0.40f, 4.5f)]
+    public void ASmoothTiltedFlatGrazingFloorDoesNotSelfOccludeAtWideRadius(float normalTiltZ, float distance)
     {
         VulkanRenderer renderer = CreateRenderer(contactOcclusion: true, screenProbes: false);
         try
         {
-            const float floorY = -1.8f;
+            float floorY = -0.103f * distance;
             MeshId floorMesh = renderer.CreateMesh(TiltedFloorMesh(floorY, normalTiltZ));
             MaterialId floorMat = renderer.CreateMaterial(WhiteMatteMaterial);
-            Quaternion look = PitchToward(-1.4f, 17f);
+            Quaternion look = PitchToward(floorY * 0.78f, distance);
             RenderSnapshot scene = Gpu.Snapshot(Vector3.UnitY);
             scene.Lights.Clear();
             scene.Instances.Add(
@@ -1026,12 +1125,19 @@ public sealed class FlushPropContactOcclusionRenderTests
                 renderer.Render(scene, 1f);
             }
             float[] rgba = renderer.ReadOpenShareRgba()!;
-            Vector2 p = Gpu.Project(point: new(0f, floorY, -17.5f), cameraRotation: look, width: Width, height: Height);
+            Vector2 p = Gpu.Project(
+                point: new(0f, floorY, -distance),
+                cameraRotation: look,
+                width: Width,
+                height: Height
+            );
             int cx = Math.Clamp((int)p.X, 4, Width - 5);
             int cy = Math.Clamp((int)p.Y, 2, Height - 3);
             float minOpen = Enumerable.Range(-4, 9).Min(dx => rgba[4 * (cy * Width + cx + dx)]);
 
-            TestReport.Write($"tilted flat grazing floor (tiltZ={normalTiltZ:F2}): min open={minOpen:F4}");
+            TestReport.Write(
+                $"tilted flat grazing floor (tiltZ={normalTiltZ:F2}, z=-{distance:F1}): min open={minOpen:F4}"
+            );
             minOpen
                 .Should()
                 .BeGreaterThan(0.99f, "a flat floor with smooth-tilted vertex normals must not self-occlude");

@@ -17,6 +17,7 @@
 #include "exposure.glsl"
 #include "harmonics.glsl"
 
+// Must match ProbeTilePixels in contact_occlusion.comp (and ScreenProbePass.TileSize).
 const uint ProbeTile = 16u;
 const uint ProbeCells = 8u;
 const uint CellCount = ProbeCells * ProbeCells;
